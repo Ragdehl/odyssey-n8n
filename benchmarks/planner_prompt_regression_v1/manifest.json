@@ -22,7 +22,7 @@
     "gpt-5.6-luna": "benchmarks/.live-results/planner-prompt-regression-v1-gpt56-luna-v3.jsonl"
   },
   "candidate_contract": {
-    "prompt_sha256": "d60c7605f0f3751cf7c5394e90daa8b92df9c10e6e9d949b447ab50907bdcd4b",
+    "prompt_sha256": "89a2833b4f4fd6be73251335e882a755747aa2c73bb1a1369094c716917a5196",
     "provider_schema_sha256": "65877ae84df406d36648c37a7ad4826033990a1d1b2cc8a1d1a193a5e7ecedce",
     "teaching_examples_sha256": "e3ad1321ab56fb0ce0a3b587a73c07f282c748ec6ae0f203bb50ca13d1d3f5c0"
   },
