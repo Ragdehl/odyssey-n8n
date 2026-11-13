@@ -134,3 +134,62 @@ def test_write_to_markdown_day_materialization_and_backlinks_end_to_end(tmp_path
         "".join(segment.text for segment in snippet.block.segments)
         == "Marta empieza el 05-10-2026."
     )
+
+
+def test_explicit_fact_date_and_capture_day_are_canonical_and_reused(tmp_path: Path) -> None:
+    """An explicit date link and capture date derive canonical Days without duplicate notes."""
+    schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (vault / "concepts").mkdir()
+    repository = VaultRepository(vault)
+    create_entity(
+        repository,
+        schema,
+        path="concepts/gardening.md",
+        entity_id="gardening",
+        metadata={"name": "Gardening", "type": "concept"},
+        content="Existing context.",
+        actor="fixture",
+        now="2026-10-01T08:00:00+02:00",
+    )
+    decision = WriteTargetDecision(WriteTargetOutcome.UPDATE, existing_note_id="gardening")
+
+    for request_id, fact in (
+        ("explicit-date", "Planting starts [[calendar/days/2026-10-05|05-10-2026]]."),
+        ("same-date-again", "The planting date is confirmed."),
+    ):
+        materialize_update(
+            KnowledgeUnit(
+                SelectionCriteria("Gardening", "Gardening", "concept", (), None),
+                "amend",
+                (),
+                (),
+                (fact,),
+                (),
+            ),
+            decision,
+            repository=repository,
+            schema=schema,
+            actor="synthetic-actor",
+            now="2026-10-01T09:00:00+02:00",
+            request_id=request_id,
+            fact_ordinals=(0,),
+        )
+
+    paths = repository.list_markdown_paths()
+    assert paths.count("calendar/days/2026-10-01.md") == 1
+    assert paths.count("calendar/days/2026-10-05.md") == 1
+    capture_day = parse_note(repository.read_text("calendar/days/2026-10-01.md"))
+    explicit_day = parse_note(repository.read_text("calendar/days/2026-10-05.md"))
+    for note, date_value in ((capture_day, "2026-10-01"), (explicit_day, "2026-10-05")):
+        assert note.metadata["id"] == f"date:{date_value}"
+        assert note.metadata["type"] == "calendar_day"
+        assert note.metadata["date"] == date_value
+        assert note.metadata["created_by"] == {"human": None, "app": "synthetic-actor"}
+        assert note.metadata["updated_by"] == note.metadata["created_by"]
+        assert note.metadata["revision"] == 1
+    source = parse_note(repository.read_text("concepts/gardening.md"))
+    assert source.metadata["revision"] == 3
+    assert source.content.count("# Added [[calendar/days/2026-10-01|01-10-2026]]") == 1
+    assert source.content.count("[[calendar/days/2026-10-05|05-10-2026]]") == 1
