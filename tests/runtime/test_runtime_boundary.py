@@ -411,10 +411,15 @@ def test_http_boundary_rejects_invalid_input_without_calling_core() -> None:
     server = _test_server(runtime)
     try:
         connection = HTTPConnection("127.0.0.1", server.server_port)
-        connection.request("POST", "/execute", body=json.dumps({"request": ""}))
-        response = connection.getresponse()
-        assert response.status == 400
-        assert json.loads(response.read()) == {"error": "invalid request"}
+        for body in (
+            json.dumps({"request": ""}),
+            "{malformed-json",
+            json.dumps({"request": "synthetic", "request_id": []}),
+        ):
+            connection.request("POST", "/execute", body=body)
+            response = connection.getresponse()
+            assert response.status == 400
+            assert json.loads(response.read()) == {"error": "invalid request"}
         assert calls == []
     finally:
         server.shutdown()

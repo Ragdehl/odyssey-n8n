@@ -165,6 +165,38 @@ def test_failure_before_result_allows_same_id_retry(tmp_path: Path) -> None:
     assert result["request_id"] == "delivery-1"
 
 
+def test_failed_core_result_can_retry_same_id_without_any_effect(tmp_path: Path) -> None:
+    """A safe failed result leaves no completion record and retry still has zero effects."""
+    resolver = ConversationRootResolver(tmp_path / "state")
+    actor = AuthenticatedActorContext(USER_A)
+    calls: list[str] = []
+
+    def fail_safely(request, request_id, authenticated_actor, conversation_id):
+        calls.append(request_id)
+        return ApplicationResult(
+            request_id=request_id,
+            status=ApplicationStatus.FAILED,
+            action_results=(),
+            affected_stable_note_ids=(),
+            planning_error="TimeoutError",
+            history=GitHistoryResult.disabled(),
+        )
+
+    runtime = RuntimeComposition(
+        core_execute=fail_safely,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    first = runtime.execute_product("synthetic request", "delivery-failed", "main", actor)
+    replay = runtime.execute_product("synthetic request", "delivery-failed", "main", actor)
+
+    assert calls == ["delivery-failed", "delivery-failed"]
+    assert first["status"] == replay["status"] == "failed"
+    assert replay.get("delivery_replayed") is not True
+    turns = LocalConversationStore(resolver.resolve(USER_A)).load_main_page()["turns"]
+    assert [(turn["request_id"], turn["role"]) for turn in turns] == [("delivery-failed", "user")]
+
+
 def test_persistent_runtime_refreshes_planner_clock_for_each_request(
     monkeypatch, tmp_path: Path
 ) -> None:

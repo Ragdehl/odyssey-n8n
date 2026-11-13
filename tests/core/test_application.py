@@ -119,6 +119,36 @@ def test_execute_request_defers_semantic_set_without_an_injected_selector(
     assert result.action_results[0].reason == "semantic_set_selector_unavailable"
 
 
+def test_semantic_clarification_for_compound_intent_has_no_effects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The semantic planner can refuse a compound request before any action executes."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    before = tuple(vault.rglob("*"))
+    result = run(
+        PlannerClarification("UNREPRESENTABLE_REQUEST"),
+        monkeypatch,
+        repository=SimpleNamespace(root=vault),
+    )
+
+    assert result.status is ApplicationStatus.NEEDS_ATTENTION
+    assert result.action_results == ()
+    assert result.affected_stable_note_ids == ()
+    assert tuple(vault.rglob("*")) == before
+
+
+def test_planner_timeout_fails_closed_before_any_core_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A provider transport timeout becomes a safe failed result with no execution actions."""
+    result = run(TimeoutError("synthetic provider timeout"), monkeypatch)
+
+    assert result.status is ApplicationStatus.FAILED
+    assert result.action_results == ()
+    assert result.affected_stable_note_ids == ()
+
+
 def test_execute_request_routes_semantic_set_directly_to_core_fact_discovery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
