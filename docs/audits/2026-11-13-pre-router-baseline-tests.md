@@ -23,3 +23,14 @@ Raspberry Pi volvió a arrancar aproximadamente a las 20:04 CET, Desktop Command
 No ejecutar llamadas facturables hasta validar restricciones del proveedor, reservas previas de presupuesto y el aislamiento efectivo. Se prohíbe interpretar esta batería offline como MVP completado.
 
 **Documentos normativos:** [AGENTS](../../AGENTS.md) y [MVP](../architecture/mvp-simple-phrases.md). **Funciones pospuestas:** [inventario](../roadmap/2026-11-13-deferred-functionality.md).
+
+## Primera sonda de runtime sintético, sin proveedor — PASS parcial
+
+**20:19–20:22 CET:** se preparó `/tmp/odyssey-pre-router-stage1-20261113` (modo 0700), una bóveda Git vacía y actor `synthetic-recovery`, con `ODYSSEY_VAULT_ROOT`, `ODYSSEY_STATE_ROOT`, `ODYSSEY_PENDING_ROOT`, `ODYSSEY_RUNTIME_ROOT`, `ODYSSEY_EMBEDDING_CACHE` y `ODYSSEY_SCHEMA_PATH` explícitos, `ODYSSEY_RUNTIME_HOST=127.0.0.1` y puerto `28777`. Sin acceso a red del proveedor: `OPENAI_API_KEY` de prueba **falsa**, `HF_HUB_OFFLINE=1` y `TRANSFORMERS_OFFLINE=1`.
+
+- Primer arranque con caché sintética vacía: **FAIL esperado de prerrequisito**, `SemanticIndexError`: modelo `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` no disponible localmente.
+- Se identificó una caché de **artefactos públicos del modelo únicamente** en `/data/odyssey/runtime/phase11a-benchmark/embedding-cache`. Solo esos archivos de pesos/tokenizador/configuración (~241 MB) se **copiaron** a la caché sintética; no se usó ni modificó la bóveda, índices de usuario, secretos ni servicios productivos.
+- Segundo arranque con artefactos aislados: **`GET http://127.0.0.1:28777/healthz` → HTTP 200** y cuerpo `{"ok": true, "service": "odyssey-runtime"}`.
+- Se detuvo la instancia sintética inmediatamente después de verificarla y el puerto `28777` quedó cerrado. Al detenerla la memoria disponible volvió a ~1,4 GiB. No se realizó llamada de interpretación ni cambio de Markdown de usuario. Los contenedores DEV/PROD/n8n siguieron activos sin alteraciones.
+
+**Próximo límite de aceptación todavía pendiente:** petición real del usuario desde la UI original → n8n aislado → IA real → escritura/consulta bajo bóveda sintética → recarga y replay. El resultado de `/healthz` prueba arranque, **no** funcionalidad completa. El saldo incremental y reservas de proveedor deben verificarse y reservarse antes de facturar.
