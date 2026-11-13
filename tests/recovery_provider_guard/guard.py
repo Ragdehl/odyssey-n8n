@@ -1,0 +1,184 @@
+"""Fail-closed, opt-in provider interception for synthetic runtime processes.
+
+This module is deliberately installed only by ``odyssey_runtime.__main__`` when
+the explicit synthetic guard switch is set. It shares the append-only event
+shape used by the cleanroom ledger, but requires caller-supplied fixture paths.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+RESERVATION_MICROS = 250_000
+CAP_MICROS = 2_000_000
+MAX_CALLS = 5
+MAX_REQUEST_BYTES = 256_000
+MAX_OUTPUT_TOKENS = 4096
+ALLOWED_MODELS = frozenset({"gpt-5.6-sol", "gpt-5.6-luna"})
+_PROCESS_LOCK = threading.RLock()
+
+
+def _fail() -> None:
+    raise RuntimeError("synthetic_provider_budget_guard_rejected")
+
+
+def _validate_payload(payload: Any, size: int) -> None:
+    if size < 1 or size > MAX_REQUEST_BYTES or not isinstance(payload, dict):
+        _fail()
+    model = payload.get("model")
+    tokens = payload.get("max_output_tokens")
+    if model not in ALLOWED_MODELS or not isinstance(tokens, int) or isinstance(tokens, bool) or not 1 <= tokens <= MAX_OUTPUT_TOKENS:
+        _fail()
+
+
+def _load_events(receipts: Path) -> list[dict[str, Any]]:
+    events = []
+    for file in sorted(receipts.glob("event-*.json")):
+        if not re.fullmatch(r"event-[0-9a-f-]+\.json", file.name):
+            _fail()
+        event = json.loads(file.read_text(encoding="utf-8"))
+        if (not isinstance(event, dict) or event.get("kind") not in {"reserved", "settled"}
+                or not isinstance(event.get("micros"), int) or event["micros"] < 0
+                or not isinstance(event.get("sequence"), int) or not isinstance(event.get("attempt_id"), str)):
+            _fail()
+        events.append(event)
+    events.sort(key=lambda event: event["sequence"])
+    if any(event["sequence"] != index + 1 for index, event in enumerate(events)):
+        _fail()
+    return events
+
+
+def _reserve(receipts: Path, authorization: Path, attempt_id: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", attempt_id):
+        _fail()
+    lock = receipts / ".ledger-lock"
+    with _PROCESS_LOCK:
+        acquired = False
+        for _ in range(200):
+            try:
+                lock.mkdir(mode=0o700)
+                acquired = True
+                break
+            except FileExistsError:
+                time.sleep(0.01)
+        if not acquired:
+            _fail()
+        try:
+            auth = json.loads(authorization.read_text(encoding="utf-8"))
+            if (auth.get("schema") != "odyssey-cleanroom-budget-authorization-v1"
+                    or auth.get("cleanroom_new_spend_cap_usd") != 2
+                    or auth.get("minimum_attempt_reservation_usd") != 0.25
+                    or auth.get("new_spend_requires_atomic_ledger_update") is not True):
+                _fail()
+            events = _load_events(receipts)
+            states: dict[str, str] = {}
+            held = spent = 0
+            for event in events:
+                key = event["attempt_id"]
+                if event["kind"] == "reserved":
+                    if key in states or event["micros"] != RESERVATION_MICROS:
+                        _fail()
+                    states[key] = "pending"
+                    held += event["micros"]
+                else:
+                    if states.get(key) != "pending" or event["micros"] > RESERVATION_MICROS:
+                        _fail()
+                    states[key] = "settled"
+                    held -= RESERVATION_MICROS
+                    spent += event["micros"]
+            if attempt_id in states:
+                if states[attempt_id] == "pending":
+                    return  # retry/replay of this identity never adds a reservation
+                _fail()
+            if sum(1 for e in events if e["kind"] == "reserved") >= MAX_CALLS:
+                _fail()
+            if spent + held + RESERVATION_MICROS > CAP_MICROS:
+                _fail()
+            event = {"sequence": len(events) + 1, "kind": "reserved", "attempt_id": attempt_id,
+                     "micros": RESERVATION_MICROS}
+            temp = receipts / f".event-{uuid.uuid4()}.tmp"
+            final = receipts / f"event-{uuid.uuid4()}.json"
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(event, handle, separators=(",", ":"))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, final)
+            fd = os.open(receipts, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        finally:
+            lock.rmdir()
+
+
+def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) -> None:
+    """Install guards into this synthetic process; paths are mandatory and have no defaults."""
+    if os.environ.get("ODYSSEY_SYNTHETIC_PROVIDER_GUARD") != "1":
+        return
+    auth_value, receipts_value = os.environ.get("ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION"), os.environ.get("ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS")
+    if not auth_value or not receipts_value:
+        _fail()
+    authorization, receipts = Path(auth_value), Path(receipts_value)
+    if not authorization.is_file() or not receipts.is_dir():
+        _fail()
+    os.chmod(receipts, 0o700)
+
+    def guarded(payload: Any, size: int, headers: Any = None) -> None:
+        _validate_payload(payload, size)
+        header_value = None
+        if headers is not None:
+            normalized = {str(key).casefold(): value for key, value in headers.items()}
+            header_value = normalized.get("idempotency-key") or normalized.get("x-odyssey-attempt-id")
+        identity = header_value or f"synthetic-{uuid.uuid4().hex}"
+        _reserve(receipts, authorization, identity)
+
+    original_urlopen = url_module.urlopen
+    if not getattr(original_urlopen, "_odyssey_guarded", False):
+        def guarded_urlopen(request: Any, *args: Any, **kwargs: Any) -> Any:
+            url = request.full_url if isinstance(request, urllib.request.Request) else str(request)
+            if urlparse(url).hostname == "api.openai.com":
+                if urlparse(url).path != "/v1/responses" or (request.get_method() if isinstance(request, urllib.request.Request) else "GET") != "POST":
+                    _fail()
+                raw = request.data if isinstance(request, urllib.request.Request) else None
+                try:
+                    payload = json.loads(raw or b"")
+                except (ValueError, TypeError):
+                    _fail()
+                guarded(payload, len(raw or b""), request.headers)
+            return original_urlopen(request, *args, **kwargs)
+        guarded_urlopen._odyssey_guarded = True  # type: ignore[attr-defined]
+        url_module.urlopen = guarded_urlopen
+
+    if sdk_module is None:
+        try:
+            import openai as sdk_module  # type: ignore[no-redef]
+        except ImportError:
+            _fail()
+    resource = getattr(getattr(sdk_module, "resources", None), "responses", None)
+    response_type = getattr(resource, "Responses", None)
+    if response_type is None:
+        _fail()
+    original_create = response_type.create
+    if not getattr(original_create, "_odyssey_guarded", False):
+        def guarded_create(self: Any, *args: Any, **kwargs: Any) -> Any:
+            payload = dict(kwargs)
+            headers = payload.pop("extra_headers", None)
+            try:
+                size = len(json.dumps(payload, separators=(",", ":")).encode())
+            except (TypeError, ValueError):
+                _fail()
+            guarded(payload, size, headers)
+            return original_create(self, *args, **kwargs)
+        guarded_create._odyssey_guarded = True  # type: ignore[attr-defined]
+        response_type.create = guarded_create

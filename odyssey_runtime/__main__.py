@@ -10,6 +10,10 @@ from .server import serve
 
 def main() -> None:
     """Build the configured production composition and serve the n8n bridge."""
+    if os.environ.get("ODYSSEY_SYNTHETIC_PROVIDER_GUARD") == "1":
+        from tests.recovery_provider_guard.guard import install
+
+        install()
     runtime = build_runtime_from_environment()
     host = os.environ.get("ODYSSEY_RUNTIME_HOST", "127.0.0.1")
     try:

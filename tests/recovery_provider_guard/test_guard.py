@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import threading
+import unittest
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from tests.recovery_provider_guard import guard
+
+
+def fixture(tmp_path: Path) -> tuple[Path, Path]:
+    auth = tmp_path / "authorization.json"
+    auth.write_text(json.dumps({
+        "schema": "odyssey-cleanroom-budget-authorization-v1",
+        "cleanroom_new_spend_cap_usd": 2,
+        "minimum_attempt_reservation_usd": 0.25,
+        "new_spend_requires_atomic_ledger_update": True,
+    }))
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    os.environ["ODYSSEY_SYNTHETIC_PROVIDER_GUARD"] = "1"
+    os.environ["ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION"] = str(auth)
+    os.environ["ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS"] = str(receipts)
+    return auth, receipts
+
+
+def sdk_fake(calls: list[dict]) -> Any:
+    class Responses:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            return {"ok": True}
+
+    return SimpleNamespace(resources=SimpleNamespace(responses=SimpleNamespace(Responses=Responses)))
+
+
+def payload() -> dict:
+    return {"model": "gpt-5.6-sol", "input": "synthetic", "max_output_tokens": 128}
+
+
+def reservations(receipts: Path) -> list[dict]:
+    return [json.loads(path.read_text()) for path in receipts.glob("event-*.json")]
+
+
+class ProviderGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.previous_env = {key: os.environ.get(key) for key in (
+            "ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION",
+            "ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS")}
+        self.temp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.temp.name)
+
+    def tearDown(self):
+        for key, value in self.previous_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self.temp.cleanup()
+
+    def test_guard_is_inert_without_explicit_synthetic_environment(self):
+        os.environ.pop("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", None)
+        original = urllib.request.urlopen
+        guard.install(sdk_module=SimpleNamespace())
+        self.assertIs(urllib.request.urlopen, original)
+
+    def test_sdk_and_urllib_each_require_auth_and_reserve(self):
+        _, receipts = fixture(self.tmp_path)
+        sdk_calls: list[dict] = []
+        sdk = sdk_fake(sdk_calls)
+        url_calls: list[object] = []
+        fake_url = SimpleNamespace(urlopen=lambda *a, **k: url_calls.append(a[0]) or "ok")
+        guard.install(sdk_module=sdk, url_module=fake_url)
+
+        self.assertEqual(sdk.resources.responses.Responses().create(**payload()), {"ok": True})
+        req = urllib.request.Request("https://api.openai.com/v1/responses", data=json.dumps(payload()).encode(), method="POST")
+        req.add_header("Idempotency-Key", "attempt-one-call-one")
+        self.assertEqual(fake_url.urlopen(req), "ok")
+        self.assertEqual(len(sdk_calls), len(url_calls))
+        self.assertEqual(len(reservations(receipts)), 2)
+
+    def test_explicit_guard_without_authorization_fails_closed(self):
+        os.environ["ODYSSEY_SYNTHETIC_PROVIDER_GUARD"] = "1"
+        os.environ.pop("ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION", None)
+        os.environ.pop("ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS", None)
+        with self.assertRaises(RuntimeError):
+            guard.install(sdk_module=SimpleNamespace())
+
+    def test_cap_rejects_sixth_before_egress_for_both_transports(self):
+        _, receipts = fixture(self.tmp_path)
+        calls: list[dict] = []
+        sdk = sdk_fake(calls)
+        url_calls: list[object] = []
+        fake_url = SimpleNamespace(urlopen=lambda *a, **k: url_calls.append(a[0]) or "sent")
+        guard.install(sdk_module=sdk, url_module=fake_url)
+        create = sdk.resources.responses.Responses().create
+        for _ in range(3):
+            create(**payload())
+        request_data = json.dumps(payload()).encode()
+        for index in range(2):
+            req = urllib.request.Request("https://api.openai.com/v1/responses", data=request_data, method="POST")
+            req.add_header("Idempotency-Key", f"mixed-{index}")
+            fake_url.urlopen(req)
+        with self.assertRaises(RuntimeError):
+            req = urllib.request.Request("https://api.openai.com/v1/responses", data=request_data, method="POST")
+            req.add_header("Idempotency-Key", "sixth")
+            fake_url.urlopen(req)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(url_calls), 2)
+        self.assertEqual(len(reservations(receipts)), 5)
+
+    def test_concurrent_calls_never_exceed_five_reservations(self):
+        _, receipts = fixture(self.tmp_path)
+        calls: list[dict] = []
+        sdk = sdk_fake(calls)
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        create = sdk.resources.responses.Responses().create
+        barrier = threading.Barrier(12)
+        successes: list[bool] = []
+
+        def worker():
+            barrier.wait()
+            try:
+                create(**payload())
+                successes.append(True)
+            except RuntimeError:
+                successes.append(False)
+
+        threads = [threading.Thread(target=worker) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sum(successes), 5)
+        self.assertEqual(len(reservations(receipts)), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
