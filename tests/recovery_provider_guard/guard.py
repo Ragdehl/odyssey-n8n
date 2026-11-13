@@ -13,6 +13,7 @@ import re
 import threading
 import time
 import urllib.request
+from decimal import Decimal, InvalidOperation
 import uuid
 from pathlib import Path
 from typing import Any, Callable
@@ -29,6 +30,15 @@ _PROCESS_LOCK = threading.RLock()
 
 def _fail() -> None:
     raise RuntimeError("synthetic_provider_budget_guard_rejected")
+
+
+def _authorized_decimal(value: Any, expected: str) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+        return False
+    try:
+        return Decimal(str(value)) == Decimal(expected)
+    except (InvalidOperation, ValueError):
+        return False
 
 
 def _validate_payload(payload: Any, size: int) -> None:
@@ -57,7 +67,7 @@ def _load_events(receipts: Path) -> list[dict[str, Any]]:
     return events
 
 
-def _reserve(receipts: Path, authorization: Path, attempt_id: str) -> None:
+def _reserve(receipts: Path, authorization: Path, attempt_id: str, baseline_sequence: int) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", attempt_id):
         _fail()
     lock = receipts / ".ledger-lock"
@@ -75,8 +85,8 @@ def _reserve(receipts: Path, authorization: Path, attempt_id: str) -> None:
         try:
             auth = json.loads(authorization.read_text(encoding="utf-8"))
             if (auth.get("schema") != "odyssey-cleanroom-budget-authorization-v1"
-                    or auth.get("cleanroom_new_spend_cap_usd") != 2
-                    or auth.get("minimum_attempt_reservation_usd") != 0.25
+                    or not _authorized_decimal(auth.get("cleanroom_new_spend_cap_usd"), "2.00")
+                    or not _authorized_decimal(auth.get("minimum_attempt_reservation_usd"), "0.25")
                     or auth.get("new_spend_requires_atomic_ledger_update") is not True):
                 _fail()
             events = _load_events(receipts)
@@ -99,7 +109,11 @@ def _reserve(receipts: Path, authorization: Path, attempt_id: str) -> None:
                 if states[attempt_id] == "pending":
                     return  # retry/replay of this identity never adds a reservation
                 _fail()
-            if sum(1 for e in events if e["kind"] == "reserved") >= MAX_CALLS:
+            new_reservations = sum(
+                1 for event in events
+                if event["kind"] == "reserved" and event["sequence"] > baseline_sequence
+            )
+            if new_reservations >= MAX_CALLS:
                 _fail()
             if spent + held + RESERVATION_MICROS > CAP_MICROS:
                 _fail()
@@ -133,6 +147,7 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
     if not authorization.is_file() or not receipts.is_dir():
         _fail()
     os.chmod(receipts, 0o700)
+    baseline_sequence = max((event["sequence"] for event in _load_events(receipts)), default=0)
 
     def guarded(payload: Any, size: int, headers: Any = None) -> None:
         _validate_payload(payload, size)
@@ -141,7 +156,7 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
             normalized = {str(key).casefold(): value for key, value in headers.items()}
             header_value = normalized.get("idempotency-key") or normalized.get("x-odyssey-attempt-id")
         identity = header_value or f"synthetic-{uuid.uuid4().hex}"
-        _reserve(receipts, authorization, identity)
+        _reserve(receipts, authorization, identity, baseline_sequence)
 
     original_urlopen = url_module.urlopen
     if not getattr(original_urlopen, "_odyssey_guarded", False):
@@ -168,7 +183,10 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
     resource = getattr(getattr(sdk_module, "resources", None), "responses", None)
     response_type = getattr(resource, "Responses", None)
     if response_type is None:
-        _fail()
+        try:
+            from openai.resources.responses.responses import Responses as response_type
+        except ImportError:
+            _fail()
     original_create = response_type.create
     if not getattr(original_create, "_odyssey_guarded", False):
         def guarded_create(self: Any, *args: Any, **kwargs: Any) -> Any:

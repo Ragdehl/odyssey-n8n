@@ -46,6 +46,15 @@ def reservations(receipts: Path) -> list[dict]:
     return [json.loads(path.read_text()) for path in receipts.glob("event-*.json")]
 
 
+def write_reservation(receipts: Path, sequence: int, attempt_id: str) -> None:
+    (receipts / f"event-{sequence:08x}-0000-4000-8000-{sequence:012x}.json").write_text(json.dumps({
+        "sequence": sequence,
+        "kind": "reserved",
+        "attempt_id": attempt_id,
+        "micros": guard.RESERVATION_MICROS,
+    }))
+
+
 class ProviderGuardTests(unittest.TestCase):
     def setUp(self):
         self.previous_env = {key: os.environ.get(key) for key in (
@@ -107,11 +116,34 @@ class ProviderGuardTests(unittest.TestCase):
             fake_url.urlopen(req)
         with self.assertRaises(RuntimeError):
             req = urllib.request.Request("https://api.openai.com/v1/responses", data=request_data, method="POST")
-            req.add_header("Idempotency-Key", "sixth")
+            req.add_header("Idempotency-Key", "mixed-sixth")
             fake_url.urlopen(req)
         self.assertEqual(len(calls), 3)
         self.assertEqual(len(url_calls), 2)
         self.assertEqual(len(reservations(receipts)), 5)
+
+    def test_string_authorization_and_historical_reservations_allow_five_more_calls(self):
+        auth, receipts = fixture(self.tmp_path)
+        auth.write_text(json.dumps({
+            "schema": "odyssey-cleanroom-budget-authorization-v1",
+            "cleanroom_new_spend_cap_usd": "2.00",
+            "minimum_attempt_reservation_usd": "0.25",
+            "new_spend_requires_atomic_ledger_update": True,
+        }))
+        for sequence, attempt_id in enumerate(("preflight-old", "provider-old", "preflight-older"), start=1):
+            write_reservation(receipts, sequence, attempt_id)
+
+        calls: list[dict] = []
+        sdk = sdk_fake(calls)
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        create = sdk.resources.responses.Responses().create
+        for _ in range(5):
+            create(**payload())
+        with self.assertRaises(RuntimeError):
+            create(**payload())
+
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(reservations(receipts)), 8)
 
     def test_concurrent_calls_never_exceed_five_reservations(self):
         _, receipts = fixture(self.tmp_path)
