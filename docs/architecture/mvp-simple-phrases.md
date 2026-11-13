@@ -1,0 +1,36 @@
+# MVP Odyssey recuperado desde el 1 de octubre — alcance funcional
+
+**Decisión del usuario de 13 de noviembre de 2026.** Esta es la única definición normativa de producto para la rama de recuperación; [AGENTS.md](../../AGENTS.md) contiene las reglas complementarias de proceso y seguridad.
+
+## Qué haremos ahora
+
+Usar como base `431dbf30` (1 octubre, anterior al primer Router), no una reescritura que aún no ha funcionado. Un mensaje usuario es **una solicitud completa y autosuficiente con una sola intención simple**, con cero o un efecto persistente. No depender del sujeto de un mensaje anterior, no dividir ni enlazar frases, no planificar dos operaciones relacionadas, no resolver pronombres ambiguos ni inventar evidencia.
+
+Casos orientativos, **no disparadores codificados**:
+
+- «Hoy he comprado pan» → una captura legible en Markdown, fecha y actor correctos, visible en Notes/Calendar tras recarga.
+- «Crea una nota sobre jardinería» → una sola nota válida, vista y buscable.
+- «¿Qué compré hoy?» → consultar notas autorizadas y responder desde evidencia real, no inventar hechos.
+- «Hola» → responder sin escribir.
+- «Ayer fui al cine con Ana y mañana tengo que llamarla» → está **fuera de alcance** del MVP; explicar que debe reformularse y no guardar parte del mensaje.
+- La interpretación es general e independiente del idioma (ES, FR, EN) y del tipo de nota, sin reglas por expresión/ejemplo.
+
+Si algo falla, comparar con el comportamiento real de `431dbf30` y reparar lo mínimo; preservar interfaz y esquema antes de reducir código. No añadir un modelo de tareas, eventos, Work Sessions ni subtareas a este MVP.
+
+## Aceptación estricta
+
+**Aún no hay PASS de producto.** Exigir un solo recorrido real reproducible con actor/vault sintéticos en la misma versión:
+
+1. Solicitud desde interfaz web original autenticada, hacia n8n aislado.
+2. Interpretación por proveedor **IA real** con presupuesto autorizado; no utilizar mocks para afirmar éxito.
+3. Operación correcta (0 o 1 escritura), persistencia segura en Markdown canónico; respuesta en chat.
+4. Recarga de Notes/Calendar que lee realmente la nota, o pregunta que recupera esa evidencia y responde correctamente.
+5. Replay de la misma solicitud sin duplicar escritura; saludo/consulta sin escritura y petición compleja o sin permisos sin ejecución parcial.
+
+Un test offline de Core/UI es evidencia de componente, no de este recorrido. Registrar al menos commit, requestId sintético, resultado final y paso concreto de fallo. No correr series masivas ni presupuestos nuevos para una sola frase.
+
+## Después, pero no ahora
+
+Tras conseguir y estabilizar el MVP, ampliar **una sola capacidad de intención simple cada vez** (Tasks, Events, Work Sessions, subtareas, etc.), recuperando requisitos y pruebas del [inventario histórico](../roadmap/2026-11-13-deferred-functionality.md). **Mucho después**, crear un Router que comprenda mensajes complejos, resuelva sus sujetos/tiempos/referencias y redacte solicitudes simples plenamente explícitas **como si las hubiera escrito el usuario**. Ese Router llamará al mismo MVP sin cambiar su comportamiento ni introducir un segundo intérprete dentro de él.
+
+Si no puede explicitar una referencia sin inventarla, el Router futuro pedirá aclaración; el MVP no tendrá que saber que existe Router.
