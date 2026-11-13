@@ -97,6 +97,56 @@ def test_clean_update_commits_with_bounded_trailer(tmp_path: Path) -> None:
     assert "Updated." not in message
 
 
+def test_fixture_committed_in_initial_commit_allows_update_history(tmp_path: Path) -> None:
+    """A clean initialized vault with its fixture in HEAD records one request commit."""
+    git(tmp_path, "init", "-q")
+    git(
+        tmp_path,
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=fixture@example.com",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "empty setup",
+    )
+    repository = VaultRepository(tmp_path)
+    note(repository)
+    # `note` creates a later commit; collapse it into the fixture's initial baseline so
+    # the request starts with a clean tree, matching a properly initialized synthetic vault.
+    git(tmp_path, "reset", "--soft", "HEAD~1")
+    git(
+        tmp_path,
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=fixture@example.com",
+        "commit",
+        "--quiet",
+        "-m",
+        "synthetic baseline",
+    )
+    assert git(tmp_path, "status", "--porcelain") == ""
+
+    recorder = GitHistoryRecorder(repository.root)
+    snapshot = recorder.begin("request-clean-fixture")
+    before = repository.read_text("marta.md")
+    repository.replace_text("marta.md", before + "Updated fact.\n")
+    result = recorder.record(
+        request_id="request-clean-fixture",
+        snapshot=snapshot,
+        affected_stable_note_ids=("marta",),
+        repository=repository,
+        schema=SCHEMA,
+    )
+
+    assert result.status is HistoryStatus.COMMITTED
+    assert git(tmp_path, "status", "--porcelain") == ""
+    assert git(tmp_path, "show", "--format=", "--name-only", "HEAD").strip() == "marta.md"
+    assert "Updated fact." in repository.read_text("marta.md")
+
+
 def test_unrelated_staged_file_is_not_in_request_commit(tmp_path: Path) -> None:
     """Path-restricted commit preserves an unrelated staged manual edit."""
     repository = vault(tmp_path)
@@ -163,6 +213,8 @@ def test_pre_dirty_affected_path_is_skipped(tmp_path: Path) -> None:
         schema=SCHEMA,
     )
     assert result.status is HistoryStatus.SKIPPED_UNSAFE
+    assert git(tmp_path, "status", "--porcelain").strip().endswith("marta.md")
+    assert git(tmp_path, "rev-list", "--count", "HEAD").strip() == "2"
 
 
 def test_no_changes_and_wrong_root_fail_closed(tmp_path: Path) -> None:
