@@ -143,7 +143,7 @@ class OpenAILunaSemanticSetSelector:
             "model": self.model,
             "store": False,
             "reasoning": {"effort": self.reasoning_effort},
-            "max_output_tokens": 8192,
+            "max_output_tokens": 4096,
             "input": [
                 {
                     "role": "system",

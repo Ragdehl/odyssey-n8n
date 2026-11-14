@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -13,6 +14,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2] / "odyssey_web"
 N8N = os.environ.get("ODYSSEY_E2E_N8N", "http://127.0.0.1:18878/webhook/odyssey-transport-oct1")
 RUNTIME = os.environ.get("ODYSSEY_E2E_RUNTIME", "http://172.19.0.1:28777")
+SYNTHETIC_AUTHENTICATED_ACTOR = os.environ.get("ODYSSEY_E2E_AUTHENTICATED_ACTOR")
 
 
 def _validate_cleanroom_targets() -> None:
@@ -32,6 +34,16 @@ def _validate_cleanroom_targets() -> None:
 
 
 _validate_cleanroom_targets()
+
+if (
+    SYNTHETIC_AUTHENTICATED_ACTOR is not None
+    and re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        SYNTHETIC_AUTHENTICATED_ACTOR,
+    )
+    is None
+):
+    raise RuntimeError("synthetic E2E actor must be an Odyssey UUIDv4")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -57,6 +69,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(400)
             return
         body = self.rfile.read(length)
+        if self.path == "/api/request" and SYNTHETIC_AUTHENTICATED_ACTOR is not None:
+            try:
+                payload = json.loads(body)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                payload = None
+            if isinstance(payload, dict) and "authenticated_actor" not in payload:
+                # The local E2E proxy supplies trusted fixture identity as the web auth boundary;
+                # the browser request and model output never choose this actor.
+                payload["authenticated_actor"] = {"stable_user_id": SYNTHETIC_AUTHENTICATED_ACTOR}
+                body = json.dumps(payload, ensure_ascii=False).encode()
         if self.path == "/api/conversation":
             try:
                 operation = json.loads(body).get("operation")

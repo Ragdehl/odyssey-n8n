@@ -180,6 +180,55 @@ def test_semantic_set_selector_defaults_to_56_and_allows_explicit_dev_override(
     assert OpenAILunaSemanticSetSelector().model == "gpt-6-luna"
 
 
+def test_semantic_set_selector_output_limit_fits_synthetic_provider_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep collection selection inside the provider guard's 4096-token request ceiling."""
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            body = {
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "text": json.dumps(
+                                    {
+                                        "supplied_fact_ids": [],
+                                        "member_occurrences": [],
+                                        "scope_uncertain": False,
+                                    }
+                                ),
+                            }
+                        ],
+                    }
+                ]
+            }
+            return json.dumps(body).encode("utf-8")
+
+    captured: list[dict] = []
+
+    def fake_urlopen(request, *, timeout):
+        assert timeout == 120
+        captured.append(json.loads(request.data))
+        return Response()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-test-only")
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    result = OpenAILunaSemanticSetSelector().select(SimpleNamespace(query="items", candidates=()))
+
+    assert result == SetEvidenceSelection((), (), False)
+    assert captured[0]["max_output_tokens"] == 4096
+
+
 def test_selector_contract_contains_only_supplied_ids_exact_spans_and_uncertainty() -> None:
     """The provider cannot return canonical identity, path, or invented evidence authority."""
     selector_schema = semantic_set_selection_schema()
