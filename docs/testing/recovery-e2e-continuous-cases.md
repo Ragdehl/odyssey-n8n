@@ -1,0 +1,153 @@
+# Registro continuo de casos E2E reales — 2026-11-14
+
+## Rectificación del criterio de aceptación según NoteSchema — 14/11/2026
+
+**Esta rectificación modifica los veredictos de producto, NO los resultados técnicos ni las pruebas efectuadas.** Fuente de verdad: `config/note-schema.json` (campo `type` obligatorio/controlado, registro `types`) y las reglas actuales de `AGENTS.md` + `docs/architecture/mvp-simple-phrases.md`.
+
+- **Botánica sin tipo canónico justificado** (`Crea una nota nueva titulada Botánica con el contenido: La fotosíntesis transforma luz en energía.`): **NO CREAR puede ser correcto**. El hecho de no escribir no demuestra fallo del MVP: no debe forzarse `concept` como tipo por defecto ni crearse un tipo nuevo para superar un test. Reevaluar el veredicto histórico `FAIL` como **NO CREACIÓN OBSERVADA / CLASIFICACIÓN NO JUSTIFICADA / RESPUESTA POR EVALUAR**. Si el mensaje de usuario no recibe una aclaración adecuada, eso es una cuestión separada de UX/contrato, no una obligación de crear el Markdown. Se conservan los request IDs, errores, número de reservas y evidencia históricos, sin cambiarlos.
+- **Astronomía básica con tipo explícito `concept`** (`Crea una nota de concepto nueva titulada Astronomía básica ...`): existe PASS E2E sintético de creación: `type: concept`, revisión 1, escritura/recarga/commit. **No prueba que una petición sin tipo explícito sobre Astronomía/ Botánica sea representable.** Es una nota SINTÉTICA, no del usuario real.
+- **Actualizar Astronomía** (añadir hecho sobre distancia a la Tierra): Core escribió tanto Astronomía revisión 2 como una segunda nota Tierra no solicitada. Ese **sí** es fallo real de 0/1 efecto (independiente de la clasificación inicial), pendiente de repetir tras corrección general.
+- **Regla para siguientes pruebas:** inspeccionar NoteSchema y las notas/tipos existentes ANTES de definir el resultado esperado; registrar decisiones correctas de cero escrituras como candidatas a PASS si la respuesta es razonable, no etiquetar FAIL por ausencia de Markdown. Un test de creación positiva debe tener un tipo justificable conforme al esquema. Ningún test ni parche puede imponer lógica específica por frase/tema/idioma/tipo.
+
+
+Entorno sintético: UI original `http://127.0.0.1:18790/` con Chromium/Puppeteer → webhook n8n aislado `http://127.0.0.1:18878/webhook/odyssey-transport-oct1` → runtime Oct1 `172.19.0.1:28777` → vault `/tmp/odyssey-e2e-live-20261114/vault`. Actor `synthetic-e2e-20261114`. No se usó DEV/PROD, vault personal ni n8n productivo. Workflow activo en n8n: `odysseyOct1Transport`; el nodo existente “Return runtime response” adapta genéricamente el resultado runtime al contrato `request_id/status/kind/message` de `odyssey_web/client.js`, valida correlación de request ID y no incluye campos operativos crudos. El cambio reside en la instancia n8n aislada, no en el repositorio; el request/response capturado abajo permite verificar su comportamiento.
+
+Estado de presupuesto al empezar este ciclo: cap autorizado USD 7.00 incremental; 13 reservas previas de USD 0.25 = USD 3.25, 1 liquidación USD 0.00, 14 eventos. Margen conservador USD 3.75. No se editaron ni borraron recibos. El runtime de este ciclo se inició con máximo 2 nuevas reservas por proceso. Llegó a dicho máximo en C1 y C4. Total ledger al terminar: 15 reservas (USD 3.75), 1 liquidación (USD 0.00), 16 eventos. El siguiente ciclo puede iniciar otro runtime sintético con máximo 5 nuevas reservas, sujeto al preflight del guard y al saldo global. No se hizo llamada después de agotar el límite del proceso.
+
+La línea previa documentada está en [recovery-e2e-live-cases.md](recovery-e2e-live-cases.md); los intentos históricos conservan sus estados originales. Este registro agrega intentos de Chrome de continuación y no convierte fallos anteriores en éxitos.
+
+## C1 — saludo
+
+- Frase literal: `Hola`.
+- Actor/fixture/índice antes: actor sintético configurado; nueve turnos previos en conversación; sin cambio de notas Markdown ni de índice de notas. Git pre: HEAD `6ef654a664b758fb80de8da9ca448babc99a7704`, con el Day Calendar preexistente sin seguimiento.
+- Request ID: `web-e1a81a35-0976-437d-b664-fce9215202f6` no se obtuvo íntegro de la captura del harness; el ID observable en el archivo de resultado del runtime fue `web-e1a81a35-0976-437d-b664-fce9215202f6` (si difiere de la captura del resumen anterior, prevalece el archivo runtime).
+- Ruta/HTTP: enviada desde Chrome UI original al webhook aislado; el harness expiró durante la espera de recarga antes de imprimir el objeto capturado. HTTP/body de producto y texto visible no quedaron capturados. Resultado persistido por runtime: `status=needs_attention`, `product_outcome=CLARIFY`, `product_reason=UNRECOGNIZED_REQUEST`; no se afirma que la UI mostrara una aclaración válida.
+- Markdown/Git: sin escritura; HEAD no avanzó, sin cambio de archivos atribuible. Una reserva de proveedor completada; ledger 14→15 eventos (14→15 reservas).
+- Recarga: harness no completó la verificación de mensaje; conversación dejó turno del usuario sin respuesta de asistente.
+- Diagnóstico observado: el primer adaptador incluía `request_detail` con forma incompatible con la validación de `client.js`; se retiró ese campo de manera general. El resultado semántico de “Hola” fue CLARIFY y no se reintentó como caso positivo.
+- Estado: **FAIL — mensaje de saludo no confirmado en UI y resultado semántico no fue respuesta de saludo**.
+
+## C4 continuidad — actualización y envelope UI
+
+- Frase literal nueva: `Añade a la nota Jardinería que prefiere luz de la mañana.`
+- Actor/nota/índice antes: `synthetic-e2e-20261114`; `concepts/jardineria.md`, revisión 2, con el hecho anterior de tierra fértil; índice del runtime reiniciado después de sembrar fixture; HEAD `6ef654a664b758fb80de8da9ca448babc99a7704`; worktree ya tenía `?? calendar/` por el Day creado en fase anterior.
+- Request ID: `web-3390db87-dd15-48fb-aa6e-306b053fa7b8`.
+- HTTP/producto: Chrome UI → n8n aislado → runtime → proveedor IA real; HTTP 200. Envelope HTTP: `{"request_id":"web-3390db87-dd15-48fb-aa6e-306b053fa7b8","status":"completed","kind":"acknowledgement","message":"La información se ha guardado."}`. La UI mostró `La información se ha guardado.` en el chat.
+- Markdown/Git antes→después: nota revisión 2→3; añadió `Prefiere luz de la mañana.`; HEAD `6ef654a664b758fb80de8da9ca448babc99a7704` → `5d0464d9105acde888f5e4fbbe0c04a2cd95452f`. No cambió el conjunto de rutas del worktree; Calendar Day `calendar/days/2026-11-14.md` continuó sin seguimiento.
+- Recarga/UI: tras recarga Notes mostró Jardinería y Calendar cargó el día con los hechos. Transcript inicialmente no conservó respuesta del asistente porque el host de prueba enviaba toda operación `/api/conversation` a `/conversation/main`.
+- Reserva: una nueva reserva completada; ledger 15→16 eventos, 15 reservas totales = USD 3.75.
+- Estado: **FAIL parcial**. Respuesta visible y nota confirmada, pero asistente no persistía en transcript y el sidecar Calendar quedó fuera del commit. No es PASS integral.
+
+## C4 replay por Chrome — mismo request ID, sin llamada IA
+
+- Frase literal: `Añade a la nota Jardinería que prefiere luz de la mañana.`
+- Actor/estado antes: mismo actor y vault; nota ya en revisión 3; HEAD `5d0464d9105acde888f5e4fbbe0c04a2cd95452f`; Day Calendar aún sin seguimiento.
+- Request ID forzado en harness: `web-3390db87-dd15-48fb-aa6e-306b053fa7b8`.
+- HTTP/producto: HTTP 200, mismo envelope y mensaje: `{"request_id":"web-3390db87-dd15-48fb-aa6e-306b053fa7b8","status":"completed","kind":"acknowledgement","message":"La información se ha guardado."}`. Mensaje visible antes y después de recargar: `La información se ha guardado.`
+- Markdown/Git antes→después: revisión 3 sin cambio, SHA de nota sin cambio, HEAD sin cambio; sidecar Calendar siguió sin seguimiento. No se duplicó hecho/commit.
+- Recarga/UI: transcript mostró el mensaje de asistente persistido; Notes listó `Jardinería Concepto · actualizada 11/14/2026`; Calendar volvió a cargar y mostró los hechos.
+- Reserva: ninguna; ledger permaneció 16 eventos.
+- Estado: **PASS de replay/idempotencia y persistencia de respuesta UI**. El caso de escritura original permanece FAIL parcial por sidecar sin commit.
+
+## Casos previos y pendientes
+
+| ID | Frase literal | Estado en esta continuación |
+|---|---|---|
+| C2 | `Crea una nota nueva titulada Jardinería con el contenido: Las plantas necesitan agua y luz.` | Evidencia histórica en `recovery-e2e-live-cases.md`: fallo runtime por manifest ausente, general ya corregido; no repetido en este ciclo. No cuenta como PASS. |
+| C3 | `¿Qué dice la nota Jardinería?` | Falló con índice previo a fixture; runtime reiniciado después permitió ver fixture en Notes. La petición no se repitió; no PASS. |
+| C5 | Replay histórico de `Añade a la nota Jardinería que necesita tierra fértil.` con `web-775c80d7-f9c4-43b1-b2c4-b6015a1c09e5` | Replay webhook histórico idempotente. En este ciclo el adaptador UI se verificó mediante replay C4 nuevo arriba. |
+| C6 | `¿Qué dice la nota Zafiro imposible 2026?` | Histórico: no encontrado, runtime `CANNOT_ANSWER/INCOMPLETE_EVIDENCE`, UI sin respuesta útil. No repetido. |
+| C7 | `Hoy he comprado pan` | NOT_RUN; falta binding SELF canónico sintético y fixture/autorización inicial. |
+| C8 | `¿Qué compré hoy?` | NOT_RUN; depende de C7. |
+| C9 | `Ayer fui al cine con Ana y mañana tengo que llamarla` | NOT_RUN; compuesto debe aclararse/rechazarse sin escritura. |
+| C10 | No fijada anteriormente; se requiere frase simple literal en otro idioma/tema | NOT_RUN; no inventada ni enviada en este ciclo. |
+| C11 | No fijada anteriormente; actor sintético sin autorización | NOT_RUN; requiere preparación segura de identidad sintética y permisos antes de enviar. |
+
+C7–C11 no recibieron request ID, HTTP/body ni reserva porque no fueron enviados. C1 es fallo capturado. El update C4 sí probó proveedor real desde Chrome, pero la aceptación MVP completa permanece abierta por sidecar Git, casos restantes y regresiones completas pendientes.
+
+## Ciclo 2 — E2E Chrome nueva nota Botánica — FAIL
+
+- Frase literal: `Crea una nota nueva titulada Botánica con el contenido: La fotosíntesis transforma luz en energía.`
+- Actor / estado previo: actor sintético `synthetic-e2e-20261114`; vault contiene `concepts/jardineria.md` y el Calendar Day `calendar/days/2026-11-14.md`; Notes mostraba Jardinería. HEAD antes: `5d0464d9105acde888f5e4fbbe0c04a2cd95452f`; worktree ya tenía `?? calendar/`.
+- Request ID: `web-e07cd30d-4572-4f63-a95b-aadf01efff16`.
+- Ruta/HTTP/body real: Chrome en UI original `Odyssey` (lang `es`, composer original y `/app.js`) → host temporal → webhook n8n aislado → runtime sintético. HTTP 200, body: `{"request_id":"web-e07cd30d-4572-4f63-a95b-aadf01efff16","status":"failed","kind":"cannot_answer","message":"La evidencia disponible no permite una respuesta completa y segura."}`.
+- Mensaje visible antes/después de recarga: `La evidencia disponible no permite una respuesta completa y segura.` La UI/transcript lo conservó.
+- Markdown/Git antes→después: archivos `calendar/days/2026-11-14.md` y `concepts/jardineria.md`; hashes sin cambio, no se creó Botánica; HEAD permaneció `5d0464d9105acde888f5e4fbbe0c04a2cd95452f`; worktree siguió `?? calendar/`.
+- Notes/Calendar tras recarga: Notes solo mostró Jardinería. Calendar cargó el Day 2026-11-14 y los dos hechos de Jardinería.
+- Presupuesto: ledger 16→18 eventos; reservas 15→17, importe reservado USD 3.75→4.25 (dos reservas para este request, ninguna repetición/retry). Margen conservador después: USD 2.75. Runtime cycle2 sigue dentro del límite por proceso de 5 nuevas reservas.
+- Artefacto de captura: `/tmp/odyssey-e2e-live-20261114/cycle2-create-browser.json`.
+- Estado: **FAIL**. La entrega/transcript fueron observables; el resultado de producto no creó la nota y no cumple el resultado esperado `completed/acknowledgement`.
+
+### Diagnóstico y corrección aplicados al FAIL Botánica
+
+- Evidencia adicional del runtime sintético: el artefacto pendiente del request contiene `intent=record`, `target.type=null`, `execution_result.reason=unresolved_existing_target` y `affected_stable_note_ids=[]`. El preflight existente solo autoriza CREATE con un tipo canónico, por lo que la nota no podía materializarse. No se infirió el tipo en Core.
+- Corrección general local: la instrucción compartida de planificación semántica ahora requiere derivar el tipo canónico de las capacidades dinámicas para una creación cuyo sujeto tenga tipo claro; si el tipo es realmente ambiguo, debe pedir aclaración. Regresión offline comprueba que el prompt de producción conserva ese contrato. Esta corrección aún requiere confirmación E2E con un intento nuevo.
+- Revisión independiente read-only: PASS de alcance (sin reglas por frase/tema/idioma/tipo); recomendó esperar al siguiente CREATE real antes de declarar resuelto el fallo. Limitación del Git lock: cubre escritores Odyssey cooperantes, no procesos externos que ignoren el lock.
+
+## Reintento único Botánica tras corrección del prompt — FAIL
+
+- Frase literal: `Crea una nota nueva titulada Botánica con el contenido: La fotosíntesis transforma luz en energía.`
+- Request ID nuevo: `web-1e0e7223-7656-45b2-8ee9-1531634859b1`; no se repitió el UUID anterior.
+- Actor/estado: mismo actor y vault sintéticos; Notes antes solo mostraba Jardinería; HEAD `5d0464d9105acde888f5e4fbbe0c04a2cd95452f`; sin Botánica en Markdown.
+- HTTP/body: Chrome UI original → n8n aislado → runtime recién reiniciado con la instrucción de tipo cargada. HTTP 200, `{"request_id":"web-1e0e7223-7656-45b2-8ee9-1531634859b1","status":"failed","kind":"cannot_answer","message":"La evidencia disponible no permite una respuesta completa y segura."}`. Chat y transcript tras recarga mostraron esa misma respuesta.
+- Artefacto de captura: `/tmp/odyssey-e2e-live-20261114/cycle2-create-retry-browser.json`.
+- Diagnóstico posterior: el pending real volvió a tener `intent=record`, `target.type=null`, `reason=unresolved_existing_target`, sin IDs afectados. Por tanto, la instrucción general del prompt no bastó para que este modelo eligiera un tipo en esta petición; el arreglo no está validado y el caso sigue fallido.
+- Markdown/Git/recarga: archivos y hashes sin cambio; HEAD siguió `5d0464d9105acde888f5e4fbbe0c04a2cd95452f`; Notes solo Jardinería; Calendar mostró el Day ya existente.
+- Presupuesto: ledger 18→21 eventos; reservas 17→20, USD 4.25→5.00 reservados; saldo conservador USD 2.00. Tres reservas se consumieron en este request. No hay retry pendiente para esta frase.
+- Estado: **FAIL**.
+
+## C3 — CREATE de concepto desde Chrome, Markdown/Git y recarga — PASS_REAL_E2E
+
+- Frase literal: `Crea una nota de concepto nueva titulada Astronomía básica con el contenido: La Luna refleja la luz del Sol.`
+- Actor / preestado: `synthetic-e2e-20261114`; antes de la petición solo `concepts/jardineria.md` y Day Calendar 2026-11-14; Notes mostraba Jardinería. HEAD antes `5d0464d9105acde888f5e4fbbe0c04a2cd95452f`; worktree ya tenía `?? calendar/` por una fixture/Day anterior.
+- Request ID: `web-c2f6d35d-231a-423b-8040-b57a20ebb2c3`.
+- Ruta/HTTP/body: Chrome Chromium real → UI original `Odyssey` → host temporal → webhook n8n aislado → runtime Oct1 con proveedor IA real. HTTP 200, `{"request_id":"web-c2f6d35d-231a-423b-8040-b57a20ebb2c3","status":"completed","kind":"acknowledgement","message":"La información se ha guardado."}`.
+- Mensaje chat tras envío y recarga: `La información se ha guardado.`
+- Markdown antes→después: se creó `Astronomía básica - 39d8998f-735c-43ad-ad4e-e43f72190f87.md`, revision 1, type `concept`, actor `synthetic-e2e-20261114`, con el hecho literal y enlace canónico al Calendar Day.
+- Git antes→después: HEAD `5d0464d9105acde888f5e4fbbe0c04a2cd95452f` → `9d6824b03d526bdf36e2c35d188ce0ad125f0d23`; commit `odyssey: apply request` contiene solo la nueva nota. Day físico ya existía sin seguimiento y no cambió durante este request.
+- Notes/Calendar tras recarga: Notes listó `Astronomía básica` y Jardinería; Calendar cargó 2026-11-14 y mostró la nota y el hecho de Luna, además de Jardinería.
+- Captura: `/tmp/odyssey-e2e-live-20261114/cycle3-create-concept-browser.json`.
+- Presupuesto: ledger al terminar creación: 22 reservas = USD 5.50 reservado; headroom conservador USD 1.50. Este request consumió dos reservas. No se alteró el ledger.
+- Estado: **PASS_REAL_E2E** para CREATE cuyo tipo fue explícito en el mensaje. La creación sin tipo de Botánica permanece FAIL arriba.
+
+### Replay Chrome C3 — mismo UUID
+
+- Frase/UUID: misma frase literal y `web-c2f6d35d-231a-423b-8040-b57a20ebb2c3`.
+- HTTP/body y chat después de recarga: HTTP 200 y el mismo `completed/acknowledgement`, `La información se ha guardado.`
+- Antes→después replay: HEAD se mantuvo `9d6824b03d526bdf36e2c35d188ce0ad125f0d23`; SHA-256 Markdown de la nota se mantuvo `c0357e1396354d7f31e0ebd29e5d00445c4bcf05c01629a75707dc993cfc5997`, revision 1; ledger permaneció 22 reservas / 23 eventos.
+- Notes/Calendar tras reload volvieron a mostrar los mismos datos.
+- Captura: `/tmp/odyssey-e2e-live-20261114/cycle3-create-replay-browser.json`.
+- Estado: **PASS_REAL_E2E** de replay idempotente; no duplicó escritura, commit ni llamada al proveedor.
+
+## C4 — READ de nota recién creada con runtime reindexado — PASS_REAL_E2E
+
+- Frase literal: `¿Qué dice la nota Astronomía básica?`
+- Actor/índice previo: actor sintético; runtime reiniciado después del CREATE; Notes mostraba Astronomía básica y Jardinería; HEAD `9d6824b03d526bdf36e2c35d188ce0ad125f0d23`.
+- Request ID: `web-cb4f3d9c-f76e-4502-ac60-9041a45466cd`.
+- Ruta/HTTP/body: Chrome UI original → n8n aislado → runtime Oct1 → IA real. HTTP 200, `status=completed`, `kind=answer`; respuesta contenía exactamente `La Luna refleja la luz del Sol.`
+- Mensaje visible tras recarga: el contenido de la nota, persistido en transcript.
+- Markdown/Git antes→después: HEAD y SHA-256 de todos los Markdown no cambiaron; no hubo escritura ni reserva adicional de nota. Worktree seguía con el Day anterior `?? calendar/`.
+- Notes/Calendar tras recarga: Notes seguía listando Astronomía básica; Calendar cargó el Day y mostró Astronomía básica con el hecho leído.
+- Captura: `/tmp/odyssey-e2e-live-20261114/cycle3-read-browser.json`.
+- Presupuesto después de READ: 23 reservas = USD 5.75 reservado, saldo conservador USD 1.25.
+- Calidad observada: la respuesta es correcta en contenido pero la UI muestra el Markdown canónico en bruto, incluidos el enlace y el marcador interno de procedencia; no modifica el resultado de lectura/persistencia, pero queda como observación de presentación.
+- Estado: **PASS_REAL_E2E** para lectura y ausencia de mutación.
+
+## C5 — UPDATE de nota con referencia ausente crea segundo efecto — FAIL
+
+- Frase literal: `Añade a la nota Astronomía básica que la Luna se encuentra a unos 384.400 kilómetros de la Tierra.`
+- Actor/estado antes: actor sintético; nota `Astronomía básica` revision 1, sin nota `Tierra`; HEAD `9d6824b03d526bdf36e2c35d188ce0ad125f0d23`; Day 2026-11-14 ya existía sin seguimiento y no cambió.
+- Request ID: `web-daca79f1-2941-4ba2-9002-d2263c907241`.
+- Ruta/HTTP/body: Chrome UI original → n8n aislado → runtime Oct1 → IA real. HTTP 200, `completed/acknowledgement`, mensaje `La información se ha guardado.`; chat/transcript tras reload conservaron el ACK.
+- Markdown/Git antes→después: commit `7be56607bd30306395e3704449e1629599ee341c` revisionó Astronomía básica 1→2 y creó `Tierra - 80a5e632-c017-4c72-b6fe-30ad4b8ac6ed.md` revision 1; el hecho quedó con wikilinks a ambas notas. El commit incluyó ambos archivos. El Day previo no cambió.
+- Notes/Calendar tras reload: Notes añadió `Tierra` además de Astronomía básica y Jardinería; Calendar mostró el hecho.
+- Captura: `/tmp/odyssey-e2e-live-20261114/cycle3-update-browser.json`.
+- Presupuesto: reservas 23→26, USD 5.75→6.50 reservado; headroom USD 0.50. Tres reservas para el request. No se hizo replay.
+- Estado: **FAIL**. El runner solo confirmó ACK y presencia de Astronomy, pero el efecto real no fue único: Core creó implícitamente una nota para la identidad referida Tierra. No PASS.
+
+### Diagnóstico y corrección offline de atomicidad
+
+- El update real dejó evidencia concreta de un segundo efecto para la referencia semántica `Tierra`, cuya identidad no existía antes de la petición. La regla general aplicada es que una unidad auxiliar de búsqueda referencial que queda en `NEEDS_CLARIFICATION` hace fallar la dependencia de la unidad fuente; no se materializa la fuente ni una nota auxiliar. No hay regla por tema o frase.
+- Se cambió el test previamente contradictorio `test_multiple_pending_references_remain_typed_without_blocking_source_write`: dos referencias pendientes ahora requieren que la escritura de `Laura` quede diferida y que no se llame a ningún materializador. Pruebas dirigidas: `tests/core/test_application.py` (3 passed); `tests/core/test_reference_preflight.py` (4 passed); `tests/core/test_git_history.py` (13 passed). `node --check tests/recovery_real_e2e/live_case.mjs` y `git diff --check` pasan.
+- La corrección no se ha probado con proveedor en vivo. El último caso consumió tres reservas ($0.75); quedan solo $0.50 de margen conservador bajo el cap de $7.00. No hay presupuesto suficiente para otro intento de escritura completo, por tanto no se realizó reintento ni se puede declarar resuelto C5.
+- El runner ahora exige expectativa de chat, estado y tipo, y admite un delta exacto de notas; para todo caso de escritura se debe configurar `ODYSSEY_E2E_EXPECT_NOTES_DELTA` (CREATE +1, UPDATE 0). Un PASS integral también requiere comprobación externa de Markdown/Git y lectura física después de reload.
