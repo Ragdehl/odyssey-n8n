@@ -49,6 +49,10 @@
 - Batería extendida `pytest tests/core tests/runtime tests/test_note_schema.py tests/recovery_mvp --maxfail=12`: **82 PASS, 12 FAIL** en primera parada. El primer grupo de fallos se debe a fixtures con tipo `concept` o a expectativas legacy de `journal_entry`. Este estado no equivale a green global.
 - Verificados manualmente enlaces locales de la documentación activa: sin rutas rotas detectadas.
 
+## Inyección pendiente en el navegador E2E
+
+Las nuevas pruebas de `tests/recovery_mvp` sí inyectan el NoteSchema de tests, pero el lanzador `tests/recovery_real_e2e/run.sh` solo abre el host y el navegador: **no inicia por sí mismo el runtime ni verifica el `ODYSSEY_SCHEMA_PATH` que carga ese proceso**. Antes de reactivar E2E con IA real, comprobar/instrumentar el runtime sintético para que use explícitamente `tests/fixtures/odyssey-test-note-schema.json`, de manera reproducible. No declarar que toda la batería usa el nuevo schema mientras este paso esté pendiente.
+
 ## Riesgo de despliegue
 
 **Cambiar el archivo NoteSchema en esta rama NO MIGRA automáticamente notas antiguas.** Si un vault real contiene `concept`/`journal_entry`, el validador/indexador puede rechazarlo: desplegar el esquema reducido sin una estrategia de compatibilidad sería inseguro. Sin deploy hasta plan de migración o lectura legacy aprobado.
