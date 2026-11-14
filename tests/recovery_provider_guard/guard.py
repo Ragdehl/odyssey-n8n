@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from tests.recovery_provider_guard.settlements import ObservedHTTPResponse, try_settle_response
+
 RESERVATION_MICROS = 250_000
 MAX_CAP_MICROS = 7_000_000
 MAX_CALLS = 5
@@ -220,7 +222,7 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
     baseline_sequence = max((event["sequence"] for event in _load_events(receipts)), default=0)
     max_new_calls = _configured_max_calls()
 
-    def guarded(payload: Any, size: int, headers: Any = None) -> None:
+    def guarded(payload: Any, size: int, headers: Any = None) -> str:
         _validate_payload(payload, size)
         header_value = None
         if headers is not None:
@@ -230,6 +232,7 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
             )
         identity = header_value or f"synthetic-{uuid.uuid4().hex}"
         _reserve(receipts, authorization, identity, baseline_sequence, max_new_calls)
+        return identity
 
     original_urlopen = url_module.urlopen
     if not getattr(original_urlopen, "_odyssey_guarded", False):
@@ -252,7 +255,11 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
                     payload = json.loads(raw or b"")
                 except (ValueError, TypeError):
                     _fail()
-                guarded(payload, len(raw or b""), request.headers)
+                identity = guarded(payload, len(raw or b""), request.headers)
+                response = original_urlopen(request, *args, **kwargs)
+                if hasattr(response, "read") and hasattr(response, "__enter__"):
+                    return ObservedHTTPResponse(response, receipts, identity, payload["model"], payload)
+                return response
             return original_urlopen(request, *args, **kwargs)
 
         guarded_urlopen._odyssey_guarded = True  # type: ignore[attr-defined]
@@ -280,8 +287,10 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
                 size = len(json.dumps(payload, separators=(",", ":")).encode())
             except (TypeError, ValueError):
                 _fail()
-            guarded(payload, size, headers)
-            return original_create(self, *args, **kwargs)
+            identity = guarded(payload, size, headers)
+            response = original_create(self, *args, **kwargs)
+            try_settle_response(receipts, identity, payload["model"], response, payload)
+            return response
 
         guarded_create._odyssey_guarded = True  # type: ignore[attr-defined]
         response_type.create = guarded_create
