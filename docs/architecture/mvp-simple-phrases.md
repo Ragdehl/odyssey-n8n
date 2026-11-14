@@ -11,8 +11,8 @@ Casos orientativos, **no disparadores codificados**:
 - «Hoy he comprado pan» → una captura legible en Markdown, fecha y actor correctos, visible en Notes/Calendar tras recarga.
 - «Crea una nota sobre jardinería» → crear **solo si** su contenido e intención justifican un tipo canónico de `config/note-schema.json`; si no hay clasificación segura, aclarar o explicar por qué no puede crearse, sin escribir.
 - «¿Qué compré hoy?» → consultar notas autorizadas y responder desde evidencia real, no inventar hechos.
-- «Hola» → responder sin escribir.
-- «Ayer fui al cine con Ana y mañana tengo que llamarla» → contiene **DOS facts** (ir al cine y una llamada pendiente): **NO es una frase simple**, aunque sea una única oración. Está fuera de alcance del MVP; comprobar rechazo seguro **solo al terminar** los casos de 0/1 fact, sin guardar parte del mensaje.
+- «Hola» → FUERA DE ALCANCE: no es una operación de notas. 0 escrituras obligatorias; error/no-op permitido y NO se exige saludo conversacional.
+- «Ayer fui al cine con Ana y mañana tengo que llamarla» → 2 facts independientes, FUERA DE ESTA ETAPA. No probar como caso simple, ni utilizar su respuesta para modificar el MVP de notas.
 - La interpretación es general e independiente del idioma (ES, FR, EN) y del tipo de nota, sin reglas por expresión/ejemplo.
 
 **Regla del esquema para creación y aceptación:** el campo `type` es obligatorio, controlado por `config/note-schema.json`. Los tipos del registro (y sus propiedades) determinan qué objetos son representables. El tipo `concept` admite conceptos con identidad semántica reutilizable, **no es un cajón de sastre para cualquier asunto**; `calendar_day` es una superficie gestionada por Calendar. La IA puede inferir un tipo solo cuando la petición lo justifica de forma segura. Si no existe un tipo apropiado, **0 escrituras + una explicación/aclaración apropiada es éxito funcional**, no un fallo por no crear. Una petición explícita «nota de concepto» puede probar `concept`, pero NO demuestra que una petición sin tipo sobre el mismo asunto sea clasificable. Antes de calificar cualquier test, consultar el esquema y el tipo realmente escrito en Markdown; separar «decisión de no crear correcta» de «respuesta poco clara o fallo técnico». No introducir ramas deterministas por frase, tema, idioma o tipo para superar estas pruebas.
@@ -21,11 +21,11 @@ Si algo falla, comparar con el comportamiento real de `431dbf30` y reparar lo m�
 
 ## Secuencia obligatoria de menor a mayor complejidad
 
-1. **0 facts nuevos:** saludo y lectura de nota existente/inexistente, sin escribir.
-2. **1 fact y nota/actor existentes:** captura y actualización individuales; comprobar tipo, Markdown, Git y recarga.
-3. **1 fact y creación justificada por NoteSchema:** creación con tipo canónico válido, replay e idempotencia.
-4. **Variantes de 1 fact:** cambio de idioma, identidad SELF, permisos y búsquedas dependientes de un fact ya persistido.
-5. **2+ facts independientes:** solo **después** de los anteriores, como prueba negativa del límite actual (aclaración/rechazo sin escritura). No implementar mensajes compuestos ni priorizarlos ahora; pertenecen al Router posterior.
+1. **READ/búsqueda (0 facts nuevos):** encontrar nota existente por nombre, recuperar los datos; si no existe, no inventar ni crear.
+2. **UPDATE (1 fact):** encontrar nota existente correcta, añadir un solo fact con persistencia Git y recarga sin segunda nota.
+3. **CREATE (1 fact):** crear únicamente si tipo NoteSchema válido y no corresponde actualizar otra nota; si el tipo no encaja, no crear es correcto.
+4. **Búsqueda de facts ya persistidos, replay y variantes ES/FR/EN:** solo con datos/actor de prueba existentes y precondiciones verificadas.
+5. **Fuera de esta etapa:** saludos, conversación social, resumen abierto de varios facts y mensajes multifactuales. No son requisitos de aceptación del sistema de notas.
 
 La complejidad no se mide por longitud ni por número de verbos, sino por **hechos/acciones independientes que habría que representar**. Cada test debe indicar cuántos facts nuevos exige y su NoteSchema/actor/nota preexistente. No diseñar condiciones por frases.
 
@@ -37,7 +37,7 @@ La complejidad no se mide por longitud ni por número de verbos, sino por **hech
 2. Interpretación por proveedor **IA real** con presupuesto autorizado; no utilizar mocks para afirmar éxito.
 3. Operación correcta (0 o 1 escritura), persistencia segura en Markdown canónico; respuesta en chat.
 4. Recarga de Notes/Calendar que lee realmente la nota, o pregunta que recupera esa evidencia y responde correctamente.
-5. Replay de la misma solicitud sin duplicar escritura; saludo/consulta sin escritura y petición compleja o sin permisos sin ejecución parcial.
+5. Replay de la misma solicitud sin duplicar escritura; consultas de notas sin escritura y falta de permisos sin acciones no autorizadas. Los saludos y mensajes complejos están fuera de alcance.
 
 Un test offline de Core/UI es evidencia de componente, no de este recorrido. Registrar al menos commit, requestId sintético, resultado final y paso concreto de fallo. No correr series masivas ni presupuestos nuevos para una sola frase.
 

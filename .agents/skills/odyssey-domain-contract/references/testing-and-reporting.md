@@ -10,7 +10,7 @@ Este procedimiento se aplica **a cada frase y a cada informe al usuario**, no so
 | Fact count | `0` / `1` / `2+`; las de 2+ se posponen al límite negativo final |
 | Notas existentes | Rutas, `id`, `name`, `type`, `revision`, actor, si existen o no, índice visible |
 | Autorización | Identidad SELF, permisos, autenticación sintética, ámbito permitido |
-| Esperado | READ/CREATE/UPDATE/no-escritura; tipo esperado y por qué encaja en NoteSchema; fact y propiedad; 0/1 efecto |
+| Esperado | READ/CREATE/UPDATE/no escritura según NoteSchema y notas existentes; una respuesta social a Hola NO es criterio de aceptación |
 | Línea base | Git HEAD limpio, SHA de archivos, notas/día previos, disponibilidad de UI/n8n/runtime, presupuesto guard |
 | Ejecución | Cadena UI original→n8n cleanroom→runtime→IA real, status/body, textos chat visibles antes/después de recargar |
 | Evidencia | Diff Markdown, creación/ausencia, tipo+metadata, revisión, Git commit, respuestas Notes/Calendar, archivos derivados, replay |

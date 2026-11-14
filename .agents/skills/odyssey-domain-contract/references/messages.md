@@ -4,9 +4,9 @@
 
 ## 1. Lo «simple» se define por facts, NO por intenciones
 
-- **0 facts nuevos:** saludo (`Hola`), preguntar por una nota (`¿Qué dice Astronomía básica?`), buscar un fact ya existente (`¿Qué compré hoy?`). No escribir nada. Una consulta puede recuperar facts históricos; no los está creando.
+- **0 facts nuevos para CONSULTAS DE NOTAS:** preguntar qué dice Astronomía básica o qué compré hoy busca datos ya existentes, sin escribir. Hola es una entrada social fuera de alcance; puede devolver error/no-op y no se exige respuesta conversacional.
 - **1 fact nuevo:** `Hoy he comprado pan`, o `Añade a la nota Astronomía básica que la Luna refleja la luz del Sol`. Interpretación única, propietaria autorizada, un efecto principal persistente como máximo. Crear una nota nueva con un solo contenido también exige tipo NoteSchema válido.
-- **2+ facts independientes:** `Ayer fui al cine con Ana y mañana tengo que llamarla` requiere registrar una salida al cine Y una llamada futura. NO ES SIMPLE aunque su frase sea breve y tenga una petición implícita de «anota». El Router de mensajes compuestos es posterior. Ahora, si se prueba, hacerlo **al final y solo como test negativo**: pedir reformulación o rechazar con 0 escrituras, nunca guardar parcialmente.
+- **2+ facts independientes:** por ejemplo ayer fui al cine con Ana y mañana tengo que llamarla comunica dos hechos independientes. Fuera del MVP de notas: no probamos ni implementamos esta función ahora, ni se exige un texto específico de rechazo.
 
 No contar facts por número de cláusulas, verbos o palabras; razonar sobre conocimiento duradero independiente que habría que registrar. Un mensaje que no encaja en el NoteSchema o carece de autoridad puede requerir **0 efectos** sin ser un bug. Tampoco fijar mensajes exactos de error esperados si la decisión semántica es equivalente.
 
@@ -14,7 +14,7 @@ No contar facts por número de cláusulas, verbos o palabras; razonar sobre cono
 
 **Ruta original**: `odyssey_web` → n8n CLEANROOM → `odyssey_runtime` → `odyssey_core` → Markdown + Git → respuesta chat/Notes/Calendar. El motor decide semánticamente sobre datos disponibles y capacidades dinámicas del NoteSchema.
 
-- **Saludar:** respuesta conversacional útil, sin nota ni llamada de persistencia. Un «necesito más información» genérico es fallo de respuesta, no de escritura.
+- **Saludar:** funcionalidad fuera del MVP actual. No se exige respuesta conversacional. No escribir notas.
 - **Consultar:** buscar en información autorizada; recuperar nota/identidad o conjunto relacionado si corresponde, sin cambiar archivos. Nota inexistente → explicar no encontrado, no inventar, aunque `cannot_answer` pueda ser la clase de respuesta. Un ACK «he recibido tu mensaje» cuando se pedía información NO equivale a una respuesta.
 - **Registrar / actualizar:** identificar fact, sujeto/note owner, tipo y permisos. Resolver existente cuando corresponda; crear únicamente si NoteSchema lo permite y la solicitud lo justifica. No convertir toda frase en CREATE. No crear una segunda nota al mencionar una identidad que no existía.
 - **Aclarar / no crear:** si faltan datos, autoridad o un tipo representable, responder adecuadamente sin hacer cambios. Veredicto puede ser `CORRECT_NO_WRITE`, con observación aparte si la respuesta es opaca.
@@ -31,10 +31,10 @@ Cada frase de test debe especificar *antes de enviarla*:
 
 ## 4. Orden funcional obligatorio
 
-1. 0 facts nuevos: saludo, nota existente, nota ausente.
+1. 0 facts nuevos: búsqueda/lectura de nota existente o ausente; no saludar.
 2. Un único fact en una nota existente y actor sintético autorizado: captura/update/lectura derivada.
 3. Un único fact nuevo creando **nota canónica representable** y replay de CREATE/UPDATE.
 4. Variantes del mismo alcance con francés, inglés, permisos, SELF y recarga.
-5. Solo al final, 2+ facts como **rechazo seguro fuera de MVP**, sin codificar su interpretación ni construir Router.
+5. Los 2+ facts y los saludos quedan fuera de este ciclo. No realizar esas pruebas ni modificar el producto por ellas.
 
 No gastar llamadas para repetir casos PASS reales ya demostrados, salvo regresión material de código. Un caso con datos o índice de prueba incorrectos es `INVALID_PRECONDITION` y se prepara correctamente antes de atribuir el fallo a Odyssey.

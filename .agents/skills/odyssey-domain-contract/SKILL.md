@@ -18,7 +18,7 @@ Esta skill es **obligatoria** al trabajar en Odyssey: implementar, depurar, revi
 ## Decisiones que no pueden olvidarse
 
 - **Una nota solo existe legítimamente si tiene un tipo canónico apropiado según el NoteSchema.** Buscar nota/identidad existente y confirmar tipo antes de UPDATE o READ; para CREATE exigir clasificación segura, identidad nueva, permisos y todos los metadatos necesarios. `concept` NO es un tipo comodín y `calendar_day` está gestionado por Calendario. Si no existe tipo justificable, **no escribir** puede ser correcto; la respuesta al usuario también debe ser adecuada.
-- **Simple = 0 o 1 fact atómico nuevo**, no «un mensaje corto» ni «una intención». Saludo/consulta: 0 facts nuevos, 0 escrituras; creación/registro/actualización: 1 fact, máximo un efecto semántico principal; 2 o más facts independientes = fuera del MVP de recuperación, solo negativa de límite al final de la batería.
+- **MVP de NOTAS = buscar, crear y actualizar con 0/1 fact nuevo.** Una consulta no escribe; una escritura añade un solo fact a una nota existente o crea nota de tipo justificado por NoteSchema. Error/no-op para Hola es aceptable porque conversación social no es parte del MVP; multi-fact fuera de alcance y sin pruebas ahora.
 - **Separar contenido de nota, identidad, fecha del hecho, timestamp de creación, enlaces derivados y actor.** La UI Calendar puede proyectar hechos de otras notas; no asumir que hay o debe haber un segundo fact en el fichero `calendar_day`.
 - **Nunca confundir resultado esperado con «se creó un Markdown».** Aceptación requiere precondiciones reales, respuesta semántica, ausencia de efectos no pedidos, trazabilidad y recarga; registrar también fallos de presentación y de infraestructura por separado.
 - **Un test E2E real exige** UI original → n8n CLEANROOM → runtime → IA real (cuando proceda) → Markdown/Git → recarga del chat y Notes/Calendar → replay cuando sea una operación mutante. No inferir PASS a partir de HTTP 200, tests unitarios, mocks, fixtures creadas manualmente ni un mensaje del planificador.
@@ -27,6 +27,6 @@ Esta skill es **obligatoria** al trabajar en Odyssey: implementar, depurar, revi
 
 ## En qué orden trabajar
 
-Primero escenarios de **0 facts** (saludo, READ existente y ausente); después **1 fact** sobre nota/actor existente, **1 fact** de CREATE representable, replay/recarga y variantes ES/FR/EN con límites de autoridad. Solo una vez estables, probar mensajes de **2+ facts como rechazo**, jamás como funcionalidad del MVP. Reutilizar datos y resultados anteriores si sus pruebas son verificables y vigentes.
+Primero buscar notas existentes/ausentes y leer facts; después actualizar un fact en nota existente, luego crear nota nueva de tipo NoteSchema justificado o no crear si no encaja, y comprobar replay y variantes de idioma/autoridad. No probar saludos ni mensajes multifactuales ni resumen abierto como requisitos de esta etapa. Consultar el contrato revisable docs/testing/odyssey-note-contract-review.md antes de fijar expectativas y no imponer hipótesis sin validar.
 
 No detener el trabajo autónomo tras un caso o informe. Continuar con el siguiente caso viable o con la corrección mínima que desbloquee la próxima prueba. Respetar límites reales de permisos, presupuesto y seguridad; no declarar bloqueo sin verificar su causa material.
