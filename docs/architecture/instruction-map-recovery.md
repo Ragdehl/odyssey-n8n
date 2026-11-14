@@ -44,3 +44,7 @@ Todas están bajo `.codex/skills/<name>/SKILL.md`, recuperadas del ref `agent/r0
 - Los documentos de Router/R0/E5 de ramas históricas son evidencia, no instrucciones activas. No traer intacto un runbook que active gasto/DEV/PR.
 
 Para auditar este mapa antes de editar instrucciones, ejecutar `python3 scripts/check_instruction_contract.py`.
+
+## Procedimientos históricos conservados
+
+Cada skill restaurada contiene ahora `references/legacy-20261106.md` con el texto completo recuperado del 06/11, **expresamente archivado y no normativo**. También se conservaron `docs/archive/legacy-agent-team-README-20261106.md` y `docs/archive/legacy-recovery-AGENTS-20261114.md`. Permiten rescatar técnicas útiles en el futuro sin reactivar instrucciones antiguas.

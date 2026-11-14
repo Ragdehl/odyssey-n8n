@@ -14,13 +14,13 @@
 ## Principios de implementación
 
 1. **Una sola rama escritora** y un implementador por objetivo; agentes revisores en modo read-only pueden trabajar en paralelo y auditar un SHA estable.
-2. Toda corrección es **genérica** y simplifica mecanismos: antes de añadir código verificar dueño y camino ya existente, quitar superposiciones verificadas; jamás ramificar semántica por ejemplo, frase, tipo ordinario, idioma, orden o longitud. Especificidad legítima: recursos **managed_by** de apps (Calendar/Tasks).
+2. Toda corrección es **genérica** y simplifica mecanismos: antes de añadir código verificar dueño y camino ya existente, quitar superposiciones verificadas; jamás ramificar semántica por ejemplo, frase, tipo ordinario, idioma, orden o longitud. Especificidad legítima actual: **Calendar**, por su recurso `calendar_day` gestionado por app. Tasks y otras Apps requerirán aprobación de alcance posterior.
 3. Contrato de tests **primero**: mensaje literal, esquema inyectado, vault antes, tipos/IDs/actor, fecha real y fecha de captura, propietario, identidades auxiliares autorizadas, diff Markdown/Git, respuesta, reload, replay. Discutir nuevos comportamientos con el usuario ANTES de implementarlos.
 4. Para declarar PASS E2E, ejecutar UI original→n8n **CLEANROOM**→runtime sintético→OpenAI real si ese camino lo requiere→Markdown/Git→reload y replay relevante. Tests unitarios o mocks **no** son PASS E2E.
 5. Responder al usuario con frases **exactas**, notas que había antes, tipos, resultado esperado y observado, causa confirmada o hipótesis, estado de Codex y saldo real del guard; nunca solo commits/números.
 6. No tocar DEV/PROD, secretos, esquema de sus bóvedas ni servicios reales; no desplegar ni ejecutar proveedor sin autorización aplicable. El usuario pidió recuperar y revisar; el supervisor E2E autónomo está **desactivado** para evitar carreras.
 7. No reactivar antiguas reglas de PR, 27/33 casos, R0/E5, Router, cuatro auditores por microcambio, ni presupuestos caducados por copiar skills históricas.
-8. Validar una regla nueva frente al índice [instrucciones y skills](docs/architecture/instruction-map-recovery.md); resolver contradicción retirando el viejo mandato, no añadiendo otra excepción. Los roles Generality, Quality, Testing, Performance evalúan hitos en read-only sin usurpar decisiones del usuario.
+8. Validar una regla nueva frente al índice [instrucciones y skills](docs/architecture/instruction-map-recovery.md); resolver contradicción retirando el viejo mandato, no añadiendo otra excepción. Los roles Generality, Quality, Testing y Performance están disponibles según el hito; se eligen los revisores pertinentes en sesiones independientes de **solo lectura**, sin usurpar decisiones del usuario.
 
 ## Skills activas
 
