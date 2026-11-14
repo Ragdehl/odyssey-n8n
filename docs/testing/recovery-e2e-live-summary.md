@@ -41,3 +41,15 @@ Ejecutadas después de la validación E2E final:
 - Tests del guard `-k synthetic_call_limit`: 2 passed.
 
 Estado de cierre: **MVP E2E no aprobado** por contrato browser/runtime, sidecar Calendar sin commit y prerequisitos/llamadas limitadas para SELF y los casos restantes.
+
+## Cierre de Fase 3
+
+| Caso | Resultado legible |
+|---|---|
+| FUNCIONA | C12 recargó Notes y Calendar desde Markdown en la UI original; el replay del ID C4 al webhook fue idempotente y devolvió el mismo commit. |
+| FALLA | C4 confirma el fallo de contrato UI/runtime; C6 no produjo una respuesta completa visible; el Day de Calendar permanece sin seguimiento Git. |
+| NO PROBADO | C9 compuesto, C10 generalidad en otro idioma/tema y C11 identidad sin permiso: no enviados por agotamiento del límite de cinco llamadas nuevas. C12 no es PASS integral porque el replay no fue por UI y el vault quedó sucio. |
+
+Presupuesto: cap incremental autorizado USD 7.00 sobre USD 2.00 reservados antes de Fase2. El ledger quedó con 13 reservas (USD 3.25 bruto), una liquidación de USD 0.00 y 14 eventos; el margen aritmético es USD 3.75, pero el límite de cinco llamadas nuevas ya se agotó. No se añadieron llamadas ni se tocó el ledger. C9–C11 no tienen UUID ni respuesta porque no fueron enviados. No se ejecutó test contra `431dbf3050e8ef54bc5467ce4311ec1b53bf6095`; la comparación con esa base es solo el historial declarado, sin resultado funcional atribuido.
+
+SHA del código probado en la validación E2E de Fase2: `51dec037fd29db6a9d895d62b09619032bcce7f9`. No hubo cambio de lógica en Fase3. Las cuatro regresiones dirigidas listadas arriba se ejecutaron después de validar E2E; no se ejecutaron suites masivas adicionales ni auditoría de cierre, que queda pendiente hasta que todos los casos y regresiones pasen.
