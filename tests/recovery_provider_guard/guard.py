@@ -32,6 +32,19 @@ def _fail() -> None:
     raise RuntimeError("synthetic_provider_budget_guard_rejected")
 
 
+def _configured_max_calls() -> int:
+    value = os.environ.get("ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS")
+    if value is None:
+        return MAX_CALLS
+    try:
+        limit = int(value)
+    except ValueError:
+        _fail()
+    if not 0 <= limit <= MAX_CALLS:
+        _fail()
+    return limit
+
+
 def _authorized_decimal(value: Any, expected: str) -> bool:
     if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
         return False
@@ -107,7 +120,13 @@ def _load_events(receipts: Path) -> list[dict[str, Any]]:
     return events
 
 
-def _reserve(receipts: Path, authorization: Path, attempt_id: str, baseline_sequence: int) -> None:
+def _reserve(
+    receipts: Path,
+    authorization: Path,
+    attempt_id: str,
+    baseline_sequence: int,
+    max_new_calls: int = MAX_CALLS,
+) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", attempt_id):
         _fail()
     lock = receipts / ".ledger-lock"
@@ -157,7 +176,7 @@ def _reserve(receipts: Path, authorization: Path, attempt_id: str, baseline_sequ
                 for event in events
                 if event["kind"] == "reserved" and event["sequence"] > baseline_sequence
             )
-            if new_reservations >= MAX_CALLS:
+            if new_reservations >= max_new_calls:
                 _fail()
             if spent + held + RESERVATION_MICROS > cap_micros:
                 _fail()
@@ -199,6 +218,7 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
         _fail()
     os.chmod(receipts, 0o700)
     baseline_sequence = max((event["sequence"] for event in _load_events(receipts)), default=0)
+    max_new_calls = _configured_max_calls()
 
     def guarded(payload: Any, size: int, headers: Any = None) -> None:
         _validate_payload(payload, size)
@@ -209,7 +229,7 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
                 "x-odyssey-attempt-id"
             )
         identity = header_value or f"synthetic-{uuid.uuid4().hex}"
-        _reserve(receipts, authorization, identity, baseline_sequence)
+        _reserve(receipts, authorization, identity, baseline_sequence, max_new_calls)
 
     original_urlopen = url_module.urlopen
     if not getattr(original_urlopen, "_odyssey_guarded", False):

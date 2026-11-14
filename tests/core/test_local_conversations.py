@@ -47,6 +47,14 @@ def test_root_resolver_isolates_actors_while_store_has_no_actor_layout(tmp_path:
     assert "actor_id" not in stored
 
 
+def test_recent_context_is_empty_when_actor_has_no_transcript(tmp_path: Path) -> None:
+    """A newly authenticated actor can plan without a preexisting UI transcript."""
+    store = _store(tmp_path)
+
+    assert store.recent_context() == []
+    assert not store._root.exists()
+
+
 def test_pages_context_and_append_read_only_required_chunks(tmp_path: Path, monkeypatch) -> None:
     """A 1,001-turn transcript remains complete without lifetime chunk deserialization."""
     store = _store(tmp_path)

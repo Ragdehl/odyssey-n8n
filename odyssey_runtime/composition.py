@@ -1520,6 +1520,7 @@ def _build_contextual_reasoner() -> OpenAIContextualReasoner:
         os.environ.get("ODYSSEY_CONTEXTUAL_MODEL", "gpt-5.6-luna"),
         reasoning_effort="medium",
         examples=load_contextual_calibration_examples(),
+        max_output_tokens=512,
     )
 
 

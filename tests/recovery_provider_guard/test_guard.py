@@ -74,6 +74,7 @@ class ProviderGuardTests(unittest.TestCase):
                 "ODYSSEY_SYNTHETIC_PROVIDER_GUARD",
                 "ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION",
                 "ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS",
+                "ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS",
             )
         }
         self.temp = tempfile.TemporaryDirectory()
@@ -175,6 +176,28 @@ class ProviderGuardTests(unittest.TestCase):
 
         self.assertEqual(len(calls), 5)
         self.assertEqual(len(reservations(receipts)), 8)
+
+    def test_synthetic_call_limit_can_only_narrow_the_default(self):
+        _, receipts = fixture(self.tmp_path, "7.00")
+        os.environ["ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS"] = "3"
+        sdk = sdk_fake([])
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        create = sdk.resources.responses.Responses().create
+
+        for _ in range(3):
+            create(**payload())
+        with self.assertRaises(RuntimeError):
+            create(**payload())
+        self.assertEqual(len(reservations(receipts)), 3)
+
+    def test_synthetic_call_limit_rejects_values_above_the_default(self):
+        fixture(self.tmp_path, "7.00")
+        os.environ["ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS"] = "6"
+        with self.assertRaises(RuntimeError):
+            guard.install(
+                sdk_module=sdk_fake([]),
+                url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"),
+            )
 
     def test_seven_dollar_cap_accepts_authorized_reservations(self):
         _, receipts = fixture(self.tmp_path, "7.00")

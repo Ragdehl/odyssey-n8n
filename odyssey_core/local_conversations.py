@@ -196,6 +196,12 @@ class LocalConversationStore:
             raise ConversationError("recent context bounds are invalid")
         if exclude_request_id is not None:
             _validate_id(exclude_request_id, "request_id")
+        if not self._main_directory().exists():
+            if self._legacy_main_path().exists():
+                self._migrate_legacy_main()
+            else:
+                return []
+
         selected: list[dict[str, str]] = []
         size = 0
         for entry in reversed(self._manifest()["chunks"]):
