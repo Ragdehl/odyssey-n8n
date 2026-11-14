@@ -65,6 +65,7 @@ def unit(
     note_type: str = "person",
     facts=("fact",),
     refs=(),
+    reference_lookup_only: bool = False,
 ):
     """Build the validated-shaped unit used by deterministic preflight cases."""
     return KnowledgeUnit(
@@ -74,6 +75,7 @@ def unit(
         (),
         tuple(facts),
         tuple(refs),
+        reference_lookup_only=reference_lookup_only,
     )
 
 
@@ -177,7 +179,7 @@ def test_create_reference_target_is_preflighted_once_before_any_write(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
     """Preflight reference-only targets and leave all markers/source files untouched."""
-    target = unit("Faro", note_type="project", facts=())
+    target = unit("Faro", note_type="project", facts=(), reference_lookup_only=True)
     document = unit(
         "Project brief",
         note_type="document",
@@ -186,19 +188,20 @@ def test_create_reference_target_is_preflighted_once_before_any_write(
     )
     result = run(tmp_path, schema, action(target, document), ids=["project-id", "document-id"])
     assert [item.outcome for item in result] == [
-        WriteTargetOutcome.CREATE,
+        WriteTargetOutcome.NEEDS_CLARIFICATION,
         WriteTargetOutcome.CREATE,
     ]
-    assert result[1].stable_id == "document-id"
+    assert result[0].reason == "unresolved_existing_reference"
+    assert result[1].stable_id == "project-id"
     assert list(tmp_path.rglob("*.md")) == []
     assert target.facts == ()
     assert document.facts == ("Mentions {{ref:0}}.",)
 
 
-def test_semantic_reference_lookup_creates_unresolved_schema_backed_entity(
+def test_semantic_reference_lookup_never_creates_unresolved_entity(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
-    """Let a typed semantic reference create a new canonical entity after resolution finds none."""
+    """Require existing canonical evidence before linking a semantic reference."""
     lookup = KnowledgeUnit(
         SelectionCriteria("Faro", "el proyecto Faro", "project", (), None),
         "record",
@@ -209,11 +212,10 @@ def test_semantic_reference_lookup_creates_unresolved_schema_backed_entity(
         reference_lookup_only=True,
     )
     result = run(tmp_path, schema, action(lookup), ids=["project-faro-id"])
-    assert result[0].outcome is WriteTargetOutcome.CREATE
-    assert result[0].stable_id == "project-faro-id"
-    assert result[0].canonical_name == "Faro"
-    assert result[0].path == "Faro - project-faro-id.md"
-    assert result[0].reference_only is False
+    assert result[0].outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
+    assert result[0].reason == "unresolved_existing_reference"
+    assert result[0].stable_id is None
+    assert result[0].reference_only is True
     assert list(tmp_path.rglob("*.md")) == []
 
 
@@ -232,7 +234,7 @@ def test_semantic_reference_lookup_without_type_stays_fail_closed(
     )
     result = run(tmp_path, schema, action(lookup), ids=["must-not-be-used"])
     assert result[0].outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
-    assert result[0].reason == "unresolved_existing_target"
+    assert result[0].reason == "unresolved_existing_reference"
     assert result[0].reference_only is True
     assert result[0].stable_id is None
     assert list(tmp_path.rglob("*.md")) == []

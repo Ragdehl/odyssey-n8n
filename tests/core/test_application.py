@@ -1024,10 +1024,10 @@ def test_cycle_descendant_gets_dependency_failure_and_independent_unit_succeeds(
     assert writes == [3]
 
 
-def test_multiple_pending_references_remain_typed_without_blocking_source_write(
+def test_multiple_unresolved_references_block_source_write_atomically(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Preserve every unresolved reference while allowing the independently safe source to write."""
+    """An unresolved identity in any referenced entity blocks the whole source write."""
     source = unit(
         "Laura",
         references=(
@@ -1043,12 +1043,14 @@ def test_multiple_pending_references_remain_typed_without_blocking_source_write(
             WriteTargetOutcome.NEEDS_CLARIFICATION,
             candidate_note_ids=("marta-1", "marta-2"),
             reason="ambiguous Marta",
+            reference_only=True,
         ),
         UnitTargetPreflight(
             2,
             WriteTargetOutcome.NEEDS_CLARIFICATION,
             candidate_note_ids=("airbus-1",),
             reason="ambiguous Airbus",
+            reference_only=True,
         ),
     )
     monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
@@ -1083,18 +1085,28 @@ def test_multiple_pending_references_remain_typed_without_blocking_source_write(
     result = run(RequestPlan((action,), ()), monkeypatch)
 
     source_result = result.action_results[0].unit_results[0]
-    assert source_result.status is UnitStatus.SUCCEEDED
-    assert source_result.stable_note_id == "laura-id"
+    assert source_result.status is UnitStatus.DEFERRED
+    assert source_result.reason == "DEPENDENCY_FAILED"
+    assert source_result.stable_note_id is None
     assert result.action_results[0].unit_results[1].status is UnitStatus.DEFERRED
     assert result.action_results[0].unit_results[2].status is UnitStatus.DEFERRED
-    assert writes == [0]
+    assert writes == []
     assert rendered[0] == ("Marta and Airbus",)
 
 
-def test_semantic_lookup_ambiguity_blocks_source_write_until_clarified(
+@pytest.mark.parametrize(
+    ("lookup_reason", "candidate_ids"),
+    [
+        ("ambiguous_existing_reference", ("marta-1", "marta-2")),
+        ("unresolved_existing_reference", ()),
+    ],
+)
+def test_semantic_lookup_without_one_existing_identity_blocks_source_write(
     monkeypatch: pytest.MonkeyPatch,
+    lookup_reason: str,
+    candidate_ids: tuple[str, ...],
 ) -> None:
-    """Do not persist a new semantic-reference fact until its existing identity is resolved."""
+    """Do not persist a fact until its semantic reference resolves to one existing identity."""
     source = unit("Bruno", references=(KnowledgeReference(1, "friend", "Marta"),))
     lookup = unit("Marta")
     action = WriteAction((source, lookup))
@@ -1103,8 +1115,8 @@ def test_semantic_lookup_ambiguity_blocks_source_write_until_clarified(
         UnitTargetPreflight(
             1,
             WriteTargetOutcome.NEEDS_CLARIFICATION,
-            candidate_note_ids=("marta-1", "marta-2"),
-            reason="ambiguous_existing_reference",
+            candidate_note_ids=candidate_ids,
+            reason=lookup_reason,
             reference_only=True,
         ),
     )
@@ -1121,8 +1133,8 @@ def test_semantic_lookup_ambiguity_blocks_source_write_until_clarified(
                     1,
                     "friend",
                     "Marta",
-                    "ambiguous_existing_reference",
-                    ("marta-1", "marta-2"),
+                    lookup_reason,
+                    candidate_ids,
                 ),
             ),
         ),
@@ -1139,4 +1151,4 @@ def test_semantic_lookup_ambiguity_blocks_source_write_until_clarified(
     assert source_result.status is UnitStatus.DEFERRED
     assert source_result.reason == "DEPENDENCY_FAILED"
     assert lookup_result.status is UnitStatus.DEFERRED
-    assert lookup_result.reason == "ambiguous_existing_reference"
+    assert lookup_result.reason == lookup_reason

@@ -10,6 +10,7 @@ import pytest
 
 from odyssey_core import GitHistoryRecorder, HistoryStatus, create_entity
 from odyssey_core.storage import VaultRepository
+from odyssey_core.temporal import CalendarDayRepository
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
@@ -301,6 +302,42 @@ def test_create_and_multi_note_attribution_make_one_commit(tmp_path: Path) -> No
         "marta.md",
         "laura.md",
     }
+
+
+def test_linked_calendar_day_materialized_by_request_is_in_same_commit(tmp_path: Path) -> None:
+    """Commit the canonical Calendar Day sidecar created for an affected Markdown note."""
+    repository = vault(tmp_path)
+    recorder = GitHistoryRecorder(repository.root)
+    snapshot = recorder.begin("request-calendar-day")
+    day = CalendarDayRepository(repository, SCHEMA).materialize(
+        "2026-08-29", actor="fixture", now="2026-08-29T10:00:00+02:00"
+    )
+    (repository.root / "concepts").mkdir()
+    create_entity(
+        repository,
+        SCHEMA,
+        path="concepts/gardening.md",
+        entity_id="gardening",
+        metadata={"name": "Gardening", "type": "concept"},
+        content=f"# Gardening\n\n[[{day.path.removesuffix('.md')}|29-08-2026]]\n",
+        actor="fixture",
+        now="2026-08-29T10:00:00+02:00",
+    )
+
+    result = recorder.record(
+        request_id="request-calendar-day",
+        snapshot=snapshot,
+        affected_stable_note_ids=("gardening",),
+        repository=repository,
+        schema=SCHEMA,
+    )
+
+    assert result.status is HistoryStatus.COMMITTED
+    assert set(git(tmp_path, "show", "--format=", "--name-only", "HEAD").split()) == {
+        day.path,
+        "concepts/gardening.md",
+    }
+    assert git(tmp_path, "status", "--porcelain") == ""
 
 
 def test_git_commit_failure_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

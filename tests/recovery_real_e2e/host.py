@@ -4,13 +4,34 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2] / "odyssey_web"
-N8N = "http://127.0.0.1:18878/webhook/odyssey-transport-oct1"
-RUNTIME = "http://172.19.0.1:28777"
+N8N = os.environ.get("ODYSSEY_E2E_N8N", "http://127.0.0.1:18878/webhook/odyssey-transport-oct1")
+RUNTIME = os.environ.get("ODYSSEY_E2E_RUNTIME", "http://172.19.0.1:28777")
+
+
+def _validate_cleanroom_targets() -> None:
+    """Refuse targets outside the explicitly isolated local test network."""
+    n8n = urlparse(N8N)
+    runtime = urlparse(RUNTIME)
+    if (
+        n8n.scheme != "http"
+        or n8n.hostname != "127.0.0.1"
+        or n8n.port != 18878
+        or n8n.path != "/webhook/odyssey-transport-oct1"
+        or runtime.scheme != "http"
+        or runtime.hostname != "172.19.0.1"
+        or runtime.port != 28777
+    ):
+        raise RuntimeError("E2E targets are outside the approved synthetic cleanroom")
+
+
+_validate_cleanroom_targets()
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -25,8 +46,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             "/api/request": N8N,
             "/api/calendar": RUNTIME + "/calendar",
             "/api/notes": RUNTIME + "/notes",
-            "/api/conversation": RUNTIME + "/conversation/main",
         }.get(self.path)
+        if self.path == "/api/conversation":
+            target = "conversation-operation"
         if target is None:
             self.send_error(404)
             return
@@ -35,6 +57,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(400)
             return
         body = self.rfile.read(length)
+        if self.path == "/api/conversation":
+            try:
+                operation = json.loads(body).get("operation")
+            except (json.JSONDecodeError, AttributeError):
+                operation = None
+            if operation not in {"main", "turn"}:
+                body = json.dumps({"error": "invalid conversation request"}).encode()
+                self._reply(400, body, "application/json")
+                return
+            route = "/conversation/turn" if operation == "turn" else "/conversation/main"
+            target = RUNTIME + route
         try:
             request = Request(
                 target,

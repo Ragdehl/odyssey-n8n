@@ -538,11 +538,11 @@ def _decide_reference_only_target(
     self_binding_repository: SelfBindingRepository | None = None,
     semantic_set_selector: Any | None = None,
 ) -> WriteTargetDecision:
-    """Resolve one semantic reference and preserve schema-backed entity creation authority.
+    """Resolve a reference only to existing evidence; never create implicit identity notes.
 
     A bounded relationship reference resolves only inside its current canonical member set and never
-    falls back to global semantic search. Ordinary reference selections keep the layered resolver; a
-    canonical ``target.type`` may still authorize CREATE when no existing identity is found.
+    falls back to global semantic search. Ordinary reference selections keep the layered resolver,
+    but missing identities require clarification rather than an additional persistent note.
     """
     if unit.target.relational_reference is not None:
         try:
@@ -591,8 +591,16 @@ def _decide_reference_only_target(
         authenticated_actor=authenticated_actor,
         self_binding_repository=self_binding_repository,
     )
-    if decision.outcome is WriteTargetOutcome.CREATE:
-        return decision
+    if decision.outcome is WriteTargetOutcome.CREATE or (
+        decision.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
+        and decision.reason == "unresolved_existing_target"
+    ):
+        return WriteTargetDecision(
+            WriteTargetOutcome.NEEDS_CLARIFICATION,
+            reason="unresolved_existing_reference",
+            candidate_note_ids=decision.candidate_note_ids,
+            clarification=decision.clarification,
+        )
     if (
         decision.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
         and decision.reason == "ambiguous_existing_target"

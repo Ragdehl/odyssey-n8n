@@ -33,6 +33,7 @@ from odyssey_core.request_planning import (
     compact_planner_result_json_schema,
     planner_result_json_schema,
     render_request_planner_prompt,
+    render_semantic_write_planner_prompt,
     request_plan_json_schema,
     validate_planner_result,
     validate_request_plan,
@@ -310,6 +311,15 @@ def test_collection_contract_is_lossless_query_plus_retrieval_shape(schema: dict
     assert isinstance(plan.actions[0], RetrieveAction)
     assert plan.actions[0].result_shape == "collection"
     assert plan.actions[0].plan.query == "What countries have I travelled to?"
+
+
+def test_explicit_create_requires_schema_derived_target_type(schema: dict) -> None:
+    """Keep explicit CREATE plans executable without inferring type in deterministic Core."""
+    prompt = render_semantic_write_planner_prompt(schema, CONTEXT)
+
+    assert "Select the canonical target type from the supplied writable capabilities" in prompt
+    assert "A CREATE cannot proceed with a null target type" in prompt
+    assert "if the subject's type is genuinely ambiguous, ask for clarification" in prompt
 
 
 def test_collection_membership_anchor_instruction_is_generic_and_collection_schema_is_unchanged(

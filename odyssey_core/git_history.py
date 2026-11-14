@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import subprocess
 from dataclasses import dataclass
 from enum import StrEnum
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .notes import NoteFormatError, NoteValidationError, parse_note, validate_note
+from .temporal import calendar_day_link_dates, calendar_day_path
 
 if TYPE_CHECKING:
     from .storage import VaultRepository
@@ -44,6 +46,7 @@ class GitHistorySnapshot:
     """Capture paths already dirty before a valid request begins."""
 
     dirty_paths: frozenset[str]
+    lock_file: Any
 
 
 class HistoryRecorder(Protocol):
@@ -72,10 +75,18 @@ class GitHistoryRecorder:
         self.vault_root = Path(vault_root)
 
     def begin(self, request_id: str) -> GitHistorySnapshot:
-        """Verify the vault Git root and snapshot tracked, staged, and untracked paths."""
+        """Lock request mutations through commit, then snapshot pre-existing dirty paths."""
         del request_id
         root = self._git_root()
-        return GitHistorySnapshot(frozenset(self._status_paths(root)))
+        lock_path = root / ".git" / "odyssey-history.lock"
+        lock_fd = lock_path.open("a+b")
+        fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX)
+        try:
+            return GitHistorySnapshot(frozenset(self._status_paths(root)), lock_fd)
+        except BaseException:
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
+            lock_fd.close()
+            raise
 
     def record(
         self,
@@ -87,7 +98,30 @@ class GitHistoryRecorder:
         schema: dict[str, Any],
     ) -> GitHistoryResult:
         """Resolve successful IDs, reject unsafe attribution, and commit exact paths only."""
-        root = self._git_root()
+        try:
+            root = self._git_root()
+            return self._record_locked(
+                request_id=request_id,
+                snapshot=snapshot,
+                affected_stable_note_ids=affected_stable_note_ids,
+                repository=repository,
+                schema=schema,
+                root=root,
+            )
+        finally:
+            fcntl.flock(snapshot.lock_file.fileno(), fcntl.LOCK_UN)
+            snapshot.lock_file.close()
+
+    def _record_locked(
+        self,
+        *,
+        request_id: str,
+        snapshot: GitHistorySnapshot,
+        affected_stable_note_ids: tuple[str, ...],
+        repository: VaultRepository,
+        schema: dict[str, Any],
+        root: Path,
+    ) -> GitHistoryResult:
         if repository.root.resolve() != root:
             return GitHistoryResult(HistoryStatus.FAILED, reason="repository root mismatch")
         requested_ids = tuple(dict.fromkeys(affected_stable_note_ids))
@@ -106,11 +140,52 @@ class GitHistoryRecorder:
                 matches_by_id[stable_id].append(path)
 
         paths: list[str] = []
+        affected_notes = []
         for stable_id in requested_ids:
             matches = matches_by_id[stable_id]
             if len(matches) != 1:
                 return GitHistoryResult(HistoryStatus.FAILED, reason="affected ID cannot be mapped")
-            paths.append(matches[0])
+            path = matches[0]
+            paths.append(path)
+            try:
+                affected_notes.append(parse_note(repository.read_text(path)))
+            except (NoteFormatError, NoteValidationError, OSError):
+                return GitHistoryResult(HistoryStatus.FAILED, reason="affected note cannot be read")
+
+        # Calendar Days materialized by the same Markdown write are part of that request's durable
+        # effect. Include only canonical linked Days that became dirty after the request snapshot.
+        dirty_after = self._status_paths(root)
+        newly_dirty = dirty_after - snapshot.dirty_paths
+        day_paths: set[str] = set()
+        try:
+            linked_dates = {
+                value for note in affected_notes for value in calendar_day_link_dates(note.content)
+            }
+        except ValueError:
+            return GitHistoryResult(HistoryStatus.FAILED, reason="Calendar Day attribution failed")
+        for value in linked_dates:
+            path = calendar_day_path(value)
+            if path not in newly_dirty:
+                continue
+            try:
+                day = parse_note(repository.read_text(path))
+                validate_note(day, schema)
+            except (NoteFormatError, NoteValidationError, OSError):
+                return GitHistoryResult(
+                    HistoryStatus.FAILED, reason="Calendar Day attribution failed"
+                )
+            if (
+                day.metadata.get("type") != "calendar_day"
+                or day.metadata.get("id") != f"date:{value}"
+                or day.metadata.get("date") != value
+            ):
+                return GitHistoryResult(
+                    HistoryStatus.FAILED, reason="Calendar Day attribution failed"
+                )
+            day_paths.add(path)
+
+        paths.extend(day_paths)
+        paths = list(dict.fromkeys(paths))
         paths.sort()
         if set(paths) & snapshot.dirty_paths:
             return GitHistoryResult(
