@@ -20,15 +20,17 @@ from odyssey_core.request_planning import render_semantic_write_planner_prompt
 from odyssey_core.storage import VaultRepository
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+SCHEMA = json.loads(
+    (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+)
 CONTEXT = {"date": "2026-11-14", "time": "12:00", "timezone": "Europe/Paris"}
 
 
 @pytest.mark.parametrize(
     ("name", "note_type", "content", "stable_id"),
     [
-        ("Jardinería", "concept", "Las plantas necesitan agua y luz.", "garden-concept"),
-        ("Cocina", "concept", "El arroz absorbe agua al cocinarse.", "cooking-concept"),
+        ("Bicicleta roja", "vehicle", "Tiene dos ruedas y un timbre.", "bicycle-vehicle"),
+        ("Libro de cocina", "book", "Incluye recetas de arroz.", "cooking-book"),
         ("Proyecto Faro", "project", "Preparar una guía de senderos.", "lighthouse-project"),
     ],
 )

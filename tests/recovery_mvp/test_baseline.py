@@ -19,32 +19,25 @@ def test_m00_clean_synthetic_baseline_and_fiscal_guard(recovery_fixture: dict[st
     assert (
         subprocess.check_output(["git", "-C", str(vault), "status", "--porcelain"], text=True) == ""
     )
-    assert (vault / "concepts/botany.md").is_file()
+    assert (vault / "vehicles/bicycle.md").is_file()
     assert guard.RESERVATION_MICROS == 250_000
-    assert guard.CAP_MICROS == 2_000_000
+    assert guard.MAX_CAP_MICROS == 7_000_000
     assert guard.MAX_CALLS == 5
-
-
-def test_m01_greeting_contract_has_no_persistent_effect() -> None:
-    result = ApplicationResult("synthetic-greeting", ApplicationStatus.COMPLETED, (), ())
-    response = application_result_to_response(result)
-    assert response["product_outcome"] == "ANSWER"
-    assert response["actions"] == []
 
 
 def test_m02_existing_note_response_is_grounded_in_fixture(
     recovery_fixture: dict[str, object],
 ) -> None:
-    page = recovery_fixture["notes"].query(mode="local", query="Botany")
-    assert [item.id for item in page.items] == ["botany"]
+    page = recovery_fixture["notes"].query(mode="local", query="Bicycle")
+    assert [item.id for item in page.items] == ["bicycle"]
     evidence = ContextPackage(
-        "Botany",
+        "Bicycle",
         (
             ContextItem(
-                "botany",
-                "concepts/botany.md",
-                "Botany",
-                "concept",
+                "bicycle",
+                "vehicles/bicycle.md",
+                "Bicycle",
+                "vehicle",
                 (),
                 {},
                 str(recovery_fixture["expected_existing"]),

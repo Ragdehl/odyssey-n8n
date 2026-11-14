@@ -30,15 +30,15 @@ class _FixtureEmbedder:
 def recovery_fixture(tmp_path: Path) -> dict[str, object]:
     """Create a clean, disposable Git vault with one canonical, schema-valid note."""
     vault = tmp_path / "vault"
-    note_path = vault / "concepts" / "botany.md"
+    note_path = vault / "vehicles" / "bicycle.md"
     note_path.parent.mkdir(parents=True)
     note_path.write_text(
         serialize_note(
             Note(
                 {
-                    "id": "botany",
-                    "name": "Botany",
-                    "type": "concept",
+                    "id": "bicycle",
+                    "name": "Bicycle",
+                    "type": "vehicle",
                     "created_at": "2026-11-14T00:00:00Z",
                     "updated_at": "2026-11-14T00:00:00Z",
                     "created_by": {"human": None, "app": "recovery-fixture"},
@@ -48,7 +48,7 @@ def recovery_fixture(tmp_path: Path) -> dict[str, object]:
                     "aliases": [],
                     "tags": [],
                 },
-                "Botany studies plant life.\n",
+                "A bicycle has two wheels.\n",
             )
         ),
         encoding="utf-8",
@@ -84,7 +84,9 @@ def recovery_fixture(tmp_path: Path) -> dict[str, object]:
         ],
         check=True,
     )
-    schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    schema = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
     index.rebuild(repository, schema, _FixtureEmbedder())
@@ -93,6 +95,6 @@ def recovery_fixture(tmp_path: Path) -> dict[str, object]:
         "note_path": note_path,
         "schema": schema,
         "notes": NotesQueryService(repository, schema, index),
-        "expected_existing": "Botany studies plant life.",
+        "expected_existing": "A bicycle has two wheels.",
         "missing_query": "A subject deliberately absent from this fixture",
     }

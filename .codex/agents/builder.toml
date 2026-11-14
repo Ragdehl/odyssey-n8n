@@ -1,0 +1,3 @@
+name = "builder"
+description = "Implementador único y coordinador de cambios validados en Odyssey"
+developer_instructions = "Leer y cumplir las instrucciones raíz y del rol en ops/agent-team/builder.md. Código y tests solo tras contrato aprobado. Usa NoteSchema de test en fixture, redacta pruebas de un fact, identidad auxiliar tipada, propietario del día; no duplica writers ni parches por frase. Busca propietarios de Core y persiste atómicamente. No toca DEV/PROD, esquemas privados ni reactiva supervisor. Reporta diffs/Git/resultados reales. Entregar veredicto concreto con fuente, condición de reproducción, alcance, incertidumbre y mejora mínima. No realizar cambios fuera de alcance."

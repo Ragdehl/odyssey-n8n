@@ -45,14 +45,14 @@ class NoteSchemaValidationTests(unittest.TestCase):
         self.assertEqual(
             [note_type["id"] for note_type in self.schema["types"]],
             [
-                "concept",
                 "project",
                 "document",
                 "person",
-                "journal_entry",
                 "calendar_day",
             ],
         )
+        self.assertNotIn("concept", [item["id"] for item in self.schema["types"]])
+        self.assertNotIn("journal_entry", [item["id"] for item in self.schema["types"]])
         calendar_day = self.type_definition("calendar_day")
         self.assertEqual(calendar_day["managed_by"], "calendar")
         self.assertEqual(
@@ -97,8 +97,8 @@ class NoteSchemaValidationTests(unittest.TestCase):
         schema["types"][0]["properties"] = "not-an-array"
         self.assert_invalid(schema, "properties must be an array")
 
-    def test_property_definition_validation_uses_journal_entry(self) -> None:
-        entry_date = copy.deepcopy(self.type_definition("journal_entry")["properties"][0])
+    def test_property_definition_validation_uses_calendar_day(self) -> None:
+        entry_date = copy.deepcopy(self.type_definition("calendar_day")["properties"][0])
 
         duplicate = copy.deepcopy(self.schema)
         duplicate["types"][0]["properties"] = [entry_date, copy.deepcopy(entry_date)]
@@ -128,13 +128,11 @@ class NoteSchemaValidationTests(unittest.TestCase):
         invalid_filterable["types"][0]["properties"] = [malformed]
         self.assert_invalid(invalid_filterable, "filterable must be boolean")
 
-    def test_journal_entry_date_remains_required(self) -> None:
-        journal_entry = self.type_definition("journal_entry")
-        entry_date = next(
-            item for item in journal_entry["properties"] if item["id"] == "entry_date"
-        )
-        self.assertEqual(entry_date["value_type"], "date")
-        self.assertIs(entry_date["required"], True)
+    def test_calendar_day_date_remains_required(self) -> None:
+        day = self.type_definition("calendar_day")
+        date = next(item for item in day["properties"] if item["id"] == "date")
+        self.assertEqual(date["value_type"], "date")
+        self.assertIs(date["required"], True)
 
     def test_person_has_no_active_core_properties(self) -> None:
         self.assertEqual(self.type_definition("person")["properties"], [])

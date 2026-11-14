@@ -139,16 +139,6 @@
     ],
     "types": [
         {
-            "id": "concept",
-            "name": "Concept",
-            "description": "Reusable identifiable abstract subject, domain concept, or topic with semantic identity of its own that can accumulate knowledge across contexts; not a generic fallback for events, tasks, opinions, reflections, questions, arbitrary statements, or underclassified entities.",
-            "examples": [
-                "Entity resolution",
-                "Photosynthesis"
-            ],
-            "properties": []
-        },
-        {
             "id": "project",
             "name": "Project",
             "description": "Goal-oriented initiative or area of work that can accumulate knowledge and tasks.",
@@ -177,29 +167,6 @@
                 "Ada Lovelace"
             ],
             "properties": []
-        },
-        {
-            "id": "journal_entry",
-            "name": "Journal Entry",
-            "description": "Diary or journal entry describing a day, experience, reflection, or personal occurrence.",
-            "examples": [
-                "13 August 2026",
-                "First day in Madrid"
-            ],
-            "properties": [
-                {
-                    "id": "entry_date",
-                    "value_type": "date",
-                    "required": true,
-                    "description": "Date the journal entry refers to.",
-                    "retrieval_guidance": "Domain date only for journal_entry: the date the diary entry refers to, not when Odyssey stored it. Serialize as YYYY-MM-DD. Use half-open ranges for years or months. ‘entradas de diario de agosto’ uses entry_date; ‘entradas de diario que escribí ayer’ uses created_at.",
-                    "retrieval_examples": [
-                        "entradas de diario de agosto -> entry_date August range",
-                        "entradas de diario que escribí ayer -> created_at yesterday range"
-                    ],
-                    "filterable": true
-                }
-            ]
         },
         {
             "id": "calendar_day",

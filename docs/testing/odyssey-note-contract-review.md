@@ -1,3 +1,5 @@
+> **HISTÓRICO — NO ES LA ACEPTACIÓN ACTUAL**: varios casos aquí presuponen tipos `concept`/`journal_entry` y una sola nota por fact. Revisar la [matriz MVP v2](odyssey-note-test-matrix-v2.md) y el [contrato nuevo](../architecture/odyssey-core-note-mvp-contract.md). Se conservan los resultados para no perder evidencia, pero no se certifican con el esquema reducido.
+
 # Contrato revisable de pruebas de notas — Odyssey MVP
 
 **Estado:** propuesta para validación por el usuario; no es una orden de implementar funciones nuevas. Última revisión 14/11/2026. **Fuente de verdad:** `config/note-schema.json`, `AGENTS.md` y `docs/architecture/mvp-simple-phrases.md`. Evidencia de ejecución: `docs/testing/recovery-e2e-live-cases.md` y `docs/testing/recovery-e2e-continuous-cases.md`. La skill `.agents/skills/odyssey-domain-contract/SKILL.md` exige leer este contrato.
