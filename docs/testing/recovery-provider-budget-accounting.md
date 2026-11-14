@@ -33,3 +33,7 @@ La opción --apply añade únicamente eventos justificados de forma atómica e i
 PYTHONPATH=. python3 -m unittest tests.recovery_provider_guard.test_guard tests.recovery_provider_guard.test_settlements -q
 
 Incluye rechazo por presupuesto, liquidación SDK y urllib, importe conservador, falta de respuesta/uso, fallo de proveedor, doble liquidación, precio desconocido y conciliación de una base SQLite temporal.
+
+## Resultado aplicado
+
+El 14/11/2026 a las 13:54 CET, la conciliación añadió exactamente **23 eventos settled**. El ledger quedó en **50 eventos: 26 reservas y 24 liquidaciones** (incluida la preflight de USD 0). Los costes liquidados por uso observado ascienden a **0,105700 USD como cota superior conservadora**; quedan **0,500000 USD retenidos** sin evidencia y **6,394300 USD de margen** dentro de los 7 USD autorizados. No se borró ninguna reserva histórica. La segunda ejecución con --apply añadió **0** eventos, verificando idempotencia. Los 23 tests focalizados de contabilidad pasaron.
