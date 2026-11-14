@@ -9,11 +9,13 @@ Usar como base `431dbf30` (1 octubre, anterior al primer Router), no una reescri
 Casos orientativos, **no disparadores codificados**:
 
 - «Hoy he comprado pan» → una captura legible en Markdown, fecha y actor correctos, visible en Notes/Calendar tras recarga.
-- «Crea una nota sobre jardinería» → una sola nota válida, vista y buscable.
+- «Crea una nota sobre jardinería» → crear **solo si** su contenido e intención justifican un tipo canónico de `config/note-schema.json`; si no hay clasificación segura, aclarar o explicar por qué no puede crearse, sin escribir.
 - «¿Qué compré hoy?» → consultar notas autorizadas y responder desde evidencia real, no inventar hechos.
 - «Hola» → responder sin escribir.
 - «Ayer fui al cine con Ana y mañana tengo que llamarla» → está **fuera de alcance** del MVP; explicar que debe reformularse y no guardar parte del mensaje.
 - La interpretación es general e independiente del idioma (ES, FR, EN) y del tipo de nota, sin reglas por expresión/ejemplo.
+
+**Regla del esquema para creación y aceptación:** el campo `type` es obligatorio, controlado por `config/note-schema.json`. Los tipos del registro (y sus propiedades) determinan qué objetos son representables. El tipo `concept` admite conceptos con identidad semántica reutilizable, **no es un cajón de sastre para cualquier asunto**; `calendar_day` es una superficie gestionada por Calendar. La IA puede inferir un tipo solo cuando la petición lo justifica de forma segura. Si no existe un tipo apropiado, **0 escrituras + una explicación/aclaración apropiada es éxito funcional**, no un fallo por no crear. Una petición explícita «nota de concepto» puede probar `concept`, pero NO demuestra que una petición sin tipo sobre el mismo asunto sea clasificable. Antes de calificar cualquier test, consultar el esquema y el tipo realmente escrito en Markdown; separar «decisión de no crear correcta» de «respuesta poco clara o fallo técnico». No introducir ramas deterministas por frase, tema, idioma o tipo para superar estas pruebas.
 
 Si algo falla, comparar con el comportamiento real de `431dbf30` y reparar lo mínimo; preservar interfaz y esquema antes de reducir código. No añadir un modelo de tareas, eventos, Work Sessions ni subtareas a este MVP.
 
