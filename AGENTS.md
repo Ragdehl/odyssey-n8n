@@ -2,6 +2,9 @@
 
 **Solo dos autoridades:** este archivo para proceso/seguridad y [MVP frases simples](docs/architecture/mvp-simple-phrases.md) para alcance/aceptación. En caso de conflicto manda la última decisión explícita del usuario. El resto de arquitectura, tutoriales, benchmarks y skills anteriores son **evidencia histórica**, no mandatos de desarrollo. Antes de añadir una regla comprobar contradicciones.
 
+**Skill de dominio obligatoria para TODOS los agentes y turnos de trabajo de Odyssey:** [odyssey-domain-contract](.agents/skills/odyssey-domain-contract/SKILL.md). Antes de implementar, diseñar/valorar pruebas, revisar un commit o informar al usuario, leer esa skill y sus referencias sobre [notas](.agents/skills/odyssey-domain-contract/references/notes.md), [mensajes/facts](.agents/skills/odyssey-domain-contract/references/messages.md) y [pruebas/informes](.agents/skills/odyssey-domain-contract/references/testing-and-reporting.md). La skill traduce las autoridades anteriores y el **NoteSchema vivo** a un procedimiento: no crea una tercera autoridad, no congela los tipos y no altera el alcance. Si hay contradicción, detener solo esa interpretación, contrastar fuentes y corregir la documentación sin añadir código específico. Cuando se comunique progreso, exigir frases exactas, qué notas/tipos había, precondición/resultado/causa confirmada o hipótesis, y próximos casos pendientes; nunca solo commits o número de tests.
+
+
 ## Punto de partida y dirección
 
 - Rama `recovery/pre-router-mvp-20261113`, iniciada exactamente en el código pre-Router del **1 de octubre de 2026**, commit `431dbf3050e8ef54bc5467ce4311ec1b53bf6095`. **No asumir que era perfecto:** recuperar primero lo que de verdad funciona. Versiones y funciones posteriores preservadas en la rama `cleanroom/odyssey-20261113` y [backlog de funciones futuras](docs/roadmap/2026-11-13-deferred-functionality.md).
