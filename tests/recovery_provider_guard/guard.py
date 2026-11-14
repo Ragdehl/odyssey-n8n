@@ -13,14 +13,14 @@ import re
 import threading
 import time
 import urllib.request
-from decimal import Decimal, InvalidOperation
 import uuid
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlparse
 
 RESERVATION_MICROS = 250_000
-CAP_MICROS = 2_000_000
+MAX_CAP_MICROS = 7_000_000
 MAX_CALLS = 5
 MAX_REQUEST_BYTES = 256_000
 MAX_OUTPUT_TOKENS = 4096
@@ -41,12 +41,47 @@ def _authorized_decimal(value: Any, expected: str) -> bool:
         return False
 
 
+def _validated_cap_micros(auth: Any) -> int:
+    if not isinstance(auth, dict):
+        _fail()
+    cap = auth.get("cleanroom_new_spend_cap_usd")
+    incremental = auth.get("incremental_authorized_usd")
+    if (
+        isinstance(cap, bool)
+        or not isinstance(cap, (str, int, float, Decimal))
+        or isinstance(incremental, bool)
+        or not isinstance(incremental, (str, int, float, Decimal))
+    ):
+        _fail()
+    try:
+        cap_decimal = Decimal(str(cap))
+        incremental_decimal = Decimal(str(incremental))
+        cap_micros = cap_decimal * 1_000_000
+        if (
+            not cap_decimal.is_finite()
+            or cap_micros != cap_micros.to_integral_value()
+            or cap_micros <= 0
+            or cap_micros > MAX_CAP_MICROS
+            or not incremental_decimal.is_finite()
+            or incremental_decimal != cap_decimal
+        ):
+            _fail()
+        return int(cap_micros)
+    except (InvalidOperation, ValueError):
+        _fail()
+
+
 def _validate_payload(payload: Any, size: int) -> None:
     if size < 1 or size > MAX_REQUEST_BYTES or not isinstance(payload, dict):
         _fail()
     model = payload.get("model")
     tokens = payload.get("max_output_tokens")
-    if model not in ALLOWED_MODELS or not isinstance(tokens, int) or isinstance(tokens, bool) or not 1 <= tokens <= MAX_OUTPUT_TOKENS:
+    if (
+        model not in ALLOWED_MODELS
+        or not isinstance(tokens, int)
+        or isinstance(tokens, bool)
+        or not 1 <= tokens <= MAX_OUTPUT_TOKENS
+    ):
         _fail()
 
 
@@ -56,9 +91,14 @@ def _load_events(receipts: Path) -> list[dict[str, Any]]:
         if not re.fullmatch(r"event-[0-9a-f-]+\.json", file.name):
             _fail()
         event = json.loads(file.read_text(encoding="utf-8"))
-        if (not isinstance(event, dict) or event.get("kind") not in {"reserved", "settled"}
-                or not isinstance(event.get("micros"), int) or event["micros"] < 0
-                or not isinstance(event.get("sequence"), int) or not isinstance(event.get("attempt_id"), str)):
+        if (
+            not isinstance(event, dict)
+            or event.get("kind") not in {"reserved", "settled"}
+            or not isinstance(event.get("micros"), int)
+            or event["micros"] < 0
+            or not isinstance(event.get("sequence"), int)
+            or not isinstance(event.get("attempt_id"), str)
+        ):
             _fail()
         events.append(event)
     events.sort(key=lambda event: event["sequence"])
@@ -84,11 +124,14 @@ def _reserve(receipts: Path, authorization: Path, attempt_id: str, baseline_sequ
             _fail()
         try:
             auth = json.loads(authorization.read_text(encoding="utf-8"))
-            if (auth.get("schema") != "odyssey-cleanroom-budget-authorization-v1"
-                    or not _authorized_decimal(auth.get("cleanroom_new_spend_cap_usd"), "2.00")
-                    or not _authorized_decimal(auth.get("minimum_attempt_reservation_usd"), "0.25")
-                    or auth.get("new_spend_requires_atomic_ledger_update") is not True):
+            if (
+                not isinstance(auth, dict)
+                or auth.get("schema") != "odyssey-cleanroom-budget-authorization-v1"
+                or not _authorized_decimal(auth.get("minimum_attempt_reservation_usd"), "0.25")
+                or auth.get("new_spend_requires_atomic_ledger_update") is not True
+            ):
                 _fail()
+            cap_micros = _validated_cap_micros(auth)
             events = _load_events(receipts)
             states: dict[str, str] = {}
             held = spent = 0
@@ -110,15 +153,20 @@ def _reserve(receipts: Path, authorization: Path, attempt_id: str, baseline_sequ
                     return  # retry/replay of this identity never adds a reservation
                 _fail()
             new_reservations = sum(
-                1 for event in events
+                1
+                for event in events
                 if event["kind"] == "reserved" and event["sequence"] > baseline_sequence
             )
             if new_reservations >= MAX_CALLS:
                 _fail()
-            if spent + held + RESERVATION_MICROS > CAP_MICROS:
+            if spent + held + RESERVATION_MICROS > cap_micros:
                 _fail()
-            event = {"sequence": len(events) + 1, "kind": "reserved", "attempt_id": attempt_id,
-                     "micros": RESERVATION_MICROS}
+            event = {
+                "sequence": len(events) + 1,
+                "kind": "reserved",
+                "attempt_id": attempt_id,
+                "micros": RESERVATION_MICROS,
+            }
             temp = receipts / f".event-{uuid.uuid4()}.tmp"
             final = receipts / f"event-{uuid.uuid4()}.json"
             fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -140,7 +188,10 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
     """Install guards into this synthetic process; paths are mandatory and have no defaults."""
     if os.environ.get("ODYSSEY_SYNTHETIC_PROVIDER_GUARD") != "1":
         return
-    auth_value, receipts_value = os.environ.get("ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION"), os.environ.get("ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS")
+    auth_value, receipts_value = (
+        os.environ.get("ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION"),
+        os.environ.get("ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS"),
+    )
     if not auth_value or not receipts_value:
         _fail()
     authorization, receipts = Path(auth_value), Path(receipts_value)
@@ -154,16 +205,27 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
         header_value = None
         if headers is not None:
             normalized = {str(key).casefold(): value for key, value in headers.items()}
-            header_value = normalized.get("idempotency-key") or normalized.get("x-odyssey-attempt-id")
+            header_value = normalized.get("idempotency-key") or normalized.get(
+                "x-odyssey-attempt-id"
+            )
         identity = header_value or f"synthetic-{uuid.uuid4().hex}"
         _reserve(receipts, authorization, identity, baseline_sequence)
 
     original_urlopen = url_module.urlopen
     if not getattr(original_urlopen, "_odyssey_guarded", False):
+
         def guarded_urlopen(request: Any, *args: Any, **kwargs: Any) -> Any:
             url = request.full_url if isinstance(request, urllib.request.Request) else str(request)
             if urlparse(url).hostname == "api.openai.com":
-                if urlparse(url).path != "/v1/responses" or (request.get_method() if isinstance(request, urllib.request.Request) else "GET") != "POST":
+                if (
+                    urlparse(url).path != "/v1/responses"
+                    or (
+                        request.get_method()
+                        if isinstance(request, urllib.request.Request)
+                        else "GET"
+                    )
+                    != "POST"
+                ):
                     _fail()
                 raw = request.data if isinstance(request, urllib.request.Request) else None
                 try:
@@ -172,6 +234,7 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
                     _fail()
                 guarded(payload, len(raw or b""), request.headers)
             return original_urlopen(request, *args, **kwargs)
+
         guarded_urlopen._odyssey_guarded = True  # type: ignore[attr-defined]
         url_module.urlopen = guarded_urlopen
 
@@ -189,6 +252,7 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
             _fail()
     original_create = response_type.create
     if not getattr(original_create, "_odyssey_guarded", False):
+
         def guarded_create(self: Any, *args: Any, **kwargs: Any) -> Any:
             payload = dict(kwargs)
             headers = payload.pop("extra_headers", None)
@@ -198,5 +262,6 @@ def install(*, sdk_module: Any | None = None, url_module: Any = urllib.request) 
                 _fail()
             guarded(payload, size, headers)
             return original_create(self, *args, **kwargs)
+
         guarded_create._odyssey_guarded = True  # type: ignore[attr-defined]
         response_type.create = guarded_create

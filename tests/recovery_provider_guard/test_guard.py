@@ -13,14 +13,19 @@ from typing import Any
 from tests.recovery_provider_guard import guard
 
 
-def fixture(tmp_path: Path) -> tuple[Path, Path]:
+def fixture(tmp_path: Path, cap: str = "2.00") -> tuple[Path, Path]:
     auth = tmp_path / "authorization.json"
-    auth.write_text(json.dumps({
-        "schema": "odyssey-cleanroom-budget-authorization-v1",
-        "cleanroom_new_spend_cap_usd": 2,
-        "minimum_attempt_reservation_usd": 0.25,
-        "new_spend_requires_atomic_ledger_update": True,
-    }))
+    auth.write_text(
+        json.dumps(
+            {
+                "schema": "odyssey-cleanroom-budget-authorization-v1",
+                "cleanroom_new_spend_cap_usd": cap,
+                "incremental_authorized_usd": cap,
+                "minimum_attempt_reservation_usd": 0.25,
+                "new_spend_requires_atomic_ledger_update": True,
+            }
+        )
+    )
     receipts = tmp_path / "receipts"
     receipts.mkdir()
     os.environ["ODYSSEY_SYNTHETIC_PROVIDER_GUARD"] = "1"
@@ -35,7 +40,9 @@ def sdk_fake(calls: list[dict]) -> Any:
             calls.append(kwargs)
             return {"ok": True}
 
-    return SimpleNamespace(resources=SimpleNamespace(responses=SimpleNamespace(Responses=Responses)))
+    return SimpleNamespace(
+        resources=SimpleNamespace(responses=SimpleNamespace(Responses=Responses))
+    )
 
 
 def payload() -> dict:
@@ -47,19 +54,28 @@ def reservations(receipts: Path) -> list[dict]:
 
 
 def write_reservation(receipts: Path, sequence: int, attempt_id: str) -> None:
-    (receipts / f"event-{sequence:08x}-0000-4000-8000-{sequence:012x}.json").write_text(json.dumps({
-        "sequence": sequence,
-        "kind": "reserved",
-        "attempt_id": attempt_id,
-        "micros": guard.RESERVATION_MICROS,
-    }))
+    (receipts / f"event-{sequence:08x}-0000-4000-8000-{sequence:012x}.json").write_text(
+        json.dumps(
+            {
+                "sequence": sequence,
+                "kind": "reserved",
+                "attempt_id": attempt_id,
+                "micros": guard.RESERVATION_MICROS,
+            }
+        )
+    )
 
 
 class ProviderGuardTests(unittest.TestCase):
     def setUp(self):
-        self.previous_env = {key: os.environ.get(key) for key in (
-            "ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION",
-            "ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS")}
+        self.previous_env = {
+            key: os.environ.get(key)
+            for key in (
+                "ODYSSEY_SYNTHETIC_PROVIDER_GUARD",
+                "ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION",
+                "ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS",
+            )
+        }
         self.temp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.temp.name)
 
@@ -86,7 +102,11 @@ class ProviderGuardTests(unittest.TestCase):
         guard.install(sdk_module=sdk, url_module=fake_url)
 
         self.assertEqual(sdk.resources.responses.Responses().create(**payload()), {"ok": True})
-        req = urllib.request.Request("https://api.openai.com/v1/responses", data=json.dumps(payload()).encode(), method="POST")
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/responses",
+            data=json.dumps(payload()).encode(),
+            method="POST",
+        )
         req.add_header("Idempotency-Key", "attempt-one-call-one")
         self.assertEqual(fake_url.urlopen(req), "ok")
         self.assertEqual(len(sdk_calls), len(url_calls))
@@ -111,11 +131,15 @@ class ProviderGuardTests(unittest.TestCase):
             create(**payload())
         request_data = json.dumps(payload()).encode()
         for index in range(2):
-            req = urllib.request.Request("https://api.openai.com/v1/responses", data=request_data, method="POST")
+            req = urllib.request.Request(
+                "https://api.openai.com/v1/responses", data=request_data, method="POST"
+            )
             req.add_header("Idempotency-Key", f"mixed-{index}")
             fake_url.urlopen(req)
         with self.assertRaises(RuntimeError):
-            req = urllib.request.Request("https://api.openai.com/v1/responses", data=request_data, method="POST")
+            req = urllib.request.Request(
+                "https://api.openai.com/v1/responses", data=request_data, method="POST"
+            )
             req.add_header("Idempotency-Key", "mixed-sixth")
             fake_url.urlopen(req)
         self.assertEqual(len(calls), 3)
@@ -124,13 +148,20 @@ class ProviderGuardTests(unittest.TestCase):
 
     def test_string_authorization_and_historical_reservations_allow_five_more_calls(self):
         auth, receipts = fixture(self.tmp_path)
-        auth.write_text(json.dumps({
-            "schema": "odyssey-cleanroom-budget-authorization-v1",
-            "cleanroom_new_spend_cap_usd": "2.00",
-            "minimum_attempt_reservation_usd": "0.25",
-            "new_spend_requires_atomic_ledger_update": True,
-        }))
-        for sequence, attempt_id in enumerate(("preflight-old", "provider-old", "preflight-older"), start=1):
+        auth.write_text(
+            json.dumps(
+                {
+                    "schema": "odyssey-cleanroom-budget-authorization-v1",
+                    "cleanroom_new_spend_cap_usd": "2.00",
+                    "incremental_authorized_usd": "2.00",
+                    "minimum_attempt_reservation_usd": "0.25",
+                    "new_spend_requires_atomic_ledger_update": True,
+                }
+            )
+        )
+        for sequence, attempt_id in enumerate(
+            ("preflight-old", "provider-old", "preflight-older"), start=1
+        ):
             write_reservation(receipts, sequence, attempt_id)
 
         calls: list[dict] = []
@@ -144,6 +175,47 @@ class ProviderGuardTests(unittest.TestCase):
 
         self.assertEqual(len(calls), 5)
         self.assertEqual(len(reservations(receipts)), 8)
+
+    def test_seven_dollar_cap_accepts_authorized_reservations(self):
+        _, receipts = fixture(self.tmp_path, "7.00")
+        sdk = sdk_fake([])
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        sdk.resources.responses.Responses().create(**payload())
+        self.assertEqual(len(reservations(receipts)), 1)
+
+    def test_cap_above_absolute_seven_dollars_is_rejected(self):
+        auth, _ = fixture(self.tmp_path, "7.01")
+        sdk = sdk_fake([])
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        with self.assertRaises(RuntimeError):
+            sdk.resources.responses.Responses().create(**payload())
+
+    def test_incremental_authorization_must_match_cap(self):
+        auth, _ = fixture(self.tmp_path, "7.00")
+        data = json.loads(auth.read_text())
+        data["incremental_authorized_usd"] = "6.00"
+        auth.write_text(json.dumps(data))
+        sdk = sdk_fake([])
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        with self.assertRaises(RuntimeError):
+            sdk.resources.responses.Responses().create(**payload())
+
+    def test_eight_historical_reservations_count_toward_seven_dollar_cap(self):
+        auth, receipts = fixture(self.tmp_path, "7.00")
+        for sequence in range(1, 9):
+            write_reservation(receipts, sequence, f"historic-{sequence}")
+        for _ in range(4):
+            sdk = sdk_fake([])
+            guard.install(
+                sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent")
+            )
+            for _ in range(5):
+                sdk.resources.responses.Responses().create(**payload())
+        sdk = sdk_fake([])
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        with self.assertRaises(RuntimeError):
+            sdk.resources.responses.Responses().create(**payload())
+        self.assertEqual(len(reservations(receipts)), 28)
 
     def test_concurrent_calls_never_exceed_five_reservations(self):
         _, receipts = fixture(self.tmp_path)
