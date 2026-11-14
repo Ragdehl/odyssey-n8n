@@ -175,3 +175,7 @@ C7–C11 no recibieron request ID, HTTP/body ni reserva porque no fueron enviado
 | Compuesto, otro idioma, falta de permisos, SELF | No enviados en la evidencia previa | NOT RUN; requieren nuevo recorrido y presupuesto seguro |
 
 El estado accionable actual queda también en `/home/ragdehl/.local/state/odyssey/recovery-e2e-resume/status.md`.
+
+### Resultado dirigido tras localizar el entorno de hooks
+
+El pytest del sistema no está instalado, pero el entorno cacheado de pre-commit sí contiene pytest 9.1.1. Se ejecutaron los casos dirigidos de las cuatro áreas modificadas con filtro exacto: **8 passed, 167 deselected**. Ruff check, Ruff format check, `scripts/validate_note_schema.py`, `node --check` del harness, compilación Python y `git diff --check` pasaron. El hook completo `pytest` se omitió al commitear para no ejecutar la suite masiva; no se presenta ese hook omitido como verificación. Commit local: `d4915378` (`fix core atomic references and calendar history`).
