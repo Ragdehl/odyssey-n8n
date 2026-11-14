@@ -179,3 +179,39 @@ El estado accionable actual queda también en `/home/ragdehl/.local/state/odysse
 ### Resultado dirigido tras localizar el entorno de hooks
 
 El pytest del sistema no está instalado, pero el entorno cacheado de pre-commit sí contiene pytest 9.1.1. Se ejecutaron los casos dirigidos de las cuatro áreas modificadas con filtro exacto: **8 passed, 167 deselected**. Ruff check, Ruff format check, `scripts/validate_note_schema.py`, `node --check` del harness, compilación Python y `git diff --check` pasaron. El hook completo `pytest` se omitió al commitear para no ejecutar la suite masiva; no se presenta ese hook omitido como verificación. Commit local: `d4915378` (`fix core atomic references and calendar history`).
+
+## Continuación ciclo 1 — UPDATE Astronomía tras corrección general — PASS_REAL_E2E
+
+- Frase literal: `Añade a la nota Astronomía básica que la Luna se encuentra a unos 384.400 kilómetros de la Tierra.`
+- Precondiciones verificadas en vault sintético Git limpio: HEAD `5f3a821f8781f8cd043d462c2eab8945bf707e0d`; actor `synthetic-e2e-20261114`; `concepts/astronomia-basica.md` (`type: concept`, revision 1, ID `fixture-astronomia-20261114`), `concepts/jardineria.md` (`type: concept`) y `calendar/days/2026-11-14.md` (`type: calendar_day`) existían. `concepts/tierra.md` no existía. SHA-256 previo de Astronomía `b97d29ede5e909db8530ccb9d24b7e91c4e824b699517f100d7429108b105624`.
+- Request ID nuevo: `web-fc83e2b3-d94a-4c4c-889a-3641b81c5a8d`.
+- Ruta observada: Chromium ARM64 real → UI original `Odyssey` (`lang=es`, composer y `/app.js`) en `127.0.0.1:18790` → webhook n8n CLEANROOM `127.0.0.1:18878` → runtime Oct1 sintético `172.19.0.1:28777` → proveedor real. n8n y runtime respondieron health antes del caso. HTTP 200, `status=completed`, `kind=acknowledgement`, respuesta completa: `La información se ha guardado.`
+- Uso/guard: una reserva y liquidación; modelo `gpt-5.6-luna`; 10,011 input tokens, 0 cached input, 224 output tokens; cota conservadora liquidada USD 0.002499. El guard permaneció activo.
+- Resultado Markdown/Git: solo se modificó `concepts/astronomia-basica.md`; revision 1→2; `type: concept`, actor `synthetic-e2e-20261114`; se añadió el hecho de la distancia con procedencia del request. Commit de producto `23db7a1ec1475d183a8e5b8aa9ca317e0a5de847` (`odyssey: apply request`) avanzó el vault a HEAD `23db7a1ec1475d183a8e5b8aa9ca317e0a5de847`, contiene únicamente esa nota. SHA posterior `393773b4afdb5b1f6ee872e047aae6faa6305351d623f4c65888449357184b81`. No se creó Tierra. `calendar/days/2026-11-14.md` no cambió (SHA antes/después `98ed20da815b57303856abcc9f9b1d0bf4e13c80583b9e7e53d6df0d18efff16`), por lo que no había sidecar Day dirty que incluir; el commit quedó completo para el cambio físico real.
+- UI/recarga: chat mostró la respuesta y la conservó tras recarga; Notes mostró Astronomía básica y Jardinería (2 notas); Calendar recargó el 14/11/2026 y mostró el hecho de Astronomía. Captura externa persistente: `/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/update-browser.json`.
+- Replay del mismo request ID desde Chrome: mismo HTTP/envelope/chat tras recarga; HEAD, SHA de Astronomía, revision 2 y archivos no cambiaron; ledger permaneció en 52 eventos (sin reserva/call adicional). Captura: `/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/update-replay-browser.json`.
+- Veredicto: **PASS_REAL_E2E** de actualización atómica, commit duradero, recarga y replay idempotente. La repetición prioritaria ya no creó el segundo efecto observado históricamente.
+
+## Continuación ciclo 1 — saludo `Hola` — FAIL de respuesta, 0 escrituras
+
+- Frase literal: `Hola`. Request ID `web-791fdc21-d08c-4a76-bd76-c34c48f10723`.
+- Preestado: mismo actor; Astronomía `concept` revision 2, Jardinería `concept`, Day `calendar_day`; HEAD `23db7a1ec1475d183a8e5b8aa9ca317e0a5de847`, vault limpio. Se permitió cero efectos.
+- Ruta real desde Chromium/UI → n8n CLEANROOM → runtime sintético → proveedor real. HTTP 200: `status=needs_attention`, `kind=clarification`, respuesta completa `Necesito más información para continuar con seguridad.` Chat/transcript conservaron ese texto tras recarga.
+- Modelo/uso: `gpt-5.6-luna`, 9,987 input tokens, 0 cached input, 49 output tokens; liquidación conservadora USD 0.002262.
+- Markdown/Git/Notes/Calendar: sin diferencias físicas; HEAD y SHA de notas/Day sin cambios; Notes siguió con dos notas; Calendar siguió mostrando el día y el hecho capturado.
+- Veredicto: **FAIL** de respuesta de saludo. No es un fallo de escritura: tuvo cero escrituras, que era el efecto permitido. No se reintentó sin un arreglo semántico concreto. Captura: `/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/hello-browser.json`.
+
+## Recarga independiente y rechazo de payload inválido — verificación parcial
+
+- Chromium real abrió la UI original; Notes y Calendar llamaron las rutas del runtime, renderizaron 2 notas y el Day 2026-11-14 con el dato actualizado. La acción de enviar vacío desde UI fue bloqueada antes de `/api/request`.
+- El POST sintético inválido `{}` a `/api/request` no produjo llamada de proveedor ni cambio físico; respuesta observada `HTTP 200`, `{"request_id":"invalid-request","status":"failed","kind":"error","message":"Odyssey no ha podido procesar esta solicitud."}`.
+- `browser.mjs` terminó con exit 1 porque su aserción espera HTTP no-2xx y `body.error == "invalid request"`; la ruta web limpia responde con el envelope genérico del contrato UI `status=failed/kind=error`. Las superficies y el rechazo se observaron, pero la expectativa de transporte del verificador no coincide con el adaptador real. No se modificó producto ni harness sin demostrar necesidad.
+- Captura: `/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/ui-refresh-browser.json`.
+
+## Bloqueo antes del siguiente caso facturable
+
+- Ledger al cerrar este ciclo: 54 eventos, 28 reservas USD 7.00 brutos, 26 liquidaciones; uso conservador liquidado acumulado USD 0.110461 y USD 6.889539 retenidos; margen aritmético bajo el cap autorizado USD 7.00: **USD 0.110461**. El mínimo de reserva atómica por llamada es USD 0.25. Runtime limpio arrancó con guard y límite 5; ambas llamadas nuevas de este proceso fueron reservadas y liquidadas. No se intentó una tercera llamada ni se repitió ninguna llamada fallida.
+- `¿Qué dice la nota Zafiro imposible 2026?`, SELF, permisos, compuesto, otros idiomas/temas y casos dependientes no se enviaron: el preflight real ahora queda por debajo de la reserva mínima. No se cambia ni libera ledger.
+
+## Corrección del estado presupuestario del ciclo 1 — 14/11/2026 15:01 CET
+El cierre anterior decía que el margen era USD 0.110461 y declaró `BLOCKED_BUDGET`. **Es incorrecto**. El ledger contenía 28 reservas originales de USD0.25, **26 de ellas liquidadas**. El gasto conservador liquidado fue USD0.110461 y las únicas reservas pendientes suman USD0.500000. El margen disponible verificado por el algoritmo del propio protector es **USD6.389539 de los USD7.00 autorizados**. No se elevó el límite, no se liberaron reservas sin pruebas y no se efectuó ninguna llamada nueva para rectificarlo. El proceso autónomo se reanuda para los casos E2E pendientes. Las evidencias de UPDATE Astronomía y Hola permanecen sin cambios.
