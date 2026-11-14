@@ -263,6 +263,29 @@ def test_simple_semantic_retrieval_and_semantic_idea_review_remain_unrestricted(
     assert action.plan.type is None and action.plan.filters == ()
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "¿Qué he anotado sobre jardinería?",
+        "Qu'ai-je noté sur le jardinage ?",
+        "What have I noted about gardening?",
+    ],
+)
+def test_translated_simple_retrievals_share_the_same_generic_contract(
+    schema: dict, query: str
+) -> None:
+    """Keep language-specific wording as query data under one language-neutral action shape."""
+    plan = validate_request_plan(output(retrieve(query)), schema)
+
+    assert len(plan.actions) == 1
+    action = plan.actions[0]
+    assert isinstance(action, RetrieveAction)
+    assert action.plan.query == query
+    assert action.plan.entity is None
+    assert action.plan.type is None
+    assert action.plan.filters == ()
+
+
 def test_collection_contract_is_lossless_query_plus_retrieval_shape(schema: dict) -> None:
     """Provider output cannot depend on a model-authored semantic member ontology."""
     prompt = render_request_planner_prompt(schema, CONTEXT)
