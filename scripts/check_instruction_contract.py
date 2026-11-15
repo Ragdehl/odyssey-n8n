@@ -178,6 +178,22 @@ def validate() -> list[str]:
         "Missing auditor verdict schema",
         failures,
     )
+    autonomous_policy = ROOT / "ops/agent-team/autonomous-mvp-policy.md"
+    _require(autonomous_policy.is_file(), "Missing current autonomous MVP policy", failures)
+    if autonomous_policy.is_file():
+        mandate = autonomous_policy.read_text(encoding="utf-8")
+        for principle in ("9 casos ACEPTADOS", "7 USD", "X03", "read-only"):
+            _require(principle in mandate, f"Autonomous MVP policy misses {principle!r}", failures)
+    for rel in (
+        "AGENTS.md",
+        ".codex/skills/odyssey-start-work/SKILL.md",
+        "ops/agent-team/README.md",
+    ):
+        _require(
+            "autonomous-mvp-policy.md" in (ROOT / rel).read_text(encoding="utf-8"),
+            f"Autonomous approval absent from {rel}",
+            failures,
+        )
     contract = (ROOT / "docs/architecture/odyssey-core-note-mvp-contract.md").read_text(
         encoding="utf-8"
     )

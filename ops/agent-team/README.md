@@ -2,7 +2,7 @@
 
 **Regla de generalidad transversal:** [ejecución semántica genérica](../../docs/architecture/generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
 
-**Estado:** cinco roles recuperados de la rama histórica `agent/r0-g01-reviewed-path-finish-20261106` y actualizados a [contrato vigente](../../docs/architecture/odyssey-core-note-mvp-contract.md). No se reactiva el supervisor antiguo. El trabajo E2E autónomo sigue pausado por decisión del usuario.
+**Estado:** cinco roles recuperados de la rama histórica `agent/r0-g01-reviewed-path-finish-20261106` y actualizados a [contrato vigente](../../docs/architecture/odyssey-core-note-mvp-contract.md). El supervisor antiguo R0 no se reactiva. El usuario autorizó el 15/11/2026 un supervisor **nuevo limitado al MVP aprobado**, descrito en [política autónoma](autonomous-mvp-policy.md), sin cambiar el alcance de DEV/PROD ni el presupuesto previo.
 
 ## Roles disponibles: un implementador y cuatro perfiles de auditoría
 

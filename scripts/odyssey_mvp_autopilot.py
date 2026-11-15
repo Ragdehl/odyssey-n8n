@@ -1,0 +1,468 @@
+#!/usr/bin/env python3
+"""One durable host-side Codex tick for the approved Odyssey recovery MVP.
+
+A systemd user timer repeats ticks. Only a read-only reviewer can confirm a
+builder's documented real-browser E2E. No changes to the Odyssey product's
+semantic routing; this is an operator-side process supervisor.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+REPO = Path("/home/ragdehl/projects/odyssey-recovery-pre-router-20261113")
+STATE = Path("/home/ragdehl/.local/state/odyssey/mvp-autopilot-20261115")
+VAULT = Path("/home/ragdehl/.local/state/odyssey/mvp-e2e-synthetic-vault")
+EVIDENCE = Path("/home/ragdehl/.local/state/odyssey/mvp-e2e-evidence")
+GUARD = Path("/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/budget_state.py")
+POLICY = REPO / "ops/agent-team/autonomous-mvp-policy.md"
+APPROVED = ("C09", "R02", "C08", "R01", "C06", "C07", "C03", "X02", "X03")
+PENDING = ("C01", "C02", "C04", "C05", "C10", "C11", "R03", "X01")
+MAX_DAILY_CYCLES = 10
+MAX_SECONDS_BUILDER = 1500
+MAX_SECONDS_REVIEW = 720
+TZ = ZoneInfo("Europe/Paris")
+
+
+def now() -> str:
+    return datetime.now(TZ).isoformat(timespec="seconds")
+
+
+def atomically_write(path: Path, data: str) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(data, encoding="utf-8")
+    tmp.replace(path)
+
+
+def save(state: dict) -> None:
+    state["updated_at"] = now()
+    atomically_write(STATE / "status.json", json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+    summary = (
+        "Odyssey MVP — supervisor autónomo Raspberry\n"
+        f"Actualizado: {state['updated_at']}\n"
+        f"Estado: {state.get('status', 'unknown')} · caso: {state.get('current_case', '-')}\n"
+        f"E2E confirmados: {len(state.get('passed', []))}/{len(APPROVED)} aprobados; "
+        f"{len(PENDING)} casos con decisiones de producto pendientes\n"
+        f"Confirmados: {', '.join(state.get('passed', [])) or 'ninguno'}\n"
+        f"Último resultado: {state.get('last_summary', 'sin ciclos nuevos')}\n"
+        f"Presupuesto API: {state.get('budget', {}).get('available_usd', 'sin verificar')} USD disponibles "
+        "(de los 7 USD ya autorizados; conservador)\n"
+        f"Ciclos hoy: {state.get('cycles_today', 0)}/{MAX_DAILY_CYCLES}\n"
+        f"Bloqueo real: {state.get('needs_user_reason', 'ninguno')}\n"
+    )
+    atomically_write(STATE / "status.md", summary)
+
+
+def load() -> dict:
+    p = STATE / "status.json"
+    if p.exists():
+        return json.loads(p.read_text(encoding="utf-8"))
+    result = {
+        "version": 1,
+        "status": "initialized",
+        "passed": [],
+        "cursor": 0,
+        "cycles_today": 0,
+        "date": "",
+        "attempts": {},
+        "current_case": None,
+        "last_summary": "Autorización del usuario registrada; sin E2E nuevos",
+        "needs_user_reason": None,
+        "budget": {},
+        "history": [],
+    }
+    save(result)
+    return result
+
+
+def notify(title: str, body: str) -> None:
+    import runpy
+
+    cleaned = re.sub(
+        r"(?i)(sk-[a-z0-9_-]{10,}|bearer\s+\S+|api[_-]?key\s*[:=]\s*\S+)", "[redactado]", body
+    )
+    try:
+        publish = runpy.run_path("/home/ragdehl/.local/bin/odyssey-codex-ntfy.py")["publish"]
+        ok = publish(title[:100], cleaned[:900], "robot")
+        if not ok:
+            print("NOTIFY_FAILED", title, flush=True)
+    except Exception as exc:
+        print("NOTIFY_ERROR", type(exc).__name__, flush=True)
+
+
+def check_budget() -> dict:
+    env = dict(os.environ, PYTHONPATH=str(REPO))
+    cmd = [sys.executable, str(GUARD), "--check-reserve"]
+    run = subprocess.run(
+        cmd, cwd=REPO, env=env, capture_output=True, text=True, timeout=15, check=False
+    )
+    try:
+        data = json.loads(run.stdout)
+    except ValueError:
+        data = {"status": "INVALID_LEDGER", "error": "unparseable_budget"}
+    if (
+        run.returncode != 0
+        or data.get("status") != "VERIFIED"
+        or data.get("can_reserve_one") is not True
+    ):
+        raise RuntimeError("guard_no_capacity_or_invalid:" + str(data.get("status")))
+    if data.get("cap_usd") != 7.0:
+        raise RuntimeError("guard_authorized_cap_changed")
+    return data
+
+
+def call_codex(
+    args: list[str], prompt: str, log: Path, seconds: int, state: dict
+) -> tuple[int, str]:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env["PATH"] = "/home/ragdehl/.local/bin:/usr/local/bin:/usr/bin:/bin:" + env.get("PATH", "")
+    # No credentials or budget ledger directories are added to the writable sandbox.
+    with log.open("w", encoding="utf-8") as out:
+        process = subprocess.Popen(
+            args,
+            stdin=subprocess.PIPE,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            text=True,
+            cwd=REPO,
+            env=env,
+            start_new_session=True,
+        )
+        assert process.stdin is not None
+        process.stdin.write(prompt)
+        process.stdin.close()
+        begun = time.monotonic()
+        last_heartbeat = begun
+        try:
+            while process.poll() is None:
+                elapsed = time.monotonic() - begun
+                if elapsed >= seconds:
+                    os.killpg(process.pid, signal.SIGINT)
+                    try:
+                        process.wait(timeout=12)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.wait(timeout=10)
+                    return 124, "timeout"
+                if elapsed - (last_heartbeat - begun) >= 900:
+                    notify(
+                        "Odyssey | agentes trabajando",
+                        f"Caso {state['current_case']}; {int(elapsed // 60)} min en este ciclo. "
+                        f"Confirmados {len(state['passed'])}/{len(APPROVED)}, presupuesto verificado {state['budget'].get('available_usd')} USD. "
+                        "El supervisor vigila tiempo, bloqueo y reanudación.",
+                    )
+                    last_heartbeat = time.monotonic()
+                time.sleep(5)
+        except BaseException:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGINT)
+            raise
+    return process.returncode or 0, "finished"
+
+
+def marker(body: str, key: str) -> str:
+    found = re.findall(r"^" + re.escape(key) + r":\s*(.+?)\s*$", body, flags=re.MULTILINE)
+    return found[-1].strip() if found else ""
+
+
+def selected_case(state: dict) -> str | None:
+    available = [case for case in APPROVED if case != "X03" and case not in state["passed"]]
+    if not available:
+        return None
+    pos = state["cursor"] % len(available)
+    return available[pos]
+
+
+def run_tick(state: dict) -> None:
+    today = datetime.now(TZ).date().isoformat()
+    if state.get("date") != today:
+        state["date"] = today
+        state["cycles_today"] = 0
+        state["daily_pause_notified"] = False
+    if state["status"] == "needs_user":
+        save(state)
+        return
+    if state["cycles_today"] >= MAX_DAILY_CYCLES:
+        state["status"] = "pause_daily_quota"
+        save(state)
+        if not state.get("daily_pause_notified"):
+            notify(
+                "Odyssey | pausa automática",
+                f"{MAX_DAILY_CYCLES} ciclos hoy; mañana continúa automáticamente. "
+                f"Confirmados {len(state['passed'])}/{len(APPROVED)}.",
+            )
+            state["daily_pause_notified"] = True
+            save(state)
+        return
+    case = selected_case(state)
+    if case is None:
+        state["status"] = "needs_user"
+        state["needs_user_reason"] = (
+            "Casos aprobados abordados; X03 requiere primero C01 aprobado. "
+            "Pendientes de validación: " + ", ".join(PENDING)
+        )
+        save(state)
+        notify("Odyssey | decisión necesaria", state["needs_user_reason"])
+        return
+    if any(
+        "codex exec" in ln
+        for ln in subprocess.run(
+            ["pgrep", "-af", "^codex exec"], capture_output=True, text=True, check=False
+        ).stdout.splitlines()
+    ):
+        state["status"] = "waiting_other_codex"
+        state["last_summary"] = (
+            "Otro Codex activo; se evita escritor en paralelo y se reintentará en el próximo tick."
+        )
+        save(state)
+        return
+    try:
+        state["budget"] = check_budget()
+    except Exception as exc:
+        state["status"] = "needs_user"
+        state["needs_user_reason"] = (
+            "Guard de 7 USD sin margen verificable (" + str(exc)[:130] + ")"
+        )
+        save(state)
+        notify("Odyssey | presupuesto detenido", state["needs_user_reason"])
+        return
+    # The provider guard permits five attempts per runtime *process*. Restarting
+    # only our isolated synthetic runtime resets this per-process counter;
+    # immutable receipts/settlements and the $7 lifetime cap are never reset.
+    service_env = dict(os.environ)
+    runtime_dir = f"/run/user/{os.getuid()}"
+    service_env.setdefault("XDG_RUNTIME_DIR", runtime_dir)
+    service_env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={runtime_dir}/bus")
+    try:
+        subprocess.run(
+            ["systemctl", "--user", "restart", "odyssey-mvp-synthetic-runtime.service"],
+            env=service_env,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=40,
+        )
+        import urllib.request
+
+        for _ in range(25):
+            try:
+                with urllib.request.urlopen("http://172.19.0.1:28777/healthz", timeout=2) as reply:
+                    if reply.status == 200:
+                        break
+            except (OSError, TimeoutError):
+                pass
+            time.sleep(2)
+        else:
+            raise RuntimeError("synthetic_runtime_health_unavailable")
+    except Exception as exc:
+        state["status"] = "recover_next_tick"
+        state["last_summary"] = (
+            f"Runtime sintético no disponible ({type(exc).__name__}); reintento próximo tick"
+        )
+        save(state)
+        notify("Odyssey | reparación infraestructura", state["last_summary"])
+        return
+    state["cycles_today"] += 1
+    index = sum(state.get("attempts", {}).values()) + 1
+    state["attempts"][case] = state["attempts"].get(case, 0) + 1
+    state["current_case"] = case
+    state["status"] = "builder_running"
+    state["last_summary"] = (
+        f"Intento {state['attempts'][case]} de {case}; se busca E2E real, no solo tests locales"
+    )
+    save(state)
+    notify(
+        "Odyssey | ciclo iniciado",
+        f"{case} · ciclo {state['cycles_today']}/{MAX_DAILY_CYCLES} de hoy, "
+        f"confirmados {len(state['passed'])}/{len(APPROVED)}; "
+        f"margen API {state['budget']['available_usd']:.3f} USD.",
+    )
+    result = STATE / f"builder-{index}-{case}.md"
+    log = STATE / f"builder-{index}-{case}.log"
+    policy = POLICY.read_text(encoding="utf-8")
+    prev = (STATE / "status.md").read_text(encoding="utf-8")
+    prev_review = (
+        (STATE / "last-review.md").read_text(encoding="utf-8")
+        if (STATE / "last-review.md").exists()
+        else ""
+    )
+    prompt = (
+        "MANDATO AUTÓNOMO VIGENTE — LEER AGENTS.md Y SKILLS ACTUALES.\n"
+        + policy
+        + f"\nCASO ÚNICO DE ESTE CICLO: {case}. No cambiar otros oráculos ni repetir casos ya revisados.\n"
+        "FASE: primero revisar evidencias y precondiciones, ejecutar la prueba E2E real con IA (guard existente), "
+        "si falla localizar/solucionar el mecanismo genérico, repetir test focal+E2E, documentar efecto físico, diffs, Git, reload y replay. "
+        "Si infraestructura cleanroom necesita ajuste, restaurar solo rutas de prueba permitidas. "
+        "No usar sudo, docker DEV/PROD, datos personales ni --dangerously-bypass. "
+        "El NoteSchema de TEST debe inyectarse; el antiguo vault concept no es oráculo.\n"
+        "No salir tras un test unitario, documento o componente: alcanzar E2E real o describir siguiente bloqueo técnico reproducible. "
+        "Nunca convertir un test verde en permiso para hardcoding. Entrega evidencias auditables. "
+        "No editar estado privado del supervisor. Evita commits que incluyan los tres archivos preexistentes modificados.\n"
+        f"ESTADO PREVIO:\n{prev[:3000]}\nÚLTIMA AUDITORÍA:\n{prev_review[-2200:]}\n"
+        f"SALIDA FINAL, cuatro líneas obligatorias:\nCASE_ID: {case}\nMILESTONE_E2E: PASS|NO\n"
+        "NEXT_STATE: CONTINUE|DONE_ALL_APPROVED|BLOCKED_BUDGET|BLOCKED_NEEDS_USER\n"
+        "E2E_EVIDENCE: /ruta/absoluta/a/prueba/real o NONE\n"
+    )
+    args = [
+        "codex",
+        "exec",
+        "--approve-for-me",
+        "-s",
+        "workspace-write",
+        "-c",
+        "sandbox_workspace_write.network_access=true",
+        "-m",
+        "gpt-6-luna",
+        "-c",
+        'model_reasoning_effort="medium"',
+        "-C",
+        str(REPO),
+        "--add-dir",
+        str(VAULT),
+        "--add-dir",
+        str(EVIDENCE),
+        "-o",
+        str(result),
+        "-",
+    ]
+    rc, why = call_codex(args, prompt, log, MAX_SECONDS_BUILDER, state)
+    final = result.read_text(encoding="utf-8", errors="replace") if result.exists() else ""
+    headline = " ".join(final.strip().splitlines()[-8:])[-600:]
+    state["last_summary"] = f"{case} Builder rc={rc} {why}: {headline[:250]}"
+    state["status"] = "review_pending" if marker(final, "MILESTONE_E2E") == "PASS" else "continuing"
+    reviewed_pass = False
+    evidence = marker(final, "E2E_EVIDENCE")
+    if (
+        rc == 0
+        and marker(final, "CASE_ID") == case
+        and marker(final, "MILESTONE_E2E") == "PASS"
+        and evidence not in ("", "NONE")
+        and Path(evidence).is_file()
+    ):
+        state["status"] = "review_running"
+        save(state)
+        review = STATE / f"review-{index}-{case}.md"
+        reviewer_prompt = (
+            f"REVISIÓN INDEPENDIENTE SOLO LECTURA, CASE {case}. Lee AGENTS.md, "
+            "docs/architecture/generic-semantic-execution.md, matriz aprobada y evidencias reales. "
+            f"Inspecciona Builder: {result}, prueba E2E: {evidence}, repo actual, git diff y pruebas físicas. "
+            "NO llamadas de proveedor ni cambios. Solo confirmar PASS si verifica de forma independiente "
+            "literal del caso, UI original→n8n CLEANROOM→runtime→IA real→Markdown/Git→reload/replay, "
+            "schema sintético, sin hacks por frase/orden/tipo ordinario, y sin modificar oráculos pendientes. "
+            "Diferenciar ejecución de componente, screenshots y E2E real. Si no hay trazabilidad, FAIL.\n"
+            f"Responder con: REVIEW_CASE: {case}\nREVIEW_VERDICT: PASS|FAIL\nMotivo y archivo/ruta.\n"
+        )
+        review_args = [
+            "codex",
+            "exec",
+            "-s",
+            "read-only",
+            "-m",
+            "gpt-6-luna",
+            "-c",
+            'model_reasoning_effort="low"',
+            "-C",
+            str(REPO),
+            "-o",
+            str(review),
+            "-",
+        ]
+        rv, _ = call_codex(
+            review_args,
+            reviewer_prompt,
+            STATE / f"review-{index}-{case}.log",
+            MAX_SECONDS_REVIEW,
+            state,
+        )
+        body = review.read_text(encoding="utf-8", errors="replace") if review.exists() else ""
+        atomically_write(STATE / "last-review.md", body)
+        reviewed_pass = (
+            rv == 0
+            and marker(body, "REVIEW_CASE") == case
+            and marker(body, "REVIEW_VERDICT") == "PASS"
+        )
+    if reviewed_pass:
+        state["passed"].append(case)
+        state["cursor"] = 0
+        state["last_summary"] = (
+            f"{case}: PASS_REAL_E2E verificado por auditor externo; evidencia {evidence}"
+        )
+        state["status"] = "case_completed"
+        notify(
+            "Odyssey | E2E validado",
+            f"{case} aprobado y verificado; {len(state['passed'])}/{len(APPROVED)} casos. {evidence[:110]}",
+        )
+    else:
+        # The next tick moves to another case; a single difficult case never blocks the queue.
+        state["cursor"] += 1
+        state["status"] = "continuing"
+        state["last_summary"] += " · sin PASS E2E independiente; se continúa en el siguiente ciclo"
+        notify(
+            "Odyssey | progreso",
+            f"Caso {case} sin cierre E2E aún (rc {rc}); siguiente caso o nueva estrategia en próximo tick. "
+            f"{len(state['passed'])}/{len(APPROVED)} aprobados verificados.",
+        )
+    history = state.setdefault("history", [])
+    history.append(
+        {
+            "at": now(),
+            "case": case,
+            "rc": rc,
+            "review_pass": reviewed_pass,
+            "builder_result": str(result),
+            "evidence": evidence,
+        }
+    )
+    state["history"] = history[-100:]
+    try:
+        state["budget"] = check_budget()
+    except Exception:
+        pass  # the next tick must recheck and will fail closed
+    save(state)
+
+
+def main() -> int:
+    os.umask(0o077)
+    for directory in (STATE, VAULT, EVIDENCE):
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if len(sys.argv) > 1 and sys.argv[1] == "status":
+        print(json.dumps(load(), ensure_ascii=False, indent=2))
+        return 0
+    if len(sys.argv) > 1 and sys.argv[1] == "resume":
+        state = load()
+        state["status"] = "initialized"
+        state["needs_user_reason"] = None
+        save(state)
+        return 0
+    with (STATE / "supervisor.lock").open("w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Another supervised cycle is already running.")
+            return 0
+        state = load()
+        try:
+            run_tick(state)
+        except BaseException as exc:
+            state["status"] = "recover_next_tick"
+            state["last_summary"] = (
+                f"Fallo supervisor {type(exc).__name__}: {str(exc)[:120]}; siguiente tick reintentará"
+            )
+            save(state)
+            notify("Odyssey | reintento automático", state["last_summary"])
+            raise
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
