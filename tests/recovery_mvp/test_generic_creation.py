@@ -15,7 +15,7 @@ from odyssey_core import (
     WriteTargetOutcome,
     materialize_create,
 )
-from odyssey_core.notes import parse_note, validate_note
+from odyssey_core.notes import Note, parse_note, serialize_note, validate_note
 from odyssey_core.request_planning import render_semantic_write_planner_prompt
 from odyssey_core.storage import VaultRepository
 
@@ -24,6 +24,24 @@ SCHEMA = json.loads(
     (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
 )
 CONTEXT = {"date": "2026-11-14", "time": "12:00", "timezone": "Europe/Paris"}
+
+
+def _valid_note_metadata(
+    *, note_id: str, name: str, note_type: str, created_at: str
+) -> dict[str, object]:
+    return {
+        "id": note_id,
+        "name": name,
+        "type": note_type,
+        "created_at": created_at,
+        "updated_at": created_at,
+        "created_by": {"human": None, "app": "synthetic-mvp-user"},
+        "updated_by": {"human": None, "app": "synthetic-mvp-user"},
+        "revision": 1,
+        "schema_version": 3,
+        "aliases": [],
+        "tags": [],
+    }
 
 
 @pytest.mark.parametrize(
@@ -71,6 +89,79 @@ def test_explicit_record_creates_one_schema_valid_note_in_empty_vault(
     assert note.metadata["name"] == name
     assert note.metadata["type"] == note_type
     assert note.content == content
+
+
+def test_c09_creates_empty_schema_typed_vehicle_and_preserves_existing_vehicle(
+    tmp_path: Path,
+) -> None:
+    """C09 materializes only the absent schema-selected identity beside an existing note."""
+    vault_root = tmp_path / "vault"
+    vehicles = vault_root / "vehicles"
+    vehicles.mkdir(parents=True)
+    red_path = "vehicles/bicicleta-roja.md"
+    red_markdown = serialize_note(
+        Note(
+            _valid_note_metadata(
+                note_id="bicycle-red",
+                name="Bicicleta roja",
+                note_type="vehicle",
+                created_at="2026-11-14T11:00:00+01:00",
+            ),
+            "Tiene dos ruedas.\n",
+        )
+    )
+    (vault_root / red_path).write_text(red_markdown, encoding="utf-8")
+    repository = VaultRepository(vault_root)
+    before_paths = repository.list_markdown_paths()
+    before_red = repository.read_text(red_path)
+    validate_note(parse_note(before_red), SCHEMA)
+    assert before_paths == [red_path]
+
+    name = "Bicicleta azul"
+    note_type = "vehicle"
+    unit = KnowledgeUnit(
+        SelectionCriteria(name, name, note_type, (), None), "record", (), (), (), ()
+    )
+    target = UnitTargetPreflight(
+        0,
+        WriteTargetOutcome.CREATE,
+        "bicycle-blue",
+        name,
+        "vehicles/bicicleta-azul.md",
+    )
+
+    result = materialize_create(
+        unit,
+        target,
+        unit_index=0,
+        repository=repository,
+        schema=SCHEMA,
+        actor="synthetic-mvp-user",
+        now="2026-11-14T12:00:00+01:00",
+    )
+
+    assert result.operation is PersistenceOperation.CREATED
+    assert result.id == "bicycle-blue"
+    assert result.path == target.path
+    assert result.revision == 1
+    after_paths = repository.list_markdown_paths()
+    assert after_paths == sorted([red_path, target.path])
+    assert set(after_paths) - set(before_paths) == {target.path}
+    assert set(before_paths) - set(after_paths) == set()
+    assert repository.read_text(red_path) == before_red
+
+    blue = parse_note(repository.read_text(target.path))
+    validate_note(blue, SCHEMA)
+    expected_metadata = _valid_note_metadata(
+        note_id="bicycle-blue",
+        name=name,
+        note_type=note_type,
+        created_at="2026-11-14T12:00:00+01:00",
+    )
+    assert blue.metadata == {
+        key: value for key, value in expected_metadata.items() if key not in {"aliases", "tags"}
+    }
+    assert blue.content == ""
 
 
 def test_write_prompt_represents_explicit_creation_as_generic_record() -> None:
