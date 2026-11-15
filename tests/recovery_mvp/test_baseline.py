@@ -3,6 +3,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from odyssey_core.application import (
     ActionResult,
     ActionStatus,
@@ -60,12 +62,20 @@ def test_m02_existing_note_response_is_grounded_in_fixture(
     )
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "¿Qué dice la nota Zafiro imposible 2026?",
+        "De la nota Zafiro imposible 2026, ¿qué me puedes decir?",
+        "What does the nonexistent Zafiro impossible 2026 note say?",
+    ],
+)
 def test_m03_missing_note_cannot_be_answered_or_invented(
     recovery_fixture: dict[str, object],
+    query: str,
 ) -> None:
-    page = recovery_fixture["notes"].query(
-        mode="local", query=str(recovery_fixture["missing_query"])
-    )
+    vault = Path(recovery_fixture["vault"])
+    page = recovery_fixture["notes"].query(mode="local", query=query)
     assert page.items == ()
     response = application_result_to_response(
         ApplicationResult(
@@ -76,7 +86,7 @@ def test_m03_missing_note_cannot_be_answered_or_invented(
                     0,
                     "retrieve",
                     ActionStatus.COMPLETED,
-                    retrieval=ContextPackage(str(recovery_fixture["missing_query"]), ()),
+                    retrieval=ContextPackage(query, ()),
                 ),
             ),
             (),
@@ -84,3 +94,9 @@ def test_m03_missing_note_cannot_be_answered_or_invented(
     )
     assert response["product_outcome"] == "CANNOT_ANSWER"
     assert response["product_reason"] == "NO_RELEVANT_EVIDENCE"
+    assert sorted(path.relative_to(vault).as_posix() for path in vault.rglob("*.md")) == [
+        "vehicles/bicycle.md"
+    ]
+    assert (
+        subprocess.check_output(["git", "-C", str(vault), "status", "--porcelain"], text=True) == ""
+    )

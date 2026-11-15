@@ -13,4 +13,6 @@ Ejecutar validación NoteSchema producto y tests, tests focalizados de capa, y t
 
 No exigir 27/33 pruebas ni cuatro auditores por microcambio. En hitos revisables, auditores independientes Generality, Quality, Testing y Performance en solo lectura sobre SHA estable. Auditoría sin evidencia no da PASS.
 
+**Runner local:** un fallo `pytest: command not found` del Python global NO es un fallo de producto. Antes de bloquear, comprobar venv del worktree o checkout compartido (en el Pi suele existir `../odyssey/.venv/bin/python`), ejecutar `<venv>/bin/python -m pytest` con selección focal y registrar si es componente o E2E. No activar proveedor ni DEV/PROD por encontrar un venv.
+
 **Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.

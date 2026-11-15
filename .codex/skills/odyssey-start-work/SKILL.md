@@ -13,4 +13,6 @@ Antes de cualquier trabajo de código o auditoría, verificar rama, HEAD, worktr
 
 Comprobar: `git status -sb`, `git log -1`, NoteSchema de producto/test, procesos Codex, límites de DEV/PROD. Identificar objetivo exacto y oráculo aprobado. No iniciar una auditoría completa para un simple error.
 
+**Entorno de pruebas:** antes de declarar que falta pytest, localizar el ejecutable Python del venv de esta rama o de un checkout hermano existente (p. ej. `../odyssey/.venv/bin/python -m pytest` en este dispositivo). No instalar dependencias ni ejecutar toda la suite por defecto; preferir tests offline focales y documentar el intérprete utilizado.
+
 **Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.
