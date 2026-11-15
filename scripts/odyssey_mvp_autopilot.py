@@ -28,7 +28,6 @@ GUARD = Path("/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/budget_
 POLICY = REPO / "ops/agent-team/autonomous-mvp-policy.md"
 APPROVED = ("C09", "R02", "C08", "R01", "C06", "C07", "C03", "X02", "X03")
 PENDING = ("C01", "C02", "C04", "C05", "C10", "C11", "R03", "X01")
-MAX_DAILY_CYCLES = 10
 MAX_SECONDS_BUILDER = 1500
 MAX_SECONDS_REVIEW = 720
 TZ = ZoneInfo("Europe/Paris")
@@ -57,7 +56,7 @@ def save(state: dict) -> None:
         f"Último resultado: {state.get('last_summary', 'sin ciclos nuevos')}\n"
         f"Presupuesto API: {state.get('budget', {}).get('available_usd', 'sin verificar')} USD disponibles "
         "(de los 7 USD ya autorizados; conservador)\n"
-        f"Ciclos hoy: {state.get('cycles_today', 0)}/{MAX_DAILY_CYCLES}\n"
+        f"Ciclos hoy: {state.get('cycles_today', 0)} (sin límite artificial)\n"
         f"Bloqueo real: {state.get('needs_user_reason', 'ninguno')}\n"
     )
     atomically_write(STATE / "status.md", summary)
@@ -188,21 +187,8 @@ def run_tick(state: dict) -> None:
     if state.get("date") != today:
         state["date"] = today
         state["cycles_today"] = 0
-        state["daily_pause_notified"] = False
     if state["status"] == "needs_user":
         save(state)
-        return
-    if state["cycles_today"] >= MAX_DAILY_CYCLES:
-        state["status"] = "pause_daily_quota"
-        save(state)
-        if not state.get("daily_pause_notified"):
-            notify(
-                "Odyssey | pausa automática",
-                f"{MAX_DAILY_CYCLES} ciclos hoy; mañana continúa automáticamente. "
-                f"Confirmados {len(state['passed'])}/{len(APPROVED)}.",
-            )
-            state["daily_pause_notified"] = True
-            save(state)
         return
     case = selected_case(state)
     if case is None:
@@ -283,7 +269,7 @@ def run_tick(state: dict) -> None:
     save(state)
     notify(
         "Odyssey | ciclo iniciado",
-        f"{case} · ciclo {state['cycles_today']}/{MAX_DAILY_CYCLES} de hoy, "
+        f"{case} · ciclo {state['cycles_today']} de hoy (sin límite artificial), "
         f"confirmados {len(state['passed'])}/{len(APPROVED)}; "
         f"margen API {state['budget']['available_usd']:.3f} USD.",
     )

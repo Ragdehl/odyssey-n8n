@@ -1,4 +1,4 @@
-"""Offline invariants for the bounded autonomous MVP operator (no provider calls)."""
+"""Offline invariants for the autonomous MVP operator (no provider calls)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ def test_autopilot_covers_all_17_without_approving_pending() -> None:
     assert len(supervisor.PENDING) == 8
     assert len(set(supervisor.APPROVED + supervisor.PENDING)) == 17
     assert set(supervisor.APPROVED).isdisjoint(supervisor.PENDING)
-    assert supervisor.MAX_DAILY_CYCLES == 10
 
 
 def test_autopilot_does_not_mark_dependency_x03_as_complete() -> None:
@@ -29,3 +28,57 @@ def test_reviewer_verdict_parser_requires_a_literal_final_marker() -> None:
     )
     assert supervisor.marker("I think this passed", "REVIEW_VERDICT") == ""
     assert supervisor.marker("CASE_ID: C09\n", "CASE_ID") == "C09"
+
+
+def test_no_fixed_daily_limit_prevents_later_cycles(monkeypatch, tmp_path) -> None:
+    """Cycle 1001 must still run when budget, case and runtime are available."""
+    import subprocess
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    today = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+    state = {
+        "date": today,
+        "cycles_today": 1000,
+        "status": "continuing",
+        "passed": [],
+        "cursor": 0,
+        "attempts": {},
+        "history": [],
+    }
+    calls = []
+    (tmp_path / "status.md").write_text("Estado sintético", encoding="utf-8")
+    monkeypatch.setattr(supervisor, "STATE", tmp_path)
+    monkeypatch.setattr(supervisor, "save", lambda s: None)
+    monkeypatch.setattr(supervisor, "notify", lambda *args: None)
+    monkeypatch.setattr(supervisor, "check_budget", lambda: {"available_usd": 6.0})
+    monkeypatch.setattr(
+        supervisor.subprocess,
+        "run",
+        lambda args, **kwargs: (
+            subprocess.CompletedProcess(args, 0, "2048 codex-not-running\n", "")
+            if args[0] == "pgrep"
+            else subprocess.CompletedProcess(args, 0, "", "")
+        ),
+    )
+
+    class Healthy:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: Healthy())
+    monkeypatch.setattr(
+        supervisor, "call_codex", lambda *args: calls.append(args) or (0, "finished")
+    )
+
+    supervisor.run_tick(state)
+
+    assert state["cycles_today"] == 1001
+    assert state["attempts"] == {"C09": 1}
+    assert len(calls) == 1
+    assert state["status"] == "continuing"
