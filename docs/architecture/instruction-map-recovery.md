@@ -5,7 +5,7 @@
 1. Decisión explícita más reciente del usuario y límites de seguridad.
 2. `AGENTS.md` raíz y [contrato de MVP](odyssey-core-note-mvp-contract.md).
 3. `config/note-schema.json` (tipos de producto) **o** `tests/fixtures/odyssey-test-note-schema.json` (casos sintéticos): no mezclarlos.
-4. `docs/testing/odyssey-note-test-matrix-v2.md` (matriz **nueva pero aún por validar**); `docs/testing/odyssey-note-contract-review.md` es evidencia histórica, no oráculo actual.
+4. `docs/testing/odyssey-note-test-matrix-v2.md` (matriz **parcialmente validada**; cada caso conserva su estado individual y los comentarios no sustituyen una aprobación formal); `docs/testing/odyssey-note-contract-review.md` es evidencia histórica, no oráculo actual.
 5. `.agents/skills/odyssey-domain-contract/SKILL.md` y AGENTS locales por carpeta.
 6. Skills de proceso, roles de subagentes y auditores: instrumentos, no nuevas reglas de producto.
 

@@ -1,10 +1,10 @@
 # Odyssey — contrato del MVP de notas y núcleo (14-11-2026)
 
-**Estado:** normativa funcional aprobada para diseñar tests y revisar código; no implica que el código haya superado nuevos E2E. **Autoridad:** última decisión explícita del usuario, este contrato, NoteSchema de la rama y suite revisada. Documentos de octubre posteriores al 01/10 sirven para recuperar intención, no para fusionar Router/E3 antiguos.
+**Estado:** principios funcionales actualizados con la revisión del usuario del 15/11/2026; solo parte de los 17 casos tiene aprobación formal. No implica que el código haya superado nuevos E2E. **Autoridad:** última decisión explícita del usuario, este contrato, NoteSchema de la rama y suite revisada. Documentos de octubre posteriores al 01/10 sirven para recuperar intención, no para fusionar Router/E3 antiguos.
 
 ## 1. Alcance funcional actual
 
-Buscar notas existentes, crear notas tipadas faltantes y añadir **un único fact de usuario** al propietario correcto. Buscar devuelve **el contenido recuperado**, no una síntesis generada por otra IA en el MVP. Una IA que redacta respuestas naturales es trabajo posterior.
+Buscar notas existentes, crear notas tipadas faltantes y añadir **un único fact de usuario** al propietario correcto. Buscar devuelve **el contenido recuperado y los backlinks**, no una síntesis generada por otra IA en el MVP. Una IA que redacta respuestas naturales es trabajo posterior.
 
 Fuera de alcance: «Hola»/conversación social, dividir 2+ facts, Tasks/Events/Work Sessions, despliegues DEV/PROD. Error/no-op sin escritura para un saludo es aceptable. No crear un tipo genérico a partir de una propuesta previa todavía no aprobada.
 
@@ -19,11 +19,41 @@ Fuera de alcance: «Hola»/conversación social, dividir 2+ facts, Tasks/Events/
 
 **Propietario semántico del fact:** «Ayer conocí a Guille», «Hoy vi a Guille», «Hoy compré pan», «Hoy paseé con mi mujer» → **Calendar Day de la fecha en que ocurrió**, no nota biográfica de la persona ni siempre la fecha de captura. `happened_at != captured_at`. «Guille trabaja en Airbus» → nota de Guille (person), porque describe la entidad.
 
-**Identidad referenciada:** si una mención singular encaja claramente en un tipo canónico y no existe nota sin conflicto, **crear esa nota**, aunque tenga contenido vacío, y **enlazarla** desde el fact. Si ya existe, reutilizarla. Si un alias es ambiguo o no hay permisos, aclarar sin escritura parcial. Si una palabra no corresponde a tipo canónico (empresa/objeto fuera del esquema), no inventar nota; preservar literal cuando sea semánticamente válido o aclarar si la identidad es imprescindible. No inferir vínculos de parentesco sin fuente válida.
+**Identidad referenciada:** si una mención singular encaja claramente en un tipo canónico y no existe nota sin conflicto, **crear esa nota**, aunque tenga contenido vacío, y **enlazarla** desde el fact. Si ya existe, reutilizarla. Si un alias es ambiguo o no hay permisos, aclarar sin escritura parcial. Si una palabra no corresponde a tipo canónico (empresa/objeto fuera del esquema), no inventar nota; preservar literal cuando sea semánticamente válido o aclarar si la identidad es imprescindible. No inferir vínculos de parentesco sin evidencia fiable, que puede venir de propiedades o de facts ya registrados con procedencia.
 
-**Ejemplo concreto** con «Ayer conocí a Guille» y contexto hoy=14/11/2026: resolver ayer=13/11; buscar Guille (`person`); si falta, crear nota persona Guille con metadatos y **contenido vacío**; materializar `calendar/days/2026-11-13.md`; escribir allí exactamente el fact del encuentro con wikilink canónico a Guille; persistir ambos en **una operación coherente**, sin copiar el fact a la nota persona; Git/recarga/replay no duplican nada. Si Guille ya existe, solo cambia el día.
+**Ejemplo concreto** con «Ayer conocí a Guille» y contexto hoy=14/11/2026: resolver ayer=13/11; buscar Guille (`person`); si falta, crear nota persona Guille con metadatos y **contenido vacío**; materializar `calendar/days/2026-11-13.md`; escribir allí el fact del encuentro con enlaces canónicos a Guille y al usuario SELF; los backlinks deben ser recuperables desde ambas notas de persona; persistir las operaciones en **una operación coherente**, sin copiar el fact a las personas; Git/recarga/replay no duplican nada. Si Guille ya existe, solo cambia el día.
 
 **Atomicidad:** un fact del usuario puede implicar más de un archivo físico autorizado: la nota propietaria y notas auxiliares de identidad. Validar todas las operaciones antes de confirmar y no dejar la petición parcialmente escrita. Ningún código especial por «Guille», verbos, idioma, tipo ordinario o número de menciones; solo capacidades genéricas basadas en esquema.
+
+## 3.1. SELF implícito, alias y backlinks — decisión 15/11/2026
+
+«Ayer conocí a Guille» expresa un encuentro cuyo protagonista es el **usuario autenticado**. Resolver «yo» contra su identidad SELF, no crear una nota literal «yo». El fact pertenece exclusivamente a `calendar_day` de ayer y debe enlazar tanto a **Guille** como a **SELF**. Si Guille falta, materializar su nota `person` vacía; si existe, reutilizarla. Esas referencias deben producir **backlinks recuperables** hacia el día desde ambas notas de persona, sin copiar el fact dentro de ellas. La forma `[[13/11/2026]] conocí a [[Guille]] ([[yo]])` es ilustrativa: aún no se ha aprobado que el día deba enlazarse a sí mismo ni usar `yo` como ID.
+
+**Alias es genérico:** `aliases` ya figura como metadata común de todos los tipos de nota. Resolución y búsqueda pueden aprovechar nombre y alias conocidos. «Guille», «Guillem», «Guillermo» o «Willy» solo se consideran alias de la misma persona si el usuario los ha proporcionado o confirmado o existe evidencia fiable equivalente; Odyssey no inventa variantes por similitud cultural o lingüística. Si distintos candidatos comparten un alias, no se elige uno arbitrariamente. La prueba de esa ambigüedad (X01) queda para el final.
+
+**Todas las consultas de notas**, incluidas las de `calendar_day`, deben devolver **el contenido de la nota y la información relevante de los backlinks**: fuentes que hacen referencia a ella y la evidencia respaldada de esa relación. Son capacidades compartidas entre tipos. No introducir todavía una IA redactora de respuestas naturales. Está pendiente acordar si cada backlink se presentará con título, extracto o contenido completo, y diferenciar enlaces salientes de backlinks entrantes.
+
+## 3.2. Propiedades genéricas de `person` y fechas incompletas
+
+Se adopta como objetivo de producto que una nota `person` admita **propiedades que Odyssey complete a partir de hechos fiables**, como fecha de nacimiento y relaciones con otros individuos, especialmente relaciones respecto de SELF. No crear lógica particular para «esposa», «amigo» u otro parentesco; son valores de relaciones generales con identidad de destino, naturaleza de la relación y evidencia, no nombres de ramas de código. Tampoco dar por hecho que una persona solo puede tener una relación.
+
+Si el usuario dice «Beatriz es mi esposa», buscar o crear la nota `person` Beatriz si falta, relacionarla con SELF y completar la propiedad genérica correspondiente **una vez definida y validada**. Si el usuario dijo anteriormente «Sara es mi mujer» y ese fact pertenece a una nota de identidad fiable, sirve como evidencia para resolver «mi mujer», **aunque la propiedad estructurada no esté rellenada**. Por eso C05 y X02 no deben exigir un campo inventado `spouse`. Si no existe evidencia fiable, no inventar el vínculo ni escribir parcialmente.
+
+**Fecha de nacimiento parcial:** admitir solo año, solo mes, año+mes, día+mes sin año o fecha completa cuando esa sea la información realmente conocida. Nunca añadir «01/01», año ficticio o día inventado. La precisión y los componentes conocidos deben quedar explícitos. Distinguir fecha de nacimiento de cumpleaños recurrente y de fecha de anotación. La representación técnica sigue por definir; un campo `date` ISO completo no sirve por sí solo para fechas incompletas.
+
+**Estado de implementación:** `person.properties` está vacío en los dos NoteSchema actuales; `aliases` existe en metadata universal. No se ha añadido todavía ninguna estructura de relaciones o fechas parciales porque antes hay que acordar su forma, validación y tests. Es una **decisión funcional**, no una afirmación de que esas propiedades ya funcionan.
+
+## 3.3. Priorización y aceptación parcial de los 17 casos
+
+Orden: primero búsqueda de notas y lectura de contenido/backlinks, creación de notas con tipo inequívoco, actualización de un fact; después Calendar y referencias a identidades; al final creación auxiliar multiaarchivo, ambigüedad de alias X01 y condiciones de transacción avanzadas. **Un fact puede producir múltiples archivos físicos**, pero solo una copia semántica del hecho.
+
+Todos los tests deben partir de un **vault limpio por caso** y un **reloj simulado/injectado** con zona horaria: que C01 haya creado el día 13/11 no significa que el día ya exista al comenzar C04.
+
+**No crear notas genéricas** por ahora cuando no existe tipo aplicable: la decisión de producto es error/aclaración sin escribir. C11 conserva formalmente la marca «Sin decisión» del formulario aunque el comentario apoye la política.
+
+**C10 se reformula y aplaza:** «Hay que preparar la propuesta» se interpreta como candidata a **Task vinculada a Proyecto Luna**, no simplemente un fact de proyecto. Tasks se abordará en una fase posterior; no introducirlo en el MVP actual ni imponer el resultado original. Puede ser útil separar en el futuro un caso de creación de proyecto y otro de tarea vinculada.
+
+**Estados formales:** los casos con selector «Sin decisión» (C01, C02, C11 y X01) siguen pendientes aunque contengan comentarios favorables; C04 y C05 siguen con dudas; C10 y R03 requieren modificación. Los demás casos aceptados se sujetan a sus comentarios. Ver [matriz de 17 casos actualizada](../testing/odyssey-note-test-matrix-v2.md), que es un documento de requisitos parcialmente validado, no prueba de ejecución.
 
 ## 4. Separación de componentes
 
