@@ -8,6 +8,8 @@ Leer ANTES de actuar: `AGENTS.md`, `docs/architecture/generic-semantic-execution
 
 **No existe un número máximo de ciclos por día ni por proyecto.** Se ejecutan cuantos ciclos sean necesarios y posibles con el presupuesto, la seguridad, la cuota real del proveedor y las decisiones aprobadas. El contador diario es solo informativo. El límite de duración por sesión evita un proceso colgado, **no** limita el número total de sesiones; tras cada ejecución el temporizador reanuda automáticamente.
 
+**Precondición obligatoria de CADA E2E:** el supervisor (no el modelo) monta desde cero la fixture canónica de la matriz en la bóveda sintética dedicada, valida todas las notas y ausencias contra NoteSchema de pruebas, crea git init + commit base y comprueba git status limpio ANTES de iniciar el runtime y Codex. Nunca delegar la preparación básica de notas previas al agente ni declarar un bloqueo de producto por la ausencia de una fixture que el harness debe crear. Los datos de test son específicos por caso; el código del producto sigue completamente genérico.
+
 ## Bucle autónomo obligatorio
 
 1. Diagnosticar el siguiente caso aprobado que no tenga prueba E2E real válida sobre el **NoteSchema de pruebas inyectado**, vault Git sintético limpio por caso, actor SELF sintético y reloj simulado Europe/Paris. Empezar por `C09` (crear nota `vehicle` vacía con Bicicleta roja previa), luego `R02`, `C08`, `R01`, `C06`, `C07`, `C03`, `X02`; `X03` solo tras resolución formal de dependencia. Aprovechar pruebas locales ya realizadas, no reescribirlas sin motivo.

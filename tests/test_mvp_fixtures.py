@@ -1,0 +1,75 @@
+"""Offline tests for canonical synthetic MVP baselines, never personal notes."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from odyssey_core.notes import parse_note, validate_note
+from scripts import odyssey_mvp_fixtures as fixtures
+
+
+def _test_vault(tmp_path: Path) -> Path:
+    return tmp_path / "mvp-e2e-synthetic-vault"
+
+
+def test_c09_prepares_every_baseline_note_before_product_run(tmp_path: Path) -> None:
+    vault = _test_vault(tmp_path)
+    baseline = fixtures.prepare("C09", vault, tmp_path / "archives")
+    assert baseline["note_count"] == 9
+    assert baseline["case"] == "C09"
+    schema = json.loads(fixtures.SCHEMA_PATH.read_text(encoding="utf-8"))
+    for path in baseline["note_paths"]:
+        validate_note(parse_note((vault / path).read_text(encoding="utf-8")), schema)
+    red = parse_note((vault / "vehicles/bicicleta-roja.md").read_text(encoding="utf-8"))
+    assert red.metadata["name"] == "Bicicleta roja"
+    assert red.metadata["type"] == "vehicle"
+    assert "Tiene dos ruedas" in red.content
+    assert not (vault / "vehicles/bicicleta-azul.md").exists()
+    assert not (vault / "people/guille.md").exists()
+    assert (vault / "books/libro-azul.md").is_file()
+    assert (vault / "calendar/days/2026-11-14.md").is_file()
+    result = subprocess.run(
+        ["git", "-C", str(vault), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout == ""
+    assert len(baseline["baseline_commit"]) == 40
+
+
+def test_new_case_replaces_mutated_fixture_and_saves_old_for_diagnosis(tmp_path: Path) -> None:
+    vault = _test_vault(tmp_path)
+    archives = tmp_path / "archives"
+    fixtures.prepare("C09", vault, archives)
+    (vault / "unexpected-after-product.md").write_text("synthetic write", encoding="utf-8")
+    baseline = fixtures.prepare("R01", vault, archives)
+    assert baseline["case"] == "R01"
+    assert not (vault / "unexpected-after-product.md").exists()
+    assert len(list(archives.iterdir())) == 1
+    assert (next(iter(archives.iterdir())) / "unexpected-after-product.md").exists()
+    assert (vault / "books/libro-azul.md").is_file()
+
+
+def test_x02_removes_relationship_evidence_before_test(tmp_path: Path) -> None:
+    vault = _test_vault(tmp_path)
+    fixtures.prepare("X02", vault, tmp_path / "archives")
+    alex = parse_note((vault / "people/alex-test.md").read_text(encoding="utf-8"))
+    assert "Sara es mi mujer" not in alex.content
+    assert "Vivo en Toulouse" in alex.content
+    assert (vault / "people/sara.md").exists()
+
+
+def test_fixture_builder_refuses_unowned_and_unapproved_state(tmp_path: Path) -> None:
+    vault = _test_vault(tmp_path)
+    vault.mkdir()
+    (vault / "private-note.md").write_text("Do not touch", encoding="utf-8")
+    with pytest.raises(ValueError, match="without synthetic sentinel"):
+        fixtures.prepare("C09", vault, tmp_path / "archives")
+    assert (vault / "private-note.md").read_text(encoding="utf-8") == "Do not touch"
+    with pytest.raises(ValueError, match="no approved independent fixture"):
+        fixtures.prepare("C01", _test_vault(tmp_path), tmp_path / "archives")

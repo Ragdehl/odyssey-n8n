@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from scripts.odyssey_mvp_fixtures import prepare as prepare_fixture
+
 REPO = Path("/home/ragdehl/projects/odyssey-recovery-pre-router-20261113")
 STATE = Path("/home/ragdehl/.local/state/odyssey/mvp-autopilot-20261115")
 VAULT = Path("/home/ragdehl/.local/state/odyssey/mvp-e2e-synthetic-vault")
@@ -222,6 +224,21 @@ def run_tick(state: dict) -> None:
         save(state)
         notify("Odyssey | presupuesto detenido", state["needs_user_reason"])
         return
+    # Build and verify the Git-committed NoteSchema fixture before any E2E
+    # runner or Codex session. This is an operator responsibility, not a
+    # semantic product path or a task that the model must remember.
+    try:
+        fixture = prepare_fixture(case, VAULT, EVIDENCE / "vault-archives")
+        state["fixture"] = fixture
+    except Exception as exc:
+        state["status"] = "recover_next_tick"
+        state["last_summary"] = (
+            f"Preparación automática del vault sintético falló "
+            f"({type(exc).__name__}: {str(exc)[:110]}); se reintentará"
+        )
+        save(state)
+        notify("Odyssey | fixture sintética", state["last_summary"])
+        return
     # The provider guard permits five attempts per runtime *process*. Restarting
     # only our isolated synthetic runtime resets this per-process counter;
     # immutable receipts/settlements and the $7 lifetime cap are never reset.
@@ -291,6 +308,9 @@ def run_tick(state: dict) -> None:
         "Si infraestructura cleanroom necesita ajuste, restaurar solo rutas de prueba permitidas. "
         "No usar sudo, docker DEV/PROD, datos personales ni --dangerously-bypass. "
         "El NoteSchema de TEST debe inyectarse; el antiguo vault concept no es oráculo.\n"
+        "PRECONDICIONES YA PREPARADAS POR EL SUPERVISOR: la bóveda contiene las notas canónicas "
+        "y un commit Git inicial limpio. NO borres ni vuelvas a preparar el vault durante este ciclo. "
+        "Comprueba los tipos, la identidad previa y las ausencias del caso.\n"
         "No salir tras un test unitario, documento o componente: alcanzar E2E real o describir siguiente bloqueo técnico reproducible. "
         "Nunca convertir un test verde en permiso para hardcoding. Entrega evidencias auditables. "
         "No editar estado privado del supervisor. Evita commits que incluyan los tres archivos preexistentes modificados.\n"
