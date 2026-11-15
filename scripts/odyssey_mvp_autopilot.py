@@ -317,8 +317,6 @@ def run_tick(state: dict) -> None:
         "codex",
         "exec",
         "--approve-for-me",
-        "-s",
-        "workspace-write",
         "-c",
         "sandbox_workspace_write.network_access=true",
         "-m",
