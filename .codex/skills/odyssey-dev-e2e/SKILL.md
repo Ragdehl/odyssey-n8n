@@ -7,6 +7,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
 
+**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
+
 **No ejecutar sin autorización nueva de DEV**. Para pruebas actuales usar exclusivamente UI original contra CLEANROOM sintético, runtime con schema de tests y vault temporal.
 
 Comprobar navegador→n8n→runtime→IA cuando proceda→Markdown/Git→recarga. Guardar antes/después, replay, permisos, coste. No interpretar un HTTP200 como PASS.

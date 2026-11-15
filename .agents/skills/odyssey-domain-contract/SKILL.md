@@ -5,6 +5,8 @@ description: Contrato obligatorio de notas, identidad, Calendar, arquitectura, p
 
 # Contrato de dominio Odyssey
 
+**Regla de generalidad transversal:** [ejecución semántica genérica](../../../docs/architecture/generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
+
 Leer primero `AGENTS.md` y `docs/architecture/odyssey-core-note-mvp-contract.md`, luego el NoteSchema **inyectado**. La skill no añade reglas de producto.
 
 Referencias obligatorias: [notas](references/notes.md), [mensajes](references/messages.md) y [pruebas e informes](references/testing-and-reporting.md).

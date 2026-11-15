@@ -7,6 +7,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
 
+**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
+
 Antes de cualquier trabajo de código o auditoría, verificar rama, HEAD, worktree y agentes activos. Leer contrato normativo actual; no asumir que una rama posterior a octubre es producción. No tocar archivos con cambios ajenos. El supervisor E2E está pausado por decisión del usuario y no se debe relanzar sin nueva instrucción.
 
 Comprobar: `git status -sb`, `git log -1`, NoteSchema de producto/test, procesos Codex, límites de DEV/PROD. Identificar objetivo exacto y oráculo aprobado. No iniciar una auditoría completa para un simple error.

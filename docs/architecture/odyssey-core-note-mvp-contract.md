@@ -1,5 +1,7 @@
 # Odyssey — contrato del MVP de notas y núcleo (14-11-2026)
 
+**Regla de generalidad transversal:** [ejecución semántica genérica](generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
+
 **Estado:** principios funcionales actualizados con la revisión del usuario del 15/11/2026; solo parte de los 17 casos tiene aprobación formal. No implica que el código haya superado nuevos E2E. **Autoridad:** última decisión explícita del usuario, este contrato, NoteSchema de la rama y suite revisada. Documentos de octubre posteriores al 01/10 sirven para recuperar intención, no para fusionar Router/E3 antiguos.
 
 ## 1. Alcance funcional actual

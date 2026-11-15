@@ -25,6 +25,7 @@ ACTIVE_AGENTS = (
 CORE_DOCS = (
     "docs/architecture/odyssey-core-note-mvp-contract.md",
     "docs/architecture/instruction-map-recovery.md",
+    "docs/architecture/generic-semantic-execution.md",
     ".agents/skills/odyssey-domain-contract/SKILL.md",
     ".agents/skills/odyssey-domain-contract/references/notes.md",
     ".agents/skills/odyssey-domain-contract/references/messages.md",
@@ -47,6 +48,7 @@ SKILLS = (
     "verify-change",
 )
 ROLES = ("builder", "generality", "quality", "testing", "performance")
+SEMANTIC_RULE = "generic-semantic-execution.md"
 RETIRED = {"concept", "journal_entry"}
 PRODUCTION_TYPES = {"person", "project", "document", "calendar_day"}
 TEST_EXTRA = {"book", "place", "vehicle"}
@@ -99,6 +101,31 @@ def validate() -> list[str]:
             "Responder siempre usando IA natural en READ",
         ):
             _require(bad not in body, f"Stale active requirement {bad!r} in {rel}", failures)
+    # The rule must be discoverable from every live entry point. This is a
+    # STRUCTURAL guard; only a code-path audit can prove semantic generality.
+    for rel in ACTIVE_AGENTS + CORE_DOCS:
+        if rel == "docs/architecture/generic-semantic-execution.md":
+            continue
+        p = ROOT / rel
+        if p.is_file():
+            _require(
+                SEMANTIC_RULE in p.read_text(encoding="utf-8"),
+                f"General semantic execution rule is not linked from {rel}",
+                failures,
+            )
+    semantic = ROOT / "docs/architecture/generic-semantic-execution.md"
+    if semantic.is_file():
+        text = semantic.read_text(encoding="utf-8")
+        for phrase in (
+            "orden",
+            "tipo ordinario",
+            "managed_by",
+            "FAIL",
+            "NoteSchema",
+            "IA",
+            "comportamientos aprobados",
+        ):
+            _require(phrase in text, f"Semantic contract misses {phrase!r}", failures)
     for suffix in SKILLS:
         rel = f".codex/skills/odyssey-{suffix}/SKILL.md"
         p = ROOT / rel
@@ -116,6 +143,7 @@ def validate() -> list[str]:
             f"Skill misses current contract: {rel}",
             failures,
         )
+        _require(SEMANTIC_RULE in body, f"Skill misses generic execution rule: {rel}", failures)
     for name in ROLES:
         p = ROOT / f".codex/agents/{name}.toml"
         _require(p.is_file(), f"Missing native Codex agent {name}", failures)
@@ -131,6 +159,18 @@ def validate() -> list[str]:
                 f"Invalid agent TOML {name}",
                 failures,
             )
+            _require(
+                SEMANTIC_RULE in role.get("developer_instructions", ""),
+                f"Agent profile does not require semantic generality: {name}",
+                failures,
+            )
+            brief = ROOT / f"ops/agent-team/{name}.md"
+            if brief.is_file():
+                _require(
+                    SEMANTIC_RULE in brief.read_text(encoding="utf-8"),
+                    f"Agent brief does not require semantic generality: {name}",
+                    failures,
+                )
             # Role TOMLs do not enforce sandbox; the host must launch reviewers read-only.
             _require("sandbox_mode" not in role, f"Misleading sandbox override in {name}", failures)
     _require(

@@ -1,5 +1,7 @@
 # Documentación y skills — instrucciones locales
 
+**Norma arquitectónica obligatoria:** leer [ejecución semántica genérica](architecture/generic-semantic-execution.md). La IA interpreta significado y el código ejecuta herramientas y contratos; **prohibido** código por frase, verbo, idioma, posición/orden del sujeto o **tipo ordinario de nota**, incluso si los tests pasan. **Solo** especialización por contrato de app Odyssey gestionadora (Calendar hoy; Tasks/otras apps cuando se aprueben), jamás por texto. Auditoría de generalidad antes de aceptar.
+
 Heredar `../AGENTS.md`. Mantener una única fuente normativa por concepto: contrato MVP, NoteSchema, tests aprobados, procedimientos de skills y rol. Los informes antiguos de octubre/noviembre son historia, no órdenes nuevas.
 
 - Cambios nuevos de reglas: buscar y retirar instrucciones contradictorias antes de añadir; documentar fuente, fecha, pruebas y compatibilidad.

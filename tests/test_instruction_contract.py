@@ -40,3 +40,34 @@ def test_production_and_test_type_registries_are_separate() -> None:
         ]
         == "calendar"
     )
+
+
+def test_genericity_gate_rejects_agent_without_architecture_contract(monkeypatch) -> None:
+    original = Path.read_text
+    target = ROOT / ".codex/agents/builder.toml"
+
+    def corrupted_read(path: Path, *args, **kwargs) -> str:
+        content = original(path, *args, **kwargs)
+        if path == target:
+            return content.replace("generic-semantic-execution.md", "removed-rule.md")
+        return content
+
+    monkeypatch.setattr(Path, "read_text", corrupted_read)
+    assert any(
+        "Agent profile does not require semantic generality: builder" in reason
+        for reason in validate()
+    )
+
+
+def test_genericity_gate_rejects_skill_without_architecture_contract(monkeypatch) -> None:
+    original = Path.read_text
+    target = ROOT / ".codex/skills/odyssey-generality/SKILL.md"
+
+    def corrupted_read(path: Path, *args, **kwargs) -> str:
+        content = original(path, *args, **kwargs)
+        if path == target:
+            return content.replace("generic-semantic-execution.md", "removed-rule.md")
+        return content
+
+    monkeypatch.setattr(Path, "read_text", corrupted_read)
+    assert any("Skill misses generic execution rule" in reason for reason in validate())

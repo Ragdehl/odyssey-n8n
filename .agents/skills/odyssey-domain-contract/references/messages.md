@@ -1,5 +1,7 @@
 # Mensajes e interpretación
 
+**Regla de generalidad transversal:** [ejecución semántica genérica](../../../../docs/architecture/generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
+
 **Simple** = un máximo de **un fact nuevo** en la petición. No limita el número de identidades que ese fact referencia ni el número de notas necesarias para materializarlo correctamente.
 
 | Mensaje | Qué debe hacer |

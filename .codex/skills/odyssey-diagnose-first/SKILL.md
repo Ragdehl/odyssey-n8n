@@ -7,6 +7,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
 
+**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
+
 Reproducir error con frase literal, estado inicial y esquema inyectado; identificar capa exacta: interpretación, Temporal, resolver identidad, Calendar/Notes, Core, Markdown/Git, n8n o presentación. Buscar ya-existente antes de proponer otro mecanismo.
 
 No confundir 1 fact con 1 fichero; una referencia tipada ausente puede requerir crear nota vacía. No atribuir a Core una fixture inválida ni llamar error a no-creación legítima.

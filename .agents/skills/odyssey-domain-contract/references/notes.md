@@ -1,5 +1,7 @@
 # Notas y propietario del conocimiento
 
+**Regla de generalidad transversal:** [ejecución semántica genérica](../../../../docs/architecture/generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
+
 **Fuente de verdad:** `config/note-schema.json` en la rama de producto; `tests/fixtures/odyssey-test-note-schema.json` para tests. Nunca usar el tipo inferido de un nombre de archivo.
 
 ## Esquemas

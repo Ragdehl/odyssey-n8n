@@ -1,5 +1,7 @@
 # Pruebas y reportes
 
+**Regla de generalidad transversal:** [ejecución semántica genérica](../../../../docs/architecture/generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
+
 Antes de cada test: inyectar explícitamente `tests/fixtures/odyssey-test-note-schema.json`, preparar un vault **sintético limpio para cada caso** y fijar un **reloj simulado**. Registrar mensaje literal, ID, actor, fecha/zona, **notas exactas ANTES** (id, nombre, tipo, contenido, alias, revisión), intención, propietario, notas auxiliares, enlaces y respuesta esperada. La fixture no demuestra creación por Odyssey.
 
 Pruebas prioritarias:

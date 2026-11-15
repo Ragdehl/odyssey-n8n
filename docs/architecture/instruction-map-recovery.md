@@ -1,5 +1,7 @@
 # Mapa normativo Odyssey — versión de recuperación 14-11-2026
 
+**Regla de generalidad transversal:** [ejecución semántica genérica](generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
+
 ## Orden de autoridad
 
 1. Decisión explícita más reciente del usuario y límites de seguridad.

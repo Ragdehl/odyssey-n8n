@@ -7,6 +7,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
 
+**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
+
 Definir primero un test que describa input, notas previas, propietario y entidades auxiliares, delta físico y replay. Usar componentes separados de búsqueda/escritura, reutilizar puerta común, mantener un solo escritor.
 
 Cambiar el dueño real mínimo; eliminar redundancias probadas, sin ramas por frases, idiomas, casos ni tipos ordinarios. Revisar code path real antes de introducir helpers. No tocar proveedor/DEV/PROD por defecto.
