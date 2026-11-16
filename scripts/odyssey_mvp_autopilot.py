@@ -171,11 +171,30 @@ def attest_cleanroom_runtime(case: str, service_env: dict) -> Path:
     return path
 
 
+def codex_execution_environment() -> dict[str, str]:
+    """Provide the installed local test browser to every autonomous Codex turn."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env["PATH"] = "/home/ragdehl/.local/bin:/usr/local/bin:/usr/bin:/bin:" + env.get("PATH", "")
+    home = Path.home()
+    browser = home / ".cache/puppeteer/chrome/linux_arm-154.0.8037.57/chrome-linux-arm64/chrome"
+    libraries = home / ".local/share/odyssey-recovery-e2e/chromium-libs"
+    if not browser.is_file() or not libraries.is_dir():
+        raise RuntimeError("Original synthetic Chrome E2E binary or libraries unavailable")
+    env["ODYSSEY_E2E_CHROME"] = str(browser)
+    ld_paths = (
+        str(libraries / "usr/lib/aarch64-linux-gnu"),
+        str(libraries / "lib/aarch64-linux-gnu"),
+    )
+    env["LD_LIBRARY_PATH"] = ":".join(
+        (*ld_paths, *([env["LD_LIBRARY_PATH"]] if env.get("LD_LIBRARY_PATH") else []))
+    )
+    return env
+
+
 def call_codex(
     args: list[str], prompt: str, log: Path, seconds: int, state: dict
 ) -> tuple[int, str]:
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    env["PATH"] = "/home/ragdehl/.local/bin:/usr/local/bin:/usr/bin:/bin:" + env.get("PATH", "")
+    env = codex_execution_environment()
     # No credentials or budget ledger directories are added to the writable sandbox.
     with log.open("w", encoding="utf-8") as out:
         process = subprocess.Popen(

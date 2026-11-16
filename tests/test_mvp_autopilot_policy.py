@@ -88,3 +88,10 @@ def test_no_fixed_daily_limit_prevents_later_cycles(monkeypatch, tmp_path) -> No
     assert state["attempts"] == {"C09": 1}
     assert len(calls) == 1
     assert state["status"] == "continuing"
+
+
+def test_codex_sessions_receive_installed_e2e_chromium() -> None:
+    """The worker must never rediscover a missing browser path on each turn."""
+    env = supervisor.codex_execution_environment()
+    assert env["ODYSSEY_E2E_CHROME"].endswith("/chrome")
+    assert "/odyssey-recovery-e2e/chromium-libs/" in env["LD_LIBRARY_PATH"]
