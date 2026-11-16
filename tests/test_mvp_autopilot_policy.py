@@ -208,7 +208,7 @@ def test_loop_control_retries_only_after_product_code_changes(monkeypatch) -> No
     assert supervisor.next_untried_case(state) is None
 
 
-def test_old_round_migrates_to_calendar_fix_validation_only(monkeypatch) -> None:
+def test_old_round_migrates_to_repair_first_without_extra_e2e(monkeypatch) -> None:
     state = {
         "history": [{"case": "C09", "rc": 0}],
         "passed": [],
@@ -216,14 +216,17 @@ def test_old_round_migrates_to_calendar_fix_validation_only(monkeypatch) -> None
     }
     monkeypatch.setattr(supervisor, "save", lambda *_: None)
     supervisor.initialize_repair_control(state)
-    assert state["pending_retest"] == ["C03", "C06"]
+    assert state["repair_protocol"] == 2
+    assert state["pending_retest"] == []
+    assert state["repair_stalled"] == {}
     assert state["repair_attempts"] == {}
+    assert supervisor.next_repair_group(state)[1][0] == "trace"
     state["pending_retest"] = ["C03"]
     supervisor.initialize_repair_control(state)
     assert state["pending_retest"] == ["C03"]
 
 
-def test_repair_without_code_change_blocks_group_and_does_not_schedule_e2e(
+def test_repair_without_code_change_rotates_group_without_repeating_e2e(
     monkeypatch, tmp_path
 ) -> None:
     import subprocess
@@ -252,13 +255,15 @@ def test_repair_without_code_change_blocks_group_and_does_not_schedule_e2e(
     supervisor.run_repair_cycle(state)
     assert len(calls) == 1
     assert state["repair_group_index"] == 1
-    assert state["repair_attempts"]["calendar"] == supervisor.MAX_REPAIRS_PER_GROUP
+    assert state["repair_attempts"]["trace"] == 1
+    assert state["repair_stalled"]["trace"] == 1
     assert state["pending_retest"] == []
     assert state["repair_history"][0]["code_changed"] is False
-    assert "calendar" in state["repair_blockers"]
+    assert "trace" in state["repair_blockers"]
+    assert supervisor.next_repair_group(state)[1][0] == "calendar"
 
 
-def test_repair_with_code_change_allows_only_affected_cases_once(monkeypatch, tmp_path) -> None:
+def test_repair_with_code_change_schedules_all_approved_regressions(monkeypatch, tmp_path) -> None:
     import subprocess
 
     current = ["before"]
@@ -287,7 +292,73 @@ def test_repair_with_code_change_allows_only_affected_cases_once(monkeypatch, tm
 
     monkeypatch.setattr(supervisor, "call_codex", fix_code)
     supervisor.run_repair_cycle(state)
-    assert state["status"] == "repair_ready_for_retest"
-    assert state["pending_retest"] == ["C03", "C06"]
+    assert state["status"] == "repair_ready_for_regression"
+    assert state["pending_retest"] == supervisor.regression_cases()
+    assert len(state["pending_retest"]) == 8
     assert state["repair_history"][0]["code_changed"] is True
-    assert supervisor.next_untried_case(state) == "C03"
+    assert state["repair_stalled"] == {}
+    assert supervisor.next_untried_case(state) == "C09"
+
+
+def test_no_arbitrary_ceiling_on_productive_repair_e2e_cycles(monkeypatch, tmp_path) -> None:
+    """Successful repairs reset stalls; previous passes require regression again."""
+    import subprocess
+
+    version = [0]
+    state = {
+        "repair_group_index": 0,
+        "repair_attempts": {"trace": 17},
+        "repair_stalled": {"trace": 2, "calendar": 2},
+        "repair_blockers": {"calendar": "unknown cause"},
+        "history": [],
+        "passed": ["C09", "C07"],
+        "pending_retest": [],
+    }
+    monkeypatch.setattr(supervisor, "STATE", tmp_path)
+    monkeypatch.setattr(supervisor, "save", lambda *_: None)
+    monkeypatch.setattr(supervisor, "notify", lambda *_: None)
+    monkeypatch.setattr(supervisor, "source_fingerprint", lambda: f"code-{version[0]}")
+    monkeypatch.setattr(
+        supervisor.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, "", ""),
+    )
+
+    def progress(*args):
+        version[0] += 1
+        return 0, "finished"
+
+    monkeypatch.setattr(supervisor, "call_codex", progress)
+    supervisor.run_repair_cycle(state)
+    assert state["repair_attempts"]["trace"] == 18
+    assert state["repair_stalled"] == {}
+    assert state["passed"] == []
+    assert state["historical_passes"][0]["cases"] == ["C09", "C07"]
+    assert state["pending_retest"] == supervisor.regression_cases()
+    state["pending_retest"] = []  # simulate completed E2E regression
+    supervisor.run_repair_cycle(state)
+    assert len(state["repair_history"]) == 2
+    assert state["pending_retest"] == supervisor.regression_cases()
+
+
+def test_exhausted_nonproductive_strategies_request_diagnosis_not_more_e2e(
+    monkeypatch, tmp_path
+) -> None:
+    state = {
+        "repair_group_index": 0,
+        "repair_stalled": {
+            name: supervisor.MAX_STALLED_REPAIRS_PER_GROUP
+            for name, _, _ in supervisor.REPAIR_GROUPS
+        },
+        "repair_blockers": {"trace": "needs protected runtime evidence"},
+        "passed": [],
+        "pending_retest": [],
+    }
+    monkeypatch.setattr(supervisor, "STATE", tmp_path)
+    monkeypatch.setattr(supervisor, "save", lambda *_: None)
+    monkeypatch.setattr(supervisor, "notify", lambda *_: None)
+    assert supervisor.next_repair_group(state) is None
+    supervisor.run_repair_cycle(state)
+    assert state["status"] == "needs_user"
+    assert "needs protected runtime evidence" in state["needs_user_reason"]
+    assert state["pending_retest"] == []

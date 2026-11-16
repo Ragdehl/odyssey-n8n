@@ -35,22 +35,27 @@ PENDING = ("C01", "C02", "C04", "C05", "C10", "C11", "R03", "X01")
 # Case IDs are operator scheduling metadata, never language-specific product logic.
 REPAIR_GROUPS = (
     (
+        "trace",
+        ("C03", "C06", "R01", "C07", "C08", "C09", "R02", "X02"),
+        "FIRST repair shared observability: correlate request_id across original UI, n8n CLEANROOM, "
+        "runtime stage, planner, provider guard, Git and replay; emit nonsecret stage/error reason "
+        "and exact runtime module fingerprint. Diagnose replay that re-bills the provider.",
+    ),
+    (
         "calendar",
         ("C03", "C06"),
-        "Restore generic Calendar Day writes and atomic temporal references. Diagnose failures in C03/C06 and existing uncommitted implementation. Fix a shared mechanism, never a phrase-specific path.",
+        "Fix generic Calendar Day ownership, temporal materialization and atomic references; "
+        "don't match specific phrases or names. Use newly available structured stage evidence.",
     ),
     (
         "read",
         ("R01",),
-        "Restore generic structured note reading and incoming backlinks without a second generative answerer. Trace the current CLEANROOM boundary without editing unauthorized remote workflows.",
-    ),
-    (
-        "trace",
-        ("C07", "C08", "C09", "R02", "X02"),
-        "Repair a single shared E2E evidence path that correlates browser request ID, CLEANROOM/runtime execution, provider receipts, Git/Markdown and replay. Do not rerun five already-working cases just for lack of trace; fix the observer.",
+        "Fix generic structured READ and incoming backlinks without second generative answerer "
+        "or writes; inspect actual CLEANROOM integration safely.",
     ),
 )
-MAX_REPAIRS_PER_GROUP = 2
+# Limit consecutive stalled repair attempts, NEVER productive repair/test cycles.
+MAX_STALLED_REPAIRS_PER_GROUP = 3
 MAX_SECONDS_BUILDER = 1500
 MAX_SECONDS_REVIEW = 720
 TZ = ZoneInfo("Europe/Paris")
@@ -505,26 +510,27 @@ def source_fingerprint() -> str:
     return digest.hexdigest()
 
 
+def regression_cases() -> list[str]:
+    """Executable approved E2Es: X03 depends on pending C01."""
+    return [case for case in APPROVED if case != "X03"]
+
+
 def initialize_repair_control(state: dict) -> None:
-    """One-time migration out of the old indefinite round-robin test loop."""
-    if state.get("repair_protocol") == 1:
+    """Migrate old round-robin without repeating E2E on unchanged code."""
+    if state.get("repair_protocol") == 2:
         return
-    already_tested = bool(state.get("history"))
-    state["repair_protocol"] = 1
+    state["repair_protocol"] = 2
     state["repair_group_index"] = 0
-    state["repair_attempts"] = {}
+    state["repair_stalled"] = {}
     state["repair_blockers"] = {}
-    state["e2e_signatures"] = {}
-    # A shared Calendar implementation was edited after previous failed runs.
-    # Verify exactly those affected cases once; otherwise start the agreed tests.
-    state["pending_retest"] = (
-        ["C03", "C06"] if already_tested else [c for c in APPROVED if c != "X03"]
-    )
+    state.setdefault("repair_attempts", {})
+    state.setdefault("e2e_signatures", {})
+    state.setdefault("pending_retest", [])
+    if not state.get("history"):
+        state["pending_retest"] = regression_cases()
     state["last_summary"] = (
-        "Antibucle activado: solo reexaminar cambios reales de Calendar; "
-        "después reparar por causa común, no repetir la ronda de ocho casos."
-        if already_tested
-        else "Primera ronda de casos aprobados; sin repeticiones por versión"
+        "Antibucle v2: reparar diagnóstico general primero; tras cada cambio "
+        "de producto hacer E2E y regresión de los ocho casos aprobados ejecutables."
     )
     save(state)
 
@@ -543,8 +549,22 @@ def next_untried_case(state: dict) -> str | None:
     return None
 
 
+def next_repair_group(state: dict) -> tuple[int, tuple] | None:
+    """Skip certified groups and stalled approaches; try other common causes."""
+    start = state.get("repair_group_index", 0) % len(REPAIR_GROUPS)
+    for offset in range(len(REPAIR_GROUPS)):
+        index = (start + offset) % len(REPAIR_GROUPS)
+        name, cases, goal = REPAIR_GROUPS[index]
+        if all(case in state.get("passed", []) for case in cases):
+            continue
+        if state.setdefault("repair_stalled", {}).get(name, 0) >= MAX_STALLED_REPAIRS_PER_GROUP:
+            continue
+        return index, (name, cases, goal)
+    return None
+
+
 def run_repair_cycle(state: dict) -> None:
-    """Codex repairs a shared defect before another real-API test is permitted."""
+    """Repair shared cause, then E2E *and regression*; continue while productive."""
     if any(
         "codex exec" in line
         for line in subprocess.run(
@@ -554,68 +574,68 @@ def run_repair_cycle(state: dict) -> None:
         state["status"] = "waiting_other_codex"
         save(state)
         return
-    while state["repair_group_index"] < len(REPAIR_GROUPS):
-        name, cases, goal = REPAIR_GROUPS[state["repair_group_index"]]
-        if all(c in state.get("passed", []) for c in cases):
-            state["repair_group_index"] += 1
-            continue
-        if state["repair_attempts"].get(name, 0) >= MAX_REPAIRS_PER_GROUP:
-            state.setdefault("repair_blockers", {})[name] = (
-                f"Sin certificación tras {MAX_REPAIRS_PER_GROUP} intentos de "
-                f"reparación y pruebas focales: {', '.join(cases)}"
-            )
-            state["repair_group_index"] += 1
-            continue
-        break
-    if state["repair_group_index"] >= len(REPAIR_GROUPS):
+    selected = next_repair_group(state)
+    if selected is None:
         state["status"] = "needs_user"
+        unresolved = [c for c in regression_cases() if c not in state.get("passed", [])]
         blockers = state.get("repair_blockers", {})
-        state["needs_user_reason"] = "Revisión de los casos aprobados terminada. " + (
-            "Bloqueos por resolver: " + "; ".join(blockers.values())
-            if blockers
-            else "X03 depende de C01, y los demás casos aún esperan aprobación."
-        )
+        if unresolved:
+            state["needs_user_reason"] = (
+                "Varios intentos sin cambios verificables en los mecanismos comunes; "
+                f"casos pendientes: {', '.join(unresolved)}. Diagnósticos: "
+                + "; ".join(blockers.values())
+            )
+        else:
+            state["needs_user_reason"] = (
+                "8/8 E2E certificados; X03 requiere C01 y quedan decisiones pendientes."
+            )
         state["last_summary"] = state["needs_user_reason"]
         save(state)
-        notify("Odyssey | intervención requerida", state["needs_user_reason"])
+        notify("Odyssey | intervención técnica o decisión necesaria", state["needs_user_reason"])
         return
-    name, cases, goal = REPAIR_GROUPS[state["repair_group_index"]]
+    idx, (name, cases, goal) = selected
     signature_before = source_fingerprint()
-    state["repair_attempts"][name] = state["repair_attempts"].get(name, 0) + 1
-    count = state["repair_attempts"][name]
+    state.setdefault("repair_attempts", {})[name] = state["repair_attempts"].get(name, 0) + 1
+    attempt = state["repair_attempts"][name]
+    stalled = state.setdefault("repair_stalled", {}).get(name, 0)
     state["status"] = "repair_running"
     state["current_case"] = name
     state["last_summary"] = (
-        f"Reparación general {name}, intento {count}/{MAX_REPAIRS_PER_GROUP}; "
-        "sin nueva llamada al producto hasta modificar código."
+        f"Reparación {name}, intento {attempt}, {stalled} sin cambios recientes; "
+        "después toca E2E de la versión nueva y regresión global."
     )
     save(state)
-    report = STATE / f"repair-{name}-{count}.md"
-    log = STATE / f"repair-{name}-{count}.log"
-    related_reports = [h for h in reversed(state.get("history", [])) if h.get("case") in cases][:7]
+    report = STATE / f"repair-{name}-{attempt}.md"
+    log = STATE / f"repair-{name}-{attempt}.log"
+    prior = [h for h in reversed(state.get("history", [])) if h.get("case") in cases][:8]
+    attempts = [h for h in reversed(state.get("repair_history", [])) if h.get("group") == name][:4]
     prompt = (
-        "REPARACIÓN AUTÓNOMA OBLIGATORIA — sin repetir pruebas E2E al empezar. "
-        "Lee AGENTS.md, docs/architecture/generic-semantic-execution.md y "
+        "OBJETIVO: CICLO CONTINUO CORREGIR -> PROBAR E2E -> REGRESIÓN -> "
+        "CORREGIR DE NUEVO SI FALLA. ESTA SESIÓN CORRIGE: NO LLAMES A LA IA "
+        "DEL PRODUCTO NI EJECUTES EL NAVEGADOR; el supervisor realizará los E2E. "
+        "Lee AGENTS.md, docs/architecture/generic-semantic-execution.md, "
         "ops/agent-team/semantic-variation-validator.md. "
-        f"Foco: {name}. Casos aprobados afectados: {', '.join(cases)}. "
-        f"Problema general que resolver: {goal}\n"
-        f"Últimos reportes: {json.dumps(related_reports, ensure_ascii=False)[:6500]}\n"
-        "Antes de tocar código, inspecciona y conserva TODOS los cambios sin commit "
-        "actuales (algunos contienen correcciones genéricas de Calendar en progreso). "
-        "No borrar ni sobrescribir trabajo ajeno. Usa pruebas unitarias, revisión de "
-        "arquitectura y diagnóstico de la causa; no lanzar la UI o proveedor real "
-        "ni consumir guard API en esta fase. "
-        "Si la raíz es de observabilidad, corregir el trazado común una sola vez, "
-        "no repetir cada caso para obtener una frase exacta. "
-        "NO codificar casos por nombre, frase, pronombre, tipo ordinario u orden. "
-        "Una corrección debe simplificar el mecanismo. "
-        "Implementa el arreglo que puedas demostrar con regresiones focales; "
-        "si no puedes, informa del bloqueo técnico preciso y de qué dato/autorización "
-        "falta realmente, en vez de producir otro informe duplicado. "
-        "No tocar DEV, PROD, datos personales, presupuesto, oráculos no aprobados, "
-        "ni workflows remotos sin autoridad. Conserva toda evidencia. "
-        f"Termina con REPAIR_GROUP: {name}, REPAIR_OUTCOME: CHANGED|BLOCKED, "
-        "REPAIR_REASON: causa y acción y REPAIR_TESTS: pruebas locales ejecutadas."
+        f"Grupo {name}; casos {', '.join(cases)}. Objetivo: {goal}\n"
+        f"Historial de diagnósticos: {json.dumps(attempts, ensure_ascii=False)[:4000]}\n"
+        f"Evidencia física: {json.dumps(prior, ensure_ascii=False)[:7500]}\n"
+        "Inspecciona y PRESERVA cambios de trabajo no confirmados de otros agentes. "
+        "Si no se sabe qué etapa falló, desarrolla trazas seguras por request_id, "
+        "categoría de error y huella de código activo. La ausencia de diagnóstico "
+        "no es justificación para abandonar sin intentar instrumentar. "
+        "Si ya hubo un intento sin cambio, investiga una alternativa técnica "
+        "DIFERENTE y explica qué has descubierto. "
+        "El fallo de C03 y C06 es MATERIAL cuando no se escribe el hecho: "
+        "no se trata de una diferencia de estilo. Una tautología de nombre/tipo "
+        "sí puede ser aceptable sin perseguir una frase exacta. "
+        "Implementa la reparación del mecanismo general, sin reglas por texto, "
+        "orden, nombre, pronombre, idioma ni tipo ordinario. "
+        "Realiza pruebas focales Y regresiones unitarias de otros mecanismos. "
+        "No modifiques oráculos pendientes, datos privados, DEV/PROD ni "
+        "workflows remotos que no puedas operar de forma autorizada. "
+        "Preserva presupuesto y evidencias. "
+        f"Final obligatorio: REPAIR_GROUP: {name}; REPAIR_OUTCOME: CHANGED|BLOCKED; "
+        "REPAIR_REASON: causa y corrección o bloqueo específico; "
+        "REPAIR_TESTS: pruebas locales ejecutadas."
     )
     args = [
         "codex",
@@ -638,43 +658,53 @@ def run_repair_cycle(state: dict) -> None:
     rc, why = call_codex(args, prompt, log, MAX_SECONDS_BUILDER, state)
     signature_after = source_fingerprint()
     body = report.read_text(encoding="utf-8", errors="replace") if report.exists() else ""
-    productive = signature_after != signature_before
+    productive = signature_after != signature_before and rc == 0
     state.setdefault("repair_history", []).append(
         {
             "at": now(),
             "group": name,
-            "attempt": count,
-            "code_changed": productive,
+            "attempt": attempt,
+            "code_changed": signature_after != signature_before,
             "rc": rc,
             "report": str(report),
             "before": signature_before,
             "after": signature_after,
         }
     )
-    state["repair_history"] = state["repair_history"][-30:]
-    if productive and rc == 0:
-        state["pending_retest"] = [c for c in cases if c not in state.get("passed", [])]
-        state["status"] = "repair_ready_for_retest"
+    state["repair_history"] = state["repair_history"][-50:]
+    state["repair_group_index"] = (idx + 1) % len(REPAIR_GROUPS)
+    if productive:
+        old_passes = list(state.get("passed", []))
+        if old_passes:
+            state.setdefault("historical_passes", []).append(
+                {"at": now(), "signature": signature_before, "cases": old_passes}
+            )
+        # Any material product change may regress previously successful cases.
+        state["passed"] = []
+        state["pending_retest"] = regression_cases()
+        state["repair_stalled"] = {}
+        state["repair_blockers"] = {}
+        state["status"] = "repair_ready_for_regression"
         state["last_summary"] = (
-            f"Corrección general {name} modificó el código; "
-            f"pruebas focales pendientes: {', '.join(state['pending_retest'])}. "
-            f"Ver {report}."
+            f"Cambio comprobable en {name}; E2E más regresión de todos los casos "
+            f"aprobados ejecutables: {', '.join(state['pending_retest'])}; {report}"
         )
-        notify("Odyssey | corrección real", state["last_summary"])
+        notify("Odyssey | corrección y nueva regresión E2E", state["last_summary"])
     else:
+        count = state["repair_stalled"].get(name, 0) + 1
+        state["repair_stalled"][name] = count
         state.setdefault("repair_blockers", {})[name] = (
-            f"{name}: no hubo cambio útil verificable en el código ({why}); "
-            f"ver {report}. {body[:260]}"
+            f"{name}: {count} diagnósticos sin cambio comprobable ({why}), "
+            f"ver {report}; {body[:280]}"
         )
-        # Don't keep paying Codex for the identical diagnosis.
-        state["repair_attempts"][name] = MAX_REPAIRS_PER_GROUP
-        state["repair_group_index"] += 1
-        state["status"] = "repair_blocked"
+        state["status"] = "repair_no_progress"
         state["last_summary"] = (
-            f"Sin corrección comprobable para {name}. Se pasa a otro "
-            "mecanismo, NO se repite el mismo test."
+            f"{name} no ha producido código nuevo "
+            f"({count}/{MAX_STALLED_REPAIRS_PER_GROUP} sin progreso); "
+            "pasará a otra estrategia o mecanismo, no repetirá E2E."
         )
-        notify("Odyssey | bloqueo de reparación", state["repair_blockers"][name])
+        if count >= MAX_STALLED_REPAIRS_PER_GROUP:
+            notify("Odyssey | mecanismo sin progreso", state["repair_blockers"][name])
     save(state)
 
 
@@ -697,6 +727,17 @@ def run_tick(state: dict) -> None:
     initialize_repair_control(state)
     case = next_untried_case(state)
     if case is None:
+        if all(c in state.get("passed", []) for c in regression_cases()):
+            state["status"] = "needs_user"
+            state["needs_user_reason"] = (
+                "8/8 E2E aprobados ejecutables certificados sobre esta versión; "
+                "X03 depende de C01 y hay casos de la matriz pendientes de decisión. "
+                "I01-I10 están aprobados como casos adicionales que requieren fixtures."
+            )
+            state["last_summary"] = state["needs_user_reason"]
+            save(state)
+            notify("Odyssey | 8 casos E2E validados", state["last_summary"])
+            return
         run_repair_cycle(state)
         return
     if any(
@@ -821,10 +862,14 @@ def run_tick(state: dict) -> None:
         + f"\nCASO ÚNICO DE ESTE CICLO: {case}. No cambiar otros oráculos ni repetir casos ya revisados.\n"
         "FASE: revisar evidencias y precondiciones; ejecutar UN intento E2E inicial real con IA y guard, "
         "más replay del MISMO request_id si es necesario para la idempotencia. "
-        "Si falla, diagnosticar causa y arreglar el mecanismo genérico ANTES de una segunda "
-        "petición facturable: no repetir E2E bajo el mismo código por variabilidad aleatoria. "
-        "Si no hay arreglo verificable, informar bloqueo preciso y terminar sin más reintentos. "
-        "Tras corrección, probar focalmente y demostrar con E2E real, documentar Git/reload/replay. "
+        "Si falla, diagnosticar con evidencia por etapa sin volver a enviar la "
+        "misma petición facturable bajo idéntico código; el supervisor hará "
+        "una nueva fase de reparación y regresión. NO modificar producto "
+        "durante la fase de verificación salvo reparación imprescindible "
+        "perfectamente registrada; la separación reparación y E2E es preferente. "
+        "No perseguir diferencias cosméticas, pero no aceptar hechos omitidos. "
+        "Documentar hechos físicos, diffs, Git, reload y replay. Si el replay "
+        "arriesga doble llamada al proveedor, registrar el defecto y detener. "
         "Si infraestructura cleanroom necesita ajuste, restaurar solo rutas de prueba permitidas. "
         "No usar sudo, docker DEV/PROD, datos personales ni --dangerously-bypass. "
         "El NoteSchema de TEST debe inyectarse; el antiguo vault concept no es oráculo.\n"
@@ -978,11 +1023,14 @@ def run_tick(state: dict) -> None:
         }
     )
     state["history"] = history[-100:]
-    if source_fingerprint() != tested_signature and case not in state["passed"]:
-        if case not in state["pending_retest"]:
-            state["pending_retest"].append(case)
+    if source_fingerprint() != tested_signature:
+        # If a builder changed the product during verification, that starts
+        # a new version; old successes are not proof against regression.
+        state["passed"] = []
+        state["pending_retest"] = regression_cases()
         state["last_summary"] += (
-            " · código cambiado en el ciclo; una única verificación nueva autorizada"
+            " · código modificado durante verificación: "
+            "nueva regresión completa de la versión actual"
         )
     try:
         state["budget"] = check_budget()
