@@ -24,6 +24,8 @@
 
 **Cada caso REINICIA una copia limpia del vault anterior**. Excepciones explícitas en la columna «antes» introducen solo esa fixture específica, versionada antes de ejecutar el producto. No reutilizar como baseline el vault mutable de la ronda anterior.
 
+**Criterio transversal actualizado 16/11/2026:** los resultados especifican efectos preferidos, no textos exactos obligatorios. Aplicar ops/agent-team/semantic-variation-validator.md: identidad, propietario, hechos, seguridad e idempotencia son estrictos; redacción y redundancias tautológicas sin hechos nuevos pueden admitirse tras revisión IA independiente. Para C09 el cuerpo vacío es preferible; reiterar solo el nombre/tipo solicitado no es por sí mismo un defecto material, salvo prohibición explícita del usuario de introducir cuerpo. No aceptar datos inventados ni alterar estados de aprobación.
+
 ## Casos iniciales propuestos
 
 | ID | Mensaje literal | Notas/condiciones ANTES del mensaje | Esperado (PROPUESTA, validar) | Estado |

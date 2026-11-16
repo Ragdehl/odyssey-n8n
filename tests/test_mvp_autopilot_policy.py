@@ -118,7 +118,69 @@ def test_recover_audited_e2e_path_with_optional_comment(monkeypatch, tmp_path) -
     state = {"passed": [], "history": [recorded]}
     assert supervisor.archived_e2e_for_independent_review(state) == (recorded, evidence)
     recorded["review_attempted"] = True
+    recorded["review_policy_version"] = 2
     assert supervisor.archived_e2e_for_independent_review(state) is None
     recorded["review_attempted"] = False
     state["passed"] = ["C07"]
+    assert supervisor.archived_e2e_for_independent_review(state) is None
+
+
+def test_ai_semantic_review_requires_hard_evidence_and_permits_minor_variation() -> None:
+    """AI can accept a safe paraphrase, not invented facts or missing E2E proof."""
+    safe = (
+        "REVIEW_CASE: any-case\n"
+        "REVIEW_HARD_GATES: PASS\n"
+        "REVIEW_SEMANTICS: ACCEPTABLE\n"
+        "REVIEW_VERDICT: PASS\n"
+    )
+    assert supervisor.independent_review_passes(safe, "any-case")
+    assert supervisor.independent_review_passes(safe.replace("ACCEPTABLE", "EXACT"), "any-case")
+    assert not supervisor.independent_review_passes(safe, "other-case")
+    assert not supervisor.independent_review_passes(
+        safe.replace("REVIEW_HARD_GATES: PASS", "REVIEW_HARD_GATES: UNKNOWN"),
+        "any-case",
+    )
+    assert not supervisor.independent_review_passes(
+        safe.replace("ACCEPTABLE", "MATERIAL"), "any-case"
+    )
+    assert not supervisor.independent_review_passes(
+        safe.replace("REVIEW_VERDICT: PASS", "REVIEW_VERDICT: INCONCLUSIVE"), "any-case"
+    )
+    assert not supervisor.independent_review_passes(
+        "REVIEW_CASE: any-case\nREVIEW_VERDICT: PASS\n", "any-case"
+    )
+
+
+def test_existing_real_e2e_no_milestone_may_be_reviewed_without_replay(
+    monkeypatch, tmp_path
+) -> None:
+    """Old NO may be a semantic over-rejection; do not blindly convert to PASS."""
+    import json
+
+    root = tmp_path / "evidence"
+    root.mkdir()
+    monkeypatch.setattr(supervisor, "EVIDENCE", root)
+    proof = root / "real-e2e.json"
+    proof.write_text(
+        json.dumps(
+            {
+                "request": {"request_id": "test-123"},
+                "response": {"status": "completed"},
+                "originalUi": {"title": "Odyssey"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    report = tmp_path / "builder-no.md"
+    report.write_text(
+        f"CASE_ID: C09\nMILESTONE_E2E: NO\nE2E_EVIDENCE: {proof}\n",
+        encoding="utf-8",
+    )
+    entry = {"case": "C09", "rc": 0, "builder_result": str(report)}
+    state = {"history": [entry], "passed": []}
+    assert supervisor.archived_e2e_for_independent_review(state) == (entry, proof)
+    entry["review_policy_version"] = 2
+    assert supervisor.archived_e2e_for_independent_review(state) is None
+    entry.pop("review_policy_version")
+    proof.write_text(json.dumps({"status": "no runtime request"}), encoding="utf-8")
     assert supervisor.archived_e2e_for_independent_review(state) is None

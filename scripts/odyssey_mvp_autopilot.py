@@ -28,6 +28,7 @@ VAULT = Path("/home/ragdehl/.local/state/odyssey/mvp-e2e-synthetic-vault")
 EVIDENCE = Path("/home/ragdehl/.local/state/odyssey/mvp-e2e-evidence")
 GUARD = Path("/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/budget_state.py")
 POLICY = REPO / "ops/agent-team/autonomous-mvp-policy.md"
+SEMANTIC_REVIEW_POLICY = REPO / "ops/agent-team/semantic-variation-validator.md"
 APPROVED = ("C09", "R02", "C08", "R01", "C06", "C07", "C03", "X02", "X03")
 PENDING = ("C01", "C02", "C04", "C05", "C10", "C11", "R03", "X01")
 MAX_SECONDS_BUILDER = 1500
@@ -244,6 +245,16 @@ def marker(body: str, key: str) -> str:
     return found[-1].strip() if found else ""
 
 
+def independent_review_passes(body: str, case: str) -> bool:
+    """A forgiving semantic judge cannot override hard evidence requirements."""
+    return (
+        marker(body, "REVIEW_CASE") == case
+        and marker(body, "REVIEW_HARD_GATES") == "PASS"
+        and marker(body, "REVIEW_SEMANTICS") in ("EXACT", "ACCEPTABLE")
+        and marker(body, "REVIEW_VERDICT") == "PASS"
+    )
+
+
 def safe_evidence_path(raw: str) -> Path | None:
     """Accept a single E2E file path even if an optional audit note follows it.
 
@@ -263,15 +274,51 @@ def safe_evidence_path(raw: str) -> Path | None:
     return resolved
 
 
+def has_real_execution_evidence(path: Path) -> bool:
+    """A past NO may be a cosmetic deviation; examine real traces, not preflights."""
+    if path.stat().st_size > 2_000_000:
+        return False
+    body = path.read_text(encoding="utf-8", errors="replace")
+    if path.suffix == ".json":
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return False
+        return bool(
+            isinstance(data, dict)
+            and (
+                isinstance(data.get("request"), dict)
+                and isinstance(data.get("response"), dict)
+                or isinstance(data.get("request_id"), str)
+                and (
+                    isinstance(data.get("initial_ui_e2e"), dict)
+                    or isinstance(data.get("observed_browser"), dict)
+                )
+            )
+        )
+    if path.suffix == ".md":
+        return (
+            "request_id" in body
+            and ("E2E real" in body or "UI original" in body or "navegador" in body)
+            and ("Git" in body or "Markdown" in body)
+        )
+    return False
+
+
 def archived_e2e_for_independent_review(state: dict) -> tuple[dict, Path] | None:
     """Recover completed E2E evidence not counted due to a previous parser error."""
     already_passed = set(state.get("passed", []))
+    reviewed_under_current_policy = {
+        h.get("case") for h in state.get("history", []) if h.get("review_policy_version") == 2
+    }
+    # Inspect only the most recent usable real execution for a case under
+    # this semantic policy. Never repeat every failed attempt indefinitely.
     for entry in reversed(state.get("history", [])):
         case = entry.get("case")
         if (
             case not in APPROVED
             or case in already_passed
-            or entry.get("review_attempted")
+            or case in reviewed_under_current_policy
             or entry.get("rc") != 0
         ):
             continue
@@ -279,10 +326,11 @@ def archived_e2e_for_independent_review(state: dict) -> tuple[dict, Path] | None
         if not result.is_file():
             continue
         body = result.read_text(encoding="utf-8", errors="replace")
-        if marker(body, "CASE_ID") != case or marker(body, "MILESTONE_E2E") != "PASS":
+        milestone = marker(body, "MILESTONE_E2E")
+        if marker(body, "CASE_ID") != case or milestone not in ("PASS", "NO"):
             continue
         evidence = safe_evidence_path(marker(body, "E2E_EVIDENCE"))
-        if evidence is not None:
+        if evidence is not None and (milestone == "PASS" or has_real_execution_evidence(evidence)):
             return entry, evidence
     return None
 
@@ -300,25 +348,38 @@ def review_archived_e2e(state: dict) -> bool:
     entry, evidence = match
     case = entry["case"]
     entry["review_attempted"] = True
+    entry["review_policy_version"] = 2
     state["status"] = "review_running"
     state["current_case"] = case
     save(state)
     index = len(state.get("history", []))
     review = STATE / f"recovered-review-{index}-{case}.md"
+    tolerance_rules = SEMANTIC_REVIEW_POLICY.read_text(encoding="utf-8")
     prompt = (
-        f"REVISIÓN INDEPENDIENTE EN SOLO LECTURA, CASO {case}. "
+        "MANDATO DE EVALUACIÓN SEMÁNTICA: "
+        + tolerance_rules
+        + "\n"
+        + f"REVISIÓN INDEPENDIENTE EN SOLO LECTURA, CASO {case}. "
         "No llamar IA del producto, no enviar ningún mensaje ni modificar archivos. "
         f"Lee la evidencia congelada {evidence}, el resultado del Builder "
         f"{entry['builder_result']}, AGENTS.md, la matriz de 17 casos y el contrato "
         "de generalidad. Audita integralmente la frase literal, respuesta de UI, "
         "efectos físicos Markdown/Git, recarga, replay, recibos y trazabilidad, "
         "identidad y NoteSchema. El vault actual pertenece a OTRO test y NO debe "
-        "usarse para desmentir el estado físico archivado. Correlación de proveedor "
+        "usarse para desmentir el estado físico archivado. Busca también las bóvedas "
+        f"Git archivadas en {EVIDENCE / 'vault-archives'} y correlaciona su commit "
+        "con el caso cuando los datos congelados lo permitan. Correlación de proveedor "
         "y revisión independiente deben tener pruebas verificables. Rechaza cualquier "
         "auditoría autocertificada, escenario no autorizado o evidencia insuficiente. "
         "Ninguna lógica por frase, idioma, orden o tipo ordinario. "
-        f"Emite al final exactamente REVIEW_CASE: {case} y REVIEW_VERDICT: PASS o FAIL, "
-        "más motivos/evidencias. Un PASS certifica solo este caso, no toda la matriz."
+        "Aunque Builder dijera MILESTONE_E2E: NO, examina el efecto real; "
+        "un desvío cosmético puede ser ACCEPTABLE. No rebajes requisitos duros: "
+        "si falta evidencia de replay, trazabilidad o integridad, marca INCONCLUSIVE. "
+        "No confundir una preferencia de redacción con un invariante ni tolerar hechos nuevos. "
+        f"Al final emite REVIEW_CASE: {case}, REVIEW_HARD_GATES: PASS|FAIL|UNKNOWN, "
+        "REVIEW_SEMANTICS: EXACT|ACCEPTABLE|MATERIAL|UNKNOWN y "
+        "REVIEW_VERDICT: PASS|FAIL|INCONCLUSIVE, con motivos/evidencias. "
+        "Un PASS certifica solo este caso, no toda la matriz."
     )
     cmd = [
         "codex",
@@ -344,11 +405,12 @@ def review_archived_e2e(state: dict) -> bool:
     )
     review_text = review.read_text(encoding="utf-8", errors="replace") if review.exists() else ""
     entry["review_file"] = str(review)
-    accepted = (
-        result == 0
-        and marker(review_text, "REVIEW_CASE") == case
-        and marker(review_text, "REVIEW_VERDICT") == "PASS"
-    )
+    entry["semantic_review"] = {
+        "hard_gates": marker(review_text, "REVIEW_HARD_GATES") or "UNKNOWN",
+        "semantics": marker(review_text, "REVIEW_SEMANTICS") or "UNKNOWN",
+        "verdict": marker(review_text, "REVIEW_VERDICT") or "INCONCLUSIVE",
+    }
+    accepted = result == 0 and independent_review_passes(review_text, case)
     entry["review_pass"] = accepted
     if accepted:
         state["passed"].append(case)
@@ -363,8 +425,11 @@ def review_archived_e2e(state: dict) -> bool:
         )
     else:
         state["status"] = "continuing"
+        evaluation = entry["semantic_review"]
         state["last_summary"] = (
-            f"{case}: el revisor no validó la evidencia histórica; consulta {review}"
+            f"{case}: revisión de evidencia anterior; semántica={evaluation['semantics']}, "
+            f"integridad={evaluation['hard_gates']}, dictamen={evaluation['verdict']}. "
+            f"Ver {review}"
         )
     save(state)
     return True
@@ -516,6 +581,7 @@ def run_tick(state: dict) -> None:
     result = STATE / f"builder-{index}-{case}.md"
     log = STATE / f"builder-{index}-{case}.log"
     policy = POLICY.read_text(encoding="utf-8")
+    tolerance_rules = SEMANTIC_REVIEW_POLICY.read_text(encoding="utf-8")
     prev = (STATE / "status.md").read_text(encoding="utf-8")
     prev_review = (
         (STATE / "last-review.md").read_text(encoding="utf-8")
@@ -525,6 +591,8 @@ def run_tick(state: dict) -> None:
     prompt = (
         "MANDATO AUTÓNOMO VIGENTE — LEER AGENTS.md Y SKILLS ACTUALES.\n"
         + policy
+        + "\nVALIDADOR SEMÁNTICO IA VIGENTE:\n"
+        + tolerance_rules
         + f"\nCASO ÚNICO DE ESTE CICLO: {case}. No cambiar otros oráculos ni repetir casos ya revisados.\n"
         "FASE: primero revisar evidencias y precondiciones, ejecutar la prueba E2E real con IA (guard existente), "
         "si falla localizar/solucionar el mecanismo genérico, repetir test focal+E2E, documentar efecto físico, diffs, Git, reload y replay. "
@@ -535,6 +603,11 @@ def run_tick(state: dict) -> None:
         "y un commit Git inicial limpio. NO borres ni vuelvas a preparar el vault durante este ciclo. "
         "Comprueba los tipos, la identidad previa y las ausencias del caso.\n"
         "No salir tras un test unitario, documento o componente: alcanzar E2E real o describir siguiente bloqueo técnico reproducible. "
+        "Una variación cosmética o redundancia derivable íntegramente de la petición puede ser "
+        "ACCEPTABLE sin arreglarla: no repetir indefinidamente para lograr texto exacto. "
+        "Si integridad y semántica son válidas, envía el E2E como candidato para revisión "
+        "independiente. Si inventa hechos, omite la operación, pierde contenido o duplica, "
+        "es fallo MATERIAL y debes reparar el mecanismo general. "
         "Nunca convertir un test verde en permiso para hardcoding. Entrega evidencias auditables. "
         "No editar estado privado del supervisor. Evita commits que incluyan los tres archivos preexistentes modificados.\n"
         f"ATESTACIÓN HOST DE CLEANROOM: {state['preflight']} (JSON sin secretos). "
@@ -594,7 +667,22 @@ def run_tick(state: dict) -> None:
             "literal del caso, UI original→n8n CLEANROOM→runtime→IA real→Markdown/Git→reload/replay, "
             "schema sintético, sin hacks por frase/orden/tipo ordinario, y sin modificar oráculos pendientes. "
             "Diferenciar ejecución de componente, screenshots y E2E real. Si no hay trazabilidad, FAIL.\n"
-            f"Responder con: REVIEW_CASE: {case}\nREVIEW_VERDICT: PASS|FAIL\nMotivo y archivo/ruta.\n"
+            f"Identificar el caso REVIEW_CASE: {case}; aplicar obligatoriamente el formato completo "
+            "de las dos puertas descrito en el mandato del validador semántico, con motivos y rutas.\n"
+        )
+        tolerance_rules = SEMANTIC_REVIEW_POLICY.read_text(encoding="utf-8")
+        reviewer_prompt = (
+            "MANDATO DE EVALUACIÓN SEMÁNTICA: "
+            + tolerance_rules
+            + "\n"
+            + reviewer_prompt
+            + "\nSeparar expresamente puertas duras y equivalencia semántica. "
+            "No exigir coincidencia literal o cuerpo vacío preferido si la diferencia "
+            "solo repite nombre/tipo y no hay hechos nuevos. "
+            "No aprobar falta de evidencia, invención o pérdida. "
+            f"Al final emite REVIEW_CASE: {case}, REVIEW_HARD_GATES: PASS|FAIL|UNKNOWN, "
+            "REVIEW_SEMANTICS: EXACT|ACCEPTABLE|MATERIAL|UNKNOWN y "
+            "REVIEW_VERDICT: PASS|FAIL|INCONCLUSIVE."
         )
         review_args = [
             "codex",
@@ -620,11 +708,14 @@ def run_tick(state: dict) -> None:
         )
         body = review.read_text(encoding="utf-8", errors="replace") if review.exists() else ""
         atomically_write(STATE / "last-review.md", body)
-        reviewed_pass = (
-            rv == 0
-            and marker(body, "REVIEW_CASE") == case
-            and marker(body, "REVIEW_VERDICT") == "PASS"
-        )
+        state["last_semantic_review"] = {
+            "case": case,
+            "hard_gates": marker(body, "REVIEW_HARD_GATES") or "UNKNOWN",
+            "semantics": marker(body, "REVIEW_SEMANTICS") or "UNKNOWN",
+            "verdict": marker(body, "REVIEW_VERDICT") or "INCONCLUSIVE",
+            "evidence": evidence,
+        }
+        reviewed_pass = rv == 0 and independent_review_passes(body, case)
     if reviewed_pass:
         state["passed"].append(case)
         state["cursor"] = 0
