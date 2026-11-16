@@ -26,6 +26,8 @@
 
 **Criterio transversal actualizado 16/11/2026:** los resultados especifican efectos preferidos, no textos exactos obligatorios. Aplicar ops/agent-team/semantic-variation-validator.md: identidad, propietario, hechos, seguridad e idempotencia son estrictos; redacción y redundancias tautológicas sin hechos nuevos pueden admitirse tras revisión IA independiente. Para C09 el cuerpo vacío es preferible; reiterar solo el nombre/tipo solicitado no es por sí mismo un defecto material, salvo prohibición explícita del usuario de introducir cuerpo. No aceptar datos inventados ni alterar estados de aprobación.
 
+**Casos adicionales de desarrollo:** I01–I05 están aprobados expresamente por el usuario en odyssey-indirect-reference-candidates.md; I06–I10 siguen como propuestas hasta validar sus oráculos. Se mantienen fuera del recuento de los 17 originales y fuera de la futura batería independiente a ciegas. Incluyen búsqueda de identidad indirecta por propiedades, múltiples facts y backlinks **para todos los tipos del esquema**, sin código específico por ejemplo.
+
 ## Casos iniciales propuestos
 
 | ID | Mensaje literal | Notas/condiciones ANTES del mensaje | Esperado (PROPUESTA, validar) | Estado |
