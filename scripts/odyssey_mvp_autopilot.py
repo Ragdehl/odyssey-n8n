@@ -9,6 +9,7 @@ semantic routing; this is an operator-side process supervisor.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,25 @@ POLICY = REPO / "ops/agent-team/autonomous-mvp-policy.md"
 SEMANTIC_REVIEW_POLICY = REPO / "ops/agent-team/semantic-variation-validator.md"
 APPROVED = ("C09", "R02", "C08", "R01", "C06", "C07", "C03", "X02", "X03")
 PENDING = ("C01", "C02", "C04", "C05", "C10", "C11", "R03", "X01")
+# Case IDs are operator scheduling metadata, never language-specific product logic.
+REPAIR_GROUPS = (
+    (
+        "calendar",
+        ("C03", "C06"),
+        "Restore generic Calendar Day writes and atomic temporal references. Diagnose failures in C03/C06 and existing uncommitted implementation. Fix a shared mechanism, never a phrase-specific path.",
+    ),
+    (
+        "read",
+        ("R01",),
+        "Restore generic structured note reading and incoming backlinks without a second generative answerer. Trace the current CLEANROOM boundary without editing unauthorized remote workflows.",
+    ),
+    (
+        "trace",
+        ("C07", "C08", "C09", "R02", "X02"),
+        "Repair a single shared E2E evidence path that correlates browser request ID, CLEANROOM/runtime execution, provider receipts, Git/Markdown and replay. Do not rerun five already-working cases just for lack of trace; fix the observer.",
+    ),
+)
+MAX_REPAIRS_PER_GROUP = 2
 MAX_SECONDS_BUILDER = 1500
 MAX_SECONDS_REVIEW = 720
 TZ = ZoneInfo("Europe/Paris")
@@ -435,6 +455,229 @@ def review_archived_e2e(state: dict) -> bool:
     return True
 
 
+def source_fingerprint() -> str:
+    """Hash the actual executable checkout content, not docs or commit timestamps.
+
+    Changing a document or writing another audit cannot authorize a new E2E.
+    Uncommitted and untracked product/harness code is included.
+    """
+    scan_paths = (
+        "odyssey_core",
+        "odyssey_runtime",
+        "odyssey_web",
+        "workflows",
+        "config",
+        "tests/recovery_real_e2e",
+        "scripts",
+    )
+    tracked = subprocess.run(
+        ["git", "-C", str(REPO), "ls-files", "-z", "--", *scan_paths],
+        capture_output=True,
+        check=True,
+    ).stdout
+    untracked = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(REPO),
+            "ls-files",
+            "-z",
+            "--others",
+            "--exclude-standard",
+            "--",
+            *scan_paths,
+        ],
+        capture_output=True,
+        check=True,
+    ).stdout
+    digest = hashlib.sha256()
+    for name in sorted(set((tracked + untracked).split(b"\x00")) - {b""}):
+        rel = name.decode("utf-8")
+        if rel in {"scripts/odyssey_mvp_autopilot.py"}:
+            continue
+        path = REPO / rel
+        if not path.is_file():
+            continue
+        if path.stat().st_size > 2_000_000:
+            continue
+        digest.update(name + b"\x00")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def initialize_repair_control(state: dict) -> None:
+    """One-time migration out of the old indefinite round-robin test loop."""
+    if state.get("repair_protocol") == 1:
+        return
+    already_tested = bool(state.get("history"))
+    state["repair_protocol"] = 1
+    state["repair_group_index"] = 0
+    state["repair_attempts"] = {}
+    state["repair_blockers"] = {}
+    state["e2e_signatures"] = {}
+    # A shared Calendar implementation was edited after previous failed runs.
+    # Verify exactly those affected cases once; otherwise start the agreed tests.
+    state["pending_retest"] = (
+        ["C03", "C06"] if already_tested else [c for c in APPROVED if c != "X03"]
+    )
+    state["last_summary"] = (
+        "Antibucle activado: solo reexaminar cambios reales de Calendar; "
+        "después reparar por causa común, no repetir la ronda de ocho casos."
+        if already_tested
+        else "Primera ronda de casos aprobados; sin repeticiones por versión"
+    )
+    save(state)
+
+
+def next_untried_case(state: dict) -> str | None:
+    current = source_fingerprint()
+    queue = state.setdefault("pending_retest", [])
+    while queue:
+        case = queue[0]
+        if case in state.get("passed", []) or (
+            current in state.setdefault("e2e_signatures", {}).get(case, [])
+        ):
+            queue.pop(0)
+            continue
+        return case
+    return None
+
+
+def run_repair_cycle(state: dict) -> None:
+    """Codex repairs a shared defect before another real-API test is permitted."""
+    if any(
+        "codex exec" in line
+        for line in subprocess.run(
+            ["pgrep", "-af", "^codex exec"], capture_output=True, text=True, check=False
+        ).stdout.splitlines()
+    ):
+        state["status"] = "waiting_other_codex"
+        save(state)
+        return
+    while state["repair_group_index"] < len(REPAIR_GROUPS):
+        name, cases, goal = REPAIR_GROUPS[state["repair_group_index"]]
+        if all(c in state.get("passed", []) for c in cases):
+            state["repair_group_index"] += 1
+            continue
+        if state["repair_attempts"].get(name, 0) >= MAX_REPAIRS_PER_GROUP:
+            state.setdefault("repair_blockers", {})[name] = (
+                f"Sin certificación tras {MAX_REPAIRS_PER_GROUP} intentos de "
+                f"reparación y pruebas focales: {', '.join(cases)}"
+            )
+            state["repair_group_index"] += 1
+            continue
+        break
+    if state["repair_group_index"] >= len(REPAIR_GROUPS):
+        state["status"] = "needs_user"
+        blockers = state.get("repair_blockers", {})
+        state["needs_user_reason"] = "Revisión de los casos aprobados terminada. " + (
+            "Bloqueos por resolver: " + "; ".join(blockers.values())
+            if blockers
+            else "X03 depende de C01, y los demás casos aún esperan aprobación."
+        )
+        state["last_summary"] = state["needs_user_reason"]
+        save(state)
+        notify("Odyssey | intervención requerida", state["needs_user_reason"])
+        return
+    name, cases, goal = REPAIR_GROUPS[state["repair_group_index"]]
+    signature_before = source_fingerprint()
+    state["repair_attempts"][name] = state["repair_attempts"].get(name, 0) + 1
+    count = state["repair_attempts"][name]
+    state["status"] = "repair_running"
+    state["current_case"] = name
+    state["last_summary"] = (
+        f"Reparación general {name}, intento {count}/{MAX_REPAIRS_PER_GROUP}; "
+        "sin nueva llamada al producto hasta modificar código."
+    )
+    save(state)
+    report = STATE / f"repair-{name}-{count}.md"
+    log = STATE / f"repair-{name}-{count}.log"
+    related_reports = [h for h in reversed(state.get("history", [])) if h.get("case") in cases][:7]
+    prompt = (
+        "REPARACIÓN AUTÓNOMA OBLIGATORIA — sin repetir pruebas E2E al empezar. "
+        "Lee AGENTS.md, docs/architecture/generic-semantic-execution.md y "
+        "ops/agent-team/semantic-variation-validator.md. "
+        f"Foco: {name}. Casos aprobados afectados: {', '.join(cases)}. "
+        f"Problema general que resolver: {goal}\n"
+        f"Últimos reportes: {json.dumps(related_reports, ensure_ascii=False)[:6500]}\n"
+        "Antes de tocar código, inspecciona y conserva TODOS los cambios sin commit "
+        "actuales (algunos contienen correcciones genéricas de Calendar en progreso). "
+        "No borrar ni sobrescribir trabajo ajeno. Usa pruebas unitarias, revisión de "
+        "arquitectura y diagnóstico de la causa; no lanzar la UI o proveedor real "
+        "ni consumir guard API en esta fase. "
+        "Si la raíz es de observabilidad, corregir el trazado común una sola vez, "
+        "no repetir cada caso para obtener una frase exacta. "
+        "NO codificar casos por nombre, frase, pronombre, tipo ordinario u orden. "
+        "Una corrección debe simplificar el mecanismo. "
+        "Implementa el arreglo que puedas demostrar con regresiones focales; "
+        "si no puedes, informa del bloqueo técnico preciso y de qué dato/autorización "
+        "falta realmente, en vez de producir otro informe duplicado. "
+        "No tocar DEV, PROD, datos personales, presupuesto, oráculos no aprobados, "
+        "ni workflows remotos sin autoridad. Conserva toda evidencia. "
+        f"Termina con REPAIR_GROUP: {name}, REPAIR_OUTCOME: CHANGED|BLOCKED, "
+        "REPAIR_REASON: causa y acción y REPAIR_TESTS: pruebas locales ejecutadas."
+    )
+    args = [
+        "codex",
+        "exec",
+        "--approve-for-me",
+        "-c",
+        "sandbox_workspace_write.network_access=true",
+        "-m",
+        "gpt-6-luna",
+        "-c",
+        'model_reasoning_effort="medium"',
+        "-C",
+        str(REPO),
+        "--add-dir",
+        str(EVIDENCE),
+        "-o",
+        str(report),
+        "-",
+    ]
+    rc, why = call_codex(args, prompt, log, MAX_SECONDS_BUILDER, state)
+    signature_after = source_fingerprint()
+    body = report.read_text(encoding="utf-8", errors="replace") if report.exists() else ""
+    productive = signature_after != signature_before
+    state.setdefault("repair_history", []).append(
+        {
+            "at": now(),
+            "group": name,
+            "attempt": count,
+            "code_changed": productive,
+            "rc": rc,
+            "report": str(report),
+            "before": signature_before,
+            "after": signature_after,
+        }
+    )
+    state["repair_history"] = state["repair_history"][-30:]
+    if productive and rc == 0:
+        state["pending_retest"] = [c for c in cases if c not in state.get("passed", [])]
+        state["status"] = "repair_ready_for_retest"
+        state["last_summary"] = (
+            f"Corrección general {name} modificó el código; "
+            f"pruebas focales pendientes: {', '.join(state['pending_retest'])}. "
+            f"Ver {report}."
+        )
+        notify("Odyssey | corrección real", state["last_summary"])
+    else:
+        state.setdefault("repair_blockers", {})[name] = (
+            f"{name}: no hubo cambio útil verificable en el código ({why}); "
+            f"ver {report}. {body[:260]}"
+        )
+        # Don't keep paying Codex for the identical diagnosis.
+        state["repair_attempts"][name] = MAX_REPAIRS_PER_GROUP
+        state["repair_group_index"] += 1
+        state["status"] = "repair_blocked"
+        state["last_summary"] = (
+            f"Sin corrección comprobable para {name}. Se pasa a otro "
+            "mecanismo, NO se repite el mismo test."
+        )
+        notify("Odyssey | bloqueo de reparación", state["repair_blockers"][name])
+    save(state)
+
+
 def selected_case(state: dict) -> str | None:
     available = [case for case in APPROVED if case != "X03" and case not in state["passed"]]
     if not available:
@@ -451,32 +694,10 @@ def run_tick(state: dict) -> None:
     if state["status"] == "needs_user":
         save(state)
         return
-    # Finish previously demonstrated cases before paying for another product run.
-    # The old supervisor lost these when a path carried an audit annotation.
-    if archived_e2e_for_independent_review(state) is not None:
-        if any(
-            "codex exec" in line
-            for line in subprocess.run(
-                ["pgrep", "-af", "^codex exec"],
-                capture_output=True,
-                text=True,
-                check=False,
-            ).stdout.splitlines()
-        ):
-            state["status"] = "waiting_other_codex"
-            save(state)
-            return
-        review_archived_e2e(state)
-        return
-    case = selected_case(state)
+    initialize_repair_control(state)
+    case = next_untried_case(state)
     if case is None:
-        state["status"] = "needs_user"
-        state["needs_user_reason"] = (
-            "Casos aprobados abordados; X03 requiere primero C01 aprobado. "
-            "Pendientes de validación: " + ", ".join(PENDING)
-        )
-        save(state)
-        notify("Odyssey | decisión necesaria", state["needs_user_reason"])
+        run_repair_cycle(state)
         return
     if any(
         "codex exec" in ln
@@ -563,6 +784,10 @@ def run_tick(state: dict) -> None:
         save(state)
         notify("Odyssey | infraestructura", state["last_summary"])
         return
+    tested_signature = source_fingerprint()
+    state["pending_retest"].pop(0)
+    state.setdefault("e2e_signatures", {}).setdefault(case, []).append(tested_signature)
+    state["e2e_signatures"][case] = state["e2e_signatures"][case][-5:]
     state["cycles_today"] += 1
     index = sum(state.get("attempts", {}).values()) + 1
     state["attempts"][case] = state["attempts"].get(case, 0) + 1
@@ -749,6 +974,12 @@ def run_tick(state: dict) -> None:
         }
     )
     state["history"] = history[-100:]
+    if source_fingerprint() != tested_signature and case not in state["passed"]:
+        if case not in state["pending_retest"]:
+            state["pending_retest"].append(case)
+        state["last_summary"] += (
+            " · código cambiado en el ciclo; una única verificación nueva autorizada"
+        )
     try:
         state["budget"] = check_budget()
     except Exception:
