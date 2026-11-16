@@ -43,7 +43,9 @@ Si el usuario dice «Beatriz es mi esposa», buscar o crear la nota `person` Bea
 
 **Fecha de nacimiento parcial:** admitir solo año, solo mes, año+mes, día+mes sin año o fecha completa cuando esa sea la información realmente conocida. Nunca añadir «01/01», año ficticio o día inventado. La precisión y los componentes conocidos deben quedar explícitos. Distinguir fecha de nacimiento de cumpleaños recurrente y de fecha de anotación. La representación técnica sigue por definir; un campo `date` ISO completo no sirve por sí solo para fechas incompletas.
 
-**Estado de implementación:** `person.properties` está vacío en los dos NoteSchema actuales; `aliases` existe en metadata universal. No se ha añadido todavía ninguna estructura de relaciones o fechas parciales porque antes hay que acordar su forma, validación y tests. Es una **decisión funcional**, no una afirmación de que esas propiedades ya funcionan.
+**Regla confirmada por el usuario (16/11/2026):** si el NoteSchema de tipo persona dispone de una propiedad de relación adecuada y hay evidencia fiable, usarla para representar y resolver dicha relación. Si no hay propiedad definida, disponible o rellena, guardar la afirmación como un **fact** con el mecanismo general de notas. Nunca descartar información porque falte una propiedad. La resolución posterior debe consultar tanto propiedades estructuradas como facts fiables, sin ramas especiales para "esposa", "amigo", etc. Una persona puede tener varias relaciones simultáneas, con destinatario y evidencia.
+
+**Deuda de implementación, no decisión pendiente del usuario:** la lista de propiedades de tipo persona sigue vacía en los dos NoteSchema de esta rama. La capacidad genérica de relaciones pedida debe implementarse y probarse, sin inventar un diseño específico para cónyuge ni perder los facts ya guardados. Hasta ese momento, "Sara es mi mujer" es evidencia válida aunque no exista su propiedad. No afirmar que esta capacidad está implementada hasta probarla.
 
 ## 3.3. Priorización y aceptación parcial de los 17 casos
 

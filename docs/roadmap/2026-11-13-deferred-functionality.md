@@ -9,6 +9,8 @@
 | Markdown, notas, búsqueda básica, identidad, enlaces, conversación, aclaración y UI web | Presentes en `431dbf30` (`odyssey_core/`, `odyssey_web/`) | **Primero**: comprobar cómo funcionan, preservar mínimo y mejorar sin reescribir |
 | Calendar: fechas, día/mes, navegación y Journal | Base recién añadida el 1 oct, `odyssey_core/calendar_queries.py`, `odyssey_web/calendar.js` | Mantener si pasa E2E sencillo; no enviar todas las frases por defecto al día |
 | Tasks: crear, consultar, estados, fecha objetivo, responsable opcional, completar/reabrir | Desde `8f274c47` (4 oct), `odyssey_apps/tasks/` posterior | Tras MVP: una tarea simple por petición; ampliar ciclo de vida gradualmente |
+**Aclaración de alcance (16/11/2026):** Tasks es una función previamente desarrollada y conservada en Git, no una capacidad eliminada ni una prohibición de que Odyssey tenga un tipo task. Se excluyó **temporalmente** de la rama reducida de pruebas de notas y Calendar durante la recuperación pre-Router. El NoteSchema de esta rama no incluye actualmente task. Reintroducir Tasks mediante su propia aplicación y contrato de pruebas antes de declarar Odyssey completo; C10 sigue pendiente de reformulación y no constituye autorización para improvisar Tasks dentro de un test de proyecto.
+
 | Work Sessions asociadas a Tasks | `4b79c96a` (5 oct), `odyssey_apps/tasks/work_sessions.py` | Recuperar tras Tasks, incluyendo start/stop, duración y registro en tarea |
 | Actividades de Work Sessions | `f0322cad` (5 oct) | Recuperar tras sesiones básicas; conservar historial/edición |
 | Subtareas padre-hijo, UI de subtareas | `753e5654` (5 oct) | Conservar especificación y pruebas; implementarlas más tarde |
