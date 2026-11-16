@@ -53,6 +53,9 @@ def test_no_fixed_daily_limit_prevents_later_cycles(monkeypatch, tmp_path) -> No
     monkeypatch.setattr(supervisor, "notify", lambda *args: None)
     monkeypatch.setattr(supervisor, "check_budget", lambda: {"available_usd": 6.0})
     monkeypatch.setattr(
+        supervisor, "attest_cleanroom_runtime", lambda *args: tmp_path / "safe-preflight.json"
+    )
+    monkeypatch.setattr(
         supervisor, "prepare_fixture", lambda *args: {"case": "C09", "baseline_commit": "synthetic"}
     )
     monkeypatch.setattr(

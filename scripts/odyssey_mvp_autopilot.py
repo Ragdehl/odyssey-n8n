@@ -122,6 +122,55 @@ def check_budget() -> dict:
     return data
 
 
+def attest_cleanroom_runtime(case: str, service_env: dict) -> Path:
+    """Check only non-secret runtime fields and ready UI, then save the evidence."""
+    from urllib.request import urlopen
+
+    proc = subprocess.run(
+        ["systemctl", "--user", "show", "-P", "MainPID", "odyssey-mvp-synthetic-runtime.service"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+        env=service_env,
+    )
+    pid = int(proc.stdout.strip())
+    if pid <= 0:
+        raise RuntimeError("synthetic_runtime_process_not_running")
+    expected = {
+        "ODYSSEY_SYNTHETIC_PROVIDER_GUARD": "1",
+        "ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS": "5",
+        "ODYSSEY_TEST_CLOCK_NOW": "2026-11-14T12:00:00+01:00",
+        "ODYSSEY_VAULT_ROOT": str(VAULT),
+        "ODYSSEY_SCHEMA_PATH": str(REPO / "tests/fixtures/odyssey-test-note-schema.json"),
+        "ODYSSEY_ACTOR": "synthetic-e2e-20261115",
+    }
+    observed = {}
+    for item in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
+        k, sep, v = item.partition(b"=")
+        key = k.decode("ascii", "ignore")
+        if sep and key in expected:
+            observed[key] = v.decode("utf-8", "replace")
+    if observed != expected:
+        raise RuntimeError("synthetic_runtime_attestation_mismatch")
+    for url in ("http://127.0.0.1:18790/", "http://127.0.0.1:18878/healthz"):
+        with urlopen(url, timeout=4) as response:
+            if response.status != 200:
+                raise RuntimeError("synthetic_cleanroom_http_failure")
+    report = {
+        "case": case,
+        "verified_at": now(),
+        "runtime_pid": pid,
+        "environment_nonsecret": observed,
+        "host_ui_http_status": 200,
+        "cleanroom_n8n_http_status": 200,
+        "scope": "synthetic only; not a provider-call or E2E success attestation",
+    }
+    path = EVIDENCE / f"preflight-{case}-current.json"
+    atomically_write(path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+    return path
+
+
 def call_codex(
     args: list[str], prompt: str, log: Path, seconds: int, state: dict
 ) -> tuple[int, str]:
@@ -275,6 +324,18 @@ def run_tick(state: dict) -> None:
         save(state)
         notify("Odyssey | reparación infraestructura", state["last_summary"])
         return
+    try:
+        preflight = attest_cleanroom_runtime(case, service_env)
+        state["preflight"] = str(preflight)
+    except Exception as exc:
+        state["status"] = "recover_next_tick"
+        state["last_summary"] = (
+            f"Preflight del runtime/UI sintético no verificable ({type(exc).__name__}: "
+            f"{str(exc)[:80]}); reintento sin gasto de Codex"
+        )
+        save(state)
+        notify("Odyssey | infraestructura", state["last_summary"])
+        return
     state["cycles_today"] += 1
     index = sum(state.get("attempts", {}).values()) + 1
     state["attempts"][case] = state["attempts"].get(case, 0) + 1
@@ -314,6 +375,12 @@ def run_tick(state: dict) -> None:
         "No salir tras un test unitario, documento o componente: alcanzar E2E real o describir siguiente bloqueo técnico reproducible. "
         "Nunca convertir un test verde en permiso para hardcoding. Entrega evidencias auditables. "
         "No editar estado privado del supervisor. Evita commits que incluyan los tres archivos preexistentes modificados.\n"
+        f"ATESTACIÓN HOST DE CLEANROOM: {state['preflight']} (JSON sin secretos). "
+        "Guard, NoteSchema, vault y reloj se han verificado contra el entorno del proceso REAL "
+        "de systemd y la UI ya está levantada en http://127.0.0.1:18790/. "
+        "No volver a bloquear porque falte el host UI o un endpoint /__test que no existe. "
+        "El smoke antiguo browser.mjs tiene una aserción obsoleta sobre envelope HTTP; "
+        "para E2E usar el harness live_case.mjs y verificar comportamiento literal.\n"
         f"ESTADO PREVIO:\n{prev[:3000]}\nÚLTIMA AUDITORÍA:\n{prev_review[-2200:]}\n"
         f"SALIDA FINAL, cuatro líneas obligatorias:\nCASE_ID: {case}\nMILESTONE_E2E: PASS|NO\n"
         "NEXT_STATE: CONTINUE|DONE_ALL_APPROVED|BLOCKED_BUDGET|BLOCKED_NEEDS_USER\n"
