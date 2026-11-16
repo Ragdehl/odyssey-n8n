@@ -23,7 +23,7 @@ Odyssey **interpreta qué quiere decir el usuario** (acción, entidades, referen
 
 **Lecturas y escrituras:** el mismo mecanismo fundamentado se reutiliza para consultar y añadir un fact a la nota correcta o a un recurso gestionado por app (Calendar Day cuando corresponda). Identificar una entidad a través de un objeto relacionado no convierte al objeto en participante de un acontecimiento; deben conservarse los roles expresados.
 
-**Pruebas aprobadas y propuestas:** I01–I05 fueron aprobados por el usuario y constan en docs/testing/odyssey-indirect-reference-candidates.md. I06–I10 son propuestas pendientes de validar sus oráculos. No pertenecen a la batería final a ciegas. Ninguna frase autoriza ramas específicas para parentescos, bicicletas, libros, backlinks, número de facts o tipos ordinarios.
+**Pruebas aprobadas y propuestas:** I01–I05 fueron aprobados por el usuario y constan en docs/testing/odyssey-indirect-reference-candidates.md. I06–I10 han sido aprobados explícitamente con sus oráculos y siguen pendientes de implementación y ejecución. No pertenecen a la batería final a ciegas. Ninguna frase autoriza ramas específicas para parentescos, bicicletas, libros, backlinks, número de facts o tipos ordinarios.
 
 ## Flujo común, sin enrutador de frases
 
