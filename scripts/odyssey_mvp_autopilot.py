@@ -244,6 +244,132 @@ def marker(body: str, key: str) -> str:
     return found[-1].strip() if found else ""
 
 
+def safe_evidence_path(raw: str) -> Path | None:
+    """Accept a single E2E file path even if an optional audit note follows it.
+
+    The Builder may append e.g. "(auditoría: /path/to/audit)". Never treat
+    a builder's verdict as acceptance; this only finds the candidate file.
+    """
+    path_token = raw.strip().split(" (", 1)[0]
+    if not path_token or path_token == "NONE":
+        return None
+    path = Path(path_token)
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError:
+        return None
+    if not resolved.is_file() or not resolved.is_relative_to(EVIDENCE.resolve()):
+        return None
+    return resolved
+
+
+def archived_e2e_for_independent_review(state: dict) -> tuple[dict, Path] | None:
+    """Recover completed E2E evidence not counted due to a previous parser error."""
+    already_passed = set(state.get("passed", []))
+    for entry in reversed(state.get("history", [])):
+        case = entry.get("case")
+        if (
+            case not in APPROVED
+            or case in already_passed
+            or entry.get("review_attempted")
+            or entry.get("rc") != 0
+        ):
+            continue
+        result = Path(entry.get("builder_result", ""))
+        if not result.is_file():
+            continue
+        body = result.read_text(encoding="utf-8", errors="replace")
+        if marker(body, "CASE_ID") != case or marker(body, "MILESTONE_E2E") != "PASS":
+            continue
+        evidence = safe_evidence_path(marker(body, "E2E_EVIDENCE"))
+        if evidence is not None:
+            return entry, evidence
+    return None
+
+
+def review_archived_e2e(state: dict) -> bool:
+    """Review one historical successful real E2E without repeating a product call.
+
+    Return True when a candidate has consumed this tick (success or failure).
+    The old vault is not reused: read-only audit must inspect the frozen
+    evidence and its source snapshot and must reject missing provenance.
+    """
+    match = archived_e2e_for_independent_review(state)
+    if match is None:
+        return False
+    entry, evidence = match
+    case = entry["case"]
+    entry["review_attempted"] = True
+    state["status"] = "review_running"
+    state["current_case"] = case
+    save(state)
+    index = len(state.get("history", []))
+    review = STATE / f"recovered-review-{index}-{case}.md"
+    prompt = (
+        f"REVISIÓN INDEPENDIENTE EN SOLO LECTURA, CASO {case}. "
+        "No llamar IA del producto, no enviar ningún mensaje ni modificar archivos. "
+        f"Lee la evidencia congelada {evidence}, el resultado del Builder "
+        f"{entry['builder_result']}, AGENTS.md, la matriz de 17 casos y el contrato "
+        "de generalidad. Audita integralmente la frase literal, respuesta de UI, "
+        "efectos físicos Markdown/Git, recarga, replay, recibos y trazabilidad, "
+        "identidad y NoteSchema. El vault actual pertenece a OTRO test y NO debe "
+        "usarse para desmentir el estado físico archivado. Correlación de proveedor "
+        "y revisión independiente deben tener pruebas verificables. Rechaza cualquier "
+        "auditoría autocertificada, escenario no autorizado o evidencia insuficiente. "
+        "Ninguna lógica por frase, idioma, orden o tipo ordinario. "
+        f"Emite al final exactamente REVIEW_CASE: {case} y REVIEW_VERDICT: PASS o FAIL, "
+        "más motivos/evidencias. Un PASS certifica solo este caso, no toda la matriz."
+    )
+    cmd = [
+        "codex",
+        "exec",
+        "-s",
+        "read-only",
+        "-m",
+        "gpt-6-luna",
+        "-c",
+        'model_reasoning_effort="low"',
+        "-C",
+        str(REPO),
+        "-o",
+        str(review),
+        "-",
+    ]
+    result, _ = call_codex(
+        cmd,
+        prompt,
+        STATE / f"recovered-review-{index}-{case}.log",
+        MAX_SECONDS_REVIEW,
+        state,
+    )
+    review_text = review.read_text(encoding="utf-8", errors="replace") if review.exists() else ""
+    entry["review_file"] = str(review)
+    accepted = (
+        result == 0
+        and marker(review_text, "REVIEW_CASE") == case
+        and marker(review_text, "REVIEW_VERDICT") == "PASS"
+    )
+    entry["review_pass"] = accepted
+    if accepted:
+        state["passed"].append(case)
+        state["cursor"] = 0
+        state["status"] = "case_completed"
+        state["last_summary"] = (
+            f"{case}: E2E anterior aceptado por revisor independiente; sin repetir llamadas IA"
+        )
+        notify(
+            "Odyssey | E2E validado",
+            f"{case} verificado con evidencia archivada. {len(state['passed'])}/{len(APPROVED)} aprobados.",
+        )
+    else:
+        state["status"] = "continuing"
+        state["last_summary"] = (
+            f"{case}: el revisor no validó la evidencia histórica; consulta {review}"
+        )
+    save(state)
+    return True
+
+
 def selected_case(state: dict) -> str | None:
     available = [case for case in APPROVED if case != "X03" and case not in state["passed"]]
     if not available:
@@ -259,6 +385,23 @@ def run_tick(state: dict) -> None:
         state["cycles_today"] = 0
     if state["status"] == "needs_user":
         save(state)
+        return
+    # Finish previously demonstrated cases before paying for another product run.
+    # The old supervisor lost these when a path carried an audit annotation.
+    if archived_e2e_for_independent_review(state) is not None:
+        if any(
+            "codex exec" in line
+            for line in subprocess.run(
+                ["pgrep", "-af", "^codex exec"],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.splitlines()
+        ):
+            state["status"] = "waiting_other_codex"
+            save(state)
+            return
+        review_archived_e2e(state)
         return
     case = selected_case(state)
     if case is None:
@@ -431,7 +574,8 @@ def run_tick(state: dict) -> None:
     state["last_summary"] = f"{case} Builder rc={rc} {why}: {headline[:250]}"
     state["status"] = "review_pending" if marker(final, "MILESTONE_E2E") == "PASS" else "continuing"
     reviewed_pass = False
-    evidence = marker(final, "E2E_EVIDENCE")
+    evidence_candidate = safe_evidence_path(marker(final, "E2E_EVIDENCE"))
+    evidence = str(evidence_candidate) if evidence_candidate is not None else ""
     if (
         rc == 0
         and marker(final, "CASE_ID") == case

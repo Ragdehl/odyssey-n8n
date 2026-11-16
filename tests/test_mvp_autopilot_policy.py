@@ -95,3 +95,30 @@ def test_codex_sessions_receive_installed_e2e_chromium() -> None:
     env = supervisor.codex_execution_environment()
     assert env["ODYSSEY_E2E_CHROME"].endswith("/chrome")
     assert "/odyssey-recovery-e2e/chromium-libs/" in env["LD_LIBRARY_PATH"]
+
+
+def test_recover_audited_e2e_path_with_optional_comment(monkeypatch, tmp_path) -> None:
+    """An audit footnote must not hide a real E2E from the independent reviewer."""
+    root = tmp_path / "frozen"
+    root.mkdir()
+    evidence = root / "evidence.json"
+    evidence.write_text('{"case_id":"C07"}', encoding="utf-8")
+    monkeypatch.setattr(supervisor, "EVIDENCE", root)
+    source = f"{evidence} (auditoría: {root / 'independent-audit.json'})"
+    assert supervisor.safe_evidence_path(source) == evidence
+    assert supervisor.safe_evidence_path("NONE") is None
+    assert supervisor.safe_evidence_path("/etc/passwd") is None
+
+    builder = tmp_path / "builder-result.md"
+    builder.write_text(
+        f"CASE_ID: C07\nMILESTONE_E2E: PASS\nNEXT_STATE: CONTINUE\nE2E_EVIDENCE: {source}\n",
+        encoding="utf-8",
+    )
+    recorded = {"case": "C07", "rc": 0, "review_pass": False, "builder_result": str(builder)}
+    state = {"passed": [], "history": [recorded]}
+    assert supervisor.archived_e2e_for_independent_review(state) == (recorded, evidence)
+    recorded["review_attempted"] = True
+    assert supervisor.archived_e2e_for_independent_review(state) is None
+    recorded["review_attempted"] = False
+    state["passed"] = ["C07"]
+    assert supervisor.archived_e2e_for_independent_review(state) is None
