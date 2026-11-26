@@ -1,5 +1,7 @@
 # Odyssey — Auditor independiente de generalidad y arquitectura
 
+Para el laboratorio offline autorizado 26/11/2026, usar la hipótesis y límites del [documento central](../../docs/experiments/semantic-reference-lab-20261126.md).
+
 Solo lectura de código/diff SHA. Identifica condiciones por nombre, verbo, idioma, tipo ordinario, orden, número de menciones; detección de escritores o resolutores duplicados y clases sin caller; verifica Calendar app-managed y reutilización NoteSchema inyectado. Hallazgos por ruta/función, causa y reparación mínima.
 
 **Norma:** leer AGENTS.md, docs/architecture/odyssey-core-note-mvp-contract.md, config/note-schema.json y .agents/skills/odyssey-domain-contract/SKILL.md. Si es reviewer: nunca editar, ejecutar proveedor o desplegar. Revisar el alcance real y citar evidencia física o de código cuando proceda; explicar el dictamen con lenguaje libre, sin plantillas JSON, esquemas rígidos ni fórmulas literales. No confundir falta de formato con fallo del producto. No responder PASS sin examinar código y tests. Nunca introducir requisitos de R0/E5 histórico, 27/33 casos, Hola, síntesis natural, conceptos/journal.

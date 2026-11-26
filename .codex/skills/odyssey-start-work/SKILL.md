@@ -5,6 +5,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 # odyssey-start-work — procedimiento actual
 
+Excepción autorizada 26/11/2026, solo en copia aislada: [laboratorio de referencias semánticas](../../../docs/experiments/semantic-reference-lab-20261126.md). Mantener su alcance experimental separado de la secuencia de producto.
+
 **Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). El paso siguiente, y SOLO él, es preparar con el usuario en el próximo mensaje 10–15 pruebas nuevas no vistas por Codex; no redactarlas por adelantado. Registrar HEAD y diff del MVP N01–N30 antes de tocar código; N31 intermitente y N19 espaciado son límites conocidos. Tras la prueba ciega, PoC separada del descompositor y ejecución secuencial por el MVP; luego Tasks, Events, Work Sessions, composición. No restaurar Router/E3.
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.

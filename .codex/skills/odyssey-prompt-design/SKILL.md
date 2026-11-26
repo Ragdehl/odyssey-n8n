@@ -5,6 +5,8 @@ description: Crear, editar, simplificar o auditar prompts activos de Odyssey (Lu
 
 # odyssey-prompt-design — diseño de prompts generales de Odyssey
 
+Para el experimento offline de referencias semánticas autorizado 26/11/2026, consultar [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md). La Fase 1 no añade prompt; cualquier propuesta de prompt futuro requiere revisión previa con esta skill y decisión de alcance separada.
+
 **Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). Para la PoC FUTURA de mensajes complejos, el prompt del descompositor debe enseñar fidelidad semántica y subpeticiones autosuficientes (SELF implícito, sujetos, fechas, condiciones, negaciones, atribuciones), sin apoyarse en ejemplos calcados a N01–N31 o al holdout. Las peticiones simples siguen la ruta Luna MVP SIN esta llamada; no reescribir el prompt del núcleo ni crear bus Router/E3. Aún no se ha aprobado implementar esa etapa; el paso inmediato son casos inéditos en la próxima interacción.
 
 **Disparador obligatorio:** usar esta skill ANTES de escribir, añadir, borrar, reordenar o sustituir instrucciones para cualquier modelo de IA del recorrido activo de Odyssey. Incluye system/developer prompts, plantillas, bloques añadidos en runtime, renderizadores, mensajes few-shot, ejemplos de calibración, instrucciones de salida y cambios de esquema que alteren lo que el modelo recibe. También cuando un fallo se pretenda solucionar «ajustando el prompt». No esperar a un cambio de modelo: `odyssey-llm-stage` es complementaria para cambios de etapa/modelo.

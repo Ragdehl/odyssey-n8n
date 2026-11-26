@@ -5,6 +5,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 # odyssey-implement-change — procedimiento actual
 
+Para cambios de la Fase 1 offline autorizada 26/11/2026, seguir [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md) y mantener el código exclusivamente bajo `experiments/semantic_reference_lab/`.
+
 **Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). No modificar ahora Core, prompts o Apps para probar casos inéditos. Tras aprobar el gate, mantener dos límites separados: la IA descompone petición compleja a subpeticiones completas; un ejecutor mínimo confirma Git/índice, usa request IDs por paso y llama secuencialmente al MVP existente. Las Apps se añaden después, cada una para solicitudes simples, reutilizando Core. No importar Router ni E3 antiguos.
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.

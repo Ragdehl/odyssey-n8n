@@ -5,6 +5,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 # odyssey-results — procedimiento actual
 
+Informar la Fase 1 offline autorizada 26/11/2026 como evidencia de componente aislado, según [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md); no llamarla PASS de producto.
+
 **Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). Distinguir (a) certificado real N01–N30 del 23/11 sobre HEAD `11e48f25` + diff `e442afcf`, (b) N31 SELF intermitente excluido, (c) N19 defecto de renderizado y (d) FUTURA PoC no implementada. Nunca presentar la nueva decisión de descomposición o Apps como código terminado ni los holdouts como ya redactados; para futuras secuencias detallar pasos confirmados, fallo parcial, retry e índice actualizado.
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.

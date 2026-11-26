@@ -1,0 +1,165 @@
+{
+  "authority": "experiment-only snapshot, not product",
+  "date": "2026-11-26",
+  "source_branch": "recovery/pre-router-mvp-20261113",
+  "source_head": "11e48f25527e5024a6f2acdbeab57961b0427605",
+  "lab_tracking_baseline": "de50c191ab4a53c69eeda11e1b245450531dca8a",
+  "copied_untracked_relevant_source": [
+    "odyssey_core/request_context.py",
+    "tests/core/test_request_context.py",
+    "tests/core/test_calendar_managed_writes.py",
+    "tests/core/test_r03_managed_read.py"
+  ],
+  "tracked_src_baseline_comes_from_lab_baseline_commit": true,
+  "excluded_from_snapshot": [
+    ".aws",
+    "cache folders",
+    "secrets and env files",
+    "regenerable pyc",
+    "old log files"
+  ],
+  "source_untracked_test_evidence": "left in source; copied for consultation but not committed to experiment",
+  "file_digests": {
+    "odyssey_core/request_context.py": {
+      "source_sha256": "2b1e4fd744ea16a437358550c04bf2862ee8325295c8f1fcb369a6a0187afc80",
+      "lab_current_sha256": "2b1e4fd744ea16a437358550c04bf2862ee8325295c8f1fcb369a6a0187afc80",
+      "matches_source_now": true,
+      "originally_untracked_source": true,
+      "lab_baseline_matches_source": null,
+      "snapshot_commit": "b34fcf77",
+      "snapshot_sha256": "2b1e4fd744ea16a437358550c04bf2862ee8325295c8f1fcb369a6a0187afc80",
+      "snapshot_matches_source": true
+    },
+    "tests/core/test_request_context.py": {
+      "source_sha256": "d0cea2f2eb42fa77ccb804c82124409b6b0d7b662f276704dbc80ffb400b9ff0",
+      "lab_current_sha256": "d0cea2f2eb42fa77ccb804c82124409b6b0d7b662f276704dbc80ffb400b9ff0",
+      "matches_source_now": true,
+      "originally_untracked_source": true,
+      "lab_baseline_matches_source": null,
+      "snapshot_commit": "b34fcf77",
+      "snapshot_sha256": "d0cea2f2eb42fa77ccb804c82124409b6b0d7b662f276704dbc80ffb400b9ff0",
+      "snapshot_matches_source": true
+    },
+    "tests/core/test_calendar_managed_writes.py": {
+      "source_sha256": "ed23b11a883538bc8e10dd33796536b2c813d8370ef43534ff145a4b7c2d3970",
+      "lab_current_sha256": "ed23b11a883538bc8e10dd33796536b2c813d8370ef43534ff145a4b7c2d3970",
+      "matches_source_now": true,
+      "originally_untracked_source": true,
+      "lab_baseline_matches_source": null,
+      "snapshot_commit": "b34fcf77",
+      "snapshot_sha256": "ed23b11a883538bc8e10dd33796536b2c813d8370ef43534ff145a4b7c2d3970",
+      "snapshot_matches_source": true
+    },
+    "tests/core/test_r03_managed_read.py": {
+      "source_sha256": "3004ac67c185af2c5df58c5e0b969eb1051f3ddad5e299790f3900e929914d7a",
+      "lab_current_sha256": "3004ac67c185af2c5df58c5e0b969eb1051f3ddad5e299790f3900e929914d7a",
+      "matches_source_now": true,
+      "originally_untracked_source": true,
+      "lab_baseline_matches_source": null,
+      "snapshot_commit": "b34fcf77",
+      "snapshot_sha256": "3004ac67c185af2c5df58c5e0b969eb1051f3ddad5e299790f3900e929914d7a",
+      "snapshot_matches_source": true
+    },
+    "AGENTS.md": {
+      "source_sha256": "7b704958fb0da51c68945ba50fdcc76dac8a3444055174f6bcd4c7570f5f6dc0",
+      "lab_current_sha256": "32b7a0ce39dc02f592d6662d1451b4761247644f45aa21a2eb23f97fe7e39843",
+      "matches_source_now": false,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "7b704958fb0da51c68945ba50fdcc76dac8a3444055174f6bcd4c7570f5f6dc0",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "7b704958fb0da51c68945ba50fdcc76dac8a3444055174f6bcd4c7570f5f6dc0",
+      "snapshot_matches_source": true
+    },
+    ".codex/AGENTS.md": {
+      "source_sha256": "f658206b7525f29a8fd43872f30db56164f3a6b4b4f232eefbe57aaf874253e3",
+      "lab_current_sha256": "3b5215b6207d2acbbd046f5bff93083feaf13d48a9d77efe55555c8bbbf25fc8",
+      "matches_source_now": false,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "f658206b7525f29a8fd43872f30db56164f3a6b4b4f232eefbe57aaf874253e3",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "f658206b7525f29a8fd43872f30db56164f3a6b4b4f232eefbe57aaf874253e3",
+      "snapshot_matches_source": true
+    },
+    "odyssey_core/request_planning.py": {
+      "source_sha256": "0b07e85e1da053d7c1429cbf93ff5db6af8aca44392e17979064a22110474bf6",
+      "lab_current_sha256": "0b07e85e1da053d7c1429cbf93ff5db6af8aca44392e17979064a22110474bf6",
+      "matches_source_now": true,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "0b07e85e1da053d7c1429cbf93ff5db6af8aca44392e17979064a22110474bf6",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "0b07e85e1da053d7c1429cbf93ff5db6af8aca44392e17979064a22110474bf6",
+      "snapshot_matches_source": true
+    },
+    "odyssey_core/semantic_write.py": {
+      "source_sha256": "c4444df2a5e0ee6853e972231a58cf5ebeaffc9c276849eb336f7aebc2819315",
+      "lab_current_sha256": "c4444df2a5e0ee6853e972231a58cf5ebeaffc9c276849eb336f7aebc2819315",
+      "matches_source_now": true,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "c4444df2a5e0ee6853e972231a58cf5ebeaffc9c276849eb336f7aebc2819315",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "c4444df2a5e0ee6853e972231a58cf5ebeaffc9c276849eb336f7aebc2819315",
+      "snapshot_matches_source": true
+    },
+    "odyssey_core/resolution.py": {
+      "source_sha256": "e9df118401b17dd29a618ecbc10ac90364910160746e2617e41d05be325174ac",
+      "lab_current_sha256": "e9df118401b17dd29a618ecbc10ac90364910160746e2617e41d05be325174ac",
+      "matches_source_now": true,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "e9df118401b17dd29a618ecbc10ac90364910160746e2617e41d05be325174ac",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "e9df118401b17dd29a618ecbc10ac90364910160746e2617e41d05be325174ac",
+      "snapshot_matches_source": true
+    },
+    "odyssey_core/reference_preflight.py": {
+      "source_sha256": "8d7317f4e9820bba954bf284c80981d31b414be9d0f674986500f2e03ad14092",
+      "lab_current_sha256": "8d7317f4e9820bba954bf284c80981d31b414be9d0f674986500f2e03ad14092",
+      "matches_source_now": true,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "8d7317f4e9820bba954bf284c80981d31b414be9d0f674986500f2e03ad14092",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "8d7317f4e9820bba954bf284c80981d31b414be9d0f674986500f2e03ad14092",
+      "snapshot_matches_source": true
+    },
+    "odyssey_core/contextual.py": {
+      "source_sha256": "0058b88d7c51c69683aa0af1d7bd3977347789a726120a70e5dfeb201b95188c",
+      "lab_current_sha256": "0058b88d7c51c69683aa0af1d7bd3977347789a726120a70e5dfeb201b95188c",
+      "matches_source_now": true,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "0058b88d7c51c69683aa0af1d7bd3977347789a726120a70e5dfeb201b95188c",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "0058b88d7c51c69683aa0af1d7bd3977347789a726120a70e5dfeb201b95188c",
+      "snapshot_matches_source": true
+    },
+    "odyssey_runtime/composition.py": {
+      "source_sha256": "92370fd148b71c82146256f8ff795f90b9d21c77657ceefe223f7fb8e19386d9",
+      "lab_current_sha256": "92370fd148b71c82146256f8ff795f90b9d21c77657ceefe223f7fb8e19386d9",
+      "matches_source_now": true,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "92370fd148b71c82146256f8ff795f90b9d21c77657ceefe223f7fb8e19386d9",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "92370fd148b71c82146256f8ff795f90b9d21c77657ceefe223f7fb8e19386d9",
+      "snapshot_matches_source": true
+    },
+    "config/note-schema.json": {
+      "source_sha256": "ca268f12937cb4249bfc31b3fef327b9627cac9ffbe37f4da09542c8b16b30a7",
+      "lab_current_sha256": "ca268f12937cb4249bfc31b3fef327b9627cac9ffbe37f4da09542c8b16b30a7",
+      "matches_source_now": true,
+      "originally_untracked_source": false,
+      "lab_baseline_sha256": "ca268f12937cb4249bfc31b3fef327b9627cac9ffbe37f4da09542c8b16b30a7",
+      "lab_baseline_matches_source": true,
+      "snapshot_commit": "de50c191",
+      "snapshot_sha256": "ca268f12937cb4249bfc31b3fef327b9627cac9ffbe37f4da09542c8b16b30a7",
+      "snapshot_matches_source": true
+    }
+  },
+  "supplemental_source_snapshot_commit": "b34fcf77",
+  "note_on_lab_instruction_changes": "AGENTS.md and .codex/AGENTS.md have intentional lab-only notice; their original bytes are preserved in de50c191 and match source."
+}

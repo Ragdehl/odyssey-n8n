@@ -5,6 +5,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 # odyssey-generality — procedimiento actual
 
+La revisión del prototipo semántico aislado autorizado 26/11/2026 se guía por [el documento central](../../../docs/experiments/semantic-reference-lab-20261126.md); sus métricas son semánticas, no matching de wording.
+
 **Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). Al auditar una PoC futura, comprobar que el descompositor únicamente produce solicitudes simples AUTOSUFICIENTES, preserva participantes/SELF, atribuciones, negación, fechas y dependencias, y que cada paso entra por el MISMO MVP. No reintroducir Core multifactual, bus de contextos/IDs entre CIAs, selección por palabras/idioma/orden o escritores de Apps paralelos. No hay PoC implementada en este momento.
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.

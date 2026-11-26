@@ -1,5 +1,7 @@
 # Codex skills y perfiles
 
+Experimento aislado autorizado el 26/11/2026: seguir el [documento central del laboratorio](../docs/experiments/semantic-reference-lab-20261126.md). Es autoridad experimental solo para su fase offline; no modifica autoridad productiva ni ADR 0010.
+
 **Decisión de producto 23/11/2026:** leer [ADR 0010](../docs/decisions/0010-post-mvp-sequential-decomposition.md) y el bloque vigente de [roadmap](../docs/architecture/functional-roadmap.md) antes de proponer fases. N01–N30 certificado; N31 excepción conocida, N19 formato. Próxima acción: 10–15 pruebas inéditas por diseñar con el usuario en el **próximo mensaje** (no redactar ni exponerlas a Codex por adelantado). Después, PoC separada de descomposición semántica → instrucciones simples autocontenidas → MISMA entrada MVP ejecutada secuencialmente con estado actualizado. Luego Tasks, Events y Work Sessions simples; finalmente composición. La prohibición de Router antiguo/E3 sigue, no equivale a prohibir el futuro descompositor.
 
 **Norma arquitectónica obligatoria:** leer [ejecución semántica genérica](../docs/architecture/generic-semantic-execution.md). La IA interpreta significado y el código ejecuta herramientas y contratos; **prohibido** código por frase, verbo, idioma, posición/orden del sujeto o **tipo ordinario de nota**, incluso si los tests pasan. **Solo** especialización por contrato de app Odyssey gestionadora (Calendar hoy; Tasks/otras apps cuando se aprueben), jamás por texto. Auditoría de generalidad antes de aceptar.

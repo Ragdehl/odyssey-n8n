@@ -5,6 +5,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 # odyssey-architecture-challenge — procedimiento actual
 
+La alternativa experimental autorizada 26/11/2026 y sus límites se registran únicamente en [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md); no implica decisión de integrar ni contradice ADR 0010.
+
 **Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). La alternativa elegida frente al Router histórico es un descompositor de IA separado, que entregue mensajes simples autónomos al MVP en orden y confirme cada efecto antes del siguiente. Auditar el límite entre interpretación y persistencia; no proponer bus E3, reconstrucción de planes transversales ni cambios en Core al integrar Tasks/Events. El siguiente gate es holdout inédito, no implementar la arquitectura hoy.
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.

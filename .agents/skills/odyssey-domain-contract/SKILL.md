@@ -5,6 +5,8 @@ description: Contrato obligatorio de notas, identidad, Calendar, arquitectura, p
 
 # Contrato de dominio Odyssey
 
+El laboratorio aislado autorizado el 26/11/2026 tiene alcance y contrato experimental propios en [su documento central](../../../docs/experiments/semantic-reference-lab-20261126.md); no altera este contrato de producto.
+
 **Decisión normativa posterior al MVP (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). El núcleo actual de 0/1 fact por operación está certificado N01–N30 (N31 SELF intermitente conocido; N19 espaciado). El siguiente gate, en el próximo mensaje, es 10–15 casos inéditos. La futura descomposición compleja es EXTERNA al MVP: salida de peticiones simples autosuficientes, ejecución secuencial por la entrada normal con estado canónico actualizado y reanudación idempotente; Tasks, Events y Work Sessions se incorporan después como capacidades simples. NO usar esta aprobación para reconstruir Router/E3 o alterar el motor simple ahora.
 
 **Regla de generalidad transversal:** [ejecución semántica genérica](../../../docs/architecture/generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.

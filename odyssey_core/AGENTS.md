@@ -1,5 +1,7 @@
 # Core — instrucciones locales
 
+El experimento aislado del 26/11/2026 no autoriza cambios en Core. Sus fronteras y fases futuras están descritas en el [documento central del laboratorio](../docs/experiments/semantic-reference-lab-20261126.md).
+
 **Límite arquitectónico futuro aprobado 23/11/2026:** [ADR 0010](../docs/decisions/0010-post-mvp-sequential-decomposition.md). Core permanece intérprete/ejecutor de UNA solicitud simple: el descompositor futuro produce peticiones autosuficientes y otro nivel las manda **una a una** por la misma entrada, tras confirmar Git/índice. No añadir plan multifactual global, dependencias de Router, bus E3, escritura por aplicación en Core ni condiciones por frase. Esta decisión NO exige cambiar código Core ahora.
 
 **Norma arquitectónica obligatoria:** leer [ejecución semántica genérica](../docs/architecture/generic-semantic-execution.md). La IA interpreta significado y el código ejecuta herramientas y contratos; **prohibido** código por frase, verbo, idioma, posición/orden del sujeto o **tipo ordinario de nota**, incluso si los tests pasan. **Solo** especialización por contrato de app Odyssey gestionadora (Calendar hoy; Tasks/otras apps cuando se aprueben), jamás por texto. Auditoría de generalidad antes de aceptar.

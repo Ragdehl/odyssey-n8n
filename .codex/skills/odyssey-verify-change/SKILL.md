@@ -5,6 +5,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 # odyssey-verify-change — procedimiento actual
 
+Los checks offline del laboratorio autorizado 26/11/2026 no son certificación E2E; alcance y criterios están en [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md).
+
 **Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). Primero 10–15 casos inéditos definidos en el siguiente mensaje por usuario/asistente sin que los conozca Codex antes de congelar oráculos; no corregir código entre casos de esa tanda. Validar sobre una única huella CLEANROOM con UI→n8n→Luna→Core→Markdown/Git/backlinks→reload/replay; clasificar los fallos genuinos y no convertir N31 SELF intermitente o N19 espaciado en excusas para ignorarlos. Más adelante PoC de secuencias 2–3 pasos y verificaciones de índice, fallo parcial y replay.
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.

@@ -5,6 +5,8 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 # odyssey-llm-stage — procedimiento actual
 
+El laboratorio offline autorizado 26/11/2026 no usa proveedor ni cambia etapa/modelo; sus límites están en [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md).
+
 **Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). Un nuevo descompositor es una etapa FUTURA independiente y no un segundo planificador para cada solicitud simple. Solo después de gate y PoC aprobados se diseñará su prompt/contrato: preservar significado y contexto, producir peticiones autosuficientes y no pasar fragmentos de planes ni IDs ficticios. Skills de prompt y guard siguen aplicando; no editar Luna MVP para resolver la descomposición.
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
