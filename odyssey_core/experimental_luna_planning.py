@@ -11,6 +11,7 @@ import os
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 from typing import Any, Protocol
@@ -20,13 +21,18 @@ from odyssey_core.observability import (
     OperationalSpan,
     SpanRecorder,
     normalize_provider_usage,
+    observability_mode,
 )
+from odyssey_core.request_context import provider_idempotency_headers
 from odyssey_core.request_planning import (
     PlannerClarification,
     PlannerValidationCode,
     PlannerValidationStage,
     RequestPlan,
     RequestPlanningError,
+    WriteAction,
+    _planner_result_counts,
+    _planner_result_metadata,
     compact_planner_result_json_schema,
     finalize_request_plan,
     planner_result_json_schema,
@@ -96,6 +102,11 @@ def luna_experimental_result_json_schema(schema: Mapping[str, Any]) -> dict[str,
         "additionalProperties": False,
     }
     definitions = deepcopy(production_schema["$defs"])
+    definitions["clarify_result"]["properties"]["clarification_code"]["enum"] = [
+        code
+        for code in definitions["clarify_result"]["properties"]["clarification_code"]["enum"]
+        if code != "UNREPRESENTABLE_REQUEST"
+    ]
     semantic_definitions = semantic_write_schema_definitions(schema)
     existing_filter_array = definitions["filter_array"]
     if semantic_definitions["filter_array"] != existing_filter_array:
@@ -103,7 +114,7 @@ def luna_experimental_result_json_schema(schema: Mapping[str, Any]) -> dict[str,
     definitions.update(semantic_definitions)
     definitions["write_action"] = semantic_write_action_json_schema()
     definitions["escalate_result"] = escalate_branch
-    return {
+    provider_schema = {
         "type": "object",
         "properties": {
             "result": {"anyOf": [*existing_branches, {"$ref": "#/$defs/escalate_result"}]}
@@ -112,6 +123,57 @@ def luna_experimental_result_json_schema(schema: Mapping[str, Any]) -> dict[str,
         "additionalProperties": False,
         "$defs": definitions,
     }
+    return _inline_any_of_object_references(provider_schema)
+
+
+def _inline_any_of_object_references(schema: dict[str, Any]) -> dict[str, Any]:
+    """Inline referenced object branches in unions for strict provider schema validation.
+
+    The Responses Structured Outputs endpoint validates every ``anyOf`` member as a closed
+    object schema. Some accepted JSON Schema reference shapes are rejected when an object branch
+    consists only of ``$ref`` even if its definition is closed. Keep reusable references in
+    properties and arrays, and expand only references that are direct members of ``anyOf``.
+    """
+    definitions = schema.get("$defs")
+
+    def visit(value: Any, active_refs: frozenset[str] = frozenset()) -> Any:
+        if isinstance(value, list):
+            return [visit(item, active_refs) for item in value]
+        if not isinstance(value, dict):
+            return value
+
+        result: dict[str, Any] = {}
+        for key, child in value.items():
+            if key != "anyOf" or not isinstance(child, list):
+                result[key] = visit(child, active_refs)
+                continue
+            branches: list[Any] = []
+            for branch in child:
+                if not isinstance(branch, dict) or not isinstance(branch.get("$ref"), str):
+                    branches.append(visit(branch, active_refs))
+                    continue
+                reference = branch["$ref"]
+                prefix = "#/$defs/"
+                if not reference.startswith(prefix) or not isinstance(definitions, dict):
+                    raise RequestPlanningError("Luna schema contains an unsupported union reference")
+                target_name = reference[len(prefix):]
+                target = definitions.get(target_name)
+                if not isinstance(target, dict):
+                    raise RequestPlanningError("Luna schema union reference is unavailable")
+                if target.get("type") != "object":
+                    branches.append(visit(branch, active_refs))
+                    continue
+                if target.get("additionalProperties") is not False:
+                    raise RequestPlanningError("Luna schema union object is not closed")
+                if reference in active_refs:
+                    raise RequestPlanningError("Luna schema union reference is recursive")
+                expanded = deepcopy(target)
+                expanded.update({key: item for key, item in branch.items() if key != "$ref"})
+                branches.append(visit(expanded, active_refs | {reference}))
+            result[key] = branches
+        return result
+
+    return visit(schema)
 
 
 def validate_luna_experimental_result(
@@ -130,6 +192,12 @@ def validate_luna_experimental_result(
             code=PlannerValidationCode.INVALID_FIELDS,
         )
     if payload.get("outcome") == "CLARIFY":
+        if payload.get("clarification_code") == "UNREPRESENTABLE_REQUEST":
+            raise RequestPlanningError(
+                "Luna must use ESCALATE for unrepresentable requests",
+                stage=PlannerValidationStage.PLANNER_RESULT_ENVELOPE,
+                code=PlannerValidationCode.INVALID_FIELDS,
+            )
         return validate_planner_result(payload, schema)
     if payload.get("outcome") == "PLAN":
         return _validate_luna_plan(payload, schema)
@@ -152,7 +220,9 @@ def validate_luna_experimental_result(
     return PlannerEscalation()
 
 
-def _validate_luna_plan(payload: Mapping[str, Any], schema: Mapping[str, Any]) -> RequestPlan:
+def _validate_luna_plan(
+    payload: Mapping[str, Any], schema: Mapping[str, Any]
+) -> RequestPlan | PlannerEscalation:
     """Compile semantic writes in provider order and reuse established action/final invariants."""
     required = {"outcome", "actions", "limitations", "clarification_code"}
     if (
@@ -181,6 +251,15 @@ def _validate_luna_plan(payload: Mapping[str, Any], schema: Mapping[str, Any]) -
                 stage=PlannerValidationStage.WRITE_ACTION,
                 code=PlannerValidationCode.INVALID_MUTATION,
             ) from error
+    new_fact_count = sum(
+        len(unit.facts)
+        for action in actions
+        if isinstance(action, WriteAction)
+        for unit in action.units
+        if unit.intent in {"record", "amend"}
+    )
+    if new_fact_count > 1:
+        return PlannerEscalation()
     return finalize_request_plan(
         actions,
         payload["limitations"],
@@ -205,10 +284,10 @@ def render_luna_experimental_prompt(
         conversation_context: Bounded recent conversation continuity evidence for this pass.
 
     Returns:
-        Ordered safety instructions, current capability projections, and compact examples.
+        General safety contracts and current capability projections.
 
     Raises:
-        RequestPlanningError: If current context or teaching examples are malformed.
+        RequestPlanningError: If current context is malformed.
     """
     if set(current_context) != _CURRENT_CONTEXT_KEYS or not all(
         isinstance(value, str) and value.strip() for value in current_context.values()
@@ -216,49 +295,16 @@ def render_luna_experimental_prompt(
         raise RequestPlanningError(
             "Current context must contain non-empty date, time, and timezone"
         )
-    examples = (
-        list(teaching_examples) if teaching_examples is not None else load_teaching_examples()
-    )
-    _validate_teaching_examples(examples)
-    for item in examples:
-        validate_luna_experimental_result(item["result"], schema)
-    rendered_examples = "\n\n".join(
-        f"User: {item['request']}\nSafe result: "
-        f"{json.dumps(_complete_example_selections(item['result']), ensure_ascii=False, separators=(',', ':'))}\n"
-        f"Lesson: {item['lesson']}"
-        for item in examples
-    )
     semantic_prompt = render_semantic_write_planner_prompt(
         schema, current_context, conversation_context, size_components=size_components
     )
-    prompt = f"""{semantic_prompt}
-
-Choose the outcome before drafting fields:
-1. PLAN only when every material intent is preserved by the inherited RequestPlan semantics without unsafe approximation.
-2. CLARIFY only for unintelligible input; use only UNRECOGNIZED_REQUEST.
-3. ESCALATE whenever the request is understandable but its safe representation, mutation meaning, branch structure, or supported semantics is uncertain. Never force a PLAN.
-4. CLARIFY and ESCALATE carry null actions, null limitations, and null clarification_code except CLARIFY's UNRECOGNIZED_REQUEST.
-Never approximate a fact, event, decision, purchase, or other domain date with note lifecycle fields; preserve uncertain meaning and ESCALATE rather than guessing.
-
-Retrieval-shape tie-breakers:
-- Choose result_shape=collection by the cardinality of the requested answer, not by the number of named source subjects. Several semantic members or values of one named subject are still a collection; keep that subject only in the lossless query and leave collection direct selectors null or empty.
-- Use result_shape=single only when the requested answer is one fact or a synthesis rather than an enumerated member or value set.
-Presentation tie-breaker:
-- Selection semantics take precedence over presentation. If link_scope or relational_reference is required, presentation_intent MUST be answer even when the user asks to show notes; never weaken the required selection to produce note_set or answer_and_note_set.
-
-Teaching examples (not evaluation cases):
-
-{rendered_examples}
-"""
     if size_components is not None:
-        size_components["luna_rules_examples_bytes"] = len(prompt.encode("utf-8")) - len(
-            semantic_prompt.encode("utf-8")
-        )
-    return prompt
+        size_components["luna_rules_examples_bytes"] = 0
+    return semantic_prompt
 
 
 def _complete_example_selections(result: Mapping[str, Any]) -> dict[str, Any]:
-    """Render inherited examples under the current retrieval-shape provider contract."""
+    """Normalize frozen benchmark examples without adding them to the active planner prompt."""
     completed = deepcopy(dict(result))
     for action in completed.get("actions") or []:
         if action["kind"] == "retrieve":
@@ -358,6 +404,8 @@ class OpenAILunaExperimentalPlanner:
         self.last_validation_stage: str | None = None
         self.last_validation_code: str | None = None
         self.last_result_kind: str | None = None
+        self.last_result_counts: dict[str, int] | None = None
+        self.last_result_metadata: dict[str, object] | None = None
 
     @classmethod
     def from_environment(
@@ -400,6 +448,8 @@ class OpenAILunaExperimentalPlanner:
         self.last_validation_stage = None
         self.last_validation_code = None
         self.last_result_kind = None
+        self.last_result_counts = None
+        self.last_result_metadata = None
         recorder = SpanRecorder(self._monotonic(), self._monotonic)
         input_started = self._monotonic()
         sizes: dict[str, int] = {}
@@ -425,6 +475,7 @@ class OpenAILunaExperimentalPlanner:
         provider_started = self._monotonic()
         try:
             response = self._client.responses.create(
+                extra_headers=provider_idempotency_headers("planner-luna"),
                 model=LUNA_EXPERIMENT_MODEL,
                 reasoning={"effort": LUNA_EXPERIMENT_REASONING_EFFORT},
                 store=False,
@@ -495,6 +546,43 @@ class OpenAILunaExperimentalPlanner:
             self.last_validation_code = (
                 error.validation_code.value if error.validation_code is not None else None
             )
+            # Preserve the precise *static* Core compiler reason in bounded,
+            # content-free metadata. The generic INVALID_MUTATION code alone
+            # cannot distinguish an unsupported operation from a malformed
+            # semantic shape. Never log the model payload or user request.
+            semantic_cause = error.__cause__
+            reasons: list[str] = []
+            inner_metadata: dict[str, object] = {}
+            for _ in range(5):
+                if type(semantic_cause) is SemanticWriteCompileError:
+                    # These messages are static literals defined by the
+                    # compiler, never the model's untrusted text.
+                    reasons.append(str(semantic_cause)[:160])
+                elif isinstance(semantic_cause, RequestPlanningError):
+                    inner_metadata = {
+                        "inner_validation_stage": (
+                            semantic_cause.validation_stage.value
+                            if semantic_cause.validation_stage is not None
+                            else None
+                        ),
+                        "inner_validation_code": (
+                            semantic_cause.validation_code.value
+                            if semantic_cause.validation_code is not None
+                            else None
+                        ),
+                        "inner_validation_reason_sha256": (
+                            sha256(str(semantic_cause).encode("utf-8")).hexdigest()[:16]
+                        ),
+                    }
+                    break
+                else:
+                    break
+                semantic_cause = semantic_cause.__cause__
+            if reasons:
+                self.last_result_metadata = {
+                    "local_semantic_compile_reasons": reasons,
+                    **inner_metadata,
+                }
             raise
         recorder.add("validate", validation_started)
         self.last_spans = recorder.spans
@@ -505,7 +593,82 @@ class OpenAILunaExperimentalPlanner:
             if isinstance(result, PlannerClarification)
             else "plan"
         )
+        if isinstance(result, PlannerEscalation):
+            self.last_result_counts = {
+                "actions": 0,
+                "units": 0,
+                "properties": 0,
+                "tag_changes": 0,
+                "facts": 0,
+                "references": 0,
+                "filters": 0,
+                "limitations": 0,
+            }
+            self.last_result_metadata = {
+                "application_resource_selections": [],
+                "date_scoped_application_reads": 0,
+                "exact_date_keyed_application_reads": 0,
+            }
+        else:
+            self.last_result_counts = _planner_result_counts(result)
+            self.last_result_metadata = _planner_result_metadata(result, self._schema)
+            if observability_mode() == "deep":
+                self.last_result_metadata["deep_write_shape"] = _deep_provider_write_shape(
+                    payload["result"]
+                )
         return result
+
+
+def _deep_provider_write_shape(result: Any) -> list[dict[str, int]]:
+    """Count provider-declared identity parts before lowering, only for guarded synthetic traces.
+
+    The projection deliberately excludes prompts, fact wording, identity names, and selectors. It
+    lets a CLEANROOM trace distinguish an omitted SELF participant in Luna's validated semantic
+    result from a loss introduced later while compiling that result into the shared Core plan.
+    """
+    if observability_mode() != "deep" or not isinstance(result, dict):
+        return []
+    actions = result.get("actions")
+    if not isinstance(actions, list):
+        return []
+    shape: list[dict[str, int]] = []
+    for action in actions:
+        if not isinstance(action, dict) or action.get("kind") != "write":
+            continue
+        operations = action.get("operations")
+        if not isinstance(operations, list):
+            continue
+        for operation in operations:
+            if not isinstance(operation, dict):
+                continue
+            facts = operation.get("facts")
+            if not isinstance(facts, list):
+                continue
+            identity_parts = 0
+            self_parts = 0
+            for fact in facts:
+                if not isinstance(fact, dict):
+                    continue
+                parts = fact.get("parts")
+                if not isinstance(parts, list):
+                    continue
+                for part in parts:
+                    identity = part.get("identity") if isinstance(part, dict) else None
+                    if not isinstance(identity, dict) or part.get("kind") != "identity":
+                        continue
+                    identity_parts += 1
+                    if identity.get("binding") == "self":
+                        self_parts += 1
+            shape.append(
+                {
+                    "fact_count": len(facts),
+                    "identity_part_count": identity_parts,
+                    "self_identity_part_count": self_parts,
+                }
+            )
+            if len(shape) >= 32:
+                return shape
+    return shape
 
 
 def _bounded_metadata(value: Any, *, maximum: int = 160) -> str | None:

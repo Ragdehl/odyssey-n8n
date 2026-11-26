@@ -27,6 +27,12 @@ from odyssey_core.note_queries import (
     NotesQueryError,
     NoteSummary,
 )
+from odyssey_core.observability import (
+    OperationalEvidence,
+    OperationalOutcome,
+    OperationalStage,
+    ProviderCallEvidence,
+)
 from odyssey_core.request_planning import RequestPlan, RetrieveAction, SelectionCriteria
 from odyssey_runtime import composition
 from odyssey_runtime import server as runtime_server
@@ -195,6 +201,80 @@ def test_failed_core_result_can_retry_same_id_without_any_effect(tmp_path: Path)
     assert replay.get("delivery_replayed") is not True
     turns = LocalConversationStore(resolver.resolve(USER_A)).load_main_page()["turns"]
     assert [(turn["request_id"], turn["role"]) for turn in turns] == [("delivery-failed", "user")]
+
+
+def test_provider_attempt_result_replays_without_rebilling(tmp_path: Path) -> None:
+    """A terminal provider-backed failure is immutable for its delivery ID."""
+    resolver = ConversationRootResolver(tmp_path / "state")
+    actor = AuthenticatedActorContext(USER_A)
+    calls: list[str] = []
+
+    def fail_after_provider(request, request_id, authenticated_actor, conversation_id=None):
+        calls.append(request_id)
+        return ApplicationResult(
+            request_id=request_id,
+            status=ApplicationStatus.FAILED,
+            action_results=(),
+            affected_stable_note_ids=(),
+            planning_error="RequestPlanningError",
+            history=GitHistoryResult.disabled(),
+            operational=OperationalEvidence(stages=(OperationalStage(
+                "planner", OperationalOutcome.FAILED,
+                provider_calls=(ProviderCallEvidence("planner", OperationalOutcome.FAILED),),
+                error_category="RequestPlanningError",
+            ),)),
+        )
+
+    runtime = RuntimeComposition(
+        core_execute=fail_after_provider,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    first = runtime.execute_product("synthetic request", "delivery-provider-failed", "main", actor)
+    replay = runtime.execute_product("synthetic request", "delivery-provider-failed", "main", actor)
+
+    assert calls == ["delivery-provider-failed"]
+    assert replay["delivery_replayed"] is True
+    assert first["operational"]["request_id"] == "delivery-provider-failed"
+    stage = first["operational"]["stages"][0]
+    assert stage["request_id"] == "delivery-provider-failed"
+    assert stage["error_category"] == "RequestPlanningError"
+    assert stage["provider_calls"][0]["request_id"] == "delivery-provider-failed"
+
+
+def test_provider_attempt_result_replays_without_conversation_id(tmp_path: Path) -> None:
+    """A transport without a conversation field still gets durable request-ID replay."""
+    resolver = ConversationRootResolver(tmp_path / "state")
+    actor = AuthenticatedActorContext(USER_A)
+    calls: list[str] = []
+
+    def fail_after_provider(request, request_id, authenticated_actor, conversation_id=None):
+        calls.append(request_id)
+        return ApplicationResult(
+            request_id=request_id,
+            status=ApplicationStatus.FAILED,
+            action_results=(),
+            affected_stable_note_ids=(),
+            planning_error="RequestPlanningError",
+            history=GitHistoryResult.disabled(),
+            operational=OperationalEvidence(stages=(OperationalStage(
+                "planner", OperationalOutcome.FAILED,
+                provider_calls=(ProviderCallEvidence("planner", OperationalOutcome.FAILED),),
+                error_category="RequestPlanningError",
+            ),)),
+        )
+
+    runtime = RuntimeComposition(
+        core_execute=fail_after_provider,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    first = runtime.execute_product("synthetic request", "delivery-no-conversation", None, actor)
+    replay = runtime.execute_product("synthetic request", "delivery-no-conversation", None, actor)
+
+    assert calls == ["delivery-no-conversation"]
+    assert replay["delivery_replayed"] is True
+    assert first["request_id"] == replay["request_id"] == "delivery-no-conversation"
 
 
 def test_persistent_runtime_refreshes_planner_clock_for_each_request(
@@ -896,6 +976,27 @@ def test_runtime_configuration_helpers_fail_closed_and_read_timezone(
 
     monkeypatch.setenv("TZ", "Not/AZone")
     with pytest.raises(ValueError, match="valid IANA timezone"):
+        _current_time()
+
+
+def test_runtime_clock_can_be_fixed_only_for_guarded_synthetic_execution(monkeypatch) -> None:
+    """The same injected instant drives planner and persistence time in synthetic E2E."""
+    monkeypatch.setenv("TZ", "Europe/Paris")
+    monkeypatch.setenv("ODYSSEY_TEST_CLOCK_NOW", "2026-11-14T12:00:00+01:00")
+    monkeypatch.delenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", raising=False)
+    with pytest.raises(ValueError, match="requires the synthetic provider guard"):
+        _current_time()
+
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "1")
+    assert _current_time() == {
+        "date": "2026-11-14",
+        "time": "12:00:00",
+        "timezone": "Europe/Paris",
+        "timestamp": "2026-11-14T12:00:00+01:00",
+    }
+
+    monkeypatch.setenv("ODYSSEY_TEST_CLOCK_NOW", "2026-11-14T12:00:00")
+    with pytest.raises(ValueError, match="timezone-aware ISO timestamp"):
         _current_time()
 
 

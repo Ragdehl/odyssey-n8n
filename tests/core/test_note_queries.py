@@ -45,9 +45,10 @@ def write(
     body: str,
     *,
     updated: str,
+    created: str = "2026-01-01T00:00:00Z",
     aliases: list[str] | None = None,
     tags: list[str] | None = None,
-    note_type: str = "concept",
+    note_type: str = "project",
     properties: dict[str, object] | None = None,
 ) -> None:
     """Write a schema-valid disposable canonical note fixture."""
@@ -60,7 +61,7 @@ def write(
                     "id": note_id,
                     "name": name,
                     "type": note_type,
-                    "created_at": "2026-01-01T00:00:00Z",
+                    "created_at": created,
                     "updated_at": updated,
                     "created_by": {"human": None, "app": "test"},
                     "updated_by": {"human": None, "app": "test"},
@@ -90,6 +91,7 @@ def service(tmp_path: Path, schema: dict) -> NotesQueryService:
         updated="2026-09-18T00:00:00Z",
         aliases=["Ada Lovelace"],
         tags=["people"],
+        note_type="person",
     )
     write(
         vault,
@@ -111,16 +113,13 @@ def test_capabilities_and_local_search_are_schema_grounded_and_zero_provider(
     """Expose shared capability operators and lexical title/alias ranking without providers."""
     notes = service(tmp_path, schema)
     capabilities = notes.capabilities()
-    assert {item["id"] for item in capabilities.types} >= {"concept", "person"}
+    assert {item["id"] for item in capabilities.types} >= {"project", "person"}
     assert next(item for item in capabilities.fields if item["id"] == "tags")["operators"] == (
         "contains",
     )
     assert next(item for item in capabilities.fields if item["id"] == "created_at")["format"] == (
         "date-time"
     )
-    entry_date = next(item for item in capabilities.fields if item["id"] == "entry_date")
-    assert entry_date["applies_to"] == ("journal_entry",)
-    assert {"eq", "gte", "lt", "lte"} <= set(entry_date["operators"])
     page = notes.query(mode="local", query="Ada Lovelace")
     assert [item.id for item in page.items] == ["ada"]
 
@@ -194,6 +193,33 @@ def test_detail_links_backlinks_and_stale_projection_fail_closed(
         notes.query()
 
 
+def test_empty_alias_implicit_participant_projects_canonical_backlink(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Resolve a structural no-span link for navigation and backlink retrieval."""
+    notes = service(tmp_path, schema)
+    vault = tmp_path / "vault"
+    write(
+        vault,
+        "calendar/days/2026-09-19.md",
+        "calendar-day-2026-09-19",
+        "2026-09-19",
+        "- Completed the repair.[[people/ada|]]\n<!-- odyssey:fact request=implicit-participant -->",
+        updated="2026-09-19T00:00:00Z",
+        note_type="calendar_day",
+        properties={"date": "2026-09-19"},
+    )
+    notes.context_index.rebuild(notes.repository, schema, Embedder())
+
+    detail = notes.detail("calendar-day-2026-09-19")
+    backlink = next(item for item in notes.backlinks("ada").items if item.source.id == "calendar-day-2026-09-19")
+
+    assert detail.body == "Completed the repair. Ada"
+    assert [(item.target_id, item.label) for item in detail.links] == [("ada", "Ada")]
+    assert backlink.occurrences == 1
+    assert backlink.snippets[0].block.segments[-1].target_id == "ada"
+
+
 def test_detail_projects_empty_and_markdown_bodies_without_exposing_storage_syntax(
     tmp_path: Path, schema: dict
 ) -> None:
@@ -202,7 +228,7 @@ def test_detail_projects_empty_and_markdown_bodies_without_exposing_storage_synt
     vault = tmp_path / "vault"
     write(
         vault,
-        "journal/visit.md",
+        "projects/visit.md",
         "visit",
         "Visit",
         "# Added 21-09-2026\n\n- Visité a [[people/ada|Ada]].\n<!-- odyssey:fact request=x -->",
@@ -215,7 +241,7 @@ def test_detail_projects_empty_and_markdown_bodies_without_exposing_storage_synt
     assert detail.body == "Added 21-09-2026 Visité a Ada."
     assert [block.kind for block in detail.body_blocks] == ["heading", "list_item"]
     link = detail.body_blocks[1].segments[1]
-    assert (link.text, link.target_id, link.target_type) == ("Ada", "ada", "concept")
+    assert (link.text, link.target_id, link.target_type) == ("Ada", "ada", "person")
     assert "[[" not in detail.body and "<!--" not in detail.body and "# " not in detail.body
     assert notes.detail("empty").body_blocks == ()
 
@@ -350,27 +376,27 @@ def test_shared_filters_apply_to_current_markdown(tmp_path: Path, schema: dict) 
     assert [item.id for item in page.items] == ["odyssey"]
 
 
-def test_journal_entry_date_filter_reaches_the_shared_core_contract(
+def test_current_creation_date_filter_reaches_the_shared_core_contract(
     tmp_path: Path, schema: dict
 ) -> None:
-    """Keep the currently real type-specific UI filter grounded in canonical capabilities."""
+    """Apply a schema-defined lifecycle date filter to the current canonical note type."""
     notes = service(tmp_path, schema)
     write(
         tmp_path / "vault",
-        "journal/entry.md",
+        "projects/entry.md",
         "entry",
         "Entrada",
         "Texto.",
         updated="2026-09-19T00:00:00Z",
-        note_type="journal_entry",
-        properties={"entry_date": "2026-09-20"},
+        created="2026-09-20T12:00:00Z",
+        note_type="project",
     )
     notes.context_index.rebuild(notes.repository, schema, Embedder())
     page = notes.query(
         filters=[
-            ContextFilter("type", "eq", "journal_entry"),
-            ContextFilter("entry_date", "gte", "2026-09-20"),
-            ContextFilter("entry_date", "lt", "2026-09-21"),
+            ContextFilter("type", "eq", "project"),
+            ContextFilter("created_at", "gte", "2026-09-20T00:00:00Z"),
+            ContextFilter("created_at", "lt", "2026-09-21T00:00:00Z"),
         ]
     )
     assert [item.id for item in page.items] == ["entry"]

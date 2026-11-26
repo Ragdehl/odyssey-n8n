@@ -285,6 +285,10 @@ class CalendarDayRepository:
         note = _load_day_note(self.repository, self.schema, path, normalized)
         return CalendarDay(normalized, identity, path, True, note)
 
+    def ensure_directory(self) -> None:
+        """Create the fixed Calendar storage path after safe containment checks."""
+        _ensure_calendar_day_directory(self.repository)
+
     def materialize(self, value: str, *, actor: ActorInput, now: str) -> CalendarDay:
         """Create exactly one empty canonical Day, or return the current matching Day unchanged."""
         current = self.resolve(value)

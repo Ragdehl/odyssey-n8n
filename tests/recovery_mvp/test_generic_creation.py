@@ -166,10 +166,16 @@ def test_c09_creates_empty_schema_typed_vehicle_and_preserves_existing_vehicle(
 
 def test_write_prompt_represents_explicit_creation_as_generic_record() -> None:
     """Creation intent is representable without existence assumptions or subject-specific rules."""
+    from odyssey_core.semantic_write import semantic_write_schema_definitions
+
     prompt = render_semantic_write_planner_prompt(SCHEMA, CONTEXT)
-    assert "An explicit request to create a new note is an ordinary `record` write" in prompt
-    assert "do not require evidence that the note already exists" in prompt
-    assert "regardless of subject wording, language, or schema type" in prompt
+    identity_description = semantic_write_schema_definitions(SCHEMA)["semantic_identity"][
+        "properties"
+    ]["note_type"]["description"]
+    assert "including a missing identity that Core may create" in identity_description
+    assert "Core searches for each referenced identity before creating it" in prompt
+    assert "Empty typed-note requests use one `record` with empty payload" in prompt
+    assert "Use only `record`, `amend`, `remove`, or `delete`" in prompt
 
 
 def test_invalid_schema_type_still_fails_closed_without_writing(tmp_path: Path) -> None:

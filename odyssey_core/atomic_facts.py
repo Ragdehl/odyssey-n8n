@@ -7,8 +7,6 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
-from odyssey_core.temporal import calendar_day_wikilink
-
 _MARKER = re.compile(r"^[ \t]*<!-- odyssey:fact request=([^\s>]+) ordinal=(\d+) -->[ \t]*$")
 _MARKER_PREFIX = "<!-- odyssey:fact"
 _CAPTURE_HEADING = re.compile(
@@ -91,10 +89,10 @@ def _capture_date(now: str) -> date:
 
 
 def _capture_heading(now: str) -> str:
-    """Render one navigable capture-date heading using the deterministic Calendar Day path."""
+    """Render the capture date as metadata without implying a Calendar occurrence."""
     captured = _capture_date(now)
     visible = f"{captured.day:02d}-{captured.month:02d}-{captured.year}"
-    return f"# Added {calendar_day_wikilink(captured.isoformat(), label=visible)}"
+    return f"# Added {visible}"
 
 
 def _capture_heading_date(match: re.Match[str]) -> str | None:
@@ -154,15 +152,26 @@ def _fact_blocks(
 
 
 def render_atomic_facts(
-    facts: tuple[str, ...], request_id: str, ordinals: tuple[int, ...], now: str
+    facts: tuple[str, ...],
+    request_id: str,
+    ordinals: tuple[int, ...],
+    now: str,
+    *,
+    capture_heading: bool = True,
 ) -> str:
-    """Render ordered facts under one navigable capture-date heading and hidden markers."""
+    """Render ordered facts with hidden markers and an optional capture-date heading."""
     blocks = _fact_blocks(facts, request_id, ordinals)
-    return "\n".join((_capture_heading(now), *blocks))
+    return "\n".join(((_capture_heading(now),) if capture_heading else ()) + blocks)
 
 
 def append_atomic_facts(
-    body: str, facts: tuple[str, ...], request_id: str, ordinals: tuple[int, ...], now: str
+    body: str,
+    facts: tuple[str, ...],
+    request_id: str,
+    ordinals: tuple[int, ...],
+    now: str,
+    *,
+    capture_heading: bool = True,
 ) -> str:
     """Append facts under one capture heading per day without rewriting historical duplicates.
 
@@ -170,8 +179,13 @@ def append_atomic_facts(
     the last such section instead of creating another duplicate. A selected legacy plain-date heading
     is upgraded to the current navigable Calendar link while older duplicate sections remain intact.
     """
-    heading = _capture_heading(now)
     blocks = _fact_blocks(facts, request_id, ordinals)
+    if not capture_heading:
+        rendered_facts = "\n".join(blocks)
+        if not body:
+            return rendered_facts
+        return body + ("\n" if body.endswith("\n") else "\n\n") + rendered_facts
+    heading = _capture_heading(now)
     rendered = "\n".join((heading, *blocks))
     if not body:
         return rendered

@@ -6,11 +6,18 @@ from collections.abc import Mapping
 from typing import Any
 
 from odyssey_core.filtering import supported_filter_operators
-from odyssey_core.schema_types import ordinary_type_definitions
+from odyssey_core.schema_types import (
+    approved_application_type_definitions,
+    ordinary_type_definitions,
+)
 
 LIMITATIONS = {
     "not_supported": "An exact exclusion / NOT condition cannot currently be represented deterministically.",
-    "unsupported_domain_date": "The requested non-lifecycle/domain-event date has no canonical deterministic field.",
+    "unsupported_domain_date": (
+        "No deterministic schema field supports this non-lifecycle/domain-event date as a selector. "
+        "Preserve temporal knowledge at its stated precision in a fact on its semantic owner, "
+        "and update an applicable supported property; never infer missing date components."
+    ),
     "direct_link_not_filterable": "An exact direct wikilink relation cannot currently be filtered deterministically.",
 }
 _EXCLUDED_FIELDS: set[str] = set()
@@ -45,6 +52,7 @@ def build_planner_capabilities(
     except (KeyError, StopIteration, TypeError, ValueError) as error:
         raise ValueError("Canonical schema has unusable planner capability data") from error
 
+    application_types = list(approved_application_type_definitions(schema))
     type_ids = [item["id"] for item in types]
     capabilities: dict[str, Any] = {
         "types": {
@@ -68,7 +76,34 @@ def build_planner_capabilities(
             }
         },
         "limitations": LIMITATIONS,
+        "application_resources": {
+            item["id"]: {
+                "managed_by": item["managed_by"],
+                "description": item["description"],
+                "properties": {
+                    field["id"]: {
+                        "value_type": field["value_type"],
+                        "required": field.get("required", False),
+                        "description": field.get("description", ""),
+                    }
+                    for field in item.get("properties", [])
+                },
+            }
+            for item in approved_application_type_definitions(schema)
+        },
     }
+    capabilities["types"].update(
+        {
+            item["id"]: {
+                "description": item["description"],
+                "examples": item["examples"],
+                "retrieval_guidance": "Select by the exact canonical resource key when an application-managed resource owns the requested data.",
+                "retrieval_examples": [],
+            }
+            for item in application_types
+            if item.get("managed_by") == "calendar"
+        }
+    )
     filters = capabilities["filters"]
     for field in metadata_fields:
         if field.get("filterable") and field["id"] not in {"type", *_EXCLUDED_FIELDS}:
@@ -102,11 +137,30 @@ def build_write_capabilities(schema: Mapping[str, Any]) -> dict[str, Any]:
         ValueError: If the schema is malformed or declares unsupported property semantics.
     """
     try:
-        types = list(ordinary_type_definitions(schema))
+        ordinary_types = list(ordinary_type_definitions(schema))
+        application_types = list(approved_application_type_definitions(schema))
+        types = [*ordinary_types, *application_types]
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("Canonical schema has unusable write capability data") from error
 
-    projected: dict[str, Any] = {"types": {}}
+    projected: dict[str, Any] = {
+        "types": {},
+        "ordinary_types": sorted(item["id"] for item in ordinary_types),
+        "application_resources": {},
+    }
+    for note_type in application_types:
+        projected["application_resources"][note_type["id"]] = {
+            "managed_by": note_type["managed_by"],
+            "description": note_type["description"],
+            "properties": {
+                field["id"]: {
+                    "value_type": field["value_type"],
+                    "required": field.get("required", False),
+                    "description": field.get("description", ""),
+                }
+                for field in note_type["properties"]
+            },
+        }
     for note_type in types:
         try:
             type_id = note_type["id"]
@@ -116,7 +170,12 @@ def build_write_capabilities(schema: Mapping[str, Any]) -> dict[str, Any]:
         except (KeyError, TypeError) as error:
             raise ValueError("Canonical schema has unusable write capability data") from error
         write_properties: dict[str, Any] = {}
-        for field in properties:
+        # Properties owned by a managing application are not generic Core write
+        # capabilities. The application contract remains visible separately so
+        # planning can express its supported operation without treating its
+        # internal metadata as an ordinary note mutation.
+        generic_properties = [] if note_type.get("managed_by") else properties
+        for field in generic_properties:
             capability = _write_property_capability(field)
             field_id = field["id"]
             if field_id in write_properties:

@@ -30,6 +30,22 @@ def ordinary_type_ids(schema: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(values)
 
 
+def approved_application_type_definitions(
+    schema: Mapping[str, Any],
+) -> tuple[Mapping[str, Any], ...]:
+    """Return only app-managed note resources whose owning app is in the current MVP scope.
+
+    Calendar is the sole app-managed write surface approved in the active MVP. Other managers
+    remain unavailable even if a future test schema declares them; their product scope needs its
+    own approval and capability contract.
+    """
+    return tuple(
+        item
+        for item in canonical_type_definitions(schema)
+        if item.get("managed_by") == "calendar"
+    )
+
+
 def is_application_managed_type(schema: Mapping[str, Any], type_id: str) -> bool:
     """Return whether one canonical type has an application-owned deterministic lifecycle."""
     return any(

@@ -12,12 +12,15 @@ from odyssey_core.application import (
     UnitResult,
 )
 from odyssey_core.observability import (
+    OperationalDecision,
     OperationalEvidence,
     OperationalSpan,
     ProviderCallEvidence,
     reconcile_duration,
 )
 from odyssey_core.semantic_sets import IdentitySetMember, SemanticSetOutcome
+
+from .delivery_results import LocalDeliveryResultStore
 
 
 def _span_response(span: OperationalSpan) -> dict[str, Any]:
@@ -71,6 +74,7 @@ def _call_response(call: ProviderCallEvidence) -> dict[str, Any]:
         "parse_status": call.parse_status,
         "result_kind": call.result_kind,
         "result_counts": call.result_counts,
+        "result_metadata": call.result_metadata,
     }
     if call.start_offset_ms is not None:
         result["start_offset_ms"] = call.start_offset_ms
@@ -118,12 +122,39 @@ def _stage_response(stage: Any) -> dict[str, Any]:
     return response
 
 
-def operational_to_response(evidence: OperationalEvidence) -> dict[str, Any]:
+def _decision_response(decision: OperationalDecision) -> dict[str, Any]:
+    """Serialize the typed decision allowlist, never arbitrary runtime objects."""
+    return {
+        "stage": decision.stage,
+        "decision": decision.decision,
+        "outcome": decision.outcome,
+        "reason_code": decision.reason_code,
+        "action_index": decision.action_index,
+        "unit_index": decision.unit_index,
+        "counts": dict(decision.counts),
+        "attributes": dict(decision.attributes),
+        "details": dict(decision.details),
+    }
+
+
+def operational_to_response(
+    evidence: OperationalEvidence, request_id: str | None = None
+) -> dict[str, Any]:
     """Project one bounded timed hierarchy for Chat or Notes without payload content."""
     operational: dict[str, Any] = {
         "total_duration_ms": evidence.total_duration_ms,
         "stages": [_stage_response(stage) for stage in evidence.stages],
     }
+    if evidence.decisions:
+        operational["decisions"] = [_decision_response(item) for item in evidence.decisions]
+    if request_id is not None:
+        operational["request_id"] = request_id
+        for stage in operational["stages"]:
+            stage["request_id"] = request_id
+            for call in stage["provider_calls"]:
+                call["request_id"] = request_id
+        for decision in operational.get("decisions", ()):
+            decision["request_id"] = request_id
     measured_stages = [stage for stage in evidence.stages if stage.duration_ms is not None]
     if measured_stages and all(stage.start_offset_ms is not None for stage in measured_stages):
         operational["coverage"] = _coverage_response(
@@ -150,7 +181,7 @@ def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:
     if not isinstance(result, ApplicationResult):
         raise TypeError("runtime executor must return ApplicationResult")
     product_outcome, product_reason = _product_outcome(result)
-    return {
+    response = {
         "request_id": result.request_id,
         "status": result.status.value,
         "product_outcome": product_outcome,
@@ -174,8 +205,15 @@ def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:
             "commit_sha": result.history.commit_sha,
             "reason": result.history.reason,
         },
-        "operational": operational_to_response(result.operational),
+        "operational": operational_to_response(result.operational, result.request_id),
     }
+    operational = response["operational"]
+    if operational.get("decisions"):
+        # Use the receipt store's actual envelope and indentation so optional observability
+        # cannot make an otherwise deliverable business response fail replay persistence.
+        if not LocalDeliveryResultStore.response_fits_record(result.request_id, response):
+            operational.pop("decisions", None)
+    return response
 
 
 def _product_outcome(result: ApplicationResult) -> tuple[str, str | None]:
@@ -194,13 +232,27 @@ def _product_outcome(result: ApplicationResult) -> tuple[str, str | None]:
                 return "CLARIFY", collection.outcome.value
             if collection.outcome is not SemanticSetOutcome.ANSWERABLE:
                 return "CANNOT_ANSWER", collection.outcome.value
+        if action.kind == "write" and (
+            action.reason == "ambiguous_existing_target"
+            or any(
+                unit.reason in {
+                    "ambiguous_existing_target",
+                    "ambiguous_existing_reference",
+                }
+                for unit in action.unit_results
+            )
+        ):
+            # A singular mutation cannot proceed while its target identity is ambiguous. Surface
+            # the unresolved choice so the user can disambiguate before any write is attempted.
+            return "CLARIFY", "AMBIGUOUS_REFERENCE"
         if action.reason in {
             "relational_evidence_ambiguous",
             "relational_singular_ambiguous",
-            "ambiguous_existing_target",
-        } or any(unit.reason == "ambiguous_existing_target" for unit in action.unit_results):
+        }:
             return "CLARIFY", "AMBIGUOUS_REFERENCE"
     if result.status is not ApplicationStatus.COMPLETED:
+        if _planner_validation_abstention(result):
+            return "CANNOT_ANSWER", "UNREPRESENTABLE_REQUEST"
         return (
             "CANNOT_ANSWER",
             "OPERATIONAL_FAILURE"
@@ -222,6 +274,30 @@ def _product_outcome(result: ApplicationResult) -> tuple[str, str | None]:
         if result.note_result_snapshot.get("total") == 0:
             return "CANNOT_ANSWER", "NO_RELEVANT_EVIDENCE"
     return "ANSWER", None
+
+
+def _planner_validation_abstention(result: ApplicationResult) -> bool:
+    """Recognize only an all-local-validation planner rejection as a safe non-answer.
+
+    Provider, transport, and other operational failures remain operational failures. A rejected
+    structured plan has no executable actions, so this projection can safely tell the user that
+    Odyssey could not complete the request without implying that a write occurred.
+    """
+    if result.action_results or not result.operational.stages:
+        return False
+    planner_stages = [stage for stage in result.operational.stages if stage.name == "planner"]
+    if len(planner_stages) != 1 or planner_stages[0].outcome.value != "failed":
+        return False
+    calls = planner_stages[0].provider_calls
+    return bool(calls) and all(
+        call.outcome.value == "failed"
+        and call.error_category == "LocalPlannerValidationError"
+        and isinstance(call.validation_stage, str)
+        and bool(call.validation_stage)
+        and isinstance(call.validation_code, str)
+        and bool(call.validation_code)
+        for call in calls
+    )
 
 
 def _serialize_action(action: ActionResult) -> dict[str, Any]:
@@ -284,6 +360,8 @@ def _serialize_action(action: ActionResult) -> dict[str, Any]:
                         member.stable_id if isinstance(member, IdentitySetMember) else None
                     ),
                     "source_note_id": member.evidence.source_note_id,
+                    "target_note_id": member.evidence.target_note_id,
+                    "evidence_kind": member.evidence.kind,
                 }
                 for member in grounded.members
             ]

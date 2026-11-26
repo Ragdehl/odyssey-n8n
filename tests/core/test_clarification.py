@@ -11,7 +11,6 @@ from odyssey_core.clarification import (
     ClarificationOption,
     LocalClarificationStore,
     PendingClarification,
-    match_clarification_reply,
     resolve_clarification_reply,
     validate_bounded_classifier_choice,
 )
@@ -20,35 +19,6 @@ OPTIONS = (
     ClarificationOption("note-a", "Marta in Lyon"),
     ClarificationOption("note-b", "Marta in Madrid"),
 )
-
-
-@pytest.mark.parametrize(
-    ("reply", "expected"),
-    [
-        ("1", "note-a"),
-        (" 2 ", "note-b"),
-        ("marta in lyon", "note-a"),
-        ("He elegido a Marta in Madrid.", "note-b"),
-        ("3", None),
-        ("Marta", None),
-        ("He elegido a Marta.", None),
-    ],
-)
-def test_only_bounded_deterministic_reply_forms_select_option(
-    reply: str, expected: str | None
-) -> None:
-    """Only numeric, exact-label, or exact UI-choice forms can select a supplied target."""
-    assert match_clarification_reply(reply, OPTIONS) == expected
-
-
-def test_duplicate_labels_remain_unresolved_and_ids_must_be_unique() -> None:
-    """Displayed labels cannot silently identify one of two same-named Notes."""
-    same_label = (ClarificationOption("note-a", "Marta"), ClarificationOption("note-b", "Marta"))
-    assert match_clarification_reply("Marta", same_label) is None
-    assert match_clarification_reply("He elegido a Marta.", same_label) is None
-    assert match_clarification_reply("2", same_label) == "note-b"
-    with pytest.raises(ValueError):
-        match_clarification_reply("1", (OPTIONS[0], OPTIONS[0]))
 
 
 def test_optional_classifier_cannot_invent_an_identity() -> None:
@@ -75,38 +45,26 @@ class _Classifier:
         return self.decision
 
 
-def test_reply_precedence_and_bounded_control_outcomes() -> None:
-    """Deterministic choices and explicit cancel precede any optional classifier."""
+def test_pending_reply_is_interpreted_only_by_the_bounded_classifier() -> None:
+    """Choice and control meanings come from the bounded classifier result."""
     classifier = _Classifier("NEW_REQUEST")
-    assert resolve_clarification_reply("2", OPTIONS, classifier, "original request") == "note-b"
     assert (
-        resolve_clarification_reply("Marta in Lyon", OPTIONS, classifier, "original request")
-        == "note-a"
-    )
-    assert (
-        resolve_clarification_reply(
-            "He elegido a Marta in Madrid.", OPTIONS, classifier, "original request"
-        )
-        == "note-b"
-    )
-    assert (
-        resolve_clarification_reply("cancel", OPTIONS, classifier, "original request") == "CANCEL"
-    )
-    assert (
-        resolve_clarification_reply("Cancel it", OPTIONS, classifier, "original request")
-        == "CANCEL"
-    )
-    assert classifier.calls == 0
-    assert (
-        resolve_clarification_reply("What about tomorrow?", OPTIONS, classifier, "original request")
+        resolve_clarification_reply("a reply", OPTIONS, classifier, "original request")
         == "NEW_REQUEST"
     )
     assert classifier.calls == 1
+    classifier.decision = "CANCEL"
+    assert (
+        resolve_clarification_reply("another reply", OPTIONS, classifier, "original request")
+        == "CANCEL"
+    )
+    assert classifier.calls == 2
     classifier.decision = "fabricated-note"
     assert (
-        resolve_clarification_reply("maybe", OPTIONS, classifier, "original request")
+        resolve_clarification_reply("one more reply", OPTIONS, classifier, "original request")
         == "UNRESOLVED"
     )
+    assert classifier.calls == 3
 
 
 def test_one_durable_pending_decision_per_conversation_without_ttl(tmp_path: Path) -> None:
@@ -150,7 +108,6 @@ def test_rich_pending_version_round_trips_while_legacy_version_remains_readable(
         rich_options,
         ("a" * 64, "b" * 64),
         requested_reference="Marta",
-        explanation="No puedo identificar con seguridad a Marta.",
     )
     store = LocalClarificationStore(tmp_path, "main")
     store.replace(pending)
@@ -158,7 +115,7 @@ def test_rich_pending_version_round_trips_while_legacy_version_remains_readable(
     assert store.read() == pending
     payload = json.loads((tmp_path / "clarifications" / "main.json").read_text())
     assert payload["version"] == 3
-    assert match_clarification_reply("Marta", rich_options) is None
+    assert "explanation" not in payload
 
 
 def test_relational_source_guard_must_be_a_sha256_digest(tmp_path: Path) -> None:

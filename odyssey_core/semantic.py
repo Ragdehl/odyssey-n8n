@@ -36,7 +36,7 @@ _TECHNICAL_METADATA = {
 }
 # Classification facets are useful to notes but are not evidence of entity identity.
 _NON_IDENTITY_FACETS = frozenset({"tags"})
-_WIKILINK_PATTERN = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
+_WIKILINK_PATTERN = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]*))?\]\]")
 
 
 class SemanticIndexError(RuntimeError):
@@ -167,7 +167,7 @@ def _humanize_wikilinks(markdown: str) -> str:
     """Replace ordinary wikilinks with their human-readable label or target text."""
 
     def replace(match: re.Match[str]) -> str:
-        return (match.group(2) or match.group(1)).strip()
+        return (match.group(2) if match.group(2) is not None else match.group(1)).strip()
 
     return _WIKILINK_PATTERN.sub(replace, markdown)
 

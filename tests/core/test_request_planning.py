@@ -12,7 +12,11 @@ from typing import Any
 
 import pytest
 
-from odyssey_core.experimental_luna_planning import luna_experimental_result_json_schema
+from odyssey_core.experimental_luna_planning import (
+    _deep_provider_write_shape,
+    _inline_any_of_object_references,
+    luna_experimental_result_json_schema,
+)
 from odyssey_core.request_planning import (
     PLANNER_AUTOMATIC_RETRIES,
     PLANNER_CLARIFICATION_CODES,
@@ -56,18 +60,22 @@ def selection(
     note_type: str | None = None,
     filters: list[dict] | None = None,
     link_scope: dict | None = None,
+    date_scope: str | None = None,
+    type_explicit: bool = False,
 ) -> dict:
     """Build one raw Phase 15.2 shared selection fixture."""
     return {
         "entity": entity,
         "query": query,
         "type": note_type,
+        "type_explicit": type_explicit,
         "filters": filters or [],
         "link_scope": link_scope,
         "self_target": None,
         "relational_reference": None,
         "semantic_set": None,
         "collection_subject": None,
+        "date_scope": date_scope,
     }
 
 
@@ -78,13 +86,16 @@ def reference_selection(
     note_type: str | None = None,
     filters: list[dict] | None = None,
     relational_reference: dict | None = None,
+    type_explicit: bool = False,
 ) -> dict:
     """Build the compact semantic lookup shape exposed inside KnowledgeReference."""
     return {
         "entity": entity,
         "query": query,
         "type": note_type,
+        "type_explicit": type_explicit,
         "filters": filters or [],
+        "self_target": None,
         "relational_reference": relational_reference,
     }
 
@@ -103,10 +114,14 @@ def semantic_set_selection(query: str) -> dict:
 
 
 def retrieve(
-    query: str, *, note_type: str | None = None, filters: list[dict] | None = None
+    query: str, *, note_type: str | None = None, filters: list[dict] | None = None,
+    date_scope: str | None = None
 ) -> dict:
     """Build one raw retrieval action fixture."""
-    return {"kind": "retrieve", "plan": selection(query, note_type=note_type, filters=filters)}
+    return {
+        "kind": "retrieve",
+        "plan": selection(query, note_type=note_type, filters=filters, date_scope=date_scope),
+    }
 
 
 def output(*actions: dict, limitations: list[str] | None = None) -> dict:
@@ -132,15 +147,18 @@ def provider_output(payload: dict) -> dict:
         if action.get("kind") == "retrieve":
             action.setdefault("result_shape", "single")
             action["plan"].setdefault("collection_subject", None)
+            action["plan"].setdefault("date_scope", None)
             if action["plan"].get("semantic_set") is None:
                 action["plan"].pop("semantic_set", None)
         elif action.get("kind") == "write":
             for unit in action.get("units", []):
                 unit["target"].setdefault("collection_subject", None)
+                unit["target"].setdefault("date_scope", None)
                 if unit["target"].get("semantic_set") is None:
                     unit["target"].pop("semantic_set", None)
         elif action.get("kind") == "delegate" and isinstance(action.get("selection"), dict):
             action["selection"].setdefault("collection_subject", None)
+            action["selection"].setdefault("date_scope", None)
             if action["selection"].get("semantic_set") is None:
                 action["selection"].pop("semantic_set", None)
     return {"result": projected}
@@ -162,6 +180,7 @@ def unit(
     """Build one raw Phase 15.2 semantic knowledge-unit fixture."""
     return {
         "target": selection(query, entity=entity, note_type=note_type, filters=filters),
+        "occurrence_date": None,
         "cardinality": cardinality,
         "intent": intent,
         "properties": [] if properties is None else properties,
@@ -292,6 +311,7 @@ def test_collection_contract_is_lossless_query_plus_retrieval_shape(schema: dict
     prompt = render_request_planner_prompt(schema, CONTEXT)
     collection = deepcopy(selection("What countries have I travelled to?"))
     collection.pop("semantic_set")
+    collection.pop("type_explicit")
     collection["collection_subject"] = "query"
     payload = planner_output({"kind": "retrieve", "result_shape": "collection", "plan": collection})
     provider_schema = planner_result_json_schema(schema)
@@ -317,9 +337,35 @@ def test_explicit_create_requires_schema_derived_target_type(schema: dict) -> No
     """Keep explicit CREATE plans executable without inferring type in deterministic Core."""
     prompt = render_semantic_write_planner_prompt(schema, CONTEXT)
 
-    assert "Select the canonical target type from the supplied writable capabilities" in prompt
-    assert "A CREATE cannot proceed with a null target type" in prompt
-    assert "if the subject's type is genuinely ambiguous, ask for clarification" in prompt
+    assert "Empty typed-note requests use one `record` with empty payload" in prompt
+    assert "Planner writable type/property capabilities (derived dynamically" in prompt
+    assert "Set `entity=null` only when the requested selection itself is a candidate set, generic class, or genuinely ambiguous referent" in prompt
+    assert "A property-filtered query for a generic class returns all matches unless the user explicitly asks for one" not in prompt
+
+
+def test_semantic_write_preserves_asserted_fact_and_declared_property(schema: dict) -> None:
+    """Represent asserted knowledge in both its source expression and structured state."""
+    prompt = render_semantic_write_planner_prompt(schema, CONTEXT)
+
+    assert "Preserve each newly asserted value as a fact" in prompt
+    assert "compare asserted values with the selected target type's declared writable properties" in prompt
+    assert "include its `set` in the same operation and retain the fact" in prompt
+    assert "Use only active NoteSchema fields exposed in dynamic write capabilities" in prompt
+    assert "represent the negation itself as the new fact" in prompt
+    assert "put a filter in `target.filters` only when it expresses existing context" in prompt
+    assert "Do not use a value being newly asserted or set as a target filter" in prompt
+    assert "Do not encode predicates as schema filters" not in prompt
+    assert "Represent every other NoteSchema identity whose role is established by the proposition" in prompt
+    assert "including acted-on objects and destinations" in prompt
+    assert "NoteSchema `filters` for declared property constraints" in prompt
+    assert "Return PLAN for an interpretation representable by the actions and selectors below" in prompt
+    assert "put the superseded assertion in `remove.facts` and the corrected assertion in `amend.facts`" in prompt
+    assert "never copy the corrected value into both operations" in prompt
+    assert "`remove` identifies the existing assertion being retracted or superseded" in prompt
+    assert "Preserve the identifying context in `target.query`" in prompt
+    assert "Preserve every newly asserted relation that is part of the new claim" in prompt
+    assert "omit a relation used only as identifying context for a different new assertion" in prompt.lower()
+    assert "retain the human knowledge fact as well" not in prompt
 
 
 def test_collection_membership_anchor_instruction_is_generic_and_collection_schema_is_unchanged(
@@ -330,6 +376,8 @@ def test_collection_membership_anchor_instruction_is_generic_and_collection_sche
     collection_action_schema = request_plan_json_schema(schema)["properties"]["actions"]["items"][
         "anyOf"
     ][1]
+    shape_description = collection_action_schema["properties"]["result_shape"].pop("description")
+    assert "source notes" in shape_description
     encoded_schema = json.dumps(
         collection_action_schema,
         ensure_ascii=False,
@@ -337,17 +385,13 @@ def test_collection_membership_anchor_instruction_is_generic_and_collection_sche
         separators=(",", ":"),
     ).encode("utf-8")
 
-    assert "authenticated human is itself the semantic membership anchor" in prompt
-    assert "First-person possession, ownership, association, or contextual reference" in prompt
-    assert "another object, concept, source, or set determines membership" in prompt
-    assert "preserve the complete self-related context in query" in prompt
-    assert "collection_subject belongs only to result_shape=collection" in prompt
-    assert (
-        "set it to null for every result_shape=single regardless of presentation intent" in prompt
-    )
-    assert hashlib.sha256(encoded_schema).hexdigest() == (
-        "9ac3869685e8df09b863398edee3c1f2a28505cc6429490c51c106952357a322"
-    )
+    assert "`collection_subject=self` only when SELF defines membership" in prompt
+    assert "otherwise use `query`" in prompt
+    assert "Collection selectors have no direct entity, type, filters, link scope, SELF target" in prompt
+    assert "A list of notes requested as objects is `single` with `note_set` presentation" in prompt
+    assert collection_action_schema["properties"]["plan"]["properties"]["collection_subject"][
+        "type"
+    ] == "string"
     fixed_instructions = prompt.split("Planner retrieval/selection capabilities", 1)[0].casefold()
     assert all(
         term not in fixed_instructions
@@ -379,14 +423,10 @@ def test_legacy_collection_without_subject_remains_generic_query_scope(schema: d
 def test_prompt_defines_generic_collection_shape_without_conflating_note_sets(schema: dict) -> None:
     """Protect the abstract collection-vs-single rule and keep Note sets separate."""
     prompt = render_request_planner_prompt(schema, CONTEXT)
-    assert (
-        "use result_shape=collection when the user is asking to enumerate or return multiple "
-        "semantic members or values that together answer the request"
-    ) in prompt
-    assert "use result_shape=single for ordinary fact retrieval or synthesis" in prompt
-    assert "Do not infer collection from grammatical plural alone" in prompt
-    assert "SelectionCriteria.query MUST preserve the complete useful request" in prompt
-    assert "use result_shape=single with presentation_intent=note_set" in prompt
+    assert "collection selectors have no direct entity, type, filters" in prompt.lower()
+    assert "select matching notes by their schema type or properties" in prompt
+    assert "A single date-keyed resource is `single`" in prompt
+    assert "A list of notes requested as objects is `single` with `note_set` presentation" in prompt
     assert all(word not in prompt for word in ("ingredients", "emergency bag", "bike kit"))
 
     schema_shapes: set[str] = set()
@@ -422,15 +462,14 @@ def test_provider_schema_partitions_single_and_collection_subject_scope(
     """Expose only the collection scope allowed by each retrieval result shape."""
     provider_schema = provider_schema_factory(schema)
     single = provider_output(planner_output(retrieve("one fact")))
+    collection_selection = selection("all semantic members")
+    collection_selection.pop("type_explicit")
     collection = provider_output(
         planner_output(
             {
                 "kind": "retrieve",
                 "result_shape": "collection",
-                "plan": {
-                    **selection("all semantic members"),
-                    "collection_subject": "query",
-                },
+                "plan": {**collection_selection, "collection_subject": "query"},
             }
         )
     )
@@ -483,6 +522,17 @@ def test_collection_cannot_request_matching_note_presentation(schema: dict) -> N
         validate_planner_result(payload, schema)
 
 
+@pytest.mark.parametrize("presentation_intent", ["note_set", "answer_and_note_set"])
+def test_write_cannot_request_direct_retrieval_presentation(
+    schema: dict, presentation_intent: str
+) -> None:
+    """The current note-set presentation contract is limited to direct reads."""
+    payload = planner_output(write(unit("Synthetic note", entity="Synthetic note", note_type="document")))
+    payload["presentation_intent"] = presentation_intent
+    with pytest.raises(RequestPlanningError, match="Note-set presentation requires one direct retrieval"):
+        validate_planner_result(payload, schema)
+
+
 def test_write_action_schema_requires_non_empty_units(schema: dict) -> None:
     """Keep Structured Outputs aligned with the local non-empty WriteAction invariant."""
     payload = planner_output(write())
@@ -500,6 +550,34 @@ def test_write_action_schema_requires_non_empty_units(schema: dict) -> None:
         validate_planner_result(payload, schema)
 
 
+def test_payload_free_record_is_limited_to_one_schema_declared_ordinary_identity(
+    schema: dict,
+) -> None:
+    """A typed identity request can create an empty note without asserting a new fact."""
+    test_schema = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    empty_vehicle = schema_unit("Bicicleta azul", note_type="vehicle", facts=[])
+    payload = planner_output(write(empty_vehicle))
+
+    plan = validate_planner_result(payload, test_schema)
+    assert isinstance(plan.actions[0], WriteAction)
+    assert plan.actions[0].units[0].facts == ()
+    prompt = render_request_planner_prompt(test_schema, CONTEXT)
+    assert "Empty typed-note requests use one `record` with empty payload" in prompt
+    assert "Core searches for each referenced identity before creating it" in prompt
+
+    invalid_cardinality = schema_unit(
+        "Bicicletas", note_type="vehicle", cardinality="all_matching", facts=[]
+    )
+    with pytest.raises(RequestPlanningError, match="Payload-free record"):
+        validate_request_plan(output(write(invalid_cardinality)), test_schema)
+
+    managed = schema_unit("2026-11-14", note_type="calendar_day", facts=[])
+    with pytest.raises(RequestPlanningError, match="Payload-free record"):
+        validate_request_plan(output(write(managed)), test_schema)
+
+
 def test_knowledge_unit_cardinality_is_required_and_validated(schema: dict) -> None:
     """Keep one and all-matching explicit while rejecting unknown cardinality values."""
     one = validate_request_plan(output(write(unit("Marta", cardinality="one"))), schema)
@@ -508,6 +586,28 @@ def test_knowledge_unit_cardinality_is_required_and_validated(schema: dict) -> N
     )
     assert one.actions[0].units[0].cardinality == "one"  # type: ignore[union-attr]
     assert bulk.actions[0].units[0].cardinality == "all_matching"  # type: ignore[union-attr]
+
+
+def test_cardinality_provider_schema_defines_intended_scope_not_match_count(schema: dict) -> None:
+    """Structured output contract distinguishes one target from an explicit complete set."""
+    provider_schema = planner_result_json_schema(schema)
+
+    def find_cardinality(value: object) -> list[dict[str, Any]]:
+        if isinstance(value, dict):
+            found = []
+            if value.get("enum") == ["one", "all_matching"]:
+                found.append(value)
+            for child in value.values():
+                found.extend(find_cardinality(child))
+            return found
+        if isinstance(value, list):
+            return [item for child in value for item in find_cardinality(child)]
+        return []
+
+    definitions = find_cardinality(provider_schema)
+    assert definitions
+    assert all("intended target" in item["description"] for item in definitions)
+    assert all("complete set of matching targets" in item["description"] for item in definitions)
     plan_schema = request_plan_json_schema(schema)
     unit_schema = plan_schema["properties"]["actions"]["items"]["anyOf"][2]["properties"]["units"][
         "items"
@@ -634,10 +734,9 @@ def test_prompt_distinguishes_event_dates_from_note_lifecycle_metadata(schema: d
     """Protect real-world dates from becoming created/updated filters without lifecycle wording."""
     prompt = render_request_planner_prompt(schema, CONTEXT)
 
-    assert "describe knowledge semantics, not note lifecycle" in prompt
-    assert (
-        "Only that explicit lifecycle timing authorizes created_at or updated_at filters" in prompt
-    )
+    assert "dates describing knowledge remain part of its content" in prompt
+    assert "when a note object was created or modified" in prompt
+    assert "preserve the full meaning in `query`" in prompt
 
 
 def test_multi_type_retrieval_and_controlled_limitations(schema: dict) -> None:
@@ -681,28 +780,28 @@ def test_mixed_retrieval_and_write_actions_preserve_request_order(schema: dict) 
 def test_structured_property_only_record_amend_and_remove_are_valid(schema: dict) -> None:
     """Treat canonical properties as first-class semantic payload rather than requiring prose facts."""
     schema = deepcopy(schema)
-    next(item for item in schema["types"] if item["id"] == "concept")["properties"] = [
+    next(item for item in schema["types"] if item["id"] == "project")["properties"] = [
         {"id": "source", "value_type": "string", "required": False, "description": "Source."}
     ]
     plan = validate_request_plan(
         output(
             write(
                 unit(
-                    "Marta",
-                    note_type="concept",
+                    "Proyecto Faro",
+                    note_type="project",
                     properties=[prop("source", "a")],
                     facts=[],
                 ),
                 unit(
-                    "Marta",
-                    note_type="concept",
+                    "Proyecto Faro",
+                    note_type="project",
                     intent="amend",
                     properties=[prop("source", "b")],
                     facts=[],
                 ),
                 unit(
-                    "Marta",
-                    note_type="concept",
+                    "Proyecto Faro",
+                    note_type="project",
                     intent="remove",
                     properties=[prop("source", None, op="remove")],
                     facts=[],
@@ -906,20 +1005,63 @@ def test_write_contract_rejects_physical_decisions_and_invalid_semantic_fields(
             validate_request_plan(payload, schema)
 
 
-def test_application_managed_type_does_not_change_generic_model_contract(schema: dict) -> None:
-    """Keep Calendar Day canonical while preserving the accepted generic planner surface."""
+def test_application_managed_type_supports_exact_owned_resource_retrieval(schema: dict) -> None:
+    """Expose managed resources for exact app-owned reads and writes."""
     ordinary_only = deepcopy(schema)
     ordinary_only["types"] = [item for item in ordinary_only["types"] if "managed_by" not in item]
 
-    assert render_request_planner_prompt(schema, CONTEXT) == render_request_planner_prompt(
+    assert render_request_planner_prompt(schema, CONTEXT) != render_request_planner_prompt(
         ordinary_only, CONTEXT
     )
-    assert planner_result_json_schema(schema) == planner_result_json_schema(ordinary_only)
-    assert luna_experimental_result_json_schema(schema) == luna_experimental_result_json_schema(
+    assert planner_result_json_schema(schema) != planner_result_json_schema(ordinary_only)
+    assert luna_experimental_result_json_schema(schema) != luna_experimental_result_json_schema(
         ordinary_only
     )
+    assert '"calendar_day"' in render_request_planner_prompt(schema, CONTEXT)
+    assert "A single date-keyed resource is `single`" in render_request_planner_prompt(
+        schema, CONTEXT
+    )
+    rendered_prompt = render_request_planner_prompt(schema, CONTEXT)
+    assert "exact ISO `date_scope` for content on that date" in rendered_prompt
+    assert "only for note lifecycle time" in rendered_prompt
+    plan = validate_request_plan(
+        output(retrieve("2026-10-01", note_type="calendar_day")), schema
+    )
+    assert plan.actions[0].plan.type == "calendar_day"
+    assert plan.actions[0].plan.query == "2026-10-01"
     with pytest.raises(RequestPlanningError):
-        validate_request_plan(output(retrieve("2026-10-01", note_type="calendar_day")), schema)
+        validate_request_plan(
+            output(retrieve("1 October 2026", note_type="calendar_day")), schema
+        )
+    date_plan = validate_request_plan(
+        output(retrieve("¿Qué anoté?", date_scope="2026-10-01")), schema
+    )
+    assert date_plan.actions[0].plan.type == "calendar_day"
+    assert date_plan.actions[0].plan.query == "2026-10-01"
+    with pytest.raises(RequestPlanningError):
+        validate_request_plan(
+            output(retrieve("Marta", date_scope="not-a-date")), schema
+        )
+
+
+def test_occurrence_date_overrides_redundant_natural_language_calendar_target() -> None:
+    """Core binds the authoritative date before validating a redundant write selector."""
+    test_schema = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    dated = unit(
+        "Ayer entregué un documento a una persona en un lugar.",
+        note_type="calendar_day",
+        facts=["Ayer entregué un documento a una persona en un lugar."],
+    )
+    dated["occurrence_date"] = "2026-11-13"
+
+    plan = validate_request_plan(output(write(dated)), test_schema)
+
+    target = plan.actions[0].units[0].target  # type: ignore[union-attr]
+    assert target.type == "calendar_day"
+    assert target.query == "2026-11-13"
+    assert target.entity is None
 
 
 def test_invalid_model_output_fails_closed(schema: dict) -> None:
@@ -984,33 +1126,107 @@ def test_prompt_includes_dynamic_write_capabilities(schema: dict) -> None:
     )[1]
     capabilities = json.loads(write_json)
     assert capabilities["types"]["person"]["properties"]["origin"]["value_type"] == "string"
-    assert capabilities["types"]["journal_entry"]["properties"]["entry_date"]["required"] is True
+    assert capabilities["application_resources"]["calendar_day"]["properties"]["date"]["required"] is True
+    assert "journal_entry" not in capabilities["types"]
 
 
 def test_prompt_and_schema_use_semantic_reference_selections(schema: dict) -> None:
-    """Keep marker occurrences local while making provider references semantic searches."""
+    """Use one prompt renderer and keep identity participants in the structured contract."""
     prompt = render_request_planner_prompt(schema, CONTEXT)
-    assert "{{ref:N}}" in prompt
-    assert "own `references` array" in prompt
-    assert "selection.query" in prompt
-    assert "do not emit Markdown `[[wikilinks]]`" in prompt
-    assert "target.query describes only the subject" in prompt
-    assert "Possessive or first-person context is identity evidence, not write ownership" in prompt
+    semantic_write_prompt = render_semantic_write_planner_prompt(schema, CONTEXT)
+    assert prompt == semantic_write_prompt
+    assert "Preserve the complete request in `query`" in semantic_write_prompt
+    assert "one matching `{{ref:n}}` marker and reference entry for each identity participant" in semantic_write_prompt
+    assert "minimally reformulate the fact with a concise, natural mention" in semantic_write_prompt.lower()
+    assert "A Calendar-managed target changes storage location, not semantic ownership" in semantic_write_prompt
+    assert "compare its meaning with the dynamically supplied NoteSchema type descriptions" in semantic_write_prompt
+    assert "ESCALATE without writing" in semantic_write_prompt
+    assert "Core may clarify after candidate resolution" in semantic_write_prompt
+    assert "Represent that owner once as `target`" in semantic_write_prompt
+    assert "Represent that owner once as `target`; represent each other established identity participant once as a reference" in semantic_write_prompt
+    assert "Preserve the assertion's grammatical person and truth-conditional meaning" in semantic_write_prompt
+    assert "this target selector does not govern SELF participation in a write" in semantic_write_prompt
+    assert "When grammatical person identifies the authenticated user as a participant, include authenticated SELF exactly once" in semantic_write_prompt
+    assert "this includes omitted subjects identified by verb inflection" in semantic_write_prompt
+    assert "The fact must contain a visible mention marked with `binding=self`" in semantic_write_prompt
+    assert "Never leave a first-person proposition without its SELF reference" in semantic_write_prompt
+    assert "do not invent unnamed companions" in semantic_write_prompt
+    assert "Interpret participants from the proposition, not from the fact that the authenticated user authored the request" in semantic_write_prompt
+    assert "A third-person proposition about another identity does not include SELF solely because the user stated it" in semantic_write_prompt
+    assert "Do not use a value being newly asserted or set as a target filter merely because that value is also a declared property" in semantic_write_prompt
+
+
+    assert "For dated everyday occurrences, use `occurrence_date`" in semantic_write_prompt
+    assert "primary topic of the proposition" in semantic_write_prompt.lower()
+    assert "neither grammatical role nor mention order alone determines ownership" in semantic_write_prompt.lower()
+    assert "Represent every other NoteSchema identity whose role is established by the proposition" in semantic_write_prompt
+    assert "a named typed identity is also the value of a writable property and is a participant" in semantic_write_prompt.lower()
+    assert "create the selected note with an empty body" in semantic_write_prompt.lower()
+    assert "equivalent wording with the same topic keeps the same owner" in semantic_write_prompt.lower()
+    assert "core searches for each referenced identity before creating it" in semantic_write_prompt.lower()
+    assert "may be created as an empty typed note" in semantic_write_prompt.lower()
+    assert "Never create identities from vague, ambiguous, or purely relational descriptions" in semantic_write_prompt
+    assert "core searches for each referenced identity before creating it" in semantic_write_prompt.lower()
+    assert "directly classifies that identity as a specific canonical noteschema type" in semantic_write_prompt.lower()
+    assert "a type inferred from context, broader category, title, property role" in semantic_write_prompt.lower()
+    assert "a fact does not require a matching writable property" in semantic_write_prompt.lower()
+    assert "the app supplies its canonical metadata" in semantic_write_prompt.lower()
+    assert "a requested subtype need not have an exact type label when a declared type semantically includes it" in semantic_write_prompt.lower()
+    assert "escalate only if no declared type can represent it" in semantic_write_prompt.lower()
+    assert "clarify without writing when the owner or a required identity cannot be resolved" in semantic_write_prompt.lower()
+    assert "candidate_scope" not in semantic_write_prompt
+    assert "direct_name" not in semantic_write_prompt
+    assert "target.note_type" not in semantic_write_prompt
+    assert "apply_to=one" not in semantic_write_prompt
+    assert 'selection.self_target="self"' not in semantic_write_prompt
+    assert "If SELF participates but is not the owner" not in semantic_write_prompt
+    assert "primary topic of the proposition" in prompt.lower()
+    assert "rather than mention order, grammatical role alone" not in prompt.lower()
+    assert "neither grammatical role nor mention order alone determines ownership" in prompt.lower()
+    assert "possession does not select SELF" in prompt
+    assert "Use `entity` for a directly named identity" in semantic_write_prompt
+    assert "Set `entity=null` only when the requested selection itself is a candidate set, generic class, or genuinely ambiguous referent" in semantic_write_prompt
+    assert "NoteSchema `filters` for declared property constraints" in semantic_write_prompt
+    assert "when an existing canonical link establishes the selected identity" in semantic_write_prompt
+    assert "Preserve every newly asserted relation that is part of the new claim" in semantic_write_prompt
+    assert "omit a relation used only as identifying context for a different new assertion" in semantic_write_prompt.lower()
+    assert "Core checks property values or canonical links and resolves matches" in semantic_write_prompt
+    assert "These selectors express constraints, not resolved candidates" in semantic_write_prompt
+    assert "If both a property constraint and link relation are independently material" in semantic_write_prompt
+    assert "A clearly typed missing identity may be created empty only after Core searches" not in semantic_write_prompt
     reference_schema = request_plan_json_schema(schema)["properties"]["actions"]["items"]["anyOf"][
         2
     ]["properties"]["units"]["items"]["properties"]["references"]["items"]
     assert reference_schema["required"] == ["selection", "role", "mention"]
+    assert reference_schema["properties"]["mention"]["minLength"] == 1
     assert "target_index" not in reference_schema["properties"]
     selection_schema = reference_schema["properties"]["selection"]
     assert selection_schema["required"] == [
         "entity",
         "query",
         "type",
+        "type_explicit",
         "filters",
         "relational_reference",
+        "self_target",
     ]
+    assert selection_schema["properties"]["type_explicit"]["type"] == "boolean"
     assert "link_scope" not in selection_schema["properties"]
-    assert "self_target" not in selection_schema["properties"]
+    assert selection_schema["properties"]["self_target"] == {
+        "anyOf": [
+            {"type": "null"},
+            {"type": "string", "enum": ["self"]},
+        ]
+    }
+    direct_branches = request_plan_json_schema(schema)["properties"]["actions"]["items"][
+        "anyOf"
+    ][0]["properties"]["plan"]["properties"]["relational_reference"]["anyOf"]
+    assert direct_branches[0] == {"type": "null"}
+    assert direct_branches[1]["properties"]["source_kind"]["enum"] == ["self"]
+    assert direct_branches[1]["properties"]["source_query"]["type"] == "null"
+    assert direct_branches[2]["properties"]["source_kind"]["enum"] == ["existing"]
+    assert direct_branches[2]["properties"]["source_query"]["type"] == "string"
+
     relational_branches = selection_schema["properties"]["relational_reference"]["anyOf"]
     assert relational_branches[0] == {"type": "null"}
     assert {
@@ -1032,10 +1248,54 @@ def test_prompt_and_schema_use_semantic_reference_selections(schema: dict) -> No
         for branch in relational_branches[1:]
         if branch["properties"]["source_kind"]["enum"] == ["existing"]
     )
-    assert self_branch["properties"]["source_query"] == {"type": "null"}
-    assert existing_branch["properties"]["source_query"] == {"type": "string"}
+    assert self_branch["properties"]["source_query"]["type"] == "null"
+    assert "null only for SELF" in self_branch["properties"]["source_query"]["description"]
+    assert existing_branch["properties"]["source_query"]["type"] == "string"
+    assert "whose relationship evidence is used" in existing_branch["properties"][
+        "source_query"
+    ]["description"]
     assert "members=one" in prompt
-    assert "must denote a different logical note from its own KnowledgeUnit target" in prompt
+    assert "represent that owner once as `target`" in prompt.lower()
+    assert "a calendar-managed target changes storage location, not semantic ownership" in prompt.lower()
+
+
+def test_relational_reference_distinguishes_source_from_selected_identity(schema: dict) -> None:
+    """Expose the source/target distinction in every active schema path and planner prompt."""
+    prompt = render_request_planner_prompt(schema, CONTEXT)
+    plan_schema = request_plan_json_schema(schema)
+    actions = plan_schema["properties"]["actions"]["items"]["anyOf"]
+    direct_branches = actions[0]["properties"]["plan"]["properties"][
+        "relational_reference"
+    ]["anyOf"]
+    direct_relation = direct_branches[2]["properties"]
+    nested_relation = actions[2]["properties"]["units"]["items"]["properties"][
+        "references"
+    ]["items"]["properties"]["selection"]["properties"]["relational_reference"][
+        "anyOf"
+    ][2]["properties"]
+
+    for relation in (direct_relation, nested_relation):
+        assert "relationship evidence is used" in relation["source_query"]["description"]
+        assert "linked target or a note linking to the anchor" in relation["reference"]["description"]
+    assert direct_branches[1]["properties"]["source_kind"]["enum"] == ["self"]
+    assert direct_branches[1]["properties"]["source_query"]["type"] == "null"
+    assert direct_branches[2]["properties"]["source_kind"]["enum"] == ["existing"]
+    assert direct_branches[2]["properties"]["source_query"]["type"] == "string"
+    assert "anchor in `source_query` and the sought member in `reference`" in prompt
+    assert "Preserve anchor/member roles even when canonical links point toward the anchor rather than away from it" in prompt
+
+    direct_schema = actions[0]["properties"]["plan"]["properties"]["relational_reference"]
+    base = {"reference": "member", "members": "one"}
+    assert schema_accepts({**base, "source_kind": "self", "source_query": None}, direct_schema)
+    assert schema_accepts(
+        {**base, "source_kind": "existing", "source_query": "source note"}, direct_schema
+    )
+    assert not schema_accepts(
+        {**base, "source_kind": "self", "source_query": "source note"}, direct_schema
+    )
+    assert not schema_accepts(
+        {**base, "source_kind": "existing", "source_query": None}, direct_schema
+    )
 
 
 def test_fact_reference_cannot_select_its_own_unit_target(schema: dict) -> None:
@@ -1237,10 +1497,7 @@ def test_semantic_reference_reuses_matching_same_request_target(schema: dict) ->
 def test_prompt_explains_semantic_atomicity_not_punctuation_segmentation(schema: dict) -> None:
     """Keep coherent explanations together while separating independent same-sentence facts."""
     prompt = render_request_planner_prompt(schema, CONTEXT)
-    assert "Atomicity is semantic, not punctuation-based" in prompt
-    assert "keep sentences or clauses together" in prompt
-    assert "split independently meaningful knowledge" in prompt
-    assert "one coherent explanation, reflection, or decision" in prompt
+    assert "at most one new fact" in prompt
 
 
 def test_dynamic_capabilities_reflect_schema_changes_and_controlled_tags(schema: dict) -> None:
@@ -1348,6 +1605,7 @@ def test_openai_boundary_uses_sol_low_structured_output_and_store_false(schema: 
     assert write_schema["properties"]["kind"] == {"type": "string", "enum": ["write"]}
     assert set(unit_schema["required"]) == {
         "target",
+        "occurrence_date",
         "cardinality",
         "destination_type",
         "intent",
@@ -1401,6 +1659,83 @@ def test_openai_boundary_reports_bounded_write_structure(schema: dict) -> None:
     }
 
 
+def test_openai_boundary_reports_only_managed_resource_selection_metadata(schema: dict) -> None:
+    """Expose validated Calendar selection shape without query, prompt, or note content."""
+
+    def create(**_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            id="resp_calendar_metadata",
+            status="completed",
+            incomplete_details=None,
+            output_text=json.dumps(
+                provider_output(
+                    planner_output(retrieve("2026-08-21", date_scope="2026-08-21"))
+                )
+            ),
+            usage=None,
+        )
+
+    planner = OpenAIRequestPlanner(
+        SimpleNamespace(responses=SimpleNamespace(create=create)), schema, CONTEXT
+    )
+
+    assert planner.plan("¿Qué anoté ayer?").actions
+    assert planner.last_result_metadata == {
+        "application_resource_selections": ["calendar:calendar_day:retrieve"],
+        "date_scoped_application_reads": 1,
+        "exact_date_keyed_application_reads": 1,
+    }
+    assert "2026-08-21" not in json.dumps(planner.last_result_metadata)
+
+
+def test_deep_provider_write_shape_locates_self_loss_without_retaining_content(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expose pre-lowering SELF counts only in guarded deep mode, without provider text."""
+    result = {
+        "actions": [
+            {
+                "kind": "write",
+                "operations": [
+                    {
+                        "facts": [
+                            {
+                                "parts": [
+                                    {"kind": "literal", "text": "Ayer entregué "},
+                                    {
+                                        "kind": "identity",
+                                        "text": "yo",
+                                        "identity": {"binding": "self"},
+                                    },
+                                    {
+                                        "kind": "identity",
+                                        "text": "Inés",
+                                        "identity": {"binding": "described"},
+                                    },
+                                ]
+                            }
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "1")
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
+    assert _deep_provider_write_shape(result) == [
+        {"fact_count": 1, "identity_part_count": 2, "self_identity_part_count": 1}
+    ]
+    rendered = json.dumps(_deep_provider_write_shape(result))
+    assert "Inés" not in rendered and "Ayer" not in rendered
+
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "diagnostic")
+    assert _deep_provider_write_shape(result) == []
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
+    monkeypatch.delenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD")
+    assert _deep_provider_write_shape(result) == []
+
+
 @pytest.mark.parametrize("input_text", ["Bdbd", "asdfgh", "???"])
 def test_planner_result_supports_closed_nonsense_clarification(
     input_text: str, schema: dict
@@ -1420,9 +1755,26 @@ def test_planner_result_supports_closed_nonsense_clarification(
     assert result.code == "UNRECOGNIZED_REQUEST"
     assert PLANNER_CLARIFICATION_CODES == (
         "UNRECOGNIZED_REQUEST",
+        "AMBIGUOUS_REFERENCE",
         "UNREPRESENTABLE_REQUEST",
     )
     assert input_text  # The model-choice behavior remains a future live-evidence gate.
+
+
+def test_ambiguous_planner_result_is_terminal_clarification(schema: dict) -> None:
+    """Represent understood but ambiguous selection separately from unavailable meaning."""
+    payload = {
+        "outcome": "CLARIFY",
+        "actions": None,
+        "limitations": None,
+        "clarification_code": "AMBIGUOUS_REFERENCE",
+        "presentation_intent": None,
+    }
+
+    result = validate_planner_result(payload, schema)
+
+    assert result == PlannerClarification("AMBIGUOUS_REFERENCE")
+    assert "AMBIGUOUS_REFERENCE" in json.dumps(planner_result_json_schema(schema))
 
 
 def test_planner_result_schema_is_closed_and_discriminated(schema: dict) -> None:
@@ -1493,6 +1845,9 @@ def test_compact_planner_schema_preserves_all_current_result_shapes(schema: dict
     assert compact["$defs"]["single_retrieval_selection"]["properties"]["collection_subject"] == {
         "type": "null"
     }
+    assert compact["$defs"]["single_retrieval_selection"]["properties"]["link_scope"] == {
+        "type": "null"
+    }
 
 
 def test_provider_schema_matches_local_semantic_set_selection_modes(schema: dict) -> None:
@@ -1501,6 +1856,7 @@ def test_provider_schema_matches_local_semantic_set_selection_modes(schema: dict
     compact = compact_planner_result_json_schema(schema)
     semantic = selection("¿Quiénes son las personas de mi familia?")
     semantic.pop("semantic_set")
+    semantic.pop("type_explicit")
     semantic["collection_subject"] = "query"
     valid_semantic = provider_output(
         planner_output({"kind": "retrieve", "result_shape": "collection", "plan": semantic})
@@ -1574,6 +1930,58 @@ def test_provider_array_schemas_always_define_items(schema: dict) -> None:
         luna_experimental_result_json_schema(schema),
     ):
         assert_all_array_schemas_define_items(provider_schema)
+
+
+def test_luna_structured_output_unions_inline_closed_object_branches(schema: dict) -> None:
+    """Keep every strict union branch directly acceptable to the provider schema subset."""
+    provider_schema = luna_experimental_result_json_schema(schema)
+
+    def inspect(value: Any) -> None:
+        if isinstance(value, dict):
+            if "$ref" in value:
+                assert set(value) == {"$ref"}
+            if value.get("type") == "object" or (
+                "properties" in value and "required" in value
+            ):
+                assert value.get("type") == "object"
+                assert value.get("additionalProperties") is False
+                assert set(value.get("required", [])) == set(value.get("properties", {}))
+            if "anyOf" in value:
+                assert isinstance(value["anyOf"], list)
+                for branch in value["anyOf"]:
+                    assert not (isinstance(branch, dict) and "$ref" in branch)
+                    if isinstance(branch, dict) and "properties" in branch:
+                        assert branch.get("type") == "object"
+                        assert branch.get("additionalProperties") is False
+                        assert set(branch.get("required", [])) == set(
+                            branch["properties"]
+                        )
+            reference = value.get("$ref")
+            if reference is not None:
+                assert isinstance(reference, str) and reference.startswith("#/$defs/")
+                assert reference.removeprefix("#/$defs/") in provider_schema["$defs"]
+            for child in value.values():
+                inspect(child)
+        elif isinstance(value, list):
+            for child in value:
+                inspect(child)
+
+    inspect(provider_schema)
+    assert len(provider_schema["properties"]["result"]["anyOf"]) == 3
+    assert schema_accepts(
+        provider_output(planner_output(retrieve("Odyssey"))), provider_schema
+    )
+    assert schema_accepts(
+        {
+            "result": {
+                "outcome": "ESCALATE",
+                "actions": None,
+                "limitations": None,
+                "clarification_code": None,
+            }
+        },
+        provider_schema,
+    )
 
 
 def test_context_payload_is_not_a_planner_result(schema: dict) -> None:
@@ -2109,21 +2517,62 @@ def test_request_plan_schema_uses_supported_enum_discriminators(schema: dict) ->
     assert not contains_key(request_schema, "const")
 
 
-def test_prompt_leaves_journal_entry_classification_schema_driven(schema: dict) -> None:
-    """Do not add a production exception that suppresses valid dated reflections."""
+def test_prompt_keeps_topic_ownership_and_reference_rules_generic(schema: dict) -> None:
+    """Keep semantic ownership distinct from target selection and candidate scope."""
     prompt = render_request_planner_prompt(schema, CONTEXT)
-    assert "Do not infer `journal_entry` merely because a reflection says today/hoy" not in prompt
-    assert "relational_reference.members MUST be one" in prompt
-    assert "target.entity MUST remain null" in prompt
-    assert "emit exactly one source-targeted KnowledgeUnit" in prompt
-    assert "NEVER split the relationship into participant-targeted units" in prompt
-    assert "A proper noun or ordinary fact argument is not enough by itself" in prompt
-    assert (
-        "Type-null references are for wording that explicitly denotes an existing Odyssey identity"
-        in prompt
-    )
-    assert "Minimize note mutations without changing semantic ownership" in prompt
-    assert "preserve those subjects as separate write targets" in prompt
+    assert "primary topic of the proposition" in prompt.lower()
+    assert "neither grammatical role nor mention order alone determines ownership" in prompt.lower()
+    assert "minimally reformulate the fact with a concise, natural mention" in prompt.lower()
+    assert "Represent that owner once as `target`" in prompt
+    assert "A Calendar-managed target changes storage location, not semantic ownership" in prompt
+    assert "may be created as an empty typed note" in prompt.lower()
+    assert "core searches for each referenced identity before creating it" in prompt.lower()
+    assert "direct_name" not in prompt
+    assert "core searches for each referenced identity before creating it" in prompt.lower()
+    assert "one matching `{{ref:n}}` marker and reference entry for each identity participant" in prompt
+    assert "Each reference entry identifies its participant with `selection`, `role`, and `mention`" in prompt
+    assert "target_index" not in prompt
+    assert "use `members=one` unless one shared fact applies to the complete set" in prompt
+    assert "Represent that owner once as `target`" in prompt
+    assert "Keep a shared predicate as one fact on its semantic owner" in prompt
+    assert "identity evidence is not a fact unless asserted as new" in prompt.lower()
+    assert "Preserve every newly asserted relation that is part of the new claim" in prompt
+    assert "omit a relation used only as identifying context for a different new assertion" in prompt
+    assert "inclusive lower and upper bounds use `gte` and `lte`" in prompt
+    assert "returns all matches unless the user explicitly asks for one" not in prompt
+    assert "Use separate operations only for an admitted correction or required auxiliary identities" in prompt
+    assert "keep `destination_type=null` except for an explicit type reclassification" in prompt
+    assert "For a new identity, put its supported type in the empty `record` unit's `target.type`" in prompt
+    assert "never use `destination_type` for creation or to type a participant" in prompt
+
+
+def test_request_prompt_encodes_constraints_before_core_candidate_resolution(schema: dict) -> None:
+    """Keep descriptive and relational selectors representable before repository lookup."""
+    prompt = render_request_planner_prompt(schema, CONTEXT)
+
+    assert "Return PLAN for an interpretation representable by the actions and selectors below" in prompt
+    assert "NoteSchema `filters` for declared property constraints" in prompt
+    assert "when an existing canonical link establishes the selected identity" in prompt
+    assert "Core checks property values or canonical links and resolves matches" in prompt
+    assert "Clarify when the request remains underdetermined or its constraints cannot be represented" in prompt
+    assert "do not choose a matching note" not in prompt
+    assert "direct_name" not in prompt
+    assert "candidate_scope" not in prompt
+    assert "target.note_type" not in prompt
+    assert "apply_to=one" not in prompt
+
+
+def test_write_prompt_keeps_property_selection_separate_from_relationship_anchors(
+    schema: dict,
+) -> None:
+    """Declared property constraints select an entity; only facts bound relationship members."""
+    prompt = render_semantic_write_planner_prompt(schema, CONTEXT)
+    assert "compare asserted values with the selected target type's declared writable properties" in prompt
+    assert "include its `set` in the same operation and retain the fact" in prompt
+    assert "NoteSchema `filters` for declared property constraints" in prompt
+    assert "when an existing canonical link establishes the selected identity" in prompt
+    assert "Core may clarify after candidate resolution" in prompt
+    assert "Relationship evidence does not authorize creating an identity" in prompt
 
 
 def test_write_prompt_does_not_embed_live_gate_fixture_examples(schema: dict) -> None:
@@ -2177,42 +2626,19 @@ def test_singular_write_relational_reference_can_anchor_a_richer_target(schema: 
     assert target.relational_reference is not None
     assert target.relational_reference.reference == "mi hija"
 
-    contaminated = unit(
-        "Mi hija mayor va a cenar con la persona de la cena relacional de prueba que trabaja en Airbus Test.",
-        note_type="person",
-        facts=["Va a cenar con {{ref:0}}."],
-        references=[
-            {
-                "selection": reference_selection(
-                    "la persona de la cena relacional de prueba que trabaja en Airbus Test"
-                ),
-                "role": "dinner companion",
-                "mention": "la persona de la cena relacional de prueba que trabaja en Airbus Test",
-            }
-        ],
-    )
-    contaminated["target"]["relational_reference"] = {
-        "reference": "mi hija mayor",
-        "source_kind": "self",
-        "source_query": None,
-        "members": "one",
-    }
-    with pytest.raises(RequestPlanningError) as error:
-        validate_request_plan(output(write(contaminated)), schema)
-    assert error.value.validation_code is PlannerValidationCode.RELATIONAL_REFERENCE_CONFLICT
-
-    complete_set = unit(
-        "mis hijos que viven en Francia", note_type="person", facts=["Fueron al colegio."]
-    )
+    complete_set = unit("mis hijos", note_type="person", facts=["Fueron al colegio."])
     complete_set["target"]["relational_reference"] = {
         "reference": "mis hijos",
         "source_kind": "self",
         "source_query": None,
         "members": "complete_set",
     }
-    with pytest.raises(RequestPlanningError) as error:
-        validate_request_plan(output(write(complete_set)), schema)
-    assert error.value.validation_code is PlannerValidationCode.RELATIONAL_REFERENCE_CONFLICT
+    parsed_complete_set = validate_request_plan(output(write(complete_set)), schema)
+    parsed_target = parsed_complete_set.actions[0].units[0].target  # type: ignore[union-attr]
+    assert parsed_target.query == "mis hijos"
+    assert parsed_target.relational_reference is not None
+    assert parsed_target.relational_reference.reference == "mis hijos"
+    assert parsed_target.relational_reference.members == "complete_set"
 
     event_member = unit(
         "la persona de la cena relacional de prueba que trabaja en Airbus Test",

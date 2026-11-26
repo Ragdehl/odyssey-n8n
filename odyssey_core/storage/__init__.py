@@ -1,6 +1,7 @@
 """Safe raw-text storage primitives for Odyssey Core."""
 
 from .repository import (
+    ConcurrentNoteUpdateError,
     InvalidNotePath,
     NoteAlreadyExistsError,
     NoteUnavailableError,
@@ -9,6 +10,7 @@ from .repository import (
 )
 
 __all__ = [
+    "ConcurrentNoteUpdateError",
     "InvalidNotePath",
     "NoteAlreadyExistsError",
     "NoteUnavailableError",

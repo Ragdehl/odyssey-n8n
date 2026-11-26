@@ -1,4 +1,4 @@
-import { expr, newCredential, node, trigger, workflow } from '@n8n/workflow-sdk';
+import { expr, node, trigger, workflow } from '@n8n/workflow-sdk';
 
 const deploymentEnvironment = process.env.ODYSSEY_WORKFLOW_ENVIRONMENT;
 const runtimeUrl = process.env.ODYSSEY_WORKFLOW_RUNTIME_URL;
@@ -14,69 +14,7 @@ if (deploymentEnvironment === 'DEV' && !devStableUserId) {
 if (deploymentEnvironment === 'PROD' && devStableUserId) {
   throw new Error('ODYSSEY_DEV_STABLE_USER_ID is forbidden for PROD rendering');
 }
-const pricingSnapshotText = process.env.ODYSSEY_PRICING_SNAPSHOT;
-if (!pricingSnapshotText) throw new Error('ODYSSEY_PRICING_SNAPSHOT is required');
-let pricingSnapshot;
-try {
-  pricingSnapshot = JSON.parse(pricingSnapshotText);
-} catch {
-  throw new Error('ODYSSEY_PRICING_SNAPSHOT is invalid JSON');
-}
-if (!pricingSnapshot || typeof pricingSnapshot !== 'object' ||
-    typeof pricingSnapshot.as_of !== 'string' || !pricingSnapshot.as_of.trim() ||
-    typeof pricingSnapshot.models !== 'object' || !pricingSnapshot.models) {
-  throw new Error('ODYSSEY_PRICING_SNAPSHOT has an invalid shape');
-}
-for (const rates of Object.values(pricingSnapshot.models)) {
-  if (!rates || typeof rates !== 'object' ||
-      ['input_per_million', 'cached_input_per_million', 'output_per_million']
-        .some((key) => typeof rates[key] !== 'number' || rates[key] < 0)) {
-    throw new Error('ODYSSEY_PRICING_SNAPSHOT has invalid model rates');
-  }
-}
-const pricingSnapshotLiteral = JSON.stringify(pricingSnapshot);
-
-const costHelpers = String.raw`
-function providerUsage(value) {
-  const usage = value && typeof value === 'object' && value.usage && typeof value.usage === 'object' ? value.usage : value;
-  if (!usage || typeof usage !== 'object') return undefined;
-  return {
-    input_tokens: usage.input_tokens,
-    cached_input_tokens: usage.cached_input_tokens ?? usage.input_tokens_details?.cached_tokens,
-    cache_write_tokens: usage.cache_write_tokens ?? usage.input_tokens_details?.cache_write_tokens,
-    output_tokens: usage.output_tokens,
-    reasoning_tokens: usage.reasoning_tokens ?? usage.output_tokens_details?.reasoning_tokens
-  };
-}
-
-function providerCost(usage, model, pricing) {
-  const rates = pricing.models[model];
-  if (!rates || !usage) return undefined;
-  const required = ['input_tokens', 'cached_input_tokens', 'output_tokens'];
-  if (required.some((key) => !Number.isInteger(usage[key]) || usage[key] < 0)) return undefined;
-  const cacheWrite = usage.cache_write_tokens === undefined ? 0 : usage.cache_write_tokens;
-  if (!Number.isInteger(cacheWrite) || cacheWrite < 0 || cacheWrite > 0) return undefined;
-  if (usage.cached_input_tokens > usage.input_tokens) return undefined;
-  const ordinary = usage.input_tokens - usage.cached_input_tokens - cacheWrite;
-  return (ordinary * rates.input_per_million + usage.cached_input_tokens * rates.cached_input_per_million + usage.output_tokens * rates.output_per_million) / 1000000;
-}
-
-function requestCost(operational, pricing) {
-  if (!operational || !Array.isArray(operational.stages)) return { status: 'unavailable', amount_usd: null, pricing_basis: pricing.as_of };
-  const calls = [];
-  for (const stage of operational.stages) {
-    if (Array.isArray(stage.provider_calls) && stage.provider_calls.length) {
-      for (const call of stage.provider_calls) calls.push({ model: call.model, usage: call.usage });
-    } else if (stage.model && stage.usage) {
-      calls.push({ model: stage.model, usage: stage.usage });
-    }
-  }
-  if (!calls.length) return { status: 'unavailable', amount_usd: null, pricing_basis: pricing.as_of };
-  const costs = calls.map((call) => providerCost(call.usage, call.model, pricing));
-  if (costs.some((cost) => cost === undefined)) return { status: 'unavailable', amount_usd: null, pricing_basis: pricing.as_of };
-  return { status: 'estimated', amount_usd: Number(costs.reduce((total, cost) => total + cost, 0).toFixed(9)), pricing_basis: pricing.as_of };
-}
-
+const detailHelpers = String.raw`
 function safeUsage(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const allowed = ['input_tokens', 'cached_input_tokens', 'cache_write_tokens', 'output_tokens', 'reasoning_tokens'];
@@ -88,7 +26,6 @@ function safeUsage(value) {
   }
   return result;
 }
-
 const safeMs = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 function safeCoverage(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -120,8 +57,8 @@ function safeDetailStage(value, nested = false) {
   if (value.name.length > 80 || value.outcome.length > 80 || model === undefined || reasoning === undefined || error === undefined || duration === undefined) return undefined;
   const usage = safeUsage(value.usage);
   if (value.usage !== null && value.usage !== undefined && usage === undefined) return undefined;
-  const calls = nested ? [] : Array.isArray(value.provider_calls) ? value.provider_calls.map((call) => safeDetailStage(call, true)) : undefined;
-  if (calls === undefined || calls.some((call) => call === undefined) || calls.length > 32) return undefined;
+  const calls = nested ? [] : Array.isArray(value.provider_calls) ? value.provider_calls.map(call => safeDetailStage(call, true)) : undefined;
+  if (calls === undefined || calls.some(call => call === undefined) || calls.length > 32) return undefined;
   const start = value.start_offset_ms === undefined || value.start_offset_ms === null ? undefined : safeMs(value.start_offset_ms);
   const spans = value.substeps === undefined ? undefined : safeSpans(value.substeps);
   const coverage = value.coverage === undefined || value.coverage === null ? undefined : safeCoverage(value.coverage);
@@ -139,76 +76,30 @@ function safeDetailStage(value, nested = false) {
   }
   return result;
 }
-
 function safeOperational(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.stages) || value.stages.length > 16) return { total_duration_ms: null, stages: [] };
   const total = value.total_duration_ms === null || value.total_duration_ms === undefined || (typeof value.total_duration_ms === 'number' && Number.isFinite(value.total_duration_ms) && value.total_duration_ms >= 0) ? value.total_duration_ms ?? null : null;
-  const stages = value.stages.map((stage) => safeDetailStage(stage));
+  const stages = value.stages.map(stage => safeDetailStage(stage));
   if (stages.some(stage => stage === undefined)) return { total_duration_ms: null, stages: [] };
   const coverage = value.coverage == null ? undefined : safeCoverage(value.coverage);
   const product = value.product_execution_duration_ms == null ? undefined : safeMs(value.product_execution_duration_ms);
   return { total_duration_ms: total, stages, ...(coverage ? { coverage } : {}), ...(product !== undefined ? { product_execution_duration_ms: product } : {}) };
 }
 `;
-
-const routeCode = `const r = $input.first().json; const id = $('Odyssey product request').item.json.body?.request_id; const pricing = ${pricingSnapshotLiteral}; ${costHelpers}
-const error = { route: 'direct', request_id: id, status: 'failed', kind: 'error', message: 'Odyssey no ha podido procesar esta solicitud.' };
+const routeCode = `const r = $input.first().json; const userRequest = $('Odyssey product request').item.json.body?.request; const inputText = typeof userRequest === 'string' ? userRequest : ''; const id = $('Odyssey product request').item.json.body?.request_id; const error = { route: 'direct', request_id: id, status: 'failed', kind: 'error', message: inputText };
+${detailHelpers}
 const safeSearchSnapshot = value => value && typeof value === 'object' && !Array.isArray(value) && value.version === 1 && typeof value.query === 'string' && value.query.length > 0 && value.query.length <= 512 && Array.isArray(value.filters) && value.filters.length <= 16 && Array.isArray(value.note_ids) && value.note_ids.length <= 64 && new Set(value.note_ids).size === value.note_ids.length && value.note_ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128) && Number.isInteger(value.total) && value.total >= value.note_ids.length && typeof value.truncated === 'boolean' && value.truncated === (value.total > value.note_ids.length) && typeof value.sort === 'string' && typeof value.ranking_version === 'string' && typeof value.executed_at === 'string';
 const safeAffectedSnapshot = value => value && typeof value === 'object' && !Array.isArray(value) && value.version === 2 && value.kind === 'affected_notes' && typeof value.executed_at === 'string' && Array.isArray(value.note_ids) && value.note_ids.length <= 64 && new Set(value.note_ids).size === value.note_ids.length && value.note_ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128) && Number.isInteger(value.total) && value.total >= 1 && value.total >= value.note_ids.length && typeof value.truncated === 'boolean' && value.truncated === (value.total > value.note_ids.length);
 const safeSnapshot = value => safeSearchSnapshot(value) || safeAffectedSnapshot(value) ? value : undefined;
-if (!id || !r || r.request_id !== id) return [{ json: error }]; const hasOperationalEvidence = r.operational && typeof r.operational === 'object'; const hasChangeEvidence = Array.isArray(r.affected_stable_note_ids) || Array.isArray(r.actions); const request_detail_base = hasOperationalEvidence || hasChangeEvidence ? { request_id: id, operational: hasOperationalEvidence ? safeOperational(r.operational) : { total_duration_ms: null, stages: [] }, changes: { affected_stable_note_ids: Array.isArray(r.affected_stable_note_ids) ? r.affected_stable_note_ids.filter((item) => typeof item === 'string' && item.length <= 128).slice(0, 64) : [], units: Array.isArray(r.actions) ? r.actions.flatMap(a => Array.isArray(a.units) ? a.units.map(u => ({ stable_note_id: typeof u.stable_note_id === 'string' && u.stable_note_id.length <= 128 ? u.stable_note_id : null, operation: typeof u.operation === 'string' && u.operation.length <= 80 ? u.operation : null, status: typeof u.status === 'string' && u.status.length <= 80 ? u.status : 'unknown' })) : []).slice(0, 64) : [] } } : undefined; const request_detail = request_detail_base ? { ...request_detail_base, estimated_cost: requestCost(request_detail_base.operational, pricing) } : undefined;
-const reasons = { NO_RELEVANT_EVIDENCE: 'No encuentro información pertinente en tus notas.', INCOMPLETE_EVIDENCE: 'La evidencia disponible no permite una respuesta completa y segura.', STALE_EVIDENCE: 'La información cambió durante la consulta; vuelve a intentarlo.', UNREPRESENTABLE_REQUEST: 'He entendido la solicitud, pero no puedo prepararla o completarla con seguridad todavía.', OPERATIONAL_FAILURE: 'No he podido completar la consulta por un problema operativo.' };
+if (!id || !r || r.request_id !== id) return [{ json: error }]; const hasOperationalEvidence = r.operational && typeof r.operational === 'object'; const hasChangeEvidence = Array.isArray(r.affected_stable_note_ids) || Array.isArray(r.actions); const request_detail_base = hasOperationalEvidence || hasChangeEvidence ? { request_id: id, operational: hasOperationalEvidence ? safeOperational(r.operational) : { total_duration_ms: null, stages: [] }, changes: { affected_stable_note_ids: Array.isArray(r.affected_stable_note_ids) ? r.affected_stable_note_ids.filter((item) => typeof item === 'string' && item.length <= 128).slice(0, 64) : [], units: Array.isArray(r.actions) ? r.actions.flatMap(a => Array.isArray(a.units) ? a.units.map(u => ({ stable_note_id: typeof u.stable_note_id === 'string' && u.stable_note_id.length <= 128 ? u.stable_note_id : null, operation: typeof u.operation === 'string' && u.operation.length <= 80 ? u.operation : null, status: typeof u.status === 'string' && u.status.length <= 80 ? u.status : 'unknown' })) : []).slice(0, 64) : [] } } : undefined; const request_detail = request_detail_base;
 const outcome = ['ANSWER', 'CLARIFY', 'CANNOT_ANSWER'].includes(r.product_outcome) ? r.product_outcome : 'CANNOT_ANSWER';
-if (r.product_control === 'CANCEL') return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: 'acknowledgement', message: 'De acuerdo, he cancelado la aclaración pendiente.', request_detail } }];
-if (outcome === 'CLARIFY') { const c = r.clarification; const raw = c?.options; const rich = Array.isArray(raw) && raw.length >= 2 && raw.length <= 4 && typeof c.requested_reference === 'string' && c.requested_reference.length > 0 && c.requested_reference.length <= 240 && typeof c.explanation === 'string' && c.explanation.length > 0 && c.explanation.length <= 500 && raw.every(o => o && typeof o.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(o.id) && typeof o.label === 'string' && o.label.length > 0 && o.label.length <= 160 && typeof o.note_type === 'string' && o.note_type.length > 0 && o.note_type.length <= 80 && typeof o.evidence === 'string' && o.evidence.length > 0 && o.evidence.length <= 320) && new Set(raw.map(o => o.id)).size === raw.length; const options = rich ? raw.map(o => ({ id: o.id, label: o.label, note_type: o.note_type, evidence: o.evidence })) : []; const message = r.clarification_code === 'UNRECOGNIZED_REQUEST' ? 'No he podido interpretar la solicitud. Reformúlala con más detalle.' : r.clarification_code === 'UNREPRESENTABLE_REQUEST' ? 'He entendido la solicitud, pero no puedo prepararla o completarla con seguridad todavía.' : rich ? c.explanation : 'Necesito que precises a qué persona, nota o ámbito te refieres para continuar.'; return [{ json: { route: 'direct', request_id: id, status: 'needs_attention', kind: 'clarification', message, request_detail, clarification: { request_id: c?.request_id || id, ...(rich ? { requested_reference: c.requested_reference, explanation: c.explanation } : {}), options } } }]; }
-if (outcome === 'CANNOT_ANSWER') { const message = reasons[r.product_reason] || 'No puedo responder con seguridad con la información disponible.'; return [{ json: { route: 'direct', request_id: id, status: 'failed', kind: 'cannot_answer', message, request_detail } }]; }
-const snapshot = safeSnapshot(r.note_result_snapshot); const intent = r.presentation_intent === 'note_set' || r.presentation_intent === 'answer_and_note_set' ? r.presentation_intent : 'answer'; if (intent !== 'answer' && !snapshot) return [{ json: request_detail ? { ...error, request_detail } : error }]; if (intent === 'note_set') return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: 'note_set', message: snapshot.truncated ? 'He encontrado más notas de las que puedo mostrar de forma segura en una respuesta.' : 'He encontrado las notas que coinciden.', request_detail, note_result_snapshot: snapshot } }];
-const actions = Array.isArray(r.actions) ? r.actions : []; const collections = actions.filter(a => a.collection?.outcome === 'ANSWERABLE'); if (collections.length) { const members = collections.flatMap(a => Array.isArray(a.collection.members) ? a.collection.members : []); if (!members.length || members.length > 64 || members.some(m => !m || typeof m.value !== 'string' || !m.value.trim() || m.value.length > 512)) return [{ json: { ...error, message: 'No puedo mostrar esta colección con seguridad.', request_detail } }]; return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: 'answer', message: members.map(m => m.value).join(', '), collection_members: members, request_detail } }]; }
-const directItems = actions.flatMap(a => Array.isArray(a.retrieval?.items) ? a.retrieval.items.map(i => i && ({ id: i.id, note_id: i.id, type: i.type, path: i.path, content: i.content })) : []); const relatedItems = actions.flatMap(a => Array.isArray(a.retrieval?.related_items) ? a.retrieval.related_items.map(i => i && ({ id: i.id, note_id: i.source_id, type: i.source_type, path: i.source_path, content: i.content })) : []); const items = [...directItems, ...relatedItems].filter(i => i && typeof i.id === 'string' && typeof i.note_id === 'string' && typeof i.type === 'string' && typeof i.path === 'string' && typeof i.content === 'string'); if (items.length) return [{ json: { route: 'answer', request_id: id, status: 'completed', request_detail, note_result_snapshot: snapshot, answerer_started_ms: Date.now(), answer_input: { request: $('Odyssey product request').item.json.body.request, status: 'completed', retrieval_query: actions.find(a => Array.isArray(a.retrieval?.items))?.retrieval?.query || '', items: items.map(i => ({ id: i.id, note_id: i.note_id, type: i.type, path: i.path, content: i.content })) } } }]; const wrote = actions.some(a => Array.isArray(a.units) && a.units.some(u => u.status === 'completed' || u.status === 'succeeded')); return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: wrote ? 'acknowledgement' : 'cannot_answer', message: wrote ? 'La información se ha guardado.' : 'No puedo responder con seguridad con la información disponible.', request_detail, ...(snapshot ? { note_result_snapshot: snapshot } : {}) } }];`;
+if (r.product_control === 'CANCEL') return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: 'acknowledgement', message: inputText, request_detail } }];
+if (outcome === 'CLARIFY') { const c = r.clarification; const raw = c?.options; const rich = Array.isArray(raw) && raw.length >= 2 && raw.length <= 4 && typeof c.requested_reference === 'string' && c.requested_reference.length > 0 && c.requested_reference.length <= 240 && raw.every(o => o && typeof o.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(o.id) && typeof o.label === 'string' && o.label.length > 0 && o.label.length <= 160 && typeof o.note_type === 'string' && o.note_type.length > 0 && o.note_type.length <= 80 && typeof o.evidence === 'string' && o.evidence.length > 0 && o.evidence.length <= 320) && new Set(raw.map(o => o.id)).size === raw.length; const options = rich ? raw.map(o => ({ id: o.id, label: o.label, note_type: o.note_type, evidence: o.evidence })) : []; const message = inputText; return [{ json: { route: 'direct', request_id: id, status: 'needs_attention', kind: 'clarification', message, request_detail, clarification: { request_id: c?.request_id || id, ...(rich ? { requested_reference: c.requested_reference } : {}), options } } }]; }
+if (outcome === 'CANNOT_ANSWER') return [{ json: { route: 'direct', request_id: id, status: 'failed', kind: 'cannot_answer', message: typeof r.message === 'string' && r.message.trim() ? r.message : typeof r.product_reason === 'string' ? r.product_reason : inputText, request_detail } }];
+const snapshot = safeSnapshot(r.note_result_snapshot); const intent = r.presentation_intent === 'note_set' || r.presentation_intent === 'answer_and_note_set' ? r.presentation_intent : 'answer'; if (intent !== 'answer' && !snapshot) return [{ json: request_detail ? { ...error, request_detail } : error }]; if (intent === 'note_set') return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: 'note_set', message: typeof r.message === 'string' && r.message.trim() ? r.message : inputText, request_detail, note_result_snapshot: snapshot } }];
+const actions = Array.isArray(r.actions) ? r.actions : []; const collections = actions.filter(a => a.collection?.outcome === 'ANSWERABLE'); if (collections.length) { const members = collections.flatMap(a => Array.isArray(a.collection.members) ? a.collection.members : []); if (!members.length || members.length > 64 || members.some(m => !m || typeof m.value !== 'string' || !m.value.trim() || m.value.length > 512)) return [{ json: { ...error, request_detail } }]; return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: 'answer', message: members.map(m => m.value).join(', '), collection_members: members, request_detail } }]; }
+const directItems = actions.flatMap(a => Array.isArray(a.retrieval?.items) ? a.retrieval.items.map(i => i && ({ id: i.id, note_id: i.id, type: i.type, path: i.path, content: i.content, name: i.primary_name })) : []); const relatedItems = actions.flatMap(a => Array.isArray(a.retrieval?.related_items) ? a.retrieval.related_items.map(i => i && ({ id: i.id, note_id: i.source_id, type: i.source_type, path: i.source_path, content: i.content, name: i.source_name })) : []); const items = [...directItems, ...relatedItems].filter(i => i && typeof i.id === 'string' && typeof i.note_id === 'string' && typeof i.type === 'string' && typeof i.path === 'string' && typeof i.content === 'string'); if (items.length) return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: 'answer', message: typeof r.message === 'string' && r.message.trim() ? r.message : items.map(i => [typeof i.name === 'string' ? i.name : '', i.content.trim()].filter(Boolean).join('\\n')).filter(Boolean).join('\\n\\n'), request_detail, note_result_snapshot: snapshot } }]; const wrote = actions.some(a => Array.isArray(a.units) && a.units.some(u => u.status === 'completed' || u.status === 'succeeded')); return [{ json: { route: 'direct', request_id: id, status: 'completed', kind: wrote ? 'acknowledgement' : 'cannot_answer', message: typeof r.message === 'string' && r.message.trim() ? r.message : wrote ? inputText : typeof r.product_reason === 'string' ? r.product_reason : inputText, request_detail, ...(snapshot ? { note_result_snapshot: snapshot } : {}) } }];`;
 
-const finishCode = `const source = $('Route bounded product result').item.json;
-const answerResponse = $json.body && typeof $json.body === 'object' ? $json.body : $json;
-const pricing = ${pricingSnapshotLiteral}; ${costHelpers}
-const elapsed = Number.isInteger(source.answerer_started_ms) ? Date.now() - source.answerer_started_ms : null;
-const duration = elapsed !== null && elapsed >= 0 ? elapsed : null;
-function withAnswerer(detail, outcome, errorCategory, parseStatus) {
-  if (!detail) return undefined;
-  const usage = providerUsage(answerResponse);
-  const answererCall = { name: 'answerer', outcome, duration_ms: duration, model: 'gpt-5.6-luna', reasoning_effort: 'none', usage, error_category: errorCategory, parse_status: parseStatus };
-  const answererStage = { name: 'answerer', outcome, duration_ms: duration, model: 'gpt-5.6-luna', reasoning_effort: 'none', usage, error_category: errorCategory, provider_calls: [answererCall] };
-  const enriched = { ...detail, operational: { ...detail.operational, stages: [...detail.operational.stages, answererStage] } };
-  return { ...enriched, estimated_cost: requestCost(enriched.operational, pricing) };
-}
-const text = answerResponse.output?.flatMap(o => o.content || []).find(c => c.type === 'output_text')?.text;
-try {
-  if ($json.statusCode && $json.statusCode >= 400) throw new Error('provider');
-  const a = JSON.parse(text);
-  const known = new Set(source.answer_input.items.map(i => i.id));
-  if (!a.answer || !Array.isArray(a.supporting_item_ids) || !Array.isArray(a.limitations) || a.supporting_item_ids.some(i => !known.has(i))) throw new Error('validation');
-  const request_detail = withAnswerer(source.request_detail, 'completed', null, 'succeeded');
-  if (a.outcome === 'INSUFFICIENT_EVIDENCE' && !a.supporting_item_ids.length) return [{ json: { request_id: source.request_id, status: 'failed', kind: 'cannot_answer', message: a.answer, request_detail, note_result_snapshot: source.note_result_snapshot } }];
-  if (a.outcome !== 'ANSWER' || !a.supporting_item_ids.length) throw new Error('validation');
-  const itemById = new Map(source.answer_input.items.map(item => [item.id, item]));
-  const supportingNoteIds = [...new Set(a.supporting_item_ids.map(id => itemById.get(id)?.note_id).filter(id => typeof id === 'string' && id.length > 0 && id.length <= 128))];
-  if (!supportingNoteIds.length) throw new Error('validation');
-  const noteIds = supportingNoteIds.slice(0, 64);
-  const sourceSnapshot = {
-    version: 1,
-    query: String(source.answer_input.retrieval_query || source.answer_input.request).slice(0, 512),
-    filters: [],
-    note_ids: noteIds,
-    total: supportingNoteIds.length,
-    truncated: supportingNoteIds.length > noteIds.length,
-    sort: 'relevance',
-    ranking_version: 'answer-support-v1',
-    executed_at: new Date().toISOString(),
-  };
-  return [{ json: { request_id: source.request_id, status: source.status, kind: 'answer', message: a.answer, request_detail, note_result_snapshot: source.note_result_snapshot || sourceSnapshot } }];
-} catch (error) {
-  const category = error?.message === 'provider' ? 'AnswerProviderFailure' : error?.message === 'validation' ? 'AnswerValidationError' : 'AnswerParseError';
-  const request_detail = withAnswerer(source.request_detail, 'failed', category, category === 'AnswerParseError' ? 'failed' : category === 'AnswerValidationError' ? 'succeeded' : null);
-  return [{ json: { request_id: source.request_id, status: 'failed', kind: 'error', message: 'Odyssey no ha podido procesar esta solicitud.', request_detail } }];
-}`;
 const authenticatedActor = deploymentEnvironment === 'DEV'
   ? `, authenticated_actor: { stable_user_id: ${JSON.stringify(devStableUserId)} }`
   : '';
@@ -237,26 +128,20 @@ try {
   ) throw new Error();
   external_principal = { issuer: claims.iss, subject: claims.sub };
 } catch {
-  return [{ json: { valid: false, route: 'direct', request_id: request_id || 'invalid-request', status: 'failed', kind: 'error', message: 'Odyssey no ha podido autenticar esta solicitud.' } }];
+  return [{ json: { valid: false, route: 'direct', request_id: request_id || 'invalid-request', status: 'failed', kind: 'error', message: '' } }];
 }
 `
   : '';
-const answererCredentialName = deploymentEnvironment === 'DEV'
-  ? 'Odyssey DEV OpenAI Answerer'
-  : 'Odyssey Phase 20.2B OpenAI Answerer';
 const workflowName = deploymentEnvironment === 'DEV'
   ? 'Odyssey — DEV Online product boundary'
   : 'Odyssey — Online product boundary';
 
 const request = trigger({ type: 'n8n-nodes-base.webhook', version: 2.1, config: { name: 'Odyssey product request', parameters: { httpMethod: 'POST', path: 'request', responseMode: 'responseNode' }, position: [0, 0] }, output: [{ body: { request: '¿Dónde trabaja Marta?', request_id: 'web-example' } }] });
-const validate = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Validate browser request', parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode: `const body = $input.first().json.body || {}; const request = typeof body.request === 'string' ? body.request.trim() : ''; const request_id = typeof body.request_id === 'string' ? body.request_id : ''; const valid = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(request_id) && request.length > 0; if (!valid) return [{ json: { valid: false, route: 'direct', request_id: request_id || 'invalid-request', status: 'failed', kind: 'error', message: 'La solicitud no es válida.' } }]; ${productionPrincipalProjection} return [{ json: { valid, request, request_id${deploymentEnvironment === 'PROD' ? ', external_principal' : ''} } }];` }, position: [220, 0] }, output: [{ valid: true, request: '¿Dónde trabaja Marta?', request_id: 'web-example' }] });
-const valid = node({ type: 'n8n-nodes-base.switch', version: 3.2, config: { name: 'Browser request valid?', parameters: { mode: 'expression', numberOutputs: 2, output: expr('{{ $json.valid ? 0 : 1 }}') }, position: [440, 0] }, output: [{ valid: true, request: '¿Dónde trabaja Marta?', request_id: 'web-example' }, { valid: false, route: 'direct', request_id: 'invalid-request', status: 'failed', kind: 'error', message: 'La solicitud no es válida.' }] });
+const validate = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Validate browser request', parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode: `const body = $input.first().json.body || {}; const request = typeof body.request === 'string' ? body.request.trim() : ''; const request_id = typeof body.request_id === 'string' ? body.request_id : ''; const valid = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(request_id) && request.length > 0; if (!valid) return [{ json: { valid: false, route: 'direct', request_id: request_id || 'invalid-request', status: 'failed', kind: 'error', message: '' } }]; ${productionPrincipalProjection} return [{ json: { valid, request, request_id${deploymentEnvironment === 'PROD' ? ', external_principal' : ''} } }];` }, position: [220, 0] }, output: [{ valid: true, request: '¿Dónde trabaja Marta?', request_id: 'web-example' }] });
+const valid = node({ type: 'n8n-nodes-base.switch', version: 3.2, config: { name: 'Browser request valid?', parameters: { mode: 'expression', numberOutputs: 2, output: expr('{{ $json.valid ? 0 : 1 }}') }, position: [440, 0] }, output: [{ valid: true, request: '¿Dónde trabaja Marta?', request_id: 'web-example' }, { valid: false, route: 'direct', request_id: 'invalid-request', status: 'failed', kind: 'error', message: '' }] });
 const runtime = node({ type: 'n8n-nodes-base.httpRequest', version: 4.5, config: { name: 'Execute private Odyssey runtime', parameters: { method: 'POST', url: runtimeUrl, sendBody: true, contentType: 'json', specifyBody: 'json', jsonBody: expr(`{{ { request: $json.request, request_id: $json.request_id${runtimeIdentity} } }}`), options: { timeout: 120000 }, response: { response: { neverError: true, responseFormat: 'json' } } }, onError: 'continueErrorOutput', position: [660, 0] }, output: [{ request_id: 'web-example', status: 'completed', actions: [] }] });
-const route = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Route bounded product result', parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode: routeCode }, position: [520, 0] }, output: [{ route: 'answer', request_id: 'web-example', status: 'completed', request_detail: { request_id: 'web-example', operational: { total_duration_ms: 100, stages: [] }, changes: { affected_stable_note_ids: [], units: [] } }, answer_input: { request: '¿Dónde trabaja Marta?', status: 'completed', retrieval_query: 'Marta', items: [{ id: 'marta', type: 'person', path: 'marta.md', content: 'Marta trabaja en Thales.' }] } }] });
-const select = node({ type: 'n8n-nodes-base.switch', version: 3.2, config: { name: 'Need grounded answer?', parameters: { mode: 'expression', numberOutputs: 2, output: expr("{{ $json.route === 'answer' ? 0 : 1 }}") }, position: [760, 0] }, output: [{ route: 'answer', answer_input: { request: '¿Dónde trabaja Marta?', status: 'completed', retrieval_query: 'Marta', items: [{ id: 'marta', type: 'person', path: 'marta.md', content: 'Marta trabaja en Thales.' }] } }, { route: 'direct', response: { request_id: 'web-example', status: 'completed', kind: 'empty', message: 'No hay evidencia suficiente en Odyssey para responder.' } }] });
-const answer = node({ type: 'n8n-nodes-base.httpRequest', version: 4.5, config: { name: 'Luna grounded answerer', parameters: { method: 'POST', url: 'https://api.openai.com/v1/responses', authentication: 'genericCredentialType', genericAuthType: 'httpBearerAuth', sendHeaders: true, headerParameters: { parameters: [{ name: 'Idempotency-Key', value: expr("{{ 'odyssey-answer-' + $('Route bounded product result').item.json.request_id }}") }] }, sendBody: true, contentType: 'json', specifyBody: 'json', jsonBody: expr("{{ { model: 'gpt-5.6-luna', reasoning: { effort: 'none' }, store: false, input: [{ role: 'system', content: \"You are Odyssey's bounded answerer. Answer only from the supplied Odyssey evidence; never use outside knowledge or fill missing facts from memory. Reply in the user's language unless the request explicitly asks otherwise. Preserve names, numbers, dates, and domain terms exactly when they matter. For ANSWER, cite every supplied evidence item you rely on in supporting_item_ids and do not cite irrelevant items. If the supplied evidence cannot answer the request, return INSUFFICIENT_EVIDENCE, explain that briefly, and use no support IDs. If Odyssey status is partial, include PARTIAL_RESULT in limitations and do not imply that the overall Odyssey operation was fully complete.\" }, { role: 'user', content: JSON.stringify($('Route bounded product result').item.json.answer_input) }], text: { format: { type: 'json_schema', name: 'odyssey_grounded_answer', strict: true, schema: { type: 'object', properties: { outcome: { type: 'string', enum: ['ANSWER', 'INSUFFICIENT_EVIDENCE'] }, answer: { type: 'string', minLength: 1 }, supporting_item_ids: { type: 'array', items: { type: 'string' } }, limitations: { type: 'array', items: { type: 'string', enum: ['PARTIAL_RESULT'] } } }, required: ['outcome', 'answer', 'supporting_item_ids', 'limitations'], additionalProperties: false } } } } }}"), options: { timeout: 60000 }, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } }, credentials: { httpBearerAuth: newCredential(answererCredentialName) }, position: [1020, -100] }, output: [{ statusCode: 200, body: {} }] });
-const finish = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Return narrow product response', parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode: finishCode }, position: [1260, 0] }, output: [{ request_id: 'web-example', status: 'completed', kind: 'answer', message: 'Marta trabaja en Thales.', request_detail: { request_id: 'web-example', operational: { total_duration_ms: 100, stages: [] }, changes: { affected_stable_note_ids: [], units: [] } } }] });
-const direct = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Return deterministic product response', parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode: "const { request_id, status, kind, message, request_detail, note_result_snapshot, collection_members, clarification } = $input.first().json; return [{ json: { request_id, status, kind, message, request_detail, ...(note_result_snapshot ? { note_result_snapshot } : {}), ...(collection_members ? { collection_members } : {}), ...(clarification ? { clarification } : {}) } }];" }, position: [1020, 100] }, output: [{ request_id: 'web-example', status: 'completed', kind: 'answer', message: 'Respuesta fundada.', request_detail: { request_id: 'web-example', operational: { total_duration_ms: 100, stages: [] }, changes: { affected_stable_note_ids: [], units: [] } } }] });
+const route = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Route bounded product result', parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode: routeCode }, position: [760, 0] }, output: [{ route: 'direct', request_id: 'web-example', status: 'completed', request_detail: { request_id: 'web-example', operational: { total_duration_ms: 100, stages: [] }, changes: { affected_stable_note_ids: [], units: [] } }, answer_input: { request: '¿Dónde trabaja Marta?', status: 'completed', retrieval_query: 'Marta', items: [{ id: 'marta', type: 'person', path: 'marta.md', content: 'Marta trabaja en Thales.' }] } }] });
+const direct = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Return product response', parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode: "const { request_id, status, kind, message, request_detail, note_result_snapshot, collection_members, clarification } = $input.first().json; return [{ json: { request_id, status, kind, message, request_detail, ...(note_result_snapshot ? { note_result_snapshot } : {}), ...(collection_members ? { collection_members } : {}), ...(clarification ? { clarification } : {}) } }];" }, position: [1020, 100] }, output: [{ request_id: 'web-example', status: 'completed', kind: 'answer', message: '', request_detail: { request_id: 'web-example', operational: { total_duration_ms: 100, stages: [] }, changes: { affected_stable_note_ids: [], units: [] } } }] });
 const respond = node({ type: 'n8n-nodes-base.respondToWebhook', version: 1.5, config: { name: 'Respond to Odyssey browser', parameters: { respondWith: 'json', responseBody: expr('{{ $json }}') }, position: [1500, 0] }, output: [{}] });
 
 const conversationRequest = trigger({ type: 'n8n-nodes-base.webhook', version: 2.1, config: { name: 'Odyssey conversation request', parameters: { httpMethod: 'POST', path: 'conversation', responseMode: 'responseNode' }, position: [0, 700] }, output: [{ body: { operation: 'main' } }] });
@@ -286,4 +171,4 @@ const calendarCall = node({ type: 'n8n-nodes-base.httpRequest', version: 4.5, co
 const calendarRespond = node({ type: 'n8n-nodes-base.respondToWebhook', version: 1.5, config: { name: 'Respond to Calendar browser', parameters: { respondWith: 'json', responseBody: expr('{{ $json }}') }, position: [780, 1300] }, output: [{}] });
 const calendarInvalidRespond = node({ type: 'n8n-nodes-base.respondToWebhook', version: 1.5, config: { name: 'Reject invalid Calendar request', parameters: { respondWith: 'json', responseBody: expr("{{ { error: 'invalid calendar request' } }}") }, position: [520, 1400] }, output: [{}] });
 
-export default workflow('odyssey-online', workflowName).add(request).to(validate).to(valid).add(valid.output(0).to(runtime).to(route).to(select)).add(runtime.onError(route)).add(select.output(0).to(answer).to(finish).to(respond)).add(select.output(1).to(direct).to(respond)).add(valid.output(1).to(direct).to(respond)).add(conversationRequest).to(conversationValidate).to(conversationCall).to(conversationRespond).add(notesRequest).to(notesValidate).to(notesValid).add(notesValid.output(0).to(notesCall).to(notesRespond)).add(notesValid.output(1).to(notesInvalidRespond)).add(calendarRequest).to(calendarValidate).to(calendarValid).add(calendarValid.output(0).to(calendarCall).to(calendarRespond)).add(calendarValid.output(1).to(calendarInvalidRespond));
+export default workflow('odyssey-online', workflowName).add(request).to(validate).to(valid).add(valid.output(0).to(runtime).to(route).to(direct).to(respond)).add(runtime.onError(route)).add(valid.output(1).to(direct).to(respond)).add(conversationRequest).to(conversationValidate).to(conversationCall).to(conversationRespond).add(notesRequest).to(notesValidate).to(notesValid).add(notesValid.output(0).to(notesCall).to(notesRespond)).add(notesValid.output(1).to(notesInvalidRespond)).add(calendarRequest).to(calendarValidate).to(calendarValid).add(calendarValid.output(0).to(calendarCall).to(calendarRespond)).add(calendarValid.output(1).to(calendarInvalidRespond));

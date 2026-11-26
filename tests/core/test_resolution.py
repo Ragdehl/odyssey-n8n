@@ -483,3 +483,69 @@ def test_invalid_candidate_note_is_rejected_before_provider_evidence(
     with pytest.raises(ExactEntityLookupError):
         run_resolution(tmp_path, schema, "unknown", index, reasoner, semantic_limit=5)
     assert reasoner.requests == []
+
+
+def test_authenticated_self_is_contextual_evidence_not_an_automatic_identity(
+    tmp_path: Path, schema: dict[str, Any]
+) -> None:
+    """An indirect speaker description can resolve SELF through AI, never a phrase matcher."""
+    write_note(
+        tmp_path,
+        "people/alex.md",
+        valid_note("alex", "person", "Vivo en Toulouse.", name="Alex Test"),
+    )
+    reasoner = FakeReasoner({"outcome": "RESOLVED", "id": "alex", "ambiguous_ids": []})
+    args = {
+        "type": "person",
+        "repository": VaultRepository(tmp_path),
+        "schema": schema,
+        "semantic_index": FakeIndex(),
+        "embedder": FakeEmbedder(),
+        "contextual_reasoner": reasoner,
+        "semantic_limit": 3,
+        "expand_relationship_context": True,
+        "self_note_id": "alex",
+    }
+    result = resolve_existing_entity("the authenticated speaker", "the person acting", **args)
+    assert result.outcome is ExistingEntityOutcome.RESOLVED
+    assert result.id == "alex"
+    assert len(reasoner.requests) == 1
+    assert len(reasoner.requests[0].candidates) == 1
+    assert "Authenticated SELF" in reasoner.requests[0].candidates[0].evidence
+
+    uncertain = FakeReasoner({"outcome": "UNRESOLVED", "id": None, "ambiguous_ids": []})
+    result = resolve_existing_entity(
+        "Marta", "a different person", **(args | {"contextual_reasoner": uncertain})
+    )
+    assert result.outcome is ExistingEntityOutcome.UNRESOLVED
+    assert len(uncertain.requests) == 1
+    assert list(tmp_path.rglob("*.md")) == [tmp_path / "people/alex.md"]
+
+
+def test_authenticated_self_candidate_respects_schema_type_and_strict_filters(
+    tmp_path: Path, schema: dict[str, Any]
+) -> None:
+    """The trusted SELF candidate cannot escape a caller's bounded scope."""
+    write_note(
+        tmp_path,
+        "people/alex.md",
+        valid_note("alex", "person", "Vivo en Toulouse.", name="Alex Test"),
+    )
+    reasoner = FakeReasoner({"outcome": "RESOLVED", "id": "alex", "ambiguous_ids": []})
+    args = {
+        "repository": VaultRepository(tmp_path),
+        "schema": schema,
+        "semantic_index": FakeIndex(),
+        "embedder": FakeEmbedder(),
+        "contextual_reasoner": reasoner,
+        "semantic_limit": 3,
+        "expand_relationship_context": True,
+        "self_note_id": "alex",
+    }
+    result = resolve_existing_entity("speaker", "", type="project", **args)
+    assert result.outcome is ExistingEntityOutcome.UNRESOLVED
+    result = resolve_existing_entity(
+        "speaker", "", type="person", allowed_candidate_ids=frozenset({"other-person"}), **args
+    )
+    assert result.outcome is ExistingEntityOutcome.UNRESOLVED
+    assert reasoner.requests == []

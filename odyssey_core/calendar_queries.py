@@ -33,7 +33,6 @@ class CalendarMonthDay:
     date: str
     materialized: bool
     has_content: bool
-    journal_count: int
     captured_fact_count: int
     reference_count: int
 
@@ -42,12 +41,6 @@ class CalendarMonthDay:
 class CalendarMonth:
     month: str
     days: tuple[CalendarMonthDay, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class CalendarJournal:
-    source: NoteSummary
-    content: tuple[NoteBodyBlock, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +60,6 @@ class CalendarDayView:
     date: str
     materialized: bool
     content: tuple[NoteBodyBlock, ...]
-    journals: tuple[CalendarJournal, ...]
     captures: tuple[CalendarCapture, ...]
     references: tuple[CalendarReference, ...]
 
@@ -76,7 +68,6 @@ class CalendarDayView:
 class _ScannedNote:
     id: str
     type: str
-    entry_date: str | None
     calendar_date: str | None
     body: str
     capture_counts: dict[str, int]
@@ -170,11 +161,6 @@ def _reference_blocks(
     )
 
 
-def _journal_blocks(blocks: tuple[NoteBodyBlock, ...]) -> tuple[NoteBodyBlock, ...]:
-    """Return journal content without capture-chronology headings already projected by Calendar."""
-    return tuple(block for block in blocks if _visible_heading_date(block) is None)
-
-
 class CalendarQueryService:
     """Project virtual/materialized Calendar Days without giving the browser Markdown authority."""
 
@@ -210,12 +196,6 @@ class CalendarQueryService:
                 _ScannedNote(
                     id=str(note.metadata["id"]),
                     type=note_type,
-                    entry_date=(
-                        str(note.metadata["entry_date"])
-                        if note_type == "journal_entry"
-                        and note.metadata.get("entry_date") is not None
-                        else None
-                    ),
                     calendar_date=(
                         str(note.metadata["date"])
                         if note_type == CALENDAR_DAY_TYPE and note.metadata.get("date") is not None
@@ -236,7 +216,6 @@ class CalendarQueryService:
             value: {
                 "materialized": False,
                 "has_content": False,
-                "journal_count": 0,
                 "captured_fact_count": 0,
                 "reference_count": 0,
             }
@@ -246,12 +225,9 @@ class CalendarQueryService:
             if note.calendar_date in state:
                 state[note.calendar_date]["materialized"] = True
                 state[note.calendar_date]["has_content"] = bool(note.body.strip())
-            if note.entry_date in state:
-                state[note.entry_date]["journal_count"] += 1
-            if note.type != "journal_entry":
-                for captured_date, count in note.capture_counts.items():
-                    if captured_date in state:
-                        state[captured_date]["captured_fact_count"] += count
+            for captured_date, count in note.capture_counts.items():
+                if captured_date in state:
+                    state[captured_date]["captured_fact_count"] += count
             for referenced_date in note.explicit_dates:
                 if referenced_date in state:
                     state[referenced_date]["reference_count"] += 1
@@ -268,36 +244,40 @@ class CalendarQueryService:
         except (TemporalValueError, RuntimeError, ValueError) as error:
             raise CalendarQueryError("Calendar day is unavailable") from error
         target_id = calendar_day_id(normalized)
+        scanned = self._scan()
+        related = tuple(
+            note
+            for note in scanned
+            if note.capture_counts.get(normalized, 0) > 0
+            or normalized in note.explicit_dates
+        )
+        detail_ids = tuple(
+            dict.fromkeys(
+                ([target_id] if resolved.materialized else [])
+                + [note.id for note in related]
+            )
+        )
+        try:
+            details = self.notes_service.details(detail_ids) if detail_ids else {}
+        except NotesQueryError as error:
+            if resolved.materialized:
+                raise CalendarQueryError("Calendar day detail is unavailable") from error
+            raise CalendarQueryError("Calendar related note is unavailable") from error
         content: tuple[NoteBodyBlock, ...] = ()
         if resolved.materialized:
-            try:
-                content = self.notes_service.detail(target_id).body_blocks
-            except NotesQueryError as error:
-                raise CalendarQueryError("Calendar day detail is unavailable") from error
+            content = details[target_id].body_blocks
 
-        journals: list[CalendarJournal] = []
         captures: list[CalendarCapture] = []
         references: list[CalendarReference] = []
-        for note in self._scan():
+        for note in related:
             relevant_capture = note.capture_counts.get(normalized, 0) > 0
             relevant_reference = normalized in note.explicit_dates
-            relevant_journal = note.type == "journal_entry" and note.entry_date == normalized
-            if not (relevant_capture or relevant_reference or relevant_journal):
-                continue
-            try:
-                detail = self.notes_service.detail(note.id)
-            except NotesQueryError as error:
-                raise CalendarQueryError("Calendar related note is unavailable") from error
-            if relevant_journal:
-                journals.append(CalendarJournal(detail.note, _journal_blocks(detail.body_blocks)))
-            # Journal entries belong to their semantic entry_date in Calendar. Their
-            # capture chronology remains available to Odyssey history, but must not
-            # duplicate the journal under another Day's "Captured" projection.
-            if relevant_capture and note.type != "journal_entry":
+            detail = details[note.id]
+            if relevant_capture:
                 facts = _capture_blocks(detail.body_blocks, normalized)
                 if facts:
                     captures.append(CalendarCapture(detail.note, facts))
-            if relevant_reference and not relevant_journal:
+            if relevant_reference:
                 blocks = _reference_blocks(detail.body_blocks, target_id)
                 if blocks:
                     references.append(CalendarReference(detail.note, blocks))
@@ -305,14 +285,12 @@ class CalendarQueryService:
         def summary_key(summary: NoteSummary) -> tuple[str, str]:
             return (summary.name.casefold(), summary.id)
 
-        journals.sort(key=lambda item: summary_key(item.source))
         captures.sort(key=lambda item: summary_key(item.source))
         references.sort(key=lambda item: summary_key(item.source))
         return CalendarDayView(
             normalized,
             resolved.materialized,
             content,
-            tuple(journals),
             tuple(captures),
             tuple(references),
         )

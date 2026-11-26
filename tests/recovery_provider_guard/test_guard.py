@@ -206,12 +206,17 @@ class ProviderGuardTests(unittest.TestCase):
         sdk.resources.responses.Responses().create(**payload())
         self.assertEqual(len(reservations(receipts)), 1)
 
-    def test_cap_above_absolute_seven_dollars_is_rejected(self):
-        auth, _ = fixture(self.tmp_path, "7.01")
+    def test_twelve_dollar_authorization_is_accepted_after_user_increase(self):
+        auth, receipts = fixture(self.tmp_path, "12.00")
+        self.assertEqual(guard._validated_cap_micros(json.loads(auth.read_text())), 12_000_000)
         sdk = sdk_fake([])
         guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
-        with self.assertRaises(RuntimeError):
-            sdk.resources.responses.Responses().create(**payload())
+        sdk.resources.responses.Responses().create(**payload())
+        self.assertEqual(len(reservations(receipts)), 1)
+
+    def test_cap_above_twelve_dollars_is_clamped(self):
+        auth, _ = fixture(self.tmp_path, "12.01")
+        self.assertEqual(guard._validated_cap_micros(json.loads(auth.read_text())), 12_000_000)
 
     def test_incremental_authorization_must_match_cap(self):
         auth, _ = fixture(self.tmp_path, "7.00")

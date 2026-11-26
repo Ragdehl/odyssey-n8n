@@ -254,7 +254,6 @@ def test_calendar_v0_has_month_day_navigation_and_safe_note_handoff() -> None:
     assert 'operation: "month"' in calendar
     assert 'operation: "day"' in calendar
     assert '"Contenido del día"' in calendar
-    assert '"Diario"' in calendar
     assert '"Capturado este día"' in calendar
     assert '"Referencias a este día"' in calendar
     assert 'new CustomEvent("odyssey:open-note"' in calendar

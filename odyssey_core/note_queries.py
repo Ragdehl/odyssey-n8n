@@ -132,6 +132,8 @@ class Backlink:
     occurrences: int
     snippets: tuple[BacklinkOccurrence, ...]
     snippets_truncated: bool
+    source_path: str = ""
+    source_body: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,8 +320,13 @@ def _presentation_segments(
         if resolved is None:
             if label:
                 segments.append(NoteBodySegment(label))
-        elif label:
-            segments.append(NoteBodySegment(label, resolved.summary.id, resolved.summary.type))
+        else:
+            display = label or resolved.summary.name
+            if not label and segments and segments[-1].text and not segments[-1].text[-1].isspace():
+                segments.append(NoteBodySegment(" "))
+            segments.append(
+                NoteBodySegment(display, resolved.summary.id, resolved.summary.type)
+            )
         offset = end + 2
     if offset < len(text):
         segments.append(NoteBodySegment(text[offset:]))
@@ -635,9 +642,13 @@ class NotesQueryService:
 
     def detail(self, note_id: str) -> NoteDetail:
         """Return one current note with safe presentation blocks and resolved literal links."""
+        return self.details((note_id,))[note_id]
+
+    def details(self, note_ids: Sequence[str]) -> dict[str, NoteDetail]:
+        """Project several current notes from one validated vault view."""
         notes = self._grounded_vault_notes()
-        current = notes.get(note_id)
-        if current is None:
+        unique_ids = tuple(dict.fromkeys(note_ids))
+        if any(note_id not in notes for note_id in unique_ids):
             raise NotesQueryError("Note is unavailable")
         path_map = {note.path.removesuffix(".md").casefold(): note for note in notes.values()}
         basenames: dict[str, list[_GroundedNote]] = {}
@@ -646,48 +657,51 @@ class NotesQueryService:
                 note.path.removesuffix(".md").rsplit("/", 1)[-1].casefold(), []
             ).append(note)
         resolve = _link_resolver(path_map, basenames)
-        try:
-            parsed_atomic_facts = parse_atomic_facts(current.body)
-        except AtomicFactError:
-            # Existing Markdown may contain historical marker-like comments. Preserve the
-            # read-only projection while withholding every direct mutation affordance.
-            parsed_atomic_facts = ()
-        body_blocks = _presentation_blocks(current.body, resolve, parsed_atomic_facts)
-        links = _aggregate_links(body_blocks)
-        atomic_facts = tuple((fact.locator, fact.text) for fact in parsed_atomic_facts)
-        revision = None
-        try:
-            raw = self.repository.read_text(current.path)
-            revision = parse_note(raw).metadata["revision"]
-        except (KeyError, NoteFormatError, NoteUnavailableError) as error:
-            raise NotesQueryError("Canonical note is unavailable") from error
-        if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
-            raise NotesQueryError("Canonical note revision is invalid")
-        return NoteDetail(
-            current.summary,
-            _presentation_text(body_blocks),
-            body_blocks,
-            tuple(
-                NoteLink(
-                    target_id,
-                    notes[target_id].summary.name,
-                    notes[target_id].summary.type,
-                    label,
-                    count,
-                )
-                for (target_id, label), count in sorted(
-                    links.items(),
-                    key=lambda item: (
-                        _normalized(notes[item[0][0]].summary.name),
-                        item[0][0],
-                        item[0][1],
-                    ),
-                )
-            ),
-            revision,
-            current.source_hash,
-            atomic_facts,
-        )
+        results: dict[str, NoteDetail] = {}
+        for note_id in unique_ids:
+            current = notes[note_id]
+            try:
+                parsed_atomic_facts = parse_atomic_facts(current.body)
+            except AtomicFactError:
+                # Existing Markdown may contain historical marker-like comments. Preserve the
+                # read-only projection while withholding every direct mutation affordance.
+                parsed_atomic_facts = ()
+            body_blocks = _presentation_blocks(current.body, resolve, parsed_atomic_facts)
+            links = _aggregate_links(body_blocks)
+            atomic_facts = tuple((fact.locator, fact.text) for fact in parsed_atomic_facts)
+            try:
+                raw = self.repository.read_text(current.path)
+                revision = parse_note(raw).metadata["revision"]
+            except (KeyError, NoteFormatError, NoteUnavailableError) as error:
+                raise NotesQueryError("Canonical note is unavailable") from error
+            if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+                raise NotesQueryError("Canonical note revision is invalid")
+            results[note_id] = NoteDetail(
+                current.summary,
+                _presentation_text(body_blocks),
+                body_blocks,
+                tuple(
+                    NoteLink(
+                        target_id,
+                        notes[target_id].summary.name,
+                        notes[target_id].summary.type,
+                        label,
+                        count,
+                    )
+                    for (target_id, label), count in sorted(
+                        links.items(),
+                        key=lambda item: (
+                            _normalized(notes[item[0][0]].summary.name),
+                            item[0][0],
+                            item[0][1],
+                        ),
+                    )
+                ),
+                revision,
+                current.source_hash,
+                atomic_facts,
+            )
+        return results
 
     def backlinks(
         self, target_id: str, *, page_size: int = _PAGE_SIZE, cursor: str | None = None
@@ -709,6 +723,26 @@ class NotesQueryService:
             ):
                 raise StaleCursorError("STALE_CURSOR")
             offset = saved["offset"]
+        return self._backlinks_from_grounded(target_id, generation, all_notes, offset, page_size)
+
+    def backlinks_all(self, target_id: str) -> BacklinkPage:
+        """Return every current backlink from one grounded vault scan for internal readers."""
+        generation, all_notes = self._grounded_index_notes()
+        return self._backlinks_from_grounded(
+            target_id, generation, all_notes, 0, max(1, len(all_notes))
+        )
+
+    def _backlinks_from_grounded(
+        self,
+        target_id: str,
+        generation: str,
+        all_notes: list[_GroundedNote],
+        offset: int,
+        page_size: int,
+    ) -> BacklinkPage:
+        """Project backlinks from a single already validated vault snapshot."""
+        if target_id not in {note.summary.id for note in all_notes}:
+            raise NotesQueryError("Note is unavailable")
         source_ids: set[str] = set()
         try:
             with sqlite3.connect(f"file:{self.context_index.path}?mode=ro", uri=True) as connection:
@@ -762,7 +796,7 @@ class NotesQueryService:
         return BacklinkPage(
             target_id,
             tuple(
-                Backlink(note.summary, count, snippets, snippets_truncated)
+                Backlink(note.summary, count, snippets, snippets_truncated, note.path, note.body)
                 for note, count, snippets, snippets_truncated in page
             ),
             len(ranked),

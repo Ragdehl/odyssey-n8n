@@ -48,11 +48,3 @@ class ClarificationPresentation:
             or len({candidate.id for candidate in self.candidates}) != len(self.candidates)
         ):
             raise ValueError("clarification presentation is invalid")
-
-    @property
-    def explanation(self) -> str:
-        """Return deterministic wording derived only from the requested reference."""
-        return (
-            f"No puedo identificar con seguridad a “{self.requested_reference}”. "
-            "He encontrado estas posibilidades en tus notas."
-        )

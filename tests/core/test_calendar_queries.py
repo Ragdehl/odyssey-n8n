@@ -85,29 +85,19 @@ def service(tmp_path: Path, schema: dict) -> CalendarQueryService:
         "marta",
         "Marta",
         "person",
-        "# Added [[calendar/days/2026-10-01|01-10-2026]]\n"
+        "# Added 01-10-2026\n"
         "- Empezó en Airbus.\n  <!-- odyssey:fact request=r1 ordinal=0 -->\n"
         "- Confirmó el horario.\n  <!-- odyssey:fact request=r2 ordinal=0 -->",
     )
     write(
         vault,
-        "journal/one.md",
+        "projects/captured.md",
         "journal-one",
-        "Diario del jueves",
-        "journal_entry",
-        "# Added [[calendar/days/2026-10-01|01-10-2026]]\n"
+        "Captura de proyecto",
+        "project",
+        "# Added 01-10-2026\n"
         "- Hoy fue un buen día.\n"
         "- Hablé con [[people/marta|Marta]].",
-        properties={"entry_date": "2026-10-01"},
-    )
-    write(
-        vault,
-        "journal/two.md",
-        "journal-two",
-        "Diario del viernes",
-        "journal_entry",
-        "Día tranquilo.",
-        properties={"entry_date": "2026-10-02"},
     )
     write(
         vault,
@@ -136,17 +126,15 @@ def test_month_projects_materialization_content_and_distinct_temporal_categories
     assert first.date == "2026-10-01"
     assert first.materialized is True
     assert first.has_content is True
-    assert first.journal_count == 1
-    assert first.captured_fact_count == 2
+    assert first.captured_fact_count == 4
     assert first.reference_count == 1
     second = month.days[1]
     assert second.materialized is False
-    assert second.journal_count == 1
     assert second.captured_fact_count == 0
     assert second.reference_count == 0
 
 
-def test_day_keeps_own_content_journal_capture_and_explicit_reference_separate(
+def test_day_keeps_own_content_capture_and_explicit_reference_separate(
     tmp_path: Path, schema: dict
 ) -> None:
     calendar = service(tmp_path, schema)
@@ -156,21 +144,40 @@ def test_day_keeps_own_content_journal_capture_and_explicit_reference_separate(
     assert "Compré una bici." in " ".join(
         "".join(segment.text for segment in block.segments) for block in day.content
     )
-    assert [item.source.id for item in day.journals] == ["journal-one"]
-    journal_text = " ".join(
-        "".join(segment.text for segment in block.segments) for block in day.journals[0].content
-    )
-    assert "Hoy fue un buen día." in journal_text
-    assert "Hablé con Marta." in journal_text
-    assert "Added" not in journal_text
-    assert [item.source.id for item in day.captures] == ["marta"]
-    assert [
-        "".join(segment.text for segment in block.segments) for block in day.captures[0].facts
-    ] == ["Empezó en Airbus.", "Confirmó el horario."]
+    assert [item.source.id for item in day.captures] == ["journal-one", "marta"]
+    assert ["".join(segment.text for segment in block.segments) for block in day.captures[0].facts] == [
+        "Hoy fue un buen día.",
+        "Hablé con Marta.",
+    ]
     assert [item.source.id for item in day.references] == ["trip"]
     assert "1 de octubre" in "".join(
         segment.text for segment in day.references[0].blocks[0].segments
     )
+
+
+def test_day_projects_all_relevant_notes_in_one_detail_batch(
+    tmp_path: Path, schema: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calendar = service(tmp_path, schema)
+    original_details = calendar.notes_service.details
+    batches: list[tuple[str, ...]] = []
+
+    def record_details(note_ids: Sequence[str]):
+        batch = tuple(note_ids)
+        batches.append(batch)
+        return original_details(batch)
+
+    def reject_single_detail(note_id: str):
+        raise AssertionError(f"Calendar requested a per-note detail: {note_id}")
+
+    monkeypatch.setattr(calendar.notes_service, "details", record_details)
+    monkeypatch.setattr(calendar.notes_service, "detail", reject_single_detail)
+
+    day = calendar.day("2026-10-01")
+
+    assert day.captures and day.references
+    assert len(batches) == 1
+    assert set(batches[0]) == {"date:2026-10-01", "marta", "journal-one", "trip"}
 
 
 def test_virtual_day_remains_openable_when_only_property_relationship_exists(
@@ -181,34 +188,31 @@ def test_virtual_day_remains_openable_when_only_property_relationship_exists(
 
     assert day.materialized is False
     assert day.content == ()
-    assert [item.source.id for item in day.journals] == ["journal-two"]
     assert day.captures == ()
     assert day.references == ()
     assert not (tmp_path / "vault" / "calendar" / "days" / "2026-10-02.md").exists()
 
 
-def test_journals_belong_only_to_entry_date_not_capture_chronology(
+def test_capture_chronology_belongs_to_added_heading_date_not_link_target(
     tmp_path: Path, schema: dict
 ) -> None:
     vault = tmp_path / "vault"
     vault.mkdir()
     write(
         vault,
-        "journal/one.md",
+        "projects/one.md",
         "journal-one",
-        "Diario A",
-        "journal_entry",
-        "# Added [[calendar/days/2026-10-02|02-10-2026]]\n- Escribí esto un día después.",
-        properties={"entry_date": "2026-10-01"},
+        "Project A",
+        "project",
+        "# Added 02-10-2026\n- Escribí esto un día después.",
     )
     write(
         vault,
-        "journal/two.md",
+        "projects/two.md",
         "journal-two",
-        "Diario B",
-        "journal_entry",
-        "# Added [[calendar/days/2026-10-01|01-10-2026]]\n- Otra entrada del mismo día.",
-        properties={"entry_date": "2026-10-01"},
+        "Project B",
+        "project",
+        "# Added 01-10-2026\n- Otra entrada del mismo día.",
     )
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
@@ -218,18 +222,14 @@ def test_journals_belong_only_to_entry_date_not_capture_chronology(
     )
 
     first = calendar.day("2026-10-01")
-    assert [item.source.id for item in first.journals] == ["journal-one", "journal-two"]
-    assert first.captures == ()
+    assert [item.source.id for item in first.captures] == ["journal-two"]
 
     second = calendar.day("2026-10-02")
-    assert second.journals == ()
-    assert second.captures == ()
+    assert [item.source.id for item in second.captures] == ["journal-one"]
 
     month = calendar.month("2026-10")
-    assert month.days[0].journal_count == 2
-    assert month.days[0].captured_fact_count == 0
-    assert month.days[1].journal_count == 0
-    assert month.days[1].captured_fact_count == 0
+    assert month.days[0].captured_fact_count == 1
+    assert month.days[1].captured_fact_count == 1
 
 
 @pytest.mark.parametrize("value", ["", "2026-1", "2026-13", " 2026-10"])

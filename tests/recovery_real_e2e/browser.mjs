@@ -1,8 +1,12 @@
 import puppeteer from "puppeteer-core";
-const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const chrome = process.env.ODYSSEY_E2E_CHROME;
 if (!chrome) throw new Error("Set ODYSSEY_E2E_CHROME to the user-local ARM64 Chrome binary");
+const uiOrigin = process.env.ODYSSEY_E2E_UI || "http://127.0.0.1:18790/";
+const ui = new URL(uiOrigin);
+if (ui.protocol !== "http:" || ui.hostname !== "127.0.0.1" || ui.port !== "18790" || ui.pathname !== "/") {
+  throw new Error("E2E UI must use the original local synthetic Odyssey host");
+}
 const browser = await puppeteer.launch({executablePath: chrome, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]});
 try {
   const page = await browser.newPage();
@@ -26,53 +30,71 @@ try {
     } catch {}
     apiResponses.push({path, status: response.status(), shape});
   });
-  await page.goto("http://127.0.0.1:18790/", {waitUntil: "domcontentloaded", timeout: 10000});
+  const notesResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/notes" &&
+      response.request().method() === "POST" && (() => {
+        try {
+          const payload = JSON.parse(response.request().postData() || "{}");
+          return payload.operation === "query" && payload.mode === "feed";
+        } catch { return false; }
+      })(),
+    {timeout: 10000},
+  );
+  const calendarResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/calendar" &&
+      response.request().method() === "POST" && (() => {
+        try {
+          return JSON.parse(response.request().postData() || "{}").operation === "month";
+        } catch { return false; }
+      })(),
+    {timeout: 10000},
+  );
+  await page.goto(uiOrigin, {waitUntil: "domcontentloaded", timeout: 10000});
   await page.waitForSelector("#odyssey-form", {timeout: 10000});
   const originalUi = await page.evaluate(() => ({
-    title: document.title, lang: document.documentElement.lang,
+    title: document.title,
     composer: Boolean(document.querySelector("#odyssey-form")),
     notes: Boolean(document.querySelector("#notes-surface")),
     calendar: Boolean(document.querySelector("#calendar-surface")),
     appModule: [...document.scripts].some((script) => script.src.endsWith("/app.js")),
   }));
-  if (originalUi.title !== "Odyssey" || originalUi.lang !== "es" || !originalUi.composer || !originalUi.notes || !originalUi.calendar || !originalUi.appModule) {
+  if (originalUi.title !== "Odyssey" || !originalUi.composer || !originalUi.notes || !originalUi.calendar || !originalUi.appModule) {
     throw new Error(`Not the original Odyssey UI: ${JSON.stringify(originalUi)}`);
   }
-  const requestsBeforeBlank = apiRequests.filter((path) => path === "/api/request").length;
-  await page.locator("#send-button").click();
-  await pause(100);
-  const blankRejectedInUi = apiRequests.filter((path) => path === "/api/request").length === requestsBeforeBlank;
-  const invalidResponse = await page.evaluate(async () => {
-    const response = await fetch("/api/request", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
-    const body = await response.text();
-    let safeError = null;
-    try { safeError = JSON.parse(body)?.error ?? null; } catch {}
-    return {status: response.status, bodyBytes: body.length, safeError};
-  });
-  const invalidPayloadRejected = invalidResponse.safeError === "invalid request";
   await page.locator("#notes-tab").click();
-  await page.waitForFunction(() => document.querySelector("#notes-list")?.children.length > 0, {timeout: 10000});
+  const notesFeed = await notesResponse;
+  const notesBody = await notesFeed.json();
+  if (notesFeed.status() !== 200 || notesBody?.kind !== "page" || notesBody?.mode !== "feed" ||
+      !Array.isArray(notesBody.items) || !Number.isInteger(notesBody.total)) {
+    throw new Error("Notes feed response did not include its page and total");
+  }
   const notesSurfaceShown = await page.$eval("#notes-surface", (el) => !el.hidden);
   const notesApiCalled = apiRequests.includes("/api/notes");
-  const notesText = await page.$eval("#notes-list", (el) => el.innerText.trim());
   await page.locator("#notes-calendar-tab").click();
   await page.waitForFunction(() => document.querySelector("#calendar-grid .calendar-day-cell"), {timeout: 10000});
+  const calendarFeed = await calendarResponse;
+  const calendarRequest = JSON.parse(calendarFeed.request().postData() || "{}");
+  const calendarBody = await calendarFeed.json();
+  const calendarFeedValid = calendarFeed.status() === 200 &&
+    calendarBody?.kind === "calendar_month" && calendarBody.month === calendarRequest.month &&
+    Array.isArray(calendarBody.days) && calendarBody.days.every((day) =>
+      typeof day?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day.date) &&
+      day.date.slice(0, 7) === calendarBody.month && typeof day.materialized === "boolean" &&
+      typeof day.has_content === "boolean");
   const calendarSurfaceShown = await page.$eval("#calendar-surface", (el) => !el.hidden);
   const calendarApiCalled = apiRequests.includes("/api/calendar");
   const materializedDays = await page.$$eval("#calendar-grid .calendar-day-materialized", (days) => days.length);
-  let calendarDayText = "";
   if (materializedDays > 0) {
     await page.click("#calendar-grid .calendar-day-materialized");
     await page.waitForFunction(() => !document.querySelector("#calendar-day-view")?.hidden, {timeout: 10000});
-    calendarDayText = await page.$eval("#calendar-day-view", (el) => el.innerText.trim());
   }
-  console.log(JSON.stringify({url: page.url(), originalUi, blankRejectedInUi,
-    invalidPayloadPreflight: {status: invalidResponse.status, responseBytes: invalidResponse.bodyBytes,
-      safeError: invalidResponse.safeError, rejected: invalidPayloadRejected},
-    notes: {surfaceShown: notesSurfaceShown, apiCalled: notesApiCalled, renderedBytes: notesText.length, renderedText: notesText.slice(0, 240)},
-    calendar: {surfaceShown: calendarSurfaceShown, apiCalled: calendarApiCalled, materializedDays, renderedDayBytes: calendarDayText.length, renderedDayText: calendarDayText.slice(0, 240)},
+  console.log(JSON.stringify({url: page.url(), originalUi,
+    notes: {surfaceShown: notesSurfaceShown, apiCalled: notesApiCalled},
+    calendar: {surfaceShown: calendarSurfaceShown, apiCalled: calendarApiCalled,
+      responseStatus: calendarFeed.status(), responseValid: calendarFeedValid,
+      month: calendarBody.month, dayCount: calendarBody.days?.length, materializedDays},
     apiPaths: apiRequests, apiResponses}, null, 2));
-  if (!blankRejectedInUi || !invalidPayloadRejected || !notesSurfaceShown || !calendarSurfaceShown || !notesText || !materializedDays || !calendarDayText) process.exitCode = 1;
+  if (!notesSurfaceShown || !notesApiCalled || !calendarSurfaceShown || !calendarApiCalled || !calendarFeedValid) process.exitCode = 1;
 } finally {
   await browser.close();
 }

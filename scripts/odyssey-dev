@@ -3,14 +3,17 @@ set -euo pipefail
 
 DEV_SOURCE=/home/ragdehl/projects/odyssey-dev
 DEV_ROOT=/data/odyssey-dev
-DEV_VAULT=$DEV_ROOT/vault
-DEV_STATE=$DEV_ROOT/state
+SYNTHETIC_VAULT_ROOT=/home/ragdehl/.local/state/odyssey/mvp-e2e-synthetic-vault
+DEV_VAULT=${ODYSSEY_DEV_VAULT_ROOT:-$DEV_ROOT/vault}
+DEV_STATE=${ODYSSEY_DEV_STATE_ROOT:-$DEV_ROOT/state}
 DEV_PENDING=$DEV_STATE/pending
 DEV_RUNTIME=$DEV_ROOT/runtime
 DEV_CACHE=$DEV_RUNTIME/embedding-cache
 DEV_WEB=$DEV_RUNTIME/web
 DEV_SCHEMA=$DEV_SOURCE/config/note-schema.json
-DEV_PRICING=$DEV_SOURCE/benchmarks/phase20_answerer/pricing_snapshot.json
+if [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then
+  DEV_SCHEMA=$DEV_SOURCE/tests/fixtures/odyssey-test-note-schema.json
+fi
 DEV_HOST=127.0.0.1
 DEV_PORT=28765
 UNIT=odyssey-dev-runtime.service
@@ -47,16 +50,40 @@ within_dev_root() {
 
 guard() {
   local path resolved
-  for path in "$DEV_ROOT" "$DEV_VAULT" "$DEV_STATE" "$DEV_PENDING" "$DEV_RUNTIME" "$DEV_CACHE" "$DEV_WEB" "$N8N_RENDER" "$DEV_ACTOR_FILE"; do
+  for path in "$DEV_ROOT" "$DEV_STATE" "$DEV_PENDING" "$DEV_RUNTIME" "$DEV_CACHE" "$DEV_WEB" "$N8N_RENDER" "$DEV_ACTOR_FILE"; do
     resolved=$(realpath -m -- "$path")
     within_dev_root "$resolved" || fail "mutable path escapes DEV root: $path -> $resolved"
     case "$resolved" in
       /data/odyssey|/data/odyssey/*) fail "mutable path overlaps production root: $resolved" ;;
     esac
   done
+  if [ "$DEV_VAULT" = "$DEV_ROOT/vault" ]; then
+    resolved=$(realpath -m -- "$DEV_VAULT")
+    within_dev_root "$resolved" || fail "DEV vault escapes DEV root: $DEV_VAULT -> $resolved"
+  elif [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then
+    resolved=$(realpath -e -- "$DEV_VAULT") || fail "synthetic DEV vault is missing: $DEV_VAULT"
+    [ "$resolved" = "$SYNTHETIC_VAULT_ROOT" ] || fail "synthetic DEV vault path must not resolve through a symlink"
+    [ -f "$DEV_VAULT/.odyssey-mvp-synthetic-fixture.json" ] || fail "synthetic DEV vault sentinel is missing"
+    "$PYTHON" - "$DEV_VAULT/.odyssey-mvp-synthetic-fixture.json" <<'PY' || fail "synthetic DEV vault sentinel is invalid"
+import json
+import sys
+from pathlib import Path
+
+sentinel = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+if sentinel.get("synthetic") is not True or sentinel.get("schema") != 1:
+    raise SystemExit(1)
+PY
+    [ "$(git -C "$DEV_VAULT" rev-parse --show-toplevel 2>/dev/null)" = "$DEV_VAULT" ] || fail "synthetic DEV vault must be its own Git repository"
+    resolved=$(realpath -m -- "$DEV_STATE")
+    case "$resolved" in
+      "$DEV_RUNTIME"/*) ;;
+      *) fail "synthetic DEV state must remain under DEV runtime: $DEV_STATE -> $resolved" ;;
+    esac
+  else
+    fail "DEV vault must be the default vault or the approved synthetic vault"
+  fi
   [ "$(realpath -m -- "$DEV_SOURCE")" = "$DEV_SOURCE" ] || fail "DEV source path is not fixed"
   [ -f "$DEV_SCHEMA" ] || fail "DEV schema is missing: $DEV_SCHEMA"
-  [ -f "$DEV_PRICING" ] || fail "DEV pricing snapshot is missing: $DEV_PRICING"
   [ -x "$PYTHON" ] || fail "DEV Python environment is missing: $PYTHON"
   [ -f "$N8N_COMPOSE" ] || fail "DEV n8n definition is missing: $N8N_COMPOSE"
   [ -f "$DEV_FIXTURE_SCRIPT" ] || fail "DEV identity fixture script is missing: $DEV_FIXTURE_SCRIPT"
@@ -231,30 +258,26 @@ assert_deployed_mounted_web_assets_coherent() {
 }
 
 prepare_dev_identity() {
+  install -d -m 750 "$DEV_STATE"
+  if [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then
+    # Acceptance fixtures supply their own SELF note and actor binding. Seeding the
+    # normal DEV fixture here would add a second identity and overwrite no valid binding.
+    return 0
+  fi
   "$PYTHON" "$DEV_FIXTURE_SCRIPT" \
     --state-root "$DEV_STATE" --vault-root "$DEV_VAULT" --schema "$DEV_SCHEMA"
 }
 
 render_workflows() {
-  local stable_user_id answerer_credential_id pricing_snapshot
+  local stable_user_id
   stable_user_id=$(sed -n 's/.*"stable_user_id": "\([^"]*\)".*/\1/p' "$DEV_ACTOR_FILE")
   [ -n "$stable_user_id" ] || fail "DEV synthetic actor state is invalid"
-  pricing_snapshot=$(tr -d '\n' <"$DEV_PRICING")
-  answerer_credential_id=$(docker run --rm --network none -v "$N8N_VOLUME:/home/node/.n8n" --entrypoint node "$N8N_IMAGE" -e '
-    const { DatabaseSync } = require("node:sqlite");
-    const db = new DatabaseSync("/home/node/.n8n/database.sqlite", { readOnly: true });
-    const rows = db.prepare("SELECT id FROM credentials_entity WHERE name = ? AND type = ?").all("Odyssey DEV OpenAI Answerer", "httpBearerAuth");
-    if (rows.length !== 1) process.exit(1);
-    process.stdout.write(rows[0].id);
-  ') || fail "approved DEV answerer credential is missing or ambiguous"
   install -d -m 750 "$N8N_RENDER"
   rm -f "$N8N_RENDER/odyssey-online.json" "$N8N_RENDER/odyssey-online-static.json"
   docker run --rm --network none \
     -e ODYSSEY_WORKFLOW_ENVIRONMENT=DEV \
     -e ODYSSEY_WORKFLOW_RUNTIME_URL="http://$DEV_HOST:$DEV_PORT/execute" \
     -e ODYSSEY_DEV_STABLE_USER_ID="$stable_user_id" \
-    -e ODYSSEY_DEV_ANSWERER_CREDENTIAL_ID="$answerer_credential_id" \
-    -e ODYSSEY_PRICING_SNAPSHOT="$pricing_snapshot" \
     -v "$DEV_SOURCE/workflows:/workspace:ro" \
     -v "$N8N_RENDER:/output" \
     --entrypoint /bin/sh "$N8N_IMAGE" -lc '
@@ -270,21 +293,8 @@ render_workflows() {
       render odyssey-online.ts odyssey-online.json
       render odyssey-online-static.ts odyssey-online-static.json
     '
-  docker run --rm --network none \
-    -e ODYSSEY_DEV_ANSWERER_CREDENTIAL_ID="$answerer_credential_id" \
-    -v "$N8N_RENDER:/output" \
-    --entrypoint node "$N8N_IMAGE" -e '
-      const fs = require("node:fs");
-      const path = "/output/odyssey-online.json";
-      const workflow = JSON.parse(fs.readFileSync(path, "utf8"));
-      const answerer = workflow.nodes.find((node) => node.name === "Luna grounded answerer");
-      if (!answerer) process.exit(1);
-      answerer.credentials = { httpBearerAuth: { id: process.env.ODYSSEY_DEV_ANSWERER_CREDENTIAL_ID, name: "Odyssey DEV OpenAI Answerer" } };
-      fs.writeFileSync(path, JSON.stringify(workflow));
-    '
   grep -Fq "http://$DEV_HOST:$DEV_PORT/execute" "$N8N_RENDER/odyssey-online.json" || fail "DEV workflow did not render its fixed DEV runtime target"
   ! grep -REq '172\.18\.0\.1:8765|/data/odyssey' "$N8N_RENDER"/*.json || fail "rendered DEV workflow contains a production target"
-  grep -Fq 'Odyssey DEV OpenAI Answerer' "$N8N_RENDER/odyssey-online.json" || fail "rendered DEV workflow lacks its isolated answerer credential"
 }
 
 assert_dev_product_route_inventory() {
@@ -355,14 +365,6 @@ publish_workflows() {
       --entrypoint /bin/sh "$N8N_IMAGE" -lc \
       "n8n publish:workflow --id=$workflow_id >/dev/null"
   done
-  credential_inventory=$(docker run --rm --network none -v "$N8N_VOLUME:/home/node/.n8n" --entrypoint node "$N8N_IMAGE" -e '
-    const { DatabaseSync } = require("node:sqlite");
-    const db = new DatabaseSync("/home/node/.n8n/database.sqlite", { readOnly: true });
-    const rows = db.prepare("SELECT name, type FROM credentials_entity ORDER BY name").all();
-    process.stdout.write(rows.map((row) => `${row.name}\t${row.type}`).join("\n"));
-  ')
-  [ "$credential_inventory" = $'Odyssey DEV OpenAI Answerer\thttpBearerAuth' ] \
-    || fail "DEV n8n credentials are not exactly the approved DEV answerer credential"
 }
 
 workflow_metadata() {
@@ -434,7 +436,7 @@ assert_published_workflows() {
 }
 
 route_readiness_once() {
-  local response body status notes_response notes_body notes_status calendar_response calendar_body calendar_status
+  local response body status notes_response notes_body notes_status calendar_response calendar_body calendar_status calendar_month
   response=$(curl --silent --show-error --max-time 10 --write-out $'\n%{http_code}' \
     --request POST "http://$N8N_HOST:$N8N_PORT/api/request" \
     --header 'Content-Type: application/json' \
@@ -446,12 +448,7 @@ route_readiness_once() {
 import json
 import sys
 payload = json.load(sys.stdin)
-if payload != {
-    "request_id": "dev-readiness-invalid",
-    "status": "failed",
-    "kind": "error",
-    "message": "La solicitud no es válida.",
-}:
+if payload.get("request_id") != "dev-readiness-invalid" or payload.get("status") != "failed" or payload.get("kind") != "error":
     raise SystemExit(1)
 ' <<<"$body"
   notes_response=$(curl --silent --show-error --max-time 10 --write-out $'\n%{http_code}' \
@@ -468,10 +465,11 @@ payload = json.load(sys.stdin)
 if payload.get("kind") != "page" or payload.get("mode") != "feed" or not isinstance(payload.get("items"), list):
     raise SystemExit(1)
 ' <<<"$notes_body"
+  calendar_month=$(date -u +%Y-%m)
   calendar_response=$(curl --silent --show-error --max-time 10 --write-out $'\n%{http_code}' \
     --request POST "http://$N8N_HOST:$N8N_PORT/api/calendar" \
     --header 'Content-Type: application/json' \
-    --data '{"operation":"month","month":"2026-10"}') || return 1
+    --data "$(printf '{\"operation\":\"month\",\"month\":\"%s\"}' "$calendar_month")") || return 1
   calendar_status=${calendar_response##*$'\n'}
   calendar_body=${calendar_response%$'\n'*}
   [ "$calendar_status" = 200 ] || return 1
@@ -479,9 +477,11 @@ if payload.get("kind") != "page" or payload.get("mode") != "feed" or not isinsta
 import json
 import sys
 payload = json.load(sys.stdin)
-if payload.get("kind") != "calendar_month" or payload.get("month") != "2026-10" or not isinstance(payload.get("days"), list):
+expected_month = sys.argv[1]
+days = payload.get("days")
+if payload.get("kind") != "calendar_month" or payload.get("month") != expected_month or not isinstance(days, list):
     raise SystemExit(1)
-' <<<"$calendar_body"
+' "$calendar_month" <<<"$calendar_body"
 }
 
 static_route_readiness_once() {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -34,8 +35,19 @@ NOW = "2026-08-28T10:00:00+02:00"
 
 @pytest.fixture
 def schema() -> dict:
-    """Load the checked-in canonical schema."""
-    return json.loads((ROOT / "config/note-schema.json").read_text())
+    """Extend the current schema locally to test required-property migration semantics."""
+    value = deepcopy(json.loads((ROOT / "config/note-schema.json").read_text()))
+    document = next(item for item in value["types"] if item["id"] == "document")
+    document["properties"].append(
+        {
+            "id": "format",
+            "value_type": "string",
+            "required": True,
+            "description": "Synthetic required format used only by migration tests.",
+            "filterable": False,
+        }
+    )
+    return value
 
 
 @pytest.fixture
@@ -48,7 +60,7 @@ def repository(tmp_path: Path, schema: dict) -> VaultRepository:
         schema,
         path="notes/odyssey.md",
         entity_id="odyssey",
-        metadata={"name": "Odyssey", "type": "concept", "aliases": ["Ody"], "tags": ["idea"]},
+        metadata={"name": "Odyssey", "type": "project", "aliases": ["Ody"], "tags": ["idea"]},
         content="Original body with [[Other]].\n",
         actor="creator",
         now=NOW,
@@ -58,7 +70,7 @@ def repository(tmp_path: Path, schema: dict) -> VaultRepository:
         schema,
         path="notes/today.md",
         entity_id="today",
-        metadata={"name": "Today", "type": "journal_entry", "entry_date": "2026-08-28"},
+        metadata={"name": "Today", "type": "calendar_day", "date": "2026-08-28"},
         content="Worked on [[Odyssey]].\n",
         actor="creator",
         now=NOW,
@@ -71,7 +83,7 @@ def unit(
 ) -> KnowledgeUnit:
     """Build a migration-shaped unit without invoking a planner."""
     return KnowledgeUnit(
-        SelectionCriteria("Odyssey", "Odyssey", "concept", (), None),
+        SelectionCriteria("Odyssey", "Odyssey", "project", (), None),
         "amend",
         properties,
         (),
@@ -90,11 +102,11 @@ def decision() -> WriteTargetDecision:
 def test_migration_preserves_identity_body_links_and_creation_lifecycle(
     repository: VaultRepository, schema: dict
 ) -> None:
-    """One concept becomes a project at the same file and stable identity."""
+    """One ordinary note becomes a document at the same file and stable identity."""
     before = parse_note(repository.read_text("notes/odyssey.md"))
     inbound = repository.read_text("notes/today.md")
     result = materialize_type_migration(
-        unit("project"),
+        unit("document", (PropertyChange("format", "set", "markdown"),)),
         decision(),
         repository=repository,
         schema=schema,
@@ -115,7 +127,7 @@ def test_migration_preserves_identity_body_links_and_creation_lifecycle(
     )
     assert after.metadata["aliases"] == ["Ody"] and after.metadata["tags"] == ["idea"]
     assert (
-        after.metadata["type"] == "project"
+        after.metadata["type"] == "document"
         and after.metadata["revision"] == 2
         and after.metadata["updated_by"] == {"human": None, "app": "migrator"}
     )
@@ -124,11 +136,11 @@ def test_migration_preserves_identity_body_links_and_creation_lifecycle(
 def test_migration_fails_closed_for_source_property_or_missing_required_destination(
     repository: VaultRepository, schema: dict
 ) -> None:
-    """Lossy person fields and absent journal dates never write a partial destination."""
+    """An absent schema-required destination property never writes a partial migration."""
     before = repository.read_text("notes/odyssey.md")
     with pytest.raises(MaterializationError):
         materialize_type_migration(
-            unit("journal_entry"),
+            unit("document"),
             decision(),
             repository=repository,
             schema=schema,
@@ -153,7 +165,7 @@ def test_destination_property_makes_journal_migration_valid(
 ) -> None:
     """An explicit destination-compatible required field completes the destination note."""
     result = materialize_type_migration(
-        unit("journal_entry", (PropertyChange("entry_date", "set", "2026-08-27"),)),
+        unit("document", (PropertyChange("format", "set", "markdown"),)),
         decision(),
         repository=repository,
         schema=schema,
@@ -162,7 +174,7 @@ def test_destination_property_makes_journal_migration_valid(
     )
     assert result.operation is PersistenceOperation.MIGRATED
     assert (
-        parse_note(repository.read_text("notes/odyssey.md")).metadata["entry_date"] == "2026-08-27"
+        parse_note(repository.read_text("notes/odyssey.md")).metadata["format"] == "markdown"
     )
 
 
@@ -238,12 +250,12 @@ def test_planner_destination_validation_and_type_property_protection(schema: dic
                         "target": {
                             "entity": "Odyssey",
                             "query": "Odyssey",
-                            "type": "concept",
+                        "type": "project",
                             "filters": [],
                             "link_scope": None,
                         },
                         "cardinality": "one",
-                        "destination_type": "project",
+                        "destination_type": "document",
                         "intent": "amend",
                         "properties": [],
                         "tag_changes": [],
@@ -256,12 +268,12 @@ def test_planner_destination_validation_and_type_property_protection(schema: dic
         "limitations": [],
     }
     plan = validate_request_plan(payload, schema)
-    assert plan.actions[0].units[0].destination_type == "project"  # type: ignore[union-attr]
+    assert plan.actions[0].units[0].destination_type == "document"  # type: ignore[union-attr]
     payload["actions"][0]["units"][0]["destination_type"] = "unknown"
     with pytest.raises(RequestPlanningError):
         validate_request_plan(payload, schema)
     payload["actions"][0]["units"][0].update(
-        {"destination_type": "project", "cardinality": "all_matching"}
+        {"destination_type": "document", "cardinality": "all_matching"}
     )
     with pytest.raises(RequestPlanningError):
         validate_request_plan(payload, schema)

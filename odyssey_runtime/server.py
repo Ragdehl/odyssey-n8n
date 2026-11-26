@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -75,7 +76,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
             self._write_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802
-            """Validate one request payload, execute Core, and return public evidence."""
+            """Validate and dispatch one runtime request."""
             parsed = urlsplit(self.path)
             if parsed.path == "/conversation/main":
                 try:
@@ -282,11 +283,12 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     {"error": "delivery result conflict", "request_id": request_id},
                 )
                 return
-            except Exception:
+            except Exception as error:
                 payload: dict[str, Any] = {"error": "runtime failure"}
                 if request_id is not None:
                     payload["request_id"] = request_id
                     payload["stage"] = "runtime"
+                    payload["error_category"] = type(error).__name__[:120]
                 self._write_json(HTTPStatus.INTERNAL_SERVER_ERROR, payload)
 
         def _read_payload(self) -> dict[str, Any]:

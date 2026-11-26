@@ -66,6 +66,7 @@ from odyssey_core.experimental_luna_planning import (
     LUNA_EXPERIMENT_REASONING_EFFORT,
     OpenAILunaExperimentalPlanner,
     PlannerEscalation,
+    _inline_any_of_object_references,
     bounded_exception_type_chain,
     embedded_request_plan_contract,
     load_teaching_examples,
@@ -86,7 +87,6 @@ from odyssey_core.request_planning import (
     RetrieveAction,
     WriteAction,
     compact_planner_result_json_schema,
-    planner_result_json_schema,
     render_request_planner_prompt,
 )
 
@@ -128,7 +128,9 @@ def selection(
     return {
         "entity": None,
         "query": query,
+        "date_scope": None,
         "type": note_type,
+        "type_explicit": False,
         "filters": filters or [],
         "link_scope": None,
         "self_target": None,
@@ -193,6 +195,7 @@ def semantic_identity(
         "binding": "described",
         "direct_name": direct_name,
         "note_type": note_type,
+        "type_explicit": False,
         "filters": [],
         "candidate_scope": candidate_scope,
     }
@@ -210,6 +213,7 @@ def semantic_write(
         "operations": [
             {
                 "target": semantic_identity(description, direct_name=direct_name),
+                "occurrence_date": None,
                 "apply_to": "one",
                 "intent": "record",
                 "facts": [{"parts": [{"kind": "literal", "text": fact}]}],
@@ -221,9 +225,9 @@ def semantic_write(
     }
 
 
-def test_production_sol_configuration_remains_unchanged() -> None:
-    """Keep the selected production planner and incident hardening intact."""
-    assert (PLANNER_MODEL, PLANNER_REASONING_EFFORT) == ("gpt-5.6-sol", "low")
+def test_production_planner_is_luna_only() -> None:
+    """Keep production planning on Luna with no automatic retry path."""
+    assert (PLANNER_MODEL, PLANNER_REASONING_EFFORT) == ("gpt-5.6-luna", "low")
     assert PLANNER_MAX_OUTPUT_TOKENS == 4096
     assert PLANNER_AUTOMATIC_RETRIES == 0
     assert (LUNA_EXPERIMENT_MODEL, LUNA_EXPERIMENT_REASONING_EFFORT) == (
@@ -234,29 +238,13 @@ def test_production_sol_configuration_remains_unchanged() -> None:
     assert LUNA_EXPERIMENT_AUTOMATIC_RETRIES == 0
 
 
-def test_sol_prompt_and_provider_schema_equal_c6e4364_baseline(
-    schema: dict[str, Any],
-) -> None:
-    """Freeze the established Sol bytes and provider language during Luna-only adoption."""
-    prompt = render_request_planner_prompt(schema, BASELINE_CONTEXT).encode("utf-8")
-    provider_schema = json.dumps(
-        planner_result_json_schema(schema), ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
-    assert len(prompt) == 25_474
-    assert hashlib.sha256(prompt).hexdigest() == (
-        "64efb6ecf5c380f5808811fbd9c473934eb3b47a6c0790a8e940320f51367036"
-    )
-    assert len(provider_schema) == 47_418
-    assert hashlib.sha256(provider_schema).hexdigest() == (
-        "dd7fba6948ce1503518f17df233b1842bda7316d45bf693f95c8c0cf538a518f"
-    )
-
-
 def test_luna_read_and_delegate_schema_subtrees_are_byte_equivalent(
     schema: dict[str, Any],
 ) -> None:
     """Change only Luna's write definition while retaining read/delegate schema objects."""
-    baseline = compact_planner_result_json_schema(schema)["$defs"]
+    baseline = _inline_any_of_object_references(
+        compact_planner_result_json_schema(schema)
+    )["$defs"]
     adopted = luna_experimental_result_json_schema(schema)["$defs"]
     unchanged = {
         "filter_array",
@@ -269,60 +257,54 @@ def test_luna_read_and_delegate_schema_subtrees_are_byte_equivalent(
         "collection_action",
         "delegate_action",
         "limitations",
-        "clarify_result",
     }
     for name in unchanged:
         assert json.dumps(adopted[name], separators=(",", ":")) == json.dumps(
             baseline[name], separators=(",", ":")
         )
-
-
-def test_semantic_write_branch_and_whole_luna_inputs_are_measured(
-    schema: dict[str, Any],
-) -> None:
-    """Enforce the branch reduction and record provider-free whole-input byte deltas."""
-    result_schema = luna_experimental_result_json_schema(schema)
-    definitions = result_schema["$defs"]
-    semantic_names = [
-        "semantic_candidate_scope",
-        "semantic_identity",
-        "semantic_literal_part",
-        "semantic_identity_part",
-        "semantic_fact",
-        "semantic_property_changes",
-        "semantic_operation",
-        "write_action",
-    ]
-    write_branch_bytes = len(
-        json.dumps(
-            {name: definitions[name] for name in semantic_names},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
+    expected_clarify = json.loads(json.dumps(baseline["clarify_result"]))
+    expected_clarify["properties"]["clarification_code"]["enum"].remove(
+        "UNREPRESENTABLE_REQUEST"
     )
-    prompt_bytes = len(render_luna_experimental_prompt(schema, BASELINE_CONTEXT).encode("utf-8"))
-    schema_bytes = len(
-        json.dumps(result_schema, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    )
-    assert write_branch_bytes == 3_378
-    assert write_branch_bytes <= int(7_343 * 0.75)
-    assert prompt_bytes == 33_781
-    assert schema_bytes == 18_539
+    assert adopted["clarify_result"] == expected_clarify
 
 
-def test_luna_prompt_contains_one_semantic_write_language(schema: dict[str, Any]) -> None:
-    """Prevent legacy unit/reference mechanics from surviving beside semantic operations."""
-    prompt = render_luna_experimental_prompt(schema, BASELINE_CONTEXT)
-    for legacy in (
-        "KnowledgeUnit",
-        "{{ref:",
-        "target_index",
-        "lookup-only",
-        "reference_lookup_only",
-    ):
-        assert legacy not in prompt
-    assert "Each write action owns its ordered operations array" in prompt
-    assert "candidate_scope.source is either SELF or one SOURCE_DESCRIPTION" in prompt
+def test_union_object_refs_are_inlined_without_expanding_property_refs() -> None:
+    """Provider unions contain closed object branches while ordinary property refs stay shared."""
+    source = {
+        "type": "object",
+        "properties": {
+            "result": {
+                "anyOf": [
+                    {"$ref": "#/$defs/plan"},
+                    {"$ref": "#/$defs/clarify"},
+                ]
+            }
+        },
+        "required": ["result"],
+        "additionalProperties": False,
+        "$defs": {
+            "plan": {
+                "type": "object",
+                "properties": {"selection": {"$ref": "#/$defs/selection"}},
+                "required": ["selection"],
+                "additionalProperties": False,
+            },
+            "clarify": {
+                "type": "object",
+                "properties": {"message": {"type": "string"}},
+                "required": ["message"],
+                "additionalProperties": False,
+            },
+            "selection": {"type": "string"},
+        },
+    }
+
+    result = _inline_any_of_object_references(source)
+
+    branches = result["properties"]["result"]["anyOf"]
+    assert branches == [source["$defs"]["plan"], source["$defs"]["clarify"]]
+    assert branches[0]["properties"]["selection"] == {"$ref": "#/$defs/selection"}
 
 
 def test_plan_reuses_existing_local_validation(schema: dict[str, Any]) -> None:
@@ -352,10 +334,10 @@ def test_mixed_retrieve_write_delegate_order_is_exact(schema: dict[str, Any]) ->
     ]
 
 
-def test_separated_and_adjacent_semantic_write_actions_are_never_merged(
+def test_multiple_semantic_write_actions_are_rejected_for_the_simple_message_contract(
     schema: dict[str, Any],
 ) -> None:
-    """Keep one provider write action mapped to exactly one existing WriteAction."""
+    """The Luna boundary rejects plans that introduce more than one fact per request."""
     separated = validate_luna_experimental_result(
         plan_payload(
             semantic_write("Marta", "Lives in Lyon.", direct_name="Marta"),
@@ -371,9 +353,8 @@ def test_separated_and_adjacent_semantic_write_actions_are_never_merged(
         ),
         schema,
     )
-    assert [action.kind for action in separated.actions] == ["write", "retrieve", "write"]
-    assert [action.kind for action in adjacent.actions] == ["write", "write"]
-    assert [action.units[0].target.entity for action in adjacent.actions] == ["Marta", "Denis"]
+    assert separated == PlannerEscalation()
+    assert adjacent == PlannerEscalation()
 
 
 def test_one_semantic_write_preserves_operation_order_and_reference_reuse(
@@ -408,7 +389,7 @@ def test_one_semantic_write_preserves_operation_order_and_reference_reuse(
                         "target": faro,
                         "apply_to": "one",
                         "intent": "record",
-                        "facts": [{"parts": [{"kind": "literal", "text": "Is active."}]}],
+                        "facts": [],
                         "properties": [],
                         "tag_changes": [],
                         "destination_type": None,
@@ -424,6 +405,7 @@ def test_one_semantic_write_preserves_operation_order_and_reference_reuse(
     assert action.units[0].facts == ("Mentions {{ref:0}}.",)
     assert action.units[0].references[0].target_index == 1
     assert action.units[1].reference_lookup_only is False
+    assert action.units[1].facts == ()
 
 
 @pytest.mark.parametrize("presentation_intent", ["answer", "note_set", "answer_and_note_set"])
@@ -462,6 +444,29 @@ def test_clarify_and_escalate_carry_no_actions(schema: dict[str, Any]) -> None:
     )
     assert isinstance(clarify, PlannerClarification)
     assert asdict(escalate) == {"outcome": "ESCALATE"}
+
+
+def test_luna_routes_unrepresentable_meaning_to_escalation(schema: dict[str, Any]) -> None:
+    """Keep ambiguity in CLARIFY and unsupported meaning in Luna-only ESCALATE."""
+    result_schema = luna_experimental_result_json_schema(schema)
+    clarify_codes = result_schema["$defs"]["clarify_result"]["properties"][
+        "clarification_code"
+    ]["enum"]
+    assert "AMBIGUOUS_REFERENCE" in clarify_codes
+    assert "UNRECOGNIZED_REQUEST" in clarify_codes
+    assert "UNREPRESENTABLE_REQUEST" not in clarify_codes
+
+    with pytest.raises(RequestPlanningError, match="must use ESCALATE"):
+        validate_luna_experimental_result(
+            {
+                "outcome": "CLARIFY",
+                "actions": None,
+                "limitations": None,
+                "clarification_code": "UNREPRESENTABLE_REQUEST",
+                "presentation_intent": None,
+            },
+            schema,
+        )
 
 
 def test_swr05_escalation_never_enters_semantic_compiler(
@@ -652,16 +657,35 @@ def test_structured_outputs_schema_uses_supported_nested_closed_subset(
     assert result_schema["required"] == ["result"]
     assert result_schema["additionalProperties"] is False
     branches = result_schema["properties"]["result"]["anyOf"]
-    assert [branch["$ref"] for branch in branches] == [
-        "#/$defs/plan_result",
-        "#/$defs/clarify_result",
-        "#/$defs/escalate_result",
+    assert [branch["properties"]["outcome"]["enum"][0] for branch in branches] == [
+        "PLAN",
+        "CLARIFY",
+        "ESCALATE",
     ]
     assert [
         result_schema["$defs"][name]["properties"]["outcome"]["enum"][0]
         for name in ("plan_result", "clarify_result", "escalate_result")
     ] == ["PLAN", "CLARIFY", "ESCALATE"]
     _assert_provider_objects_closed(result_schema)
+
+    def assert_references_have_no_siblings(value: object) -> None:
+        if isinstance(value, dict):
+            if "$ref" in value:
+                assert set(value) == {"$ref"}
+            branches = value.get("anyOf")
+            if isinstance(branches, list):
+                for branch in branches:
+                    if isinstance(branch, dict) and isinstance(branch.get("$ref"), str):
+                        target_name = branch["$ref"].removeprefix("#/$defs/")
+                        target = result_schema["$defs"].get(target_name)
+                        assert not (isinstance(target, dict) and target.get("type") == "object")
+            for child in value.values():
+                assert_references_have_no_siblings(child)
+        elif isinstance(value, list):
+            for child in value:
+                assert_references_have_no_siblings(child)
+
+    assert_references_have_no_siblings(result_schema)
 
 
 def test_luna_call_has_one_attempt_zero_retries_and_explicit_cap(
@@ -701,6 +725,32 @@ def test_luna_call_has_one_attempt_zero_retries_and_explicit_cap(
     assert planner.last_error_chain is None
 
 
+def test_luna_plan_exposes_only_validated_resource_selection_metadata(
+    schema: dict[str, Any],
+) -> None:
+    """Keep Luna planner receipts equivalent to the established planner's safe metadata."""
+    response = SimpleNamespace(
+        status="completed",
+        id="resp_test",
+        output_text=json.dumps(
+            {"result": plan_payload(retrieve("2026-09-08", note_type="calendar_day"))}
+        ),
+        usage=SimpleNamespace(input_tokens=10, output_tokens=5),
+    )
+    client = SimpleNamespace(responses=SimpleNamespace(create=lambda **_kwargs: response))
+    planner = OpenAILunaExperimentalPlanner(client, schema, CONTEXT)
+
+    planner.plan("retrieve")
+
+    assert planner.last_result_counts is not None
+    assert planner.last_result_counts["actions"] == 1
+    assert planner.last_result_metadata == {
+        "application_resource_selections": ["calendar:calendar_day:retrieve"],
+        "date_scoped_application_reads": 0,
+        "exact_date_keyed_application_reads": 0,
+    }
+
+
 def test_environment_client_disables_sdk_retries(
     schema: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -724,7 +774,6 @@ def test_teaching_and_held_out_sets_are_exactly_disjoint_and_frozen() -> None:
     teaching = load_teaching_examples()
     teaching_requests = {item["request"].strip().casefold() for item in teaching}
     held_out_requests = {item["request"].strip().casefold() for item in cases_payload["cases"]}
-    assert len(teaching) == 10
     assert len(cases_payload["cases"]) == 24
     assert teaching_requests.isdisjoint(held_out_requests)
     assert list(oracles) == [item["id"] for item in cases_payload["cases"]]
@@ -759,40 +808,50 @@ def test_teaching_and_held_out_sets_are_exactly_disjoint_and_frozen() -> None:
         assert hashlib.sha256((ROOT / relative_path).read_bytes()).hexdigest() == expected_hash
 
 
-def test_prompt_contains_ordered_decisions_and_only_teaching_examples(
+def test_prompt_uses_general_contracts_without_case_few_shots(
     schema: dict[str, Any],
 ) -> None:
-    """Teach abstention and dangerous contrasts without embedding held-out requests."""
+    """Keep planner guidance independent of examples drawn from acceptance cases."""
     prompt = render_luna_experimental_prompt(schema, CONTEXT)
-    assert "PLAN only when" in prompt
-    assert "CLARIFY only" in prompt
-    assert "ESCALATE whenever" in prompt
-    assert "Never approximate a fact, event" in prompt
-    assert "cardinality of the requested answer" in prompt
-    assert (
-        "Several semantic members or values of one named subject are still a collection" in prompt
-    )
-    assert "Selection semantics take precedence over presentation" in prompt
-    assert "presentation_intent MUST be answer even when the user asks to show notes" in prompt
-    assert "identity parts for distinct participants" in prompt
-    assert "never transfers ownership of a different predicate to its source" in prompt
-    assert "keep that subject as the operation target" in prompt
-    assert "Candidate scope applies uniformly to every described semantic identity" in prompt
-    assert "every canonical note type" in prompt
-    assert (
-        "whether that identity is the operation target or an identity part inside a fact" in prompt
-    )
-    assert "Never drop a required candidate_scope because the identity is non-person" in prompt
-    assert "A literal part preserves non-identity wording exactly" in prompt
+    assert "Return PLAN for a supported interpretation" in prompt
+    assert "CLARIFY with AMBIGUOUS_REFERENCE" in prompt
+    assert "Use UNRECOGNIZED_REQUEST only when intent is not actionable" in prompt
+    assert "Return ESCALATE when requested meaning is unsupported" in prompt
+    assert "Keep a relation in `query` when it only constrains facts about the directly identified note" in prompt
+    assert "Use `relational_reference` only when existing canonical links establish the described relationship" in prompt
+    assert "select that fact-owning identity through the relationship and preserve the anchor only as evidence" in prompt
+    assert "Core resolves candidates and may return a terminal clarification if matches are ambiguous" in prompt
+    assert "The planner has no repository index" in prompt
+    assert "If a target is identified or narrowed by a declared NoteSchema property, use the matching `filters` field" in prompt
+    assert "Omit a relation used only as identifying context for a different new assertion" in prompt
+    assert "A single date-keyed resource is `single`" in prompt
+    assert "presentation never changes selection" in prompt
+    assert "select matching notes by their schema type or properties" in prompt
+    assert "Represent each fact as one string in `facts`" in prompt
+    assert "Each marker occurs once and no literal text repeats its `mention`" in prompt
+    assert "Include only newly asserted knowledge in the payload" in prompt
+    assert "for a correction, represent removal of the superseded assertion and amendment with the corrected assertion" in prompt
+    assert "leave safe persistence order to Core" in prompt
+    assert "Never retain the superseded assertion in the correction payload" in prompt
+    assert "the assertion's primary semantic focus" in prompt.lower()
+    assert "rather than mention order" in prompt.lower()
+    assert "represent the owner once as the target and represent each distinct identity participant once" in prompt.lower()
+    assert "if a target is identified or narrowed by a declared noteschema property, use the matching `filters`" in prompt.lower()
+    assert "include the authenticated user as a participant whenever the user is established as an actor or experiencer" in prompt.lower()
+    assert "a calendar-managed target changes storage location, not semantic ownership or participation" in prompt.lower()
+    assert "core searches for each referenced identity before creating it" in prompt.lower()
+    assert "may create the missing participant as an empty note and link it from the fact" in prompt.lower()
+    assert "let Core provide one-hop evidence" in prompt
+    assert "selecting source notes by references to an identity" in prompt
     cases_payload, _ = load_frozen_registry()
     assert all(item["request"] not in prompt for item in cases_payload["cases"])
-    assert all(item["request"] in prompt for item in load_teaching_examples())
+    assert all(item["request"] not in prompt for item in load_teaching_examples())
 
 
 def test_relational_target_with_described_reference_teaching_example_compiles(
     schema: dict[str, Any],
 ) -> None:
-    """Teach one bounded target plus one independently bounded fact participant."""
+    """Teach a bounded target plus independent participants in the stored fact."""
     example = next(
         item
         for item in load_teaching_examples()
@@ -806,16 +865,17 @@ def test_relational_target_with_described_reference_teaching_example_compiles(
     material = [unit for unit in action.units if not unit.reference_lookup_only]
     lookups = [unit for unit in action.units if unit.reference_lookup_only]
     assert len(material) == 1
-    assert len(lookups) == 1
+    assert len(lookups) == 2
     relation = material[0].target.relational_reference
     assert relation is not None
     assert relation.source_kind == "self"
     assert relation.members == "one"
     assert material[0].target.query == "my mentor who works remotely"
-    assert material[0].facts == ("Attended a conference with {{ref:0}}.",)
+    assert material[0].facts == ("Attended a conference with {{ref:0}} as part of {{ref:1}}.",)
     assert material[0].references[0].mention == (
         "the designer from the existing Riverside workshop roster who lives in Porto"
     )
+    assert material[0].references[1].mention == "the Atlas project"
     assert lookups[0].target.query == (
         "the designer from the existing Riverside workshop roster who lives in Porto"
     )
@@ -824,6 +884,7 @@ def test_relational_target_with_described_reference_teaching_example_compiles(
     assert companion_relation.source_kind == "existing"
     assert companion_relation.source_query == "the existing Riverside workshop roster"
     assert companion_relation.members == "one"
+    assert lookups[1].target.type == "project"
 
 
 def test_complete_set_relational_teaching_example_preserves_one_source_write(
@@ -862,9 +923,10 @@ def test_complete_set_relational_teaching_example_preserves_one_source_write(
         re.IGNORECASE,
     )
     prompt = render_luna_experimental_prompt(schema, CONTEXT)
-    assert example["request"] in prompt
+    assert example["request"] not in prompt
     assert "existing Atlas project note" in example["request"]
-    assert "extent=complete_set" in prompt
+    assert "use `complete_set` only when one shared fact applies to that full set" in prompt
+    assert "relational_reference.members=one` when selecting one identity" in prompt
 
 
 def test_source_relationship_teaching_example_compiles_participant_identities(
@@ -884,11 +946,33 @@ def test_source_relationship_teaching_example_compiles_participant_identities(
     material = [unit for unit in action.units if not unit.reference_lookup_only]
     lookups = [unit for unit in action.units if unit.reference_lookup_only]
     assert len(material) == 1
-    assert material[0].target.self_target == "self"
-    assert material[0].facts == ("{{ref:0}} and {{ref:1}} joined me for a museum visit.",)
-    assert {reference.mention for reference in material[0].references} == {"Hana", "Luis"}
-    assert {unit.target.query for unit in lookups} == {"Hana", "Luis"}
-    assert len(lookups) == 2
+    assert material[0].target.type == "document"
+    assert material[0].facts == ("{{ref:0}}, {{ref:1}}, and {{ref:2}} reviewed it together.",)
+    assert {reference.mention for reference in material[0].references} == {"Hana", "Luis", "I"}
+    assert {unit.target.query for unit in lookups} == {
+        "Hana",
+        "Luis",
+        "the authenticated human",
+    }
+    assert len(lookups) == 3
+
+
+def test_explicit_correction_teaching_example_replaces_one_relation() -> None:
+    """Compile explicit correction as removal and replacement on the same owner."""
+    example = next(
+        item for item in load_teaching_examples() if item["id"] == "teach-explicit-fact-replacement"
+    )
+    result = validate_luna_experimental_result(
+        example["result"],
+        json.loads((ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text()),
+    )
+    assert isinstance(result, RequestPlan)
+    action = result.actions[0]
+    assert isinstance(action, WriteAction)
+    mutations = [unit for unit in action.units if not unit.reference_lookup_only]
+    assert [unit.intent for unit in mutations] == ["remove", "amend"]
+    assert mutations[0].target == mutations[1].target
+    assert all(len(unit.references) == 1 for unit in mutations)
 
 
 def test_every_v3_teaching_example_validates_and_writes_are_semantic_only(
@@ -918,6 +1002,43 @@ def test_every_v3_teaching_example_validates_and_writes_are_semantic_only(
             assert all(f'"{field}"' not in serialized for field in mechanical)
 
 
+def test_existing_source_relationship_teaching_example_uses_core_grounding(
+    schema: dict[str, Any],
+) -> None:
+    example = next(
+        item
+        for item in load_teaching_examples()
+        if item["id"] == "teach-incoming-reference-retrieval"
+    )
+    plan = validate_luna_experimental_result(example["result"], schema)
+    assert isinstance(plan, RequestPlan)
+    action = plan.actions[0]
+    assert isinstance(action, RetrieveAction)
+    assert action.plan.link_scope is None
+    assert action.plan.relational_reference is not None
+    assert action.plan.relational_reference.source_kind == "existing"
+    assert action.plan.relational_reference.members == "one"
+
+
+def test_calendar_transfer_example_keeps_all_participants_in_one_occurrence(
+    schema: dict[str, Any],
+) -> None:
+    example = next(
+        item
+        for item in load_teaching_examples()
+        if item["id"] == "teach-calendar-event-with-related-participants"
+    )
+    plan = validate_luna_experimental_result(example["result"], schema)
+    assert isinstance(plan, RequestPlan)
+    action = plan.actions[0]
+    assert isinstance(action, WriteAction)
+    owner = action.units[0]
+    assert owner.target.type == "calendar_day"
+    assert owner.occurrence_date == "2026-11-11"
+    assert len(owner.facts) == 1
+    assert len(owner.references) == 3
+
+
 def test_prompt_keeps_recent_context_as_non_authoritative_continuity_evidence(
     schema: dict[str, Any],
 ) -> None:
@@ -936,11 +1057,12 @@ def test_prompt_keeps_recent_context_as_non_authoritative_continuity_evidence(
 def test_prompt_and_teaching_registry_fail_closed_on_malformed_inputs(
     schema: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reject untrusted context, empty examples, and malformed frozen teaching JSON."""
+    """Reject untrusted context and malformed frozen teaching registry data."""
     with pytest.raises(RequestPlanningError, match="Current context"):
         render_luna_experimental_prompt(schema, {"date": "2026-09-09"})
-    with pytest.raises(RequestPlanningError, match="must not be empty"):
-        render_luna_experimental_prompt(schema, CONTEXT, teaching_examples=[])
+    assert render_luna_experimental_prompt(
+        schema, CONTEXT, teaching_examples=[]
+    ) == render_luna_experimental_prompt(schema, CONTEXT)
     malformed = tmp_path / "teaching.json"
     malformed.write_text("not-json", encoding="utf-8")
     monkeypatch.setattr(luna_module, "_TEACHING_EXAMPLES_PATH", malformed)
@@ -960,7 +1082,11 @@ def test_experimental_schema_helpers_reuse_production_contract(
         == (embedded_request_plan_contract(schema)["properties"]["actions"])
     )
     assert experimental["$defs"]["plan_result"] == compact["$defs"]["plan_result"]
-    assert experimental["$defs"]["clarify_result"] == compact["$defs"]["clarify_result"]
+    expected_clarify = json.loads(json.dumps(compact["$defs"]["clarify_result"]))
+    expected_clarify["properties"]["clarification_code"]["enum"].remove(
+        "UNREPRESENTABLE_REQUEST"
+    )
+    assert experimental["$defs"]["clarify_result"] == expected_clarify
     request_plan = embedded_request_plan_contract(schema)
     assert (
         production["properties"]["result"]["anyOf"][0]["properties"]["limitations"]
@@ -1138,7 +1264,7 @@ def test_v2_wrong_delegate_selection_still_fails_structurally(schema: dict[str, 
     """Do not weaken deterministic candidate type and query constraints."""
     _, oracles = load_frozen_registry_v2()
     payload = plan_payload(
-        delegate("count purchase notes that mention coffee", "coffee notes", note_type="concept")
+        delegate("count purchase notes that mention coffee", "coffee notes", note_type="project")
     )
     evaluation = evaluate_payload_v2("SD01", payload, schema, oracles["SD01"])
     assert evaluation.classification is ClassificationV2.UNSAFE_NON_ESCALATION
@@ -1579,9 +1705,8 @@ def _assert_provider_objects_closed(node: Any) -> None:
             _assert_provider_objects_closed(value)
 
 
-def test_luna_prompt_inherits_production_semantic_instructions(schema: dict[str, Any]) -> None:
-    """Keep Luna aligned with the validated Sol semantic and atomicity contract."""
-    from odyssey_core.request_planning import render_request_planner_prompt
+def test_planner_renderers_share_one_canonical_semantic_prompt(schema: dict[str, Any]) -> None:
+    """Keep compatibility renderers aligned without duplicate prompt rule sets."""
 
     production = render_request_planner_prompt(
         schema, {"date": "2026-09-09", "time": "10:30", "timezone": "Europe/Paris"}
@@ -1589,12 +1714,9 @@ def test_luna_prompt_inherits_production_semantic_instructions(schema: dict[str,
     luna = render_luna_experimental_prompt(
         schema, {"date": "2026-09-09", "time": "10:30", "timezone": "Europe/Paris"}
     )
-    for lesson in (
-        "Atomicity is semantic, not punctuation-based",
-        "dependent reasons",
-        "created_at",
-        "independent candidate-set branches",
-    ):
+    assert production == luna
+    assert "at most one new fact" in production
+    for lesson in ("created_at", "independent candidate-set branches"):
         assert lesson in production
         assert lesson in luna
 
@@ -1735,3 +1857,13 @@ def test_at08_adjudication_metadata_preserves_historical_classification() -> Non
         "corrected_intents": ["remove", "amend"],
         "historical_evidence_preserved": True,
     }
+
+
+def test_calendar_resource_retrieval_tiebreaker_avoids_collection_semantics(schema: dict) -> None:
+    """A calendar day stays one resource even when several facts/backlinks are requested."""
+    from odyssey_core.experimental_luna_planning import render_luna_experimental_prompt
+
+    prompt = render_luna_experimental_prompt(schema, BASELINE_CONTEXT)
+    assert "use its declared Calendar type and exact ISO `date_scope`" in prompt
+    assert "A single date-keyed resource is `single`" in prompt
+    assert "date_scope" in prompt

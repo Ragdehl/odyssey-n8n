@@ -21,7 +21,7 @@ from benchmarks.phase14_request_plan_v3.benchmark import (
 from benchmarks.phase14_request_plan_v3.evaluate import evaluate_plan
 from benchmarks.phase14_request_plan_v3.run_benchmark import run
 from benchmarks.phase14_retrieval_plan.benchmark import load_json
-from odyssey_core.planner_capabilities import LIMITATIONS, build_planner_capabilities
+from odyssey_core.planner_capabilities import build_planner_capabilities
 
 
 def retrieve(
@@ -106,7 +106,7 @@ def test_frozen_capabilities_remain_historical_after_production_operator_fix() -
         '"current_context":{"date":"2026-08-20","time":"10:30","timezone":"Europe/Madrid"}'
         in rendered
     )
-    assert json.loads(rendered.split("\n\n")[-1])["limitations"] == LIMITATIONS
+    assert json.loads(rendered.split("\n\n")[-1])["limitations"] == frozen["limitations"]
 
 
 def test_structured_output_and_local_contract_reject_tags() -> None:

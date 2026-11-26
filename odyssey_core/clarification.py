@@ -17,22 +17,6 @@ from pathlib import Path
 from typing import Protocol
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
-_CANCEL_WORDS = frozenset(
-    {
-        "cancel",
-        "cancel it",
-        "cancel this",
-        "cancelar",
-        "cancela",
-        "cancélalo",
-        "never mind",
-        "forget it",
-        "olvídalo",
-        "olvidalo",
-        "déjalo",
-        "dejalo",
-    }
-)
 _CLASSIFIER_DECISIONS = frozenset({"CANCEL", "NEW_REQUEST", "UNRESOLVED"})
 
 
@@ -57,7 +41,7 @@ class PendingClarification:
     evidence_guards: tuple[str, ...]
     source_evidence_guard: str | None = None
     requested_reference: str | None = None
-    explanation: str | None = None
+    target_unit_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +51,7 @@ class ClarificationChoice:
     stable_id: str
     evidence_guard: str
     source_evidence_guard: str | None = None
+    unit_index: int | None = None
 
 
 class ClarificationClassifier(Protocol):
@@ -233,15 +218,35 @@ class LocalClarificationStore:
             "evidence_guards",
         }
         version_two = {*version_one, "source_evidence_guard"}
-        version_three = {*version_two, "requested_reference", "explanation"}
+        version_three = {*version_two, "requested_reference"}
+        version_three_legacy = {*version_three, "explanation"}
+        version_four = {*version_three, "target_unit_index"}
+        version_four_shapes = {
+            frozenset({*version_one, "target_unit_index", "requested_reference"}),
+            frozenset({*version_one, "target_unit_index", "requested_reference", "source_evidence_guard"}),
+            frozenset({*version_one, "target_unit_index", "source_evidence_guard"}),
+        }
         if (
             not isinstance(payload, dict)
             or frozenset(payload)
-            not in {frozenset(version_one), frozenset(version_two), frozenset(version_three)}
-            or payload["version"] not in {1, 2, 3}
+            not in {
+                frozenset(version_one),
+                frozenset(version_two),
+                frozenset(version_three),
+                frozenset(version_three_legacy),
+                frozenset(version_four),
+            } | version_four_shapes
+            or payload["version"] not in {1, 2, 3, 4}
             or (payload["version"] == 1) != (set(payload) == version_one)
             or (payload["version"] == 2) != (set(payload) == version_two)
-            or (payload["version"] == 3) != (set(payload) == version_three)
+            or (
+                payload["version"] == 3
+                and frozenset(payload) not in {
+                    frozenset(version_three),
+                    frozenset(version_three_legacy),
+                }
+            )
+            or (payload["version"] == 4 and frozenset(payload) not in version_four_shapes)
         ):
             raise ValueError("clarification record is invalid")
         if (
@@ -260,7 +265,7 @@ class LocalClarificationStore:
             options = tuple(ClarificationOption(**item) for item in payload["options"])
         except (TypeError, ValueError) as error:
             raise ValueError("clarification options are invalid") from error
-        match_clarification_reply("", options)
+        _validate_clarification_options(options)
         guards = tuple(payload["evidence_guards"])
         if len(guards) != len(options) or any(
             not isinstance(guard, str) or re.fullmatch(r"[0-9a-f]{64}", guard) is None
@@ -273,19 +278,29 @@ class LocalClarificationStore:
         ):
             raise ValueError("clarification source evidence guard is invalid")
         requested_reference = payload.get("requested_reference")
-        explanation = payload.get("explanation")
         if payload["version"] == 3 and (
             not isinstance(requested_reference, str)
             or not requested_reference.strip()
             or len(requested_reference) > 240
-            or not isinstance(explanation, str)
-            or not explanation.strip()
-            or len(explanation) > 500
             or any(
                 not option.note_type.strip() or not option.evidence.strip() for option in options
             )
         ):
             raise ValueError("clarification presentation is invalid")
+        if payload["version"] == 4 and requested_reference is not None and (
+            not isinstance(requested_reference, str)
+            or not requested_reference.strip()
+            or len(requested_reference) > 240
+            or any(not option.note_type.strip() or not option.evidence.strip() for option in options)
+        ):
+            raise ValueError("clarification presentation is invalid")
+        target_unit_index = payload.get("target_unit_index")
+        if payload["version"] == 4 and (
+            not isinstance(target_unit_index, int)
+            or isinstance(target_unit_index, bool)
+            or not 0 <= target_unit_index < 32
+        ):
+            raise ValueError("clarification target unit is invalid")
         return PendingClarification(
             payload["original_request"],
             payload["original_request_id"],
@@ -294,7 +309,7 @@ class LocalClarificationStore:
             guards,
             source_guard,
             requested_reference,
-            explanation,
+            target_unit_index,
         )
 
     def replace(self, pending: PendingClarification) -> None:
@@ -326,12 +341,18 @@ def _validate_pending_record(pending: PendingClarification) -> bool:
     """Validate durable clarification state and report whether it carries rich presentation."""
     if not isinstance(pending, PendingClarification):
         raise ValueError("clarification record is invalid")
-    match_clarification_reply("", pending.options)
+    _validate_clarification_options(pending.options)
     _validate_pending_identity_fields(pending)
     _validate_source_guard(pending.source_evidence_guard)
-    rich = pending.requested_reference is not None or pending.explanation is not None
+    rich = pending.requested_reference is not None
     if rich:
         _validate_rich_pending(pending)
+    if pending.target_unit_index is not None and (
+        not isinstance(pending.target_unit_index, int)
+        or isinstance(pending.target_unit_index, bool)
+        or not 0 <= pending.target_unit_index < 32
+    ):
+        raise ValueError("clarification target unit is invalid")
     return rich
 
 
@@ -359,9 +380,6 @@ def _validate_rich_pending(pending: PendingClarification) -> None:
         not isinstance(pending.requested_reference, str)
         or not pending.requested_reference.strip()
         or len(pending.requested_reference) > 240
-        or not isinstance(pending.explanation, str)
-        or not pending.explanation.strip()
-        or len(pending.explanation) > 500
         or any(not option.note_type or not option.evidence for option in pending.options)
     ):
         raise ValueError("clarification presentation is invalid")
@@ -369,7 +387,9 @@ def _validate_rich_pending(pending: PendingClarification) -> None:
 
 def _pending_payload(pending: PendingClarification, rich: bool) -> dict[str, object]:
     """Build the versioned durable payload without nested version-selection expressions."""
-    if rich:
+    if pending.target_unit_index is not None:
+        version = 4
+    elif rich:
         version = 3
     elif pending.source_evidence_guard is not None:
         version = 2
@@ -395,7 +415,9 @@ def _pending_payload(pending: PendingClarification, rich: bool) -> dict[str, obj
         payload["source_evidence_guard"] = pending.source_evidence_guard
     if rich:
         payload["requested_reference"] = pending.requested_reference
-        payload["explanation"] = pending.explanation
+    if version == 4:
+        payload["requested_reference"] = pending.requested_reference
+        payload["target_unit_index"] = pending.target_unit_index
     return payload
 
 
@@ -405,13 +427,9 @@ def resolve_clarification_reply(
     classifier: ClarificationClassifier | None = None,
     original_request: str = "",
 ) -> str:
-    """Apply deterministic choice, cancellation, then optional bounded classification."""
-    selected = match_clarification_reply(reply, options)
-    if selected is not None:
-        return selected
-    if reply.strip().casefold() in _CANCEL_WORDS:
-        return "CANCEL"
-    if classifier is None:
+    """Interpret the pending reply once against its bounded options and control outcomes."""
+    _validate_clarification_options(options)
+    if not isinstance(reply, str) or classifier is None:
         return "UNRESOLVED"
     try:
         candidate = classifier.classify(reply, original_request, options)
@@ -429,21 +447,10 @@ def evidence_digest(markdown: str) -> str:
     return hashlib.sha256(markdown.encode("utf-8")).hexdigest()
 
 
-def match_clarification_reply(reply: str, options: tuple[ClarificationOption, ...]) -> str | None:
-    """Choose only a bounded deterministic option form; otherwise stay unresolved.
-
-    Args:
-        reply: The next user message, never treated as canonical identity authority.
-        options: The complete bounded options previously supplied by Core.
-
-    Returns:
-        The selected supplied opaque ID, or ``None`` when no unique decision is proven.
-
-    Raises:
-        ValueError: If the purported option set is malformed or has duplicate identities.
-    """
-    if not isinstance(reply, str) or not isinstance(options, tuple) or not 1 < len(options) <= 4:
-        raise ValueError("Clarification reply or option set is invalid")
+def _validate_clarification_options(options: tuple[ClarificationOption, ...]) -> None:
+    """Validate the bounded canonical options independently from interpreting user wording."""
+    if not isinstance(options, tuple) or not 1 < len(options) <= 4:
+        raise ValueError("Clarification option set is invalid")
     if any(
         not isinstance(option, ClarificationOption)
         or not isinstance(option.id, str)
@@ -458,19 +465,6 @@ def match_clarification_reply(reply: str, options: tuple[ClarificationOption, ..
         for option in options
     ) or len({option.id for option in options}) != len(options):
         raise ValueError("Clarification options are invalid")
-    normalized = reply.strip()
-    if normalized.isascii() and normalized.isdecimal():
-        index = int(normalized)
-        return options[index - 1].id if 1 <= index <= len(options) else None
-    normalized_key = normalized.casefold()
-    # The browser emits this exact sentence for its bounded choice button. Treat it as a
-    # deterministic alias of the supplied display label, never as free-text identity authority.
-    matches = [
-        option.id
-        for option in options
-        if normalized_key in {option.label.casefold(), f"He elegido a {option.label}.".casefold()}
-    ]
-    return matches[0] if len(matches) == 1 else None
 
 
 def validate_bounded_classifier_choice(

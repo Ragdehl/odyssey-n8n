@@ -17,6 +17,7 @@ from odyssey_core.context import (
     ContextIndexError,
     ContextRetrievalError,
     build_context_retrieval_text,
+    extract_wikilink_targets,
     get_context,
 )
 from odyssey_core.notes import Note, serialize_note
@@ -24,6 +25,48 @@ from odyssey_core.semantic import build_semantic_retrieval_text
 from odyssey_core.storage import VaultRepository
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_empty_wikilink_alias_projects_no_visible_source_words() -> None:
+    """Index a structural backlink even when its source has no visible identity span."""
+    markdown = "The action happened [[people/alex-test|]] during the repair."
+
+    assert extract_wikilink_targets(markdown) == (("people/alex-test", ""),)
+    assert build_semantic_retrieval_text(
+        calendar_day("2026-11-13", markdown), "calendar/days/2026-11-13.md"
+    ).endswith("The action happened  during the repair.")
+
+
+def test_empty_wikilink_alias_keeps_its_target_without_visible_text() -> None:
+    """Index a structural backlink even when its source has no visible identity span."""
+    markdown = "The action happened [[people/alex-test|]] during the repair."
+
+    assert extract_wikilink_targets(markdown) == (("people/alex-test", ""),)
+    projected = build_context_retrieval_text(
+        calendar_day("2026-11-13", markdown), "calendar/days/2026-11-13.md"
+    )
+    assert projected.endswith("The action happened  during the repair.")
+
+
+def test_empty_alias_backlink_is_indexed_from_fact_owner_to_identity(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Keep the physical identity edge when an implicit participant has no display span."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(vault, "people/alex-test.md", note("alex-test", "person", "", name="Alex Test"))
+    write_note(
+        vault,
+        "calendar/days/2026-11-13.md",
+        calendar_day("2026-11-13", atomic_fact("Reparé [[people/alex-test|]] la bicicleta.")),
+    )
+    index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
+    index.rebuild(VaultRepository(vault), schema, RelationshipEmbedder())
+
+    with sqlite3.connect(index.path) as connection:
+        edges = connection.execute("SELECT source_id, target_id, label FROM note_links").fetchall()
+
+    assert edges == [("calendar-day-2026-11-13", "alex-test", "")]
 
 
 class KeywordEmbedder:
@@ -104,6 +147,18 @@ def note(note_id: str, note_type: str, content: str, **metadata: object) -> Note
     )  # type: ignore[arg-type]
 
 
+def calendar_day(date: str, content: str, **metadata: object) -> Note:
+    """Build the current app-managed owner for facts captured on one calendar date."""
+    return note(
+        f"calendar-day-{date}",
+        "calendar_day",
+        content,
+        name=date,
+        date=date,
+        **metadata,
+    )
+
+
 def write_note(vault: Path, path: str, value: Note) -> None:
     """Write one fixture note."""
     target = vault / path
@@ -125,7 +180,7 @@ def test_context_projection_includes_tags_and_excludes_lifecycle() -> None:
     """Project general knowledge fields and readable wikilinks, not lifecycle clutter."""
     value = note(
         "gui",
-        "concept",
+        "project",
         "Build [[Odyssey|the project]] interface.",
         tags=["idea", "explore"],
         aliases=["GUI"],
@@ -148,7 +203,7 @@ def test_context_candidates_exclude_application_managed_notes(tmp_path: Path, sc
     """Keep Calendar Days out of ordinary semantic retrieval while retaining them in the vault."""
     vault = tmp_path / "vault"
     vault.mkdir()
-    write_note(vault, "concepts/other.md", note("other", "concept", "Other knowledge."))
+    write_note(vault, "concepts/other.md", note("other", "project", "Other knowledge."))
     write_note(
         vault,
         "calendar/days/2026-10-01.md",
@@ -177,18 +232,15 @@ def test_related_context_exposes_one_linked_shared_fact_with_source_provenance(
     vault = tmp_path / "vault"
     vault.mkdir()
     bruno = note("bruno", "person", "Bruno Test vive en París.", name="Bruno Test")
-    source = note(
-        "cena",
-        "journal_entry",
+    source = calendar_day(
+        "2026-09-24",
         atomic_fact(
             "Todos fuimos al colegio Laia con [[people/clara-test|Clara Test]], "
             "[[people/bruno-test|Bruno Test]] y [[people/marta-test|Marta Test]]."
         ),
-        name="Cena",
-        entry_date="2026-09-24",
     )
     write_note(vault, "people/bruno-test.md", bruno)
-    write_note(vault, "journal/cena.md", source)
+    write_note(vault, "calendar/days/2026-09-24.md", source)
     write_note(vault, "people/clara-test.md", note("clara", "person", "", name="Clara Test"))
     write_note(vault, "people/marta-test.md", note("marta", "person", "", name="Marta Test"))
     repository = VaultRepository(vault)
@@ -211,9 +263,9 @@ def test_related_context_exposes_one_linked_shared_fact_with_source_provenance(
     related = package.related_items[0]
     assert related.target_id == "bruno"
     assert related.direction == "incoming"
-    assert related.source_id == "cena"
-    assert related.source_name == "Cena"
-    assert related.source_path == "journal/cena.md"
+    assert related.source_id == "calendar-day-2026-09-24"
+    assert related.source_name == "2026-09-24"
+    assert related.source_path == "calendar/days/2026-09-24.md"
     assert related.content == (
         "Todos fuimos al colegio Laia con [[people/clara-test|Clara Test]], "
         "[[people/bruno-test|Bruno Test]] y [[people/marta-test|Marta Test]]."
@@ -229,17 +281,11 @@ def test_related_context_rejects_stale_or_deleted_backlink_sources(
     vault = tmp_path / "vault"
     vault.mkdir()
     write_note(vault, "people/bruno.md", note("bruno", "person", "", name="Bruno"))
-    source_path = "journal/cena.md"
+    source_path = "calendar/days/2026-09-24.md"
     write_note(
         vault,
         source_path,
-        note(
-            "cena",
-            "journal_entry",
-            atomic_fact("Bruno fue al colegio Laia con [[Bruno]]."),
-            name="Cena",
-            entry_date="2026-09-24",
-        ),
+        calendar_day("2026-09-24", atomic_fact("Bruno fue al colegio Laia con [[Bruno]].")),
     )
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
@@ -249,13 +295,7 @@ def test_related_context_rejects_stale_or_deleted_backlink_sources(
     write_note(
         vault,
         source_path,
-        note(
-            "cena",
-            "journal_entry",
-            atomic_fact("La cena ya no enlaza a nadie."),
-            name="Cena",
-            entry_date="2026-09-24",
-        ),
+        calendar_day("2026-09-24", atomic_fact("La cena ya no enlaza a nadie.")),
     )
     stale = get_context(
         repository,
@@ -271,13 +311,8 @@ def test_related_context_rejects_stale_or_deleted_backlink_sources(
     write_note(
         vault,
         source_path,
-        note(
-            "cena",
-            "journal_entry",
-            atomic_fact("Bruno fue al colegio Laia con [[Bruno]]."),
-            name="Cena",
-            entry_date="2026-09-24",
-            deleted=True,
+        calendar_day(
+            "2026-09-24", atomic_fact("Bruno fue al colegio Laia con [[Bruno]]."), deleted=True
         ),
     )
     deleted = get_context(
@@ -301,25 +336,13 @@ def test_related_context_keeps_direct_items_primary_and_ranks_relevant_backlinks
     write_note(vault, "people/bruno.md", note("bruno", "person", "Bruno es músico.", name="Bruno"))
     write_note(
         vault,
-        "journal/relevant.md",
-        note(
-            "relevant",
-            "journal_entry",
-            atomic_fact("Bruno fue al colegio Laia con [[Bruno]]."),
-            name="Visita escolar",
-            entry_date="2026-09-24",
-        ),
+        "calendar/days/2026-09-24.md",
+        calendar_day("2026-09-24", atomic_fact("Bruno fue al colegio Laia con [[Bruno]].")),
     )
     write_note(
         vault,
-        "journal/unrelated.md",
-        note(
-            "unrelated",
-            "journal_entry",
-            atomic_fact("[[Bruno]] asistió a una reunión de música."),
-            name="Reunión",
-            entry_date="2026-09-24",
-        ),
+        "calendar/days/2026-09-25.md",
+        calendar_day("2026-09-25", atomic_fact("[[Bruno]] asistió a una reunión de música.")),
     )
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
@@ -337,7 +360,7 @@ def test_related_context_keeps_direct_items_primary_and_ranks_relevant_backlinks
     )
 
     assert [item.content for item in package.items] == ["Bruno es músico."]
-    assert [item.source_id for item in package.related_items] == ["relevant"]
+    assert [item.source_id for item in package.related_items] == ["calendar-day-2026-09-24"]
 
 
 def test_related_context_projects_relevant_outgoing_fact_without_traversing(
@@ -356,7 +379,7 @@ def test_related_context_projects_relevant_outgoing_fact_without_traversing(
             name="Bruno",
         ),
     )
-    write_note(vault, "concepts/airbus.md", note("airbus", "concept", "", name="Airbus"))
+    write_note(vault, "concepts/airbus.md", note("airbus", "project", "", name="Airbus"))
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
     embedder = RelationshipEmbedder()
@@ -386,10 +409,10 @@ def test_context_filters_tags_before_limit_and_returns_authoritative_content(
     write_note(
         vault,
         "ideas/Odyssey GUI.md",
-        note("gui", "concept", "Original GUI idea.", tags=["idea", "explore"]),
+        note("gui", "project", "Original GUI idea.", tags=["idea", "explore"]),
     )
     write_note(
-        vault, "ideas/Mobile.md", note("mobile", "concept", "Mobile capture.", tags=["idea"])
+        vault, "ideas/Mobile.md", note("mobile", "project", "Mobile capture.", tags=["idea"])
     )
     write_note(
         vault,
@@ -450,7 +473,7 @@ def test_context_type_filter_excludes_other_canonical_types(tmp_path: Path, sche
     """Apply the exact type filter before ranking and return only that type."""
     vault = tmp_path / "vault"
     vault.mkdir()
-    write_note(vault, "ideas/GUI.md", note("gui", "concept", "Odyssey interface idea."))
+    write_note(vault, "ideas/GUI.md", note("gui", "project", "Odyssey interface idea."))
     write_note(vault, "reference/GUI.md", note("doc", "document", "Odyssey interface idea."))
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "context.sqlite3")
@@ -463,7 +486,7 @@ def test_context_type_filter_excludes_other_canonical_types(tmp_path: Path, sche
         embedder,
         query="Odyssey interface idea",
         limit=2,
-        type="concept",
+        type="project",
     )
     assert [item.id for item in package.items] == ["gui"]
 
@@ -529,12 +552,12 @@ def test_structured_created_at_range_is_half_open(tmp_path: Path, schema: dict) 
     write_note(
         vault,
         "february.md",
-        note("february", "concept", "Odyssey idea.", created_at="2026-02-01T00:00:00+00:00"),
+        note("february", "project", "Odyssey idea.", created_at="2026-02-01T00:00:00+00:00"),
     )
     write_note(
         vault,
         "march.md",
-        note("march", "concept", "Odyssey idea.", created_at="2026-03-01T00:00:00+00:00"),
+        note("march", "project", "Odyssey idea.", created_at="2026-03-01T00:00:00+00:00"),
     )
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "context.sqlite3")
@@ -564,7 +587,7 @@ def test_date_time_offsets_compare_by_utc_chronology(tmp_path: Path, schema: dic
         "before-boundary.md",
         note(
             "before",
-            "concept",
+            "project",
             "Odyssey idea before UTC February.",
             created_at="2026-02-01T01:00:00+02:00",
         ),
@@ -574,7 +597,7 @@ def test_date_time_offsets_compare_by_utc_chronology(tmp_path: Path, schema: dic
         "at-boundary.md",
         note(
             "boundary",
-            "concept",
+            "project",
             "Odyssey idea at UTC February.",
             created_at="2026-02-01T00:00:00+00:00",
         ),
@@ -608,7 +631,7 @@ def test_date_time_offsets_compare_by_utc_chronology(tmp_path: Path, schema: dic
 def test_integer_filters_use_numeric_comparison(tmp_path: Path, schema: dict) -> None:
     """Compare validated integer properties numerically rather than lexicographically."""
     integer_schema = copy_schema(schema)
-    concept = next(item for item in integer_schema["types"] if item["id"] == "concept")
+    concept = next(item for item in integer_schema["types"] if item["id"] == "project")
     concept["properties"].append(
         {
             "id": "score",
@@ -622,7 +645,7 @@ def test_integer_filters_use_numeric_comparison(tmp_path: Path, schema: dict) ->
     vault.mkdir()
     for value in (2, 10, 100):
         write_note(
-            vault, f"score-{value}.md", note(f"score-{value}", "concept", "Score.", score=value)
+            vault, f"score-{value}.md", note(f"score-{value}", "project", "Score.", score=value)
         )
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "context.sqlite3")
@@ -659,11 +682,11 @@ def test_controlled_subtype_filter_validates_canonical_registry(
     """Accept registered subtype IDs and reject invented controlled values."""
     pytest.skip("Deferred subtype contract")
     subtype_schema = copy_schema(schema)
-    concept = next(item for item in subtype_schema["types"] if item["id"] == "concept")
+    concept = next(item for item in subtype_schema["types"] if item["id"] == "project")
     concept["subtypes"] = [{"id": "system", "name": "System", "description": "A system concept."}]
     vault = tmp_path / "vault"
     vault.mkdir()
-    write_note(vault, "system.md", note("system", "concept", "Odyssey system.", subtype="system"))
+    write_note(vault, "system.md", note("system", "project", "Odyssey system.", subtype="system"))
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "context.sqlite3")
     embedder = KeywordEmbedder()
@@ -697,7 +720,7 @@ def test_tags_filterability_comes_from_schema(tmp_path: Path, schema: dict) -> N
     tags["filterable"] = False
     vault = tmp_path / "vault"
     vault.mkdir()
-    write_note(vault, "idea.md", note("idea", "concept", "Idea.", tags=["idea"]))
+    write_note(vault, "idea.md", note("idea", "project", "Idea.", tags=["idea"]))
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "context.sqlite3")
     embedder = KeywordEmbedder()
@@ -722,13 +745,13 @@ def test_structured_filters_reduce_candidates_before_ranking(tmp_path: Path, sch
         vault,
         "outside.md",
         note(
-            "outside", "concept", "Odyssey interface idea.", created_at="2026-01-31T23:59:59+00:00"
+            "outside", "project", "Odyssey interface idea.", created_at="2026-01-31T23:59:59+00:00"
         ),
     )
     write_note(
         vault,
         "inside.md",
-        note("inside", "concept", "Odyssey idea.", created_at="2026-02-01T00:00:00+00:00"),
+        note("inside", "project", "Odyssey idea.", created_at="2026-02-01T00:00:00+00:00"),
     )
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "context.sqlite3")
@@ -870,7 +893,7 @@ def test_failed_rebuild_preserves_previous_index_and_index_is_outside_vault(
     vault = tmp_path / "vault"
     vault.mkdir()
     repository = VaultRepository(vault)
-    write_note(vault, "ideas/GUI.md", note("gui", "concept", "Interface idea."))
+    write_note(vault, "ideas/GUI.md", note("gui", "project", "Interface idea."))
     index = ContextIndex(tmp_path / "context.sqlite3")
     embedder = KeywordEmbedder()
     index.rebuild(repository, schema, embedder)
@@ -887,7 +910,7 @@ def test_stale_selected_source_fails_closed(tmp_path: Path, schema: dict) -> Non
     """Reject selected notes whose authoritative raw Markdown changed after indexing."""
     vault = tmp_path / "vault"
     vault.mkdir()
-    write_note(vault, "ideas/GUI.md", note("gui", "concept", "Interface idea."))
+    write_note(vault, "ideas/GUI.md", note("gui", "project", "Interface idea."))
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "context.sqlite3")
     embedder = KeywordEmbedder()
@@ -901,8 +924,8 @@ def test_empty_match_is_valid_and_ties_are_deterministic(tmp_path: Path, schema:
     """Return an empty package for filters with no matches and stable tie ordering."""
     vault = tmp_path / "vault"
     vault.mkdir()
-    write_note(vault, "ideas/Zed.md", note("z", "concept", "General."))
-    write_note(vault, "ideas/Amy.md", note("a", "concept", "General."))
+    write_note(vault, "ideas/Zed.md", note("z", "project", "General."))
+    write_note(vault, "ideas/Amy.md", note("a", "project", "General."))
     repository = VaultRepository(vault)
     index = ContextIndex(tmp_path / "context.sqlite3")
     embedder = KeywordEmbedder()
@@ -919,8 +942,8 @@ def test_duplicate_ids_fail_rebuild(tmp_path: Path, schema: dict) -> None:
     """Reject duplicate stable IDs before replacing the derived index."""
     vault = tmp_path / "vault"
     vault.mkdir()
-    write_note(vault, "one.md", note("same", "concept", "One."))
-    write_note(vault, "two.md", note("same", "concept", "Two."))
+    write_note(vault, "one.md", note("same", "project", "One."))
+    write_note(vault, "two.md", note("same", "project", "Two."))
     with pytest.raises(ContextIndexError, match="duplicate note ID"):
         ContextIndex(tmp_path / "context.sqlite3").rebuild(
             VaultRepository(vault), schema, KeywordEmbedder()

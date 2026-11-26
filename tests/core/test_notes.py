@@ -190,7 +190,7 @@ class NoteValidationTests(unittest.TestCase):
         """Load the canonical registry once without duplicating it in Python tests."""
         cls.schema = json.loads(CANONICAL_SCHEMA.read_text(encoding="utf-8"))
 
-    def valid_metadata(self, note_type: str = "concept") -> dict[str, object]:
+    def valid_metadata(self, note_type: str = "project") -> dict[str, object]:
         """Build the universal valid metadata baseline for one canonical type.
 
         Args:
@@ -317,13 +317,6 @@ class NoteValidationTests(unittest.TestCase):
             metadata["created_at"] = created_at
             with self.subTest(created_at=created_at):
                 self.assert_invalid(metadata)
-
-    def test_journal_entry_requires_entry_date(self) -> None:
-        """Enforce the selected type's required structured property."""
-        journal = self.valid_metadata("journal_entry")
-        self.assert_invalid(journal, "Missing required type")
-        journal["entry_date"] = "2026-08-15"
-        validate_note(Note(metadata=journal, content=""), self.schema)  # type: ignore[arg-type]
 
     def test_calendar_day_is_canonical_and_requires_date(self) -> None:
         """Validate Calendar-managed Days through the ordinary canonical Note contract."""

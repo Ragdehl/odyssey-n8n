@@ -16,6 +16,7 @@ from odyssey_core.clarification import ClarificationChoice
 from odyssey_core.identity_boundary import AuthenticatedActorContext
 from odyssey_core.notes import Note, parse_note, serialize_note
 from odyssey_core.reference_preflight import current_identity_guard
+from odyssey_core.relational_resolution import _humanize_fact_links
 from odyssey_core.request_planning import (
     KnowledgeReference,
     KnowledgeUnit,
@@ -33,9 +34,17 @@ from odyssey_core.semantic import SemanticEntityCandidate
 from odyssey_core.semantic_sets import SetEvidenceSelection, SetMemberOccurrence
 from odyssey_core.storage import VaultRepository
 from odyssey_core.write_target import WriteTargetOutcome, decide_write_target
+from odyssey_runtime.serialization import operational_to_response
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTOR = AuthenticatedActorContext("8c1a06bc-17cc-4f81-a026-e3ba04c971e5")
+
+
+def test_humanize_fact_links_handles_visible_participant_alias_without_leaking_path() -> None:
+    """Keep a model-provided visible participant mention readable in evidence context."""
+    assert _humanize_fact_links(
+        "[[people/alex-test|I]] completed the repair."
+    ) == "I completed the repair."
 
 
 class EmptyIndex:
@@ -163,28 +172,6 @@ class FactReasoner:
         )
 
 
-class RelevantFactSelector:
-    """Propose every fixture fact whose visible wording directly supports the relation."""
-
-    def __init__(self, wording: str) -> None:
-        """Keep the semantic relevance phrase independent from the one-choice reasoner."""
-        self.wording = wording.casefold()
-        self.requests: list[Any] = []
-
-    def select(self, request: Any) -> SetEvidenceSelection:
-        """Return each matching supplied fact with one bounded visible-text occurrence."""
-        self.requests.append(request)
-        selected = tuple(
-            candidate
-            for candidate in request.candidates
-            if self.wording in candidate.text.casefold()
-        )
-        return SetEvidenceSelection(
-            tuple(candidate.id for candidate in selected),
-            tuple(SetMemberOccurrence(candidate.id, "literal", 0, 1) for candidate in selected),
-        )
-
-
 class AllFactSelector:
     """Select every supplied canonical relationship fact for Core pipeline tests."""
 
@@ -203,23 +190,36 @@ class AllFactSelector:
         )
 
 
-class NoisyOccurrenceFactSelector:
-    """Select one bounded fact ID while returning unusable span decoration."""
+class FactIdSelector:
+    """Select fixture evidence by supplied locator, independent of its wording."""
 
-    def __init__(self, wording: str) -> None:
-        self.wording = wording.casefold()
+    def __init__(self, *candidate_ids: str) -> None:
+        self.candidate_ids = candidate_ids
         self.requests: list[Any] = []
 
     def select(self, request: Any) -> SetEvidenceSelection:
         self.requests.append(request)
-        selected = next(
-            candidate
-            for candidate in request.candidates
-            if self.wording in candidate.text.casefold()
-        )
         return SetEvidenceSelection(
-            (selected.id,),
-            (SetMemberOccurrence(selected.id, "literal", 0, 10_000),),
+            self.candidate_ids,
+            tuple(
+                SetMemberOccurrence(candidate_id, "literal", 0, 1)
+                for candidate_id in self.candidate_ids
+            ),
+        )
+
+
+class NoisyOccurrenceFactSelector:
+    """Select a supplied locator while returning unused span decoration."""
+
+    def __init__(self, candidate_id: str) -> None:
+        self.candidate_id = candidate_id
+        self.requests: list[Any] = []
+
+    def select(self, request: Any) -> SetEvidenceSelection:
+        self.requests.append(request)
+        return SetEvidenceSelection(
+            (self.candidate_id,),
+            (SetMemberOccurrence(self.candidate_id, "unsupported", 0, 10_000),),
         )
 
 
@@ -238,21 +238,16 @@ class StaticFactSelector:
         return self.outcome
 
 
-class MatchingFactReasoner(FactReasoner):
-    """Select a supplied candidate by visible canonical fact wording for fixture coverage."""
+class FixedCandidateReasoner(FactReasoner):
+    """Return one configured candidate ID from the current bounded evidence set."""
 
-    def __init__(self, wording: str) -> None:
-        """Require the fixture's contextual boundary to receive and choose one later fact."""
+    def __init__(self, candidate_id: str) -> None:
         super().__init__()
-        self.wording = wording.casefold()
+        self.candidate_id = candidate_id
 
     def resolve(self, request: Any) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Resolve only a candidate actually supplied by Core to this test double."""
         self.requests.append(request)
-        candidate = next(
-            item for item in request.candidates if self.wording in item.evidence.casefold()
-        )
-        return ({"outcome": "RESOLVED", "id": candidate.id, "ambiguous_ids": []}, {})
+        return ({"outcome": "RESOLVED", "id": self.candidate_id, "ambiguous_ids": []}, {})
 
 
 class MappedReasoner(FactReasoner):
@@ -280,21 +275,19 @@ class MappedReasoner(FactReasoner):
 
 
 class SourceThenQualifierReasoner(FactReasoner):
-    """Resolve the bounded source first, then one qualified relation member by evidence text."""
+    """Resolve a source from its bounded set, then a configured relation candidate ID."""
 
-    def __init__(self, source_query: str, qualifier: str) -> None:
+    def __init__(self, source_query: str, candidate_id: str) -> None:
         super().__init__()
         self.source_query = source_query
-        self.qualifier = qualifier.casefold()
+        self.candidate_id = candidate_id
 
     def resolve(self, request: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         self.requests.append(request)
         if request.reference == self.source_query:
             candidate = request.candidates[0]
         else:
-            candidate = next(
-                item for item in request.candidates if self.qualifier in item.evidence.casefold()
-            )
+            candidate = next(item for item in request.candidates if item.id == self.candidate_id)
         return ({"outcome": "RESOLVED", "id": candidate.id, "ambiguous_ids": []}, {})
 
 
@@ -317,8 +310,10 @@ class SelfBinding:
 
 @pytest.fixture
 def schema() -> dict[str, Any]:
-    """Load the production note schema without using personal data."""
-    return json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    """Inject the canonical synthetic test schema without using personal data."""
+    return json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
 
 
 def write_note(
@@ -348,8 +343,6 @@ def write_note(
         "tags": [],
         **(properties or {}),
     }
-    if note_type == "journal_entry":
-        metadata["entry_date"] = "2026-09-23"
     target.write_text(serialize_note(Note(metadata, body)), encoding="utf-8")
 
 
@@ -367,9 +360,9 @@ def domain_markdown_paths(vault: Path) -> list[Path]:
     ]
 
 
-def assert_capture_day_materialized(vault: Path, value: str = "2026-09-24") -> None:
-    """Assert the expected Calendar-managed capture Day exists beside domain writes."""
-    assert (vault / "calendar" / "days" / f"{value}.md").is_file()
+def assert_capture_day_not_materialized(vault: Path, value: str = "2026-09-24") -> None:
+    """Capture timestamps alone do not materialize event Calendar Days."""
+    assert not (vault / "calendar" / "days" / f"{value}.md").exists()
 
 
 def relational_selection(
@@ -410,24 +403,12 @@ def run(
         now="2026-09-24T12:00:00Z",
         context_limit=5,
         writer=ForbiddenWriter(),
-        semantic_set_selector=selector or RelevantFactSelector(_plan_relation_wording(plan)),
+        semantic_set_selector=selector or AllFactSelector(),
         authenticated_actor=ACTOR,
         self_binding_repository=SelfBinding(),
         request_id_factory=lambda: "relational-test",
         clarification_choice=clarification_choice,
     )
-
-
-def _plan_relation_wording(plan: RequestPlan) -> str:
-    """Extract the fixture's direct relationship wording for the deterministic selector."""
-    for action in plan.actions:
-        if isinstance(action, RetrieveAction) and action.plan.relational_reference is not None:
-            return action.plan.relational_reference.reference
-        if isinstance(action, WriteAction):
-            for unit in action.units:
-                if unit.target.relational_reference is not None:
-                    return unit.target.relational_reference.reference
-    return ""
 
 
 def test_model_contract_preserves_relational_intent_and_legacy_selection(schema: dict) -> None:
@@ -515,6 +496,144 @@ def test_r1_singular_relational_read_uses_current_member_only(
     assert len(list(vault.rglob("*.md"))) == 2
 
 
+@pytest.mark.parametrize("evidence_direction", ["outgoing", "incoming"])
+def test_explicit_type_narrows_mixed_relational_read_evidence(
+    tmp_path: Path,
+    schema: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    evidence_direction: str,
+) -> None:
+    """Reads use the same explicit type narrowing for outgoing and incoming evidence."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    if evidence_direction == "outgoing":
+        anchor_name = "Context note"
+        write_note(
+            vault,
+            "documents/context.md",
+            "context",
+            anchor_name,
+            fact(
+                "The related identities are [[people/alice|Alice]] and "
+                "[[projects/aurora|Aurora]]."
+            ),
+            note_type="document",
+        )
+        write_note(vault, "people/alice.md", "alice", "Alice", "", note_type="person")
+        write_note(vault, "projects/aurora.md", "aurora", "Aurora", "", note_type="project")
+    else:
+        anchor_name = "Context book"
+        write_note(vault, "books/context.md", "context", anchor_name, "", note_type="book")
+        write_note(
+            vault,
+            "people/alice.md",
+            "alice",
+            "Alice",
+            fact("[[books/context|Context book]] is referenced here."),
+            note_type="person",
+        )
+        write_note(
+            vault,
+            "projects/aurora.md",
+            "aurora",
+            "Aurora",
+            fact("[[books/context|Context book]] is referenced here."),
+            note_type="project",
+        )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        application, "get_context", lambda *args, **kwargs: calls.append(kwargs) or object()
+    )
+    selection = SelectionCriteria(
+        None,
+        "the related person",
+        "person",
+        (),
+        None,
+        relational_reference=RelationalReference(
+            "the related identity", "existing", anchor_name, "one"
+        ),
+        type_explicit=True,
+    )
+
+    result = run(vault, schema, RequestPlan((RetrieveAction(selection),), ()))
+
+    assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+    assert calls[0]["allowed_note_ids"] == frozenset({"alice"})
+
+
+@pytest.mark.parametrize("evidence_direction", ["outgoing", "incoming"])
+def test_explicit_type_read_fails_closed_when_selected_evidence_is_incomplete(
+    tmp_path: Path,
+    schema: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    evidence_direction: str,
+) -> None:
+    """An unresolved possible member cannot be bypassed by a complete-looking candidate."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    if evidence_direction == "outgoing":
+        anchor_name = "Context note"
+        write_note(
+            vault,
+            "documents/context.md",
+            "context",
+            anchor_name,
+            fact("The related person is [[people/alice|Alice]].")
+            + "\n\n"
+            + fact("Another related person is [[people/missing|Unknown]].", 1),
+            note_type="document",
+        )
+        write_note(vault, "people/alice.md", "alice", "Alice", "", note_type="person")
+    else:
+        anchor_name = "Context book"
+        write_note(vault, "books/context.md", "context", anchor_name, "", note_type="book")
+        write_note(
+            vault,
+            "people/alice.md",
+            "alice",
+            "Alice",
+            fact("[[books/context|Context book]] and [[people/missing|Unknown]] are linked."),
+            note_type="person",
+        )
+        write_note(
+            vault,
+            "projects/aurora.md",
+            "aurora",
+            "Aurora",
+            fact("[[books/context|Context book]] is linked."),
+            note_type="project",
+        )
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        application, "get_context", lambda *args, **kwargs: calls.append(kwargs) or object()
+    )
+    selection = SelectionCriteria(
+        None,
+        "the related person",
+        "person",
+        (),
+        None,
+        relational_reference=RelationalReference(
+            "the related identity", "existing", anchor_name, "one"
+        ),
+        type_explicit=True,
+    )
+    before = {
+        path.relative_to(vault).as_posix(): path.read_bytes()
+        for path in vault.rglob("*.md")
+    }
+
+    result = run(vault, schema, RequestPlan((RetrieveAction(selection),), ()))
+
+    assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
+    assert calls == []
+    assert {
+        path.relative_to(vault).as_posix(): path.read_bytes()
+        for path in vault.rglob("*.md")
+    } == before
+
+
 def test_singular_corrobating_facts_converge_on_one_current_identity(
     tmp_path: Path, schema: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -538,7 +657,7 @@ def test_singular_corrobating_facts_converge_on_one_current_identity(
         (),
     )
 
-    selector = RelevantFactSelector("mi mujer")
+    selector = AllFactSelector()
     reasoner = FactReasoner()
     result = run(vault, schema, plan, reasoner=reasoner, selector=selector)
 
@@ -546,6 +665,7 @@ def test_singular_corrobating_facts_converge_on_one_current_identity(
     assert calls[0]["allowed_note_ids"] == frozenset({"beatriz"})
     assert len(selector.requests) == 1
     assert len(selector.requests[0].candidates) == 2
+    assert selector.requests[0].purpose == "relational_fact_relevance"
     assert reasoner.requests == []
 
 
@@ -569,7 +689,7 @@ def test_multi_target_singular_fact_offers_each_grounded_identity_without_guessi
         (),
     )
 
-    result = run(vault, schema, plan, selector=RelevantFactSelector("mis hijos"))
+    result = run(vault, schema, plan, selector=AllFactSelector())
 
     action = result.action_results[0]
     assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
@@ -605,6 +725,7 @@ def test_ambiguous_selected_fact_locators_expose_only_grounded_targets_and_evide
         schema,
         RequestPlan((WriteAction((unit,)),), ()),
         reasoner=FactReasoner("AMBIGUOUS"),
+        selector=AllFactSelector(),
     )
 
     action = result.action_results[0]
@@ -639,7 +760,7 @@ def test_conflicting_singular_relation_targets_offer_options_only_for_reads(
         (),
     )
 
-    selector = RelevantFactSelector("mi hija")
+    selector = AllFactSelector()
     reasoner = FactReasoner()
     result = run(vault, schema, plan, reasoner=reasoner, selector=selector)
 
@@ -669,7 +790,7 @@ def test_semantic_relation_wording_selects_all_relevant_facts_without_literal_ma
         (),
     )
 
-    result = run(vault, schema, plan, selector=RelevantFactSelector("mi mujer"))
+    result = run(vault, schema, plan, selector=AllFactSelector())
 
     assert result.status is application.ApplicationStatus.COMPLETED
     assert calls[0]["allowed_note_ids"] == frozenset({"beatriz"})
@@ -735,6 +856,12 @@ def test_relational_read_scope_uncertainty_never_selects_one_identity(
         SetEvidenceSelection(
             ("relational-0",), (SetMemberOccurrence("relational-0", "literal", 0, 10_000),)
         ),
+        SetEvidenceSelection(
+            ("relational-0",), (SetMemberOccurrence("relational-0", "link", 0, 4),)
+        ),
+        SetEvidenceSelection(
+            ("relational-0",), (SetMemberOccurrence("relational-0", "literal", True, 2),)
+        ),
     ],
 )
 def test_relational_read_requires_valid_direct_occurrence_for_every_selected_fact(
@@ -754,6 +881,35 @@ def test_relational_read_requires_valid_direct_occurrence_for_every_selected_fac
 
     assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
     assert result.action_results[0].reason == "relational_evidence_incomplete"
+
+
+def test_relational_read_accepts_exact_humanized_link_occurrence(
+    tmp_path: Path, schema: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Accept a direct link span when it matches the visible label in the supplied fact."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(vault, "people/edgar.md", "edgar", "Edgar", fact("Mi hija es [[people/cloe|Cloe]]."))
+    write_note(vault, "people/cloe.md", "cloe", "Cloe", "")
+    monkeypatch.setattr(application, "get_context", lambda *args, **kwargs: object())
+
+    class ExactLinkSelector:
+        def select(self, request: Any) -> SetEvidenceSelection:
+            text = request.candidates[0].text
+            start = text.index("Cloe")
+            return SetEvidenceSelection(
+                (request.candidates[0].id,),
+                (SetMemberOccurrence(request.candidates[0].id, "link", start, start + 4),),
+            )
+
+    plan = RequestPlan(
+        (RetrieveAction(relational_selection("mi hija", source_kind="self", source_query=None)),),
+        (),
+    )
+    result = run(vault, schema, plan, selector=ExactLinkSelector())
+
+    assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+    assert result.action_results[0].retrieval is not None
 
 
 def test_relational_read_with_no_relevant_fact_returns_missing_evidence(
@@ -792,7 +948,7 @@ def test_relational_read_projects_selected_incoming_fact_to_its_complete_source_
         (),
     )
 
-    result = run(vault, schema, plan, selector=RelevantFactSelector("mi padre"))
+    result = run(vault, schema, plan, selector=AllFactSelector())
 
     assert result.status is application.ApplicationStatus.COMPLETED
     assert calls[0]["allowed_note_ids"] == frozenset({"cloe"})
@@ -809,7 +965,7 @@ def test_relational_read_rejects_dangling_or_more_than_four_selected_targets(
         (RetrieveAction(relational_selection("mi hija", source_kind="self", source_query=None)),),
         (),
     )
-    dangling_result = run(dangling, schema, singular, selector=RelevantFactSelector("mi hija"))
+    dangling_result = run(dangling, schema, singular, selector=AllFactSelector())
     assert dangling_result.action_results[0].reason == "relational_evidence_incomplete"
 
     crowded = tmp_path / "crowded"
@@ -830,7 +986,7 @@ def test_relational_read_rejects_dangling_or_more_than_four_selected_targets(
             ),
             (),
         ),
-        selector=RelevantFactSelector("mis hijos"),
+        selector=AllFactSelector(),
     )
     assert crowded_result.status is application.ApplicationStatus.NEEDS_ATTENTION
     assert crowded_result.action_results[0].reason == "relational_evidence_ambiguous"
@@ -851,7 +1007,7 @@ def test_relational_clarification_rechecks_source_and_target_guards(
         (RetrieveAction(relational_selection("mi hija", source_kind="self", source_query=None)),),
         (),
     )
-    initial = run(vault, schema, plan, selector=RelevantFactSelector("mi hija"))
+    initial = run(vault, schema, plan, selector=AllFactSelector())
     action = initial.action_results[0]
     assert action.relational_evidence_guard is not None
     choice = ClarificationChoice(
@@ -865,7 +1021,7 @@ def test_relational_clarification_rechecks_source_and_target_guards(
         vault,
         schema,
         plan,
-        selector=RelevantFactSelector("mi hija"),
+        selector=AllFactSelector(),
         clarification_choice=choice,
     )
     assert stale_target.action_results[0].reason == "clarification_evidence_changed"
@@ -876,7 +1032,7 @@ def test_relational_clarification_rechecks_source_and_target_guards(
         vault,
         schema,
         plan,
-        selector=RelevantFactSelector("mi hija"),
+        selector=AllFactSelector(),
         clarification_choice=choice,
     )
     assert stale_source.action_results[0].reason == "clarification_evidence_changed"
@@ -887,7 +1043,7 @@ def test_relational_clarification_rechecks_source_and_target_guards(
     current_choice = ClarificationChoice(
         "cloe",
         current_identity_guard(VaultRepository(vault), schema, "cloe"),
-        run(vault, schema, plan, selector=RelevantFactSelector("mi hija"))
+        run(vault, schema, plan, selector=AllFactSelector())
         .action_results[0]
         .relational_evidence_guard,
     )
@@ -903,7 +1059,7 @@ def test_relational_clarification_rechecks_source_and_target_guards(
         vault,
         schema,
         plan,
-        selector=RelevantFactSelector("mi hija"),
+        selector=AllFactSelector(),
         clarification_choice=current_choice,
     )
 
@@ -930,7 +1086,7 @@ def test_ordinary_named_read_enriches_bruno_with_one_linked_shared_source_fact(
         "cena",
         "Cena",
         fact(source_fact),
-        note_type="journal_entry",
+        note_type="project",
     )
     repository = VaultRepository(vault)
     bruno_path = "people/bruno.md"
@@ -994,11 +1150,12 @@ def test_relational_resolution_keeps_later_than_32_current_fact_candidates_reach
     monkeypatch.setattr(
         application, "get_context", lambda *args, **kwargs: calls.append(kwargs) or object()
     )
-    selector = RelevantFactSelector("mi hija")
+    selector = AllFactSelector()
     plan = RequestPlan(
         (RetrieveAction(relational_selection("mi hija", source_kind="self", source_query=None)),),
         (),
     )
+    selector = FactIdSelector("relational-33")
     result = run(vault, schema, plan, reasoner=FactReasoner(), selector=selector)
     assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
     assert len(selector.requests[0].candidates) == 34
@@ -1104,7 +1261,7 @@ def test_w1_singular_relational_write_updates_child_and_never_creates(
     assert result.affected_stable_note_ids == ("chloe",)
     assert "Vive en Lyon." in parse_note((vault / "people/chloe.md").read_text()).content
     assert len(domain_markdown_paths(vault)) == 2
-    assert_capture_day_materialized(vault)
+    assert_capture_day_not_materialized(vault)
 
 
 def test_singular_relational_target_preserves_explicit_named_reference(
@@ -1115,7 +1272,7 @@ def test_singular_relational_target_preserves_explicit_named_reference(
     vault.mkdir()
     write_note(vault, "people/marta.md", "marta", "Marta", fact("Mi amiga es [[Ana]]."))
     write_note(vault, "people/ana.md", "ana", "Ana", "")
-    write_note(vault, "organizations/airbus.md", "airbus", "Airbus", "", note_type="concept")
+    write_note(vault, "organizations/airbus.md", "airbus", "Airbus", "", note_type="document")
     action = WriteAction(
         (
             KnowledgeUnit(
@@ -1127,7 +1284,7 @@ def test_singular_relational_target_preserves_explicit_named_reference(
                 (KnowledgeReference(1, "organization", "Airbus"),),
             ),
             KnowledgeUnit(
-                SelectionCriteria("Airbus", "Airbus", "concept", (), None),
+                SelectionCriteria("Airbus", "Airbus", "document", (), None),
                 "record",
                 (),
                 (),
@@ -1169,12 +1326,18 @@ def test_opposite_viewpoint_link_can_ground_singular_target(tmp_path: Path, sche
     )
     before_source = (vault / "people/edgar.md").read_bytes()
     reasoner = FactReasoner()
-    result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()), reasoner=reasoner)
+    result = run(
+        vault,
+        schema,
+        RequestPlan((WriteAction((unit,)),), ()),
+        reasoner=reasoner,
+        selector=AllFactSelector(),
+    )
     assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
     assert result.affected_stable_note_ids == ("chloe",)
     assert (vault / "people/edgar.md").read_bytes() == before_source
     assert "Vive en Lyon." in parse_note((vault / "people/chloe.md").read_text()).content
-    assert "people/edgar" not in reasoner.requests[0].candidates[0].evidence
+    assert reasoner.requests == []
 
 
 def test_qualified_self_relation_narrows_candidates_then_uses_backlink_evidence(
@@ -1206,7 +1369,7 @@ def test_qualified_self_relation_narrows_candidates_then_uses_backlink_evidence(
         relational_reference=RelationalReference("mi hija", "self", None, "one"),
     )
     unit = KnowledgeUnit(selection, "record", (), (), ("Adora el chocolate.",), ())
-    reasoner = MatchingFactReasoner("mi hija mayor")
+    reasoner = FixedCandidateReasoner("cloe")
     selector = AllFactSelector()
 
     result = run(
@@ -1231,6 +1394,49 @@ def test_qualified_self_relation_narrows_candidates_then_uses_backlink_evidence(
     assert "incoming; source=Edgar (person)" in supplied["cloe"]
     assert "mi hija mayor" in supplied["cloe"].casefold()
     assert "mi hija mayor" not in supplied["marta"].casefold()
+
+
+def test_qualified_self_relation_uses_verified_singleton_without_second_guess(
+    tmp_path: Path, schema: dict
+) -> None:
+    """A unique linked identity remains resolvable when its own note omits the relation fact."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(
+        vault,
+        "people/edgar.md",
+        "edgar",
+        "Edgar",
+        fact("Vivo en Toulouse.")
+        + "\n\n"
+        + fact("[[people/cloe|Cloe]] es mi hija.", 1),
+    )
+    write_note(vault, "people/cloe.md", "cloe", "Cloe", "")
+    before_source = (vault / "people/edgar.md").read_bytes()
+    selection = SelectionCriteria(
+        None,
+        "Registra que hoy he paseado con mi hija.",
+        "person",
+        (),
+        None,
+        relational_reference=RelationalReference("mi hija", "self", None, "one"),
+    )
+    unit = KnowledgeUnit(selection, "record", (), (), ("Ha paseado.",), ())
+    reasoner = FactReasoner()
+
+    result = run(
+        vault,
+        schema,
+        RequestPlan((WriteAction((unit,)),), ()),
+        reasoner=reasoner,
+        selector=FactIdSelector("relational-1"),
+    )
+
+    assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+    assert result.affected_stable_note_ids == ("cloe",)
+    assert (vault / "people/edgar.md").read_bytes() == before_source
+    assert "Ha paseado." in parse_note((vault / "people/cloe.md").read_text()).content
+    assert len(reasoner.requests) == 0
 
 
 def test_qualified_relation_ignores_tombstoned_link_candidates_but_keeps_active_scope(
@@ -1277,7 +1483,7 @@ def test_qualified_relation_ignores_tombstoned_link_candidates_but_keeps_active_
         relational_reference=RelationalReference("mi hija", "self", None, "one"),
     )
     unit = KnowledgeUnit(selection, "record", (), (), ("Prefiere los cuentos de misterio.",), ())
-    reasoner = MatchingFactReasoner("detectives de animales")
+    reasoner = FixedCandidateReasoner("cloe")
 
     result = run(
         vault,
@@ -1330,13 +1536,13 @@ def test_qualified_write_uses_bounded_fact_ids_even_if_reused_selector_span_is_n
         relational_reference=RelationalReference("mi hija", "self", None, "one"),
     )
     unit = KnowledgeUnit(selection, "record", (), (), ("Prefiere los cuentos de misterio.",), ())
-    selector = NoisyOccurrenceFactSelector("Mis hijas son")
+    selector = NoisyOccurrenceFactSelector("relational-0")
 
     result = run(
         vault,
         schema,
         RequestPlan((WriteAction((unit,)),), ()),
-        reasoner=MatchingFactReasoner("detectives de animales"),
+        reasoner=FixedCandidateReasoner("cloe"),
         selector=selector,
     )
 
@@ -1382,7 +1588,7 @@ def test_qualified_existing_source_relation_can_start_from_incoming_backlinks(
         relational_reference=RelationalReference("los amigos de Bruno", "existing", "Bruno", "one"),
     )
     unit = KnowledgeUnit(selection, "record", (), (), ("Se muda a Toulouse.",), ())
-    reasoner = MatchingFactReasoner("Vive en Lyon")
+    reasoner = FixedCandidateReasoner("marta")
     selector = AllFactSelector()
 
     result = run(
@@ -1405,7 +1611,231 @@ def test_qualified_existing_source_relation_can_start_from_incoming_backlinks(
     assert {candidate.id for candidate in reasoner.requests[0].candidates} == {"marta", "ana"}
 
 
-def test_existing_relation_source_resolution_ignores_target_only_qualifiers(
+@pytest.mark.parametrize("type_explicit", [False, True])
+def test_relational_candidate_type_narrows_only_when_request_establishes_type(
+    tmp_path: Path, schema: dict, type_explicit: bool
+) -> None:
+    """An inferred type cannot exclude a relationship-grounded identity of another schema type."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(
+        vault,
+        "documents/context.md",
+        "context",
+        "Context note",
+        fact("The related item is [[projects/aurora|Aurora]]."),
+        note_type="document",
+    )
+    write_note(vault, "projects/aurora.md", "aurora", "Aurora", "", note_type="project")
+    selection = SelectionCriteria(
+        None,
+        "the item related from Context note",
+        "person",
+        (),
+        None,
+        relational_reference=RelationalReference(
+            "the related item", "existing", "Context note", "one"
+        ),
+        type_explicit=type_explicit,
+    )
+    unit = KnowledgeUnit(selection, "record", (), (), ("The item was reviewed.",), ())
+
+    result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()))
+
+    aurora = parse_note((vault / "projects/aurora.md").read_text())
+    if type_explicit:
+        assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
+        assert "The item was reviewed." not in aurora.content
+    else:
+        assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+        assert result.affected_stable_note_ids == ("aurora",)
+        assert "The item was reviewed." in aurora.content
+
+
+@pytest.mark.parametrize("evidence_direction", ["outgoing", "incoming"])
+def test_explicit_type_narrows_mixed_relational_candidates(
+    tmp_path: Path, schema: dict, evidence_direction: str
+) -> None:
+    """An explicit target type narrows current relationship evidence before identity choice."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    if evidence_direction == "outgoing":
+        anchor_path = "documents/context.md"
+        anchor_id = "context"
+        anchor_name = "Context note"
+        write_note(
+            vault,
+            anchor_path,
+            anchor_id,
+            anchor_name,
+            fact(
+                "The related identities are [[people/alice|Alice]] and "
+                "[[projects/aurora|Aurora]]."
+            ),
+            note_type="document",
+        )
+        write_note(vault, "people/alice.md", "alice", "Alice", "", note_type="person")
+        write_note(
+            vault, "projects/aurora.md", "aurora", "Aurora", "", note_type="project"
+        )
+    else:
+        anchor_path = "books/context.md"
+        anchor_id = "context"
+        anchor_name = "Context book"
+        write_note(vault, anchor_path, anchor_id, anchor_name, "", note_type="book")
+        write_note(
+            vault,
+            "people/alice.md",
+            "alice",
+            "Alice",
+            fact("[[books/context|Context book]] is referenced here."),
+            note_type="person",
+        )
+        write_note(
+            vault,
+            "projects/aurora.md",
+            "aurora",
+            "Aurora",
+            fact("[[books/context|Context book]] is referenced here."),
+            note_type="project",
+        )
+
+    selection = SelectionCriteria(
+        None,
+        "the related person",
+        "person",
+        (),
+        None,
+        relational_reference=RelationalReference(
+            "the related identity", "existing", anchor_name, "one"
+        ),
+        type_explicit=True,
+    )
+    unit = KnowledgeUnit(selection, "record", (), (), ("The person was reviewed.",), ())
+
+    result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()))
+
+    assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+    assert result.affected_stable_note_ids == ("alice",)
+    alice = parse_note((vault / "people/alice.md").read_text())
+    aurora = parse_note((vault / "projects/aurora.md").read_text())
+    assert "The person was reviewed." in alice.content
+    assert "The person was reviewed." not in aurora.content
+
+
+def test_explicit_type_does_not_skip_incomplete_relationship_evidence(
+    tmp_path: Path, schema: dict
+) -> None:
+    """An unresolved possible target keeps the selected relationship write fail-closed."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(
+        vault,
+        "documents/context.md",
+        "context",
+        "Context note",
+        fact("The related project is [[projects/aurora|Aurora]].")
+        + "\n\n"
+        + fact("The related person is [[people/alice|Alice]].", 1)
+        + "\n\n"
+        + fact("Another possible person is [[people/missing|Unknown person]].", 2),
+        note_type="document",
+    )
+    write_note(vault, "projects/aurora.md", "aurora", "Aurora", "", note_type="project")
+    write_note(vault, "people/alice.md", "alice", "Alice", "", note_type="person")
+    selection = SelectionCriteria(
+        None,
+        "the related person",
+        "person",
+        (),
+        None,
+        relational_reference=RelationalReference(
+            "the related identity", "existing", "Context note", "one"
+        ),
+        type_explicit=True,
+    )
+    unit = KnowledgeUnit(selection, "record", (), (), ("The person was reviewed.",), ())
+    before = {
+        path.relative_to(vault).as_posix(): path.read_bytes()
+        for path in vault.rglob("*.md")
+    }
+
+    result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()))
+
+    assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
+    assert {
+        path.relative_to(vault).as_posix(): path.read_bytes()
+        for path in vault.rglob("*.md")
+    } == before
+
+
+def test_unresolved_relational_source_has_a_correlated_decision_trace(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Keep N21's source-resolution failure distinguishable from target/property filtering."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    selection = SelectionCriteria(
+        None,
+        "the related person",
+        "person",
+        (),
+        None,
+        relational_reference=RelationalReference(
+            "the related identity", "existing", "Missing source note", "one"
+        ),
+        type_explicit=True,
+    )
+    result = run(
+        vault,
+        schema,
+        RequestPlan((WriteAction((KnowledgeUnit(selection, "record", (), (), ("A fact.",), ()),)),), ()),
+    )
+
+    assert result.action_results[0].reason == "relational_source_unresolved"
+    event = next(
+        item
+        for item in result.operational.decisions
+        if item.stage == "core.relational_resolution" and item.outcome == "unresolved"
+    )
+    assert event.reason_code == "relational_source_unresolved"
+    serialized = operational_to_response(result.operational, result.request_id)
+    correlated = next(
+        item
+        for item in serialized["decisions"]
+        if item["reason_code"] == "relational_source_unresolved"
+    )
+    assert correlated["request_id"] == "relational-test"
+
+
+def test_deep_trace_compares_normalized_fact_with_persisted_markdown(
+    tmp_path: Path, schema: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Synthetic deep evidence shows the first and final fact without any model transport."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "1")
+    knowledge = KnowledgeUnit(
+        SelectionCriteria("Trace subject", "Trace subject", "person", (), None),
+        "record",
+        (),
+        (),
+        ("Trace subject lives in Lyon.",),
+        (),
+    )
+    result = run(vault, schema, RequestPlan((WriteAction((knowledge,)),), ()))
+
+    materialized = next(
+        item for item in result.operational.decisions if item.stage == "core.materialization"
+    )
+    details = dict(materialized.details)
+    assert details["planned_fact"] == "Trace subject lives in Lyon."
+    assert "Trace subject lives in Lyon." in details["persisted_fact"]
+    assert "odyssey:fact request=relational-test" in details["persisted_markdown"]
+
+
+def test_existing_relation_source_resolution_uses_only_anchor_context(
     tmp_path: Path, schema: dict
 ) -> None:
     """Keep the anchor source lookup independent from qualifiers used only to pick one member."""
@@ -1420,8 +1850,7 @@ def test_existing_relation_source_resolution_ignores_target_only_qualifiers(
             "En la cena relacional de prueba estuvieron "
             "[[people/clara|Clara]], [[people/bruno|Bruno]] y [[people/marta|Marta]]."
         ),
-        note_type="journal_entry",
-        properties={"entry_date": "2026-09-24"},
+        note_type="project",
     )
     write_note(vault, "people/clara.md", "clara", "Clara", fact("Habla italiano."))
     write_note(vault, "people/bruno.md", "bruno", "Bruno", fact("Le gusta la bicicleta."))
@@ -1438,20 +1867,20 @@ def test_existing_relation_source_resolution_ignores_target_only_qualifiers(
         "airbus",
         "Airbus Test",
         "",
-        note_type="concept",
+        note_type="document",
     )
     source_query = "la cena relacional de prueba"
     relation_reference = "las personas que estuvieron en la cena relacional de prueba"
     query = "la persona de la cena relacional de prueba que trabaja en Airbus Test"
     index = ContextSensitiveSourceIndex(
         source_query,
-        relation_reference,
+        source_query,
         SemanticEntityCandidate(
-            "dinner", "events/dinner.md", "journal_entry", "Cena relacional de prueba", 1.0
+            "dinner", "events/dinner.md", "project", "Cena relacional de prueba", 1.0
         ),
         SemanticEntityCandidate("marta", "people/marta.md", "person", "Marta", 1.0),
     )
-    reasoner = SourceThenQualifierReasoner(source_query, "Trabaja en Airbus Test")
+    reasoner = SourceThenQualifierReasoner(source_query, "marta")
     selection = SelectionCriteria(
         None,
         query,
@@ -1479,9 +1908,9 @@ def test_existing_relation_source_resolution_ignores_target_only_qualifiers(
         "Se ha comprado un paraguas rojo."
         in parse_note((vault / "people/marta.md").read_text()).content
     )
-    assert index.calls[0] == (source_query, relation_reference)
+    assert index.calls[0] == (source_query, source_query)
     assert reasoner.requests[0].reference == source_query
-    assert reasoner.requests[0].context == relation_reference
+    assert reasoner.requests[0].context == source_query
     assert reasoner.requests[-1].reference == query
 
 
@@ -1503,16 +1932,15 @@ def test_bare_singular_relational_write_offers_grounded_members_and_resumes_choi
     selection = relational_selection("uno de mis hijos", source_kind="self", source_query=None)
     unit = KnowledgeUnit(selection, "record", (), (), ("Se ha apuntado a natación.",), ())
     plan = RequestPlan((WriteAction((unit,)),), ())
-    selector = RelevantFactSelector("Mis hijos")
+    selector = AllFactSelector()
     before = {path: path.read_bytes() for path in vault.rglob("*.md")}
 
-    initial = run(vault, schema, plan, selector=selector)
+    initial = run(vault, schema, plan, selector=selector, reasoner=FactReasoner("AMBIGUOUS"))
 
     assert initial.status is application.ApplicationStatus.NEEDS_ATTENTION
     assert initial.affected_stable_note_ids == ()
     assert all(path.read_bytes() == content for path, content in before.items())
     action = initial.action_results[0]
-    assert action.reason == "relational_singular_ambiguous"
     assert action.candidate_note_ids == ("cloe", "bruno")
     assert action.clarification is not None
     assert [candidate.label for candidate in action.clarification.candidates] == ["Cloe", "Bruno"]
@@ -1524,7 +1952,12 @@ def test_bare_singular_relational_write_offers_grounded_members_and_resumes_choi
         action.relational_evidence_guard,
     )
     resumed = run(
-        vault, schema, plan, selector=RelevantFactSelector("Mis hijos"), clarification_choice=choice
+        vault,
+        schema,
+        plan,
+        selector=AllFactSelector(),
+        reasoner=FactReasoner("AMBIGUOUS"),
+        clarification_choice=choice,
     )
 
     assert resumed.status is application.ApplicationStatus.COMPLETED
@@ -1551,7 +1984,13 @@ def test_bare_singular_relational_write_rejects_choice_after_source_evidence_cha
     selection = relational_selection("uno de mis hijos", source_kind="self", source_query=None)
     unit = KnowledgeUnit(selection, "record", (), (), ("Se ha apuntado a natación.",), ())
     plan = RequestPlan((WriteAction((unit,)),), ())
-    initial = run(vault, schema, plan, selector=RelevantFactSelector("Mis hijos"))
+    initial = run(
+        vault,
+        schema,
+        plan,
+        selector=AllFactSelector(),
+        reasoner=FactReasoner("AMBIGUOUS"),
+    )
     action = initial.action_results[0]
     assert action.relational_evidence_guard is not None
     choice = ClarificationChoice(
@@ -1574,7 +2013,8 @@ def test_bare_singular_relational_write_rejects_choice_after_source_evidence_cha
         vault,
         schema,
         plan,
-        selector=RelevantFactSelector("Mis hijos"),
+        selector=AllFactSelector(),
+        reasoner=FactReasoner("AMBIGUOUS"),
         clarification_choice=choice,
     )
 
@@ -1709,7 +2149,7 @@ def test_w2_complete_set_writes_one_source_fact_and_no_member_notes(
         "visit",
         "Visita",
         fact("Asistieron [[Marta]], [[Juan]] y [[Pedro]]."),
-        note_type="journal_entry",
+        note_type="project",
     )
     before = {
         name: (vault / f"people/{name.lower()}.md").read_bytes()
@@ -1724,7 +2164,12 @@ def test_w2_complete_set_writes_one_source_fact_and_no_member_notes(
     unit = KnowledgeUnit(
         selection, "record", (), (), ("Todos los que estaban ayer fuimos al colegio Laia.",), ()
     )
-    result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()))
+    result = run(
+        vault,
+        schema,
+        RequestPlan((WriteAction((unit,)),), ()),
+        selector=AllFactSelector(),
+    )
     assert result.status is application.ApplicationStatus.COMPLETED
     assert result.affected_stable_note_ids == ("visit",)
     content = parse_note((vault / "events/visit.md").read_text()).content
@@ -1734,7 +2179,150 @@ def test_w2_complete_set_writes_one_source_fact_and_no_member_notes(
         (vault / f"people/{name.lower()}.md").read_bytes() == before[name] for name in before
     )
     assert len(domain_markdown_paths(vault)) == 4
-    assert_capture_day_materialized(vault)
+    assert_capture_day_not_materialized(vault)
+
+
+def test_complete_set_write_regrounds_members_across_selected_facts(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Build one complete shared fact from every selected current fact on its owner note."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    for name in ("Marta", "Juan", "Pedro"):
+        write_note(vault, f"people/{name.lower()}.md", name.lower(), name, "")
+    write_note(
+        vault,
+        "events/visit.md",
+        "visit",
+        "Visita",
+        fact("Asistieron [[Marta]] y [[Juan]].")
+        + "\n\n"
+        + fact("También asistió [[Pedro]].", 1),
+        note_type="project",
+    )
+    unit = KnowledgeUnit(
+        relational_selection(
+            "todos los asistentes",
+            source_kind="existing",
+            source_query="Visita",
+            members="complete_set",
+        ),
+        "record",
+        (),
+        (),
+        ("Todos estudiamos en el colegio Laia.",),
+        (),
+    )
+
+    result = run(
+        vault,
+        schema,
+        RequestPlan((WriteAction((unit,)),), ()),
+        selector=AllFactSelector(),
+    )
+
+    assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+    content = parse_note((vault / "events/visit.md").read_text()).content
+    assert "Todos estudiamos en el colegio Laia." in content
+    assert all(
+        f"[[people/{name.lower()}|{name}]]" in content for name in ("Marta", "Juan", "Pedro")
+    )
+    assert all(parse_note(path.read_text()).content == "" for path in vault.glob("people/*.md"))
+    assert len(domain_markdown_paths(vault)) == 4
+
+
+def test_explicit_type_filters_complete_set_across_mixed_selected_facts(
+    tmp_path: Path, schema: dict
+) -> None:
+    """A complete explicit type narrows unrelated member facts before one shared write."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    for name in ("Marta", "Juan"):
+        write_note(vault, f"people/{name.lower()}.md", name.lower(), name, "")
+    write_note(vault, "projects/aurora.md", "aurora", "Aurora", "", note_type="project")
+    write_note(
+        vault,
+        "events/visit.md",
+        "visit",
+        "Visita",
+        fact("Participaron [[people/marta|Marta]] y [[people/juan|Juan]].")
+        + "\n\n"
+        + fact("También participó [[projects/aurora|Aurora]].", 1),
+        note_type="project",
+    )
+    before_project = (vault / "projects/aurora.md").read_bytes()
+    selection = SelectionCriteria(
+        None,
+        "the complete set of related people",
+        "person",
+        (),
+        None,
+        relational_reference=RelationalReference(
+            "the complete related identity set", "existing", "Visita", "complete_set"
+        ),
+        type_explicit=True,
+    )
+    unit = KnowledgeUnit(selection, "record", (), (), ("We prepared the materials.",), ())
+
+    result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()))
+
+    assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+    assert result.affected_stable_note_ids == ("visit",)
+    stored = parse_note((vault / "events/visit.md").read_text()).content
+    assert "We prepared the materials." in stored
+    assert "[[people/marta|Marta]]" in stored
+    assert "[[people/juan|Juan]]" in stored
+    assert stored.count("[[projects/aurora|Aurora]]") == 1
+    assert (vault / "projects/aurora.md").read_bytes() == before_project
+
+
+def test_complete_set_query_without_grounded_full_scope_defers(tmp_path: Path, schema: dict) -> None:
+    """Do not expand a broad anchor when the full query has no selected canonical evidence."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(
+        vault,
+        "people/edgar.md",
+        "edgar",
+        "Edgar",
+        fact("Mis hijos son [[people/cloe|Cloe]] y [[people/bruno|Bruno]]."),
+    )
+    write_note(vault, "people/cloe.md", "cloe", "Cloe", "")
+    write_note(vault, "people/bruno.md", "bruno", "Bruno", "")
+    query = "mis hijos que viven en Francia"
+    unit = KnowledgeUnit(
+        SelectionCriteria(
+            None,
+            query,
+            None,
+            (),
+            None,
+            relational_reference=RelationalReference("mis hijos", "self", None, "complete_set"),
+        ),
+        "record",
+        (),
+        (),
+        ("Viven en Francia.",),
+        (),
+    )
+
+    class NoMatchingEvidenceSelector:
+        def __init__(self) -> None:
+            self.requests = []
+
+        def select(self, request):
+            self.requests.append(request)
+            return SetEvidenceSelection((), ())
+
+    selector = NoMatchingEvidenceSelector()
+    before = {path: path.read_bytes() for path in vault.rglob("*.md")}
+    result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()), selector=selector)
+
+    assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
+    assert result.affected_stable_note_ids == ()
+    assert all(path.read_bytes() == content for path, content in before.items())
+    assert len(selector.requests) == 1
+    assert selector.requests[0].query == query
 
 
 def test_c1_ambiguity_defers_without_mutation(tmp_path: Path, schema: dict) -> None:
@@ -1759,7 +2347,12 @@ def test_c1_ambiguity_defers_without_mutation(tmp_path: Path, schema: dict) -> N
         ("Vive en Lyon.",),
         (),
     )
-    result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()))
+    result = run(
+        vault,
+        schema,
+        RequestPlan((WriteAction((unit,)),), ()),
+        reasoner=FactReasoner("AMBIGUOUS"),
+    )
     assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
     assert all(path.read_bytes() == content for path, content in before.items())
 
@@ -1807,7 +2400,7 @@ def test_c2_incomplete_set_defers_all_without_source_mutation(tmp_path: Path, sc
         "visit",
         "Visita",
         fact("Asistieron [[Marta]] y [[Pedro]]."),
-        note_type="journal_entry",
+        note_type="project",
     )
     before = {path: path.read_bytes() for path in vault.rglob("*.md")}
     unit = KnowledgeUnit(
@@ -2038,20 +2631,19 @@ def test_semantic_fact_reference_resolves_existing_note_without_lookup_write(
     assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
     assert result.affected_stable_note_ids == ("bruno",)
     bruno = parse_note((vault / "people/bruno.md").read_text()).content
-    assert "[[people/marta|Marta]]" in bruno
-    assert "la amiga con la que cenamos ayer" not in bruno
+    assert "[[people/marta|la amiga con la que cenamos ayer]]" in bruno
     assert (vault / "people/marta.md").read_bytes() == before_marta
     assert len(domain_markdown_paths(vault)) == 2
-    assert_capture_day_materialized(vault)
+    assert_capture_day_not_materialized(vault)
     unit_results = result.action_results[0].unit_results
     assert unit_results[1].operation == "REFERENCE_BOUND"
     assert unit_results[1].materially_affected is False
 
 
-def test_two_semantic_fact_references_resolve_independently_with_canonical_names(
+def test_two_semantic_fact_references_resolve_independently_and_preserve_mentions(
     tmp_path: Path, schema: dict
 ) -> None:
-    """Bind two described references independently and persist only canonical display names."""
+    """Bind described references independently while preserving their occurrence text."""
     vault = tmp_path / "vault"
     vault.mkdir()
     write_note(vault, "people/cloe.md", "cloe", "Cloe", "")
@@ -2128,13 +2720,12 @@ def test_two_semantic_fact_references_resolve_independently_with_canonical_names
     assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
     assert result.affected_stable_note_ids == ("cloe",)
     cloe = parse_note((vault / "people/cloe.md").read_text()).content
-    assert "[[people/marta|Marta Test]]" in cloe
-    assert "[[people/clara|Clara Test]]" in cloe
-    assert marta_query not in cloe and clara_query not in cloe
+    assert f"[[people/marta|{marta_query}]]" in cloe
+    assert f"[[people/clara|{clara_query}]]" in cloe
     assert (vault / "people/marta.md").read_bytes() == before_marta
     assert (vault / "people/clara.md").read_bytes() == before_clara
     assert len(domain_markdown_paths(vault)) == 3
-    assert_capture_day_materialized(vault)
+    assert_capture_day_not_materialized(vault)
 
 
 def test_relational_target_with_two_relational_fact_references_stays_bounded(
@@ -2161,8 +2752,7 @@ def test_relational_target_with_two_relational_fact_references_stays_bounded(
             "En la cena relacional de prueba estuvieron "
             "[[people/clara|Clara Test]], [[people/marta|Marta Test]] y [[people/ana|Ana Test]]."
         ),
-        note_type="journal_entry",
-        properties={"entry_date": "2026-09-24"},
+        note_type="project",
     )
     write_note(vault, "people/clara.md", "clara", "Clara Test", fact("Habla italiano."))
     write_note(vault, "people/marta.md", "marta", "Marta Test", fact("Trabaja en Airbus Test."))
@@ -2250,7 +2840,7 @@ def test_relational_target_with_two_relational_fact_references_stays_bounded(
                 SemanticEntityCandidate(
                     "dinner",
                     "events/dinner.md",
-                    "journal_entry",
+                    "project",
                     "Cena relacional de prueba",
                     1.0,
                 ),
@@ -2279,13 +2869,12 @@ def test_relational_target_with_two_relational_fact_references_stays_bounded(
     assert result.affected_stable_note_ids == ("cloe",)
     content = parse_note((vault / "people/cloe.md").read_text()).content
     assert "Va al parque el sábado" in content
-    assert "[[people/marta|Marta Test]]" in content
-    assert "[[people/clara|Clara Test]]" in content
-    assert marta_query not in content and clara_query not in content
+    assert f"[[people/marta|{marta_query}]]" in content
+    assert f"[[people/clara|{clara_query}]]" in content
     assert (vault / "people/marta.md").read_bytes() == before[vault / "people/marta.md"]
     assert (vault / "people/clara.md").read_bytes() == before[vault / "people/clara.md"]
     assert len(domain_markdown_paths(vault)) == len(before)
-    assert_capture_day_materialized(vault)
+    assert_capture_day_not_materialized(vault)
     assert all(
         request.reference in {"mi hija mayor", dinner_source, marta_query, clara_query}
         for request in reasoner.requests
@@ -2516,7 +3105,7 @@ def test_self_relationship_fact_uses_semantic_references_without_pairwise_writes
     assert (vault / "people/axel.md").read_bytes() == before_axel
     assert (vault / "people/denis.md").read_bytes() == before_denis
     assert len(domain_markdown_paths(vault)) == 3
-    assert_capture_day_materialized(vault)
+    assert_capture_day_not_materialized(vault)
 
 
 def test_schema_backed_missing_reference_is_created_and_linked(
@@ -2610,12 +3199,11 @@ def test_schema_backed_missing_reference_is_created_and_linked(
     project_link = project_paths[0].with_suffix("").relative_to(vault).as_posix()
     assert "[[people/axel|Axel]]" in self_content
     assert "[[people/denis|Denis]]" in self_content
-    assert f"[[{project_link}|Faro]]" in self_content
-    assert "|el proyecto Faro]]" not in self_content
+    assert f"[[{project_link}|el proyecto Faro]]" in self_content
     assert (vault / "people/axel.md").read_bytes() == before_axel
     assert (vault / "people/denis.md").read_bytes() == before_denis
     assert len(domain_markdown_paths(vault)) == 4
-    assert_capture_day_materialized(vault)
+    assert_capture_day_not_materialized(vault)
 
 
 def test_new_reference_is_rolled_back_when_consuming_fact_cannot_be_written(
@@ -2696,4 +3284,4 @@ def test_new_reference_is_rolled_back_when_consuming_fact_cannot_be_written(
     assert source_result.status is application.UnitStatus.DEFERRED
     assert source_result.reason == "ambiguous_existing_target"
     assert project_result.status is application.UnitStatus.DEFERRED
-    assert project_result.reason == "DEPENDENT_FACT_NOT_WRITTEN"
+    assert project_result.reason == "DEPENDENCY_FAILED"

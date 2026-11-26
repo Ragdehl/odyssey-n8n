@@ -45,33 +45,31 @@ def test_a19_and_a22_frozen_labels_remain_ambiguous() -> None:
     } >= {"carrefour-balma", "carrefour-labege", "carrefour-market-capitole"}
 
 
-def test_production_and_benchmark_load_the_same_calibration_source() -> None:
-    """The benchmark adapter returns the same canonical examples used by production."""
+def test_production_contextual_reasoner_does_not_load_historical_examples() -> None:
+    """Historical examples remain available to benchmarks but are absent from MVP calls."""
     from benchmarks.run_phase11b1_openai import load_calibration_examples
 
     assert load_calibration_examples.__module__ == "benchmarks.run_phase11b1_openai"
     assert load_calibration_examples(None) == load_contextual_calibration_examples()
-    assert "benchmarks" not in inspect.getsource(composition._build_contextual_reasoner)
+    source = inspect.getsource(composition._build_contextual_reasoner)
+    assert "benchmarks" not in source
+    assert "load_contextual_calibration_examples" not in source
+    assert "examples=" not in source
 
 
-def test_production_contextual_default_and_override_keep_medium_reasoning(monkeypatch) -> None:
-    """Production defaults to Luna/medium while retaining the environment model override."""
+def test_production_contextual_uses_luna_without_historical_examples(monkeypatch) -> None:
+    """MVP contextual resolution uses Luna and no calibrated few-shot prefix."""
     captured: list[tuple[str, str, int, int]] = []
 
     class FakeReasoner:
-        def __init__(self, model, *, reasoning_effort, examples, max_output_tokens):
-            captured.append((model, reasoning_effort, len(examples), max_output_tokens))
+        def __init__(self, model, *, reasoning_effort, max_output_tokens):
+            captured.append((model, reasoning_effort, max_output_tokens))
 
     monkeypatch.setattr(composition, "OpenAIContextualReasoner", FakeReasoner)
-    monkeypatch.delenv("ODYSSEY_CONTEXTUAL_MODEL", raising=False)
-    composition._build_contextual_reasoner()
     monkeypatch.setenv("ODYSSEY_CONTEXTUAL_MODEL", "gpt-5.6-sol")
     composition._build_contextual_reasoner()
 
-    assert captured == [
-        ("gpt-5.6-luna", "medium", 10, 512),
-        ("gpt-5.6-sol", "medium", 10, 512),
-    ]
+    assert captured == [("gpt-5.6-luna", "medium", 512)]
 
 
 def test_shared_examples_preserve_historical_provider_payload_controls() -> None:

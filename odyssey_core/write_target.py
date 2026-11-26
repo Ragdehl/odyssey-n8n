@@ -9,7 +9,11 @@ from typing import Any
 from odyssey_core.clarification_presentation import ClarificationPresentation
 from odyssey_core.context import find_filtered_note_ids
 from odyssey_core.contextual import ContextualReasoner
-from odyssey_core.identity import find_deleted_exact_entity_candidates
+from odyssey_core.identity import (
+    ExactResolutionOutcome,
+    find_deleted_exact_entity_candidates,
+    resolve_exact_entity,
+)
 from odyssey_core.identity_boundary import (
     AuthenticatedActorContext,
     SelfBindingError,
@@ -20,6 +24,7 @@ from odyssey_core.resolution import ExistingEntityOutcome, resolve_existing_enti
 from odyssey_core.schema_types import ordinary_type_ids
 from odyssey_core.semantic import SemanticEntityIndex, TextEmbedder
 from odyssey_core.storage import VaultRepository
+from odyssey_core.temporal import CalendarDayCollisionError, CalendarDayRepository
 
 
 class WriteTargetOutcome(Enum):
@@ -96,6 +101,26 @@ def decide_write_target(
         return _clarification("relational_resolution_required")
     if target.link_scope is not None:
         return _clarification("unsupported_link_scope")
+    managed_definition = next(
+        (
+            item
+            for item in schema.get("types", ())
+            if isinstance(item, dict) and item.get("id") == target.type
+        ),
+        None,
+    )
+    if managed_definition is not None and managed_definition.get("managed_by") == "calendar":
+        if unit.reference_lookup_only or unit.target.entity is not None or unit.target.filters:
+            return _clarification("invalid_calendar_day_target")
+        try:
+            day = CalendarDayRepository(repository, schema).resolve(target.query)
+        except (CalendarDayCollisionError, TypeError, ValueError):
+            return _clarification("invalid_calendar_day_target")
+        if day.materialized:
+            return WriteTargetDecision(WriteTargetOutcome.UPDATE, existing_note_id=day.id)
+        if unit.intent == "record":
+            return WriteTargetDecision(WriteTargetOutcome.CREATE, target_type=target.type)
+        return _clarification("calendar_day_not_materialized")
     if target.self_target is not None:
         if target.self_target != "self" or target.type not in (None, "person"):
             return _clarification("invalid_self_target")
@@ -120,10 +145,29 @@ def decide_write_target(
     reference = target.entity or target.query
     if not isinstance(reference, str) or not reference.strip() or not isinstance(target.query, str):
         return _clarification("invalid_target")
+    # Only a type explicitly established by the request may narrow identity resolution.
+    # Inferred types remain available below as the type for a genuinely new identity.
+    resolution_type = target.type if target.type_explicit is True else None
+    if (target.entity is not None and not target.filters
+            and (unit.reference_lookup_only or target.type_explicit is not True)):
+        # A guessed type cannot disambiguate the same exact name or alias across types.
+        exact = resolve_exact_entity(repository, schema, target.entity)
+        if unit.reference_lookup_only and exact.outcome is ExactResolutionOutcome.EXACT_MATCH:
+            assert exact.candidate is not None
+            if (target.type is not None and target.type_explicit is not False
+                    and exact.candidate.type != target.type):
+                return _clarification("ambiguous_existing_target", (exact.candidate.id,))
+            return WriteTargetDecision(
+                WriteTargetOutcome.UPDATE, existing_note_id=exact.candidate.id
+            )
+        if exact.outcome is ExactResolutionOutcome.AMBIGUOUS_EXACT_MATCH:
+            return _clarification(
+                "ambiguous_existing_target", tuple(candidate.id for candidate in exact.candidates)
+            )
     allowed_ids = None
     if target.filters:
         allowed_ids = find_filtered_note_ids(
-            repository, schema, target.filters, note_type=target.type
+            repository, schema, target.filters, note_type=resolution_type
         )
     self_note_id = None
     if authenticated_actor is not None and self_binding_repository is not None:
@@ -136,7 +180,7 @@ def decide_write_target(
     resolution = resolve_existing_entity(
         reference,
         target.query,
-        type=target.type,
+        type=resolution_type,
         repository=repository,
         schema=schema,
         semantic_index=semantic_index,
@@ -145,7 +189,8 @@ def decide_write_target(
         semantic_limit=semantic_limit,
         allowed_candidate_ids=allowed_ids,
         expand_relationship_context=True,
-        self_note_id=self_note_id,
+        # A type-inferred target must not become SELF merely because broadening removed its type.
+        self_note_id=self_note_id if resolution_type == "person" else None,
     )
     if resolution.outcome is ExistingEntityOutcome.RESOLVED:
         assert resolution.id is not None
@@ -158,6 +203,47 @@ def decide_write_target(
         return _clarification(
             "ambiguous_existing_target", resolution.candidate_ids, resolution.clarification
         )
+    if (
+        resolution.outcome is ExistingEntityOutcome.UNRESOLVED
+        and not unit.reference_lookup_only
+        and target.type_explicit is True
+        and target.type is not None
+        and not target.filters
+        and not explicit_new_entity
+    ):
+        # A planner's inferred ordinary type must not hide an existing canonical identity or
+        # alias of another schema type. Broaden only after the typed lookup found no identity;
+        # the shared resolver can then select the existing note or preserve ambiguity.
+        untyped_resolution = resolve_existing_entity(
+            reference,
+            target.query,
+            type=None,
+            repository=repository,
+            schema=schema,
+            semantic_index=semantic_index,
+            embedder=embedder,
+            contextual_reasoner=contextual_reasoner,
+            semantic_limit=semantic_limit,
+            allowed_candidate_ids=allowed_ids,
+            expand_relationship_context=True,
+            self_note_id=self_note_id if target.type == "person" else None,
+        )
+        if untyped_resolution.outcome is ExistingEntityOutcome.RESOLVED:
+            assert untyped_resolution.id is not None
+            if target.type_explicit is not False:
+                return _clarification("ambiguous_existing_target", (untyped_resolution.id,))
+            return WriteTargetDecision(
+                WriteTargetOutcome.UPDATE, existing_note_id=untyped_resolution.id
+            )
+        if (
+            untyped_resolution.offers_clarification
+            or untyped_resolution.has_ambiguous_exact_evidence
+        ):
+            return _clarification(
+                "ambiguous_existing_target",
+                untyped_resolution.candidate_ids,
+                untyped_resolution.clarification,
+            )
     if unit.intent == "record" and target.type is not None:
         if not explicit_new_entity:
             deleted = find_deleted_exact_entity_candidates(

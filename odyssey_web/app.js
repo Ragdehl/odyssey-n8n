@@ -370,9 +370,6 @@ function renderProductResult(result) {
 function appendClarificationCard(article, clarification) {
   if (!clarification?.options?.length) return;
   article.classList.add("message-clarification");
-  if (clarification.explanation) {
-    article.querySelector(".message-text").textContent = clarification.explanation;
-  }
   const list = document.createElement("div");
   list.className = "clarification-options";
   clarification.options.forEach((option) => {
@@ -385,7 +382,7 @@ function appendClarificationCard(article, clarification) {
     const choose = document.createElement("button");
     choose.type = "button";
     choose.textContent = "Elegir";
-    choose.addEventListener("click", () => submitClarificationReply(`He elegido a ${option.label}.`));
+    choose.addEventListener("click", () => submitClarificationReply(option.label));
     const inspect = document.createElement("button");
     inspect.type = "button";
     inspect.textContent = "Ver nota";

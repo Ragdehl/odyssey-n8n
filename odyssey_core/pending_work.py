@@ -239,6 +239,7 @@ def _selection(value: SelectionCriteria | None) -> dict[str, Any] | None:
         "entity": value.entity,
         "query": value.query,
         "type": value.type,
+        "type_explicit": value.type_explicit,
         "filters": [_filter(item) for item in value.filters],
         "link_scope": _link_scope(value.link_scope),
         "self_target": value.self_target,

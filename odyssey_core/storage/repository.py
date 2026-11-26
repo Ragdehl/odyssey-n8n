@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import fcntl
 import os
 import tempfile
+import threading
 from pathlib import Path, PurePosixPath
+
+
+_CONDITIONAL_REPLACE_LOCK = threading.RLock()
 
 
 class InvalidNotePath(ValueError):
@@ -17,6 +22,10 @@ class NoteUnavailableError(OSError):
 
 class NoteAlreadyExistsError(OSError):
     """Indicate that create-only storage refused an existing target."""
+
+
+class ConcurrentNoteUpdateError(OSError):
+    """Indicate that note content changed after a caller read it for mutation."""
 
 
 class VaultAccessError(OSError):
@@ -156,6 +165,18 @@ class VaultRepository:
         relative_path = self._validate_note_path(path)
         if not isinstance(content, str):
             raise TypeError("Note content must be text")
+        with _CONDITIONAL_REPLACE_LOCK:
+            directory_fd, locked_parent = self._lock_note_parent(relative_path.as_posix())
+            try:
+                self._create_text_unlocked(path, content, locked_parent)
+            finally:
+                self._unlock_note_parent(directory_fd)
+
+    def _create_text_unlocked(self, path: str, content: str, locked_parent: Path) -> None:
+        """Perform the create-only operation while the parent directory is locked."""
+        relative_path = self._validate_note_path(path)
+        if not isinstance(content, str):
+            raise TypeError("Note content must be text")
         try:
             encoded_content = content.encode("utf-8")
         except UnicodeEncodeError:
@@ -165,10 +186,16 @@ class VaultRepository:
             # Resolve the parent before opening the target so a symlink cannot redirect
             # creation outside the configured vault.
             parent = self._root.joinpath(*relative_path.parts[:-1]).resolve(strict=True)
-        except (FileNotFoundError, OSError, RuntimeError):
+        except FileNotFoundError:
+            raise VaultAccessError("Note parent is unavailable") from None
+        except (OSError, RuntimeError):
             raise VaultAccessError("Note parent is unavailable") from None
 
-        if not parent.is_relative_to(self._root) or not parent.is_dir():
+        if (
+            not parent.is_relative_to(self._root)
+            or not parent.is_dir()
+            or parent != locked_parent
+        ):
             raise VaultAccessError("Note parent is unavailable")
 
         target = parent / relative_path.name
@@ -201,6 +228,20 @@ class VaultRepository:
         relative_path = self._validate_note_path(path)
         if not isinstance(content, str):
             raise TypeError("Note content must be text")
+        with _CONDITIONAL_REPLACE_LOCK:
+            directory_fd, locked_parent = self._lock_note_parent(
+                relative_path.as_posix(), missing_parent_is_unavailable=True
+            )
+            try:
+                self._replace_text_unlocked(path, content, locked_parent)
+            finally:
+                self._unlock_note_parent(directory_fd)
+
+    def _replace_text_unlocked(self, path: str, content: str, locked_parent: Path) -> None:
+        """Perform the validated atomic replacement while the parent directory is locked."""
+        relative_path = self._validate_note_path(path)
+        if not isinstance(content, str):
+            raise TypeError("Note content must be text")
         try:
             encoded_content = content.encode("utf-8")
         except UnicodeEncodeError:
@@ -218,6 +259,7 @@ class VaultRepository:
 
         if (
             not parent.is_relative_to(self._root)
+            or parent != locked_parent
             or target.is_symlink()
             or not resolved_target.is_relative_to(self._root)
             or not resolved_target.is_file()
@@ -246,35 +288,61 @@ class VaultRepository:
                 except OSError:
                     pass
 
-    def remove_text(self, path: str) -> None:
-        """Remove one existing contained Markdown file without following symlinks.
+    def _lock_note_parent(
+        self, path: str, *, missing_parent_is_unavailable: bool = False
+    ) -> tuple[int, Path]:
+        """Return an advisory exclusive lock held on the contained note's parent directory."""
+        relative_path = self._validate_note_path(path)
+        try:
+            parent = self._root.joinpath(*relative_path.parts[:-1]).resolve(strict=True)
+            if not parent.is_relative_to(self._root) or not parent.is_dir():
+                raise VaultAccessError("Note parent is unavailable")
+            directory_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+        except FileNotFoundError:
+            if missing_parent_is_unavailable:
+                raise NoteUnavailableError(
+                    f"Note is unavailable: {relative_path.as_posix()}"
+                ) from None
+            raise VaultAccessError("Note parent is unavailable") from None
+        except (OSError, RuntimeError):
+            raise VaultAccessError("Note parent is unavailable") from None
+        try:
+            fcntl.flock(directory_fd, fcntl.LOCK_EX)
+        except OSError:
+            os.close(directory_fd)
+            raise VaultAccessError("Unable to lock note parent") from None
+        return directory_fd, parent
 
-        This primitive exists for request-local rollback of a just-created canonical note. Domain
-        deletion still uses Odyssey soft-delete semantics; callers must not use this as a user delete.
+    @staticmethod
+    def _unlock_note_parent(directory_fd: int) -> None:
+        """Release and close a parent directory lock acquired by this repository."""
+        try:
+            fcntl.flock(directory_fd, fcntl.LOCK_UN)
+        finally:
+            os.close(directory_fd)
+
+    def replace_text_if_unchanged(self, path: str, expected_content: str, content: str) -> None:
+        """Atomically replace one note only if its current bytes still match the caller's read.
+
+        A process-local lock serializes threads, while an advisory lock on the containing
+        directory serializes repository instances in other processes. The exact content check
+        detects edits made after the caller parsed the note and before this write boundary.
         """
         relative_path = self._validate_note_path(path)
-        candidate = self._root.joinpath(*relative_path.parts)
-        try:
-            parent = candidate.parent.resolve(strict=True)
-            target = parent / candidate.name
-            resolved_target = target.resolve(strict=True)
-        except (FileNotFoundError, RuntimeError):
-            raise NoteUnavailableError(f"Note is unavailable: {relative_path.as_posix()}") from None
-        except OSError:
-            raise VaultAccessError("Unable to remove note") from None
-        if (
-            not parent.is_relative_to(self._root)
-            or target.is_symlink()
-            or not resolved_target.is_relative_to(self._root)
-            or not resolved_target.is_file()
-        ):
-            raise NoteUnavailableError(f"Note is unavailable: {relative_path.as_posix()}")
-        try:
-            target.unlink()
-        except FileNotFoundError:
-            raise NoteUnavailableError(f"Note is unavailable: {relative_path.as_posix()}") from None
-        except OSError:
-            raise VaultAccessError("Unable to remove note") from None
+        if not isinstance(expected_content, str):
+            raise TypeError("Expected note content must be text")
+        if not isinstance(content, str):
+            raise TypeError("Note content must be text")
+        with _CONDITIONAL_REPLACE_LOCK:
+            directory_fd, locked_parent = self._lock_note_parent(
+                relative_path.as_posix(), missing_parent_is_unavailable=True
+            )
+            try:
+                if self.read_text(path) != expected_content:
+                    raise ConcurrentNoteUpdateError("Note changed before conditional replacement")
+                self._replace_text_unlocked(path, content, locked_parent)
+            finally:
+                self._unlock_note_parent(directory_fd)
 
     def list_markdown_paths(self) -> list[str]:
         """List contained regular Markdown files without reading or following symlinks.

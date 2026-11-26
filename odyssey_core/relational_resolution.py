@@ -45,11 +45,12 @@ from odyssey_core.semantic_sets import (
     SemanticSetResolution,
     SemanticSetSelectionRequest,
     SetEvidenceSelection,
+    SetMemberOccurrence,
     partition_semantic_set_candidates,
 )
 from odyssey_core.storage import VaultRepository
 
-_WIKILINK_DISPLAY = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
+_WIKILINK_DISPLAY = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]*))?\]\]")
 
 
 class RelationalResolutionError(RuntimeError):
@@ -79,6 +80,7 @@ class ResolvedRelationalReference:
     direction: EvidenceDirection
     targets: tuple[CanonicalIdentity, ...]
     evidence_guard: str
+    additional_fact_locators: tuple[str, ...] = ()
 
 
 def resolve_relational_reference(
@@ -124,7 +126,7 @@ def resolve_relational_reference(
         assert relation.source_query is not None
         source_resolution = resolve_existing_entity(
             relation.source_query,
-            relation.reference,
+            relation.source_query,
             repository=repository,
             schema=schema,
             semantic_index=semantic_index,
@@ -152,7 +154,6 @@ def resolve_relational_reference(
     if (
         refine_singular_with_query
         and relation.members == "one"
-        and not _same_wording(selection.query, relation.reference)
     ):
         return _resolve_qualified_singular_write(
             selection,
@@ -174,6 +175,9 @@ def resolve_relational_reference(
             candidates,
             semantic_set_selector,
         )
+        selected_candidates = _filter_candidates_by_explicit_target_type(
+            selection, source_id, projector, selected_candidates, ordinary_types, evidence_guard
+        )
         if not selected_candidates:
             raise RelationalResolutionError(
                 "relational_evidence_unavailable", evidence_guard=evidence_guard
@@ -184,6 +188,34 @@ def resolve_relational_reference(
             projector,
             incoming_projection,
             selected_candidates,
+            evidence_guard,
+            chosen_identity_id,
+            ordinary_types,
+        )
+    # A complete set may authorize one shared write only when a current canonical source fact is
+    # selected for the complete preserved query. This lets the semantic selector reject a broad
+    # relationship anchor when the query adds unsupported membership conditions.
+    selected_relation_facts = _select_relevant_read_facts(
+        selection.query, candidates, semantic_set_selector
+    )
+    selected_relation_facts = _filter_candidates_by_explicit_target_type(
+        selection, source_id, projector, selected_relation_facts, ordinary_types, evidence_guard
+    )
+    if not selected_relation_facts:
+        raise RelationalResolutionError(
+            "relational_evidence_ambiguous", evidence_guard=evidence_guard
+        )
+    candidates = selected_relation_facts
+    if relation.members == "complete_set":
+        # The relevance selector evaluates the complete preserved query against each supplied
+        # current fact. Project every selected fact before creating one shared source occurrence;
+        # choosing a single locator here could silently omit members grounded by another fact.
+        return _resolve_selected_read_facts(
+            selection,
+            source_id,
+            projector,
+            incoming_projection,
+            candidates,
             evidence_guard,
             chosen_identity_id,
             ordinary_types,
@@ -202,16 +234,6 @@ def resolve_relational_reference(
     # Mutations retain strict identity authority: ambiguity never authorizes a write.
     # A caller may, however, request a bounded fallback that reuses the read-side
     # relevance selector only to expose grounded identities for human clarification.
-    if (
-        not allow_identity_clarification
-        and sum(
-            relation.reference.casefold() in fact.text.casefold() for fact, _direction in candidates
-        )
-        > 1
-    ):
-        raise RelationalResolutionError(
-            "relational_evidence_ambiguous", evidence_guard=evidence_guard
-        )
     selected = validate_contextual_decision(
         decision, frozenset(fact.locator for fact, _direction in candidates)
     )
@@ -236,13 +258,19 @@ def resolve_relational_reference(
         evidence_by_id: dict[str, list[str]] = {}
         for fact, direction in selected_facts:
             projection = projector.project_targets(fact.source.id, fact.locator)
-            if projection.status is not TargetProjectionStatus.COMPLETE:
-                continue
-            targets = (
-                (projection.source,)
-                if direction is EvidenceDirection.INCOMING and projection.source is not None
-                else projection.targets
-            )
+            if projection.status is not TargetProjectionStatus.COMPLETE or projection.source is None:
+                raise RelationalResolutionError(
+                    "relational_evidence_incomplete", evidence_guard=evidence_guard
+                )
+            if direction is EvidenceDirection.INCOMING:
+                if not any(target.id == source_id for target in projection.targets):
+                    raise RelationalResolutionError(
+                        "relational_evidence_incomplete", evidence_guard=evidence_guard
+                    )
+                targets = (projection.source,)
+            else:
+                targets = projection.targets
+            targets = _filter_explicit_target_type(selection, targets)
             for target in targets:
                 if target is None or target.type not in ordinary_types:
                     continue
@@ -302,6 +330,7 @@ def resolve_relational_reference(
         targets = (projection.source,) if projection.source.type in ordinary_types else ()
     else:
         targets = tuple(target for target in projection.targets if target.type in ordinary_types)
+    targets = _filter_explicit_target_type(selection, targets)
     if not targets:
         raise RelationalResolutionError(
             "relational_evidence_unavailable", evidence_guard=evidence_guard
@@ -333,10 +362,6 @@ def resolve_relational_reference(
             if allow_identity_clarification and 1 < len(options) <= 4
             else None,
         )
-    if selection.type is not None and any(target.type != selection.type for target in targets):
-        raise RelationalResolutionError(
-            "relational_target_type_mismatch", evidence_guard=evidence_guard
-        )
     source = incoming_projection.entity if incoming_projection is not None else projection.source
     return ResolvedRelationalReference(
         source, projection.source, selected.id, direction, targets, evidence_guard
@@ -365,9 +390,56 @@ def current_singular_relational_evidence_guard(
     return _candidate_evidence_guard(candidates) if candidates else None
 
 
-def _same_wording(left: str, right: str) -> bool:
-    """Compare planner wording after only whitespace and case normalization."""
-    return " ".join(left.split()).casefold() == " ".join(right.split()).casefold()
+def _filter_candidates_by_explicit_target_type(
+    selection: SelectionCriteria,
+    anchor_id: str,
+    projector: RelationshipEvidenceProjector,
+    candidates: tuple[tuple[CanonicalFact, EvidenceDirection], ...],
+    ordinary_types: frozenset[str],
+    evidence_guard: str,
+) -> tuple[tuple[CanonicalFact, EvidenceDirection], ...]:
+    """Narrow complete relationship evidence only when the request establishes a target type."""
+    if not selection.type_explicit or selection.type is None or not candidates:
+        return candidates
+    matching: list[tuple[CanonicalFact, EvidenceDirection]] = []
+    incomplete = False
+    for fact, direction in candidates:
+        projection = projector.project_targets(fact.source.id, fact.locator)
+        if projection.status is not TargetProjectionStatus.COMPLETE or projection.source is None:
+            incomplete = True
+            continue
+        if direction is EvidenceDirection.INCOMING:
+            if not any(target.id == anchor_id for target in projection.targets):
+                incomplete = True
+                continue
+            targets = (projection.source,)
+        else:
+            targets = projection.targets
+        if any(
+            target.type in ordinary_types and target.type == selection.type for target in targets
+        ):
+            matching.append((fact, direction))
+    # A selected but incomplete candidate could satisfy the type constraint. Do not let a
+    # complete-looking subset win while that relationship evidence remains unresolved.
+    if incomplete:
+        raise RelationalResolutionError(
+            "relational_evidence_incomplete", evidence_guard=evidence_guard
+        )
+    if not matching:
+        raise RelationalResolutionError(
+            "relational_target_type_mismatch", evidence_guard=evidence_guard
+        )
+    return tuple(matching)
+
+
+def _filter_explicit_target_type(
+    selection: SelectionCriteria,
+    targets: tuple[CanonicalIdentity, ...],
+) -> tuple[CanonicalIdentity, ...]:
+    """Apply an explicit requested target type to identities from canonical relationship facts."""
+    if not selection.type_explicit or selection.type is None:
+        return targets
+    return tuple(target for target in targets if target.type == selection.type)
 
 
 def _resolve_qualified_singular_write(
@@ -401,13 +473,21 @@ def _resolve_qualified_singular_write(
         semantic_set_selector,
         require_occurrences=False,
     )
+    selected_facts = _filter_candidates_by_explicit_target_type(
+        selection,
+        source_id,
+        projector,
+        selected_facts,
+        ordinary_types,
+        evidence_guard,
+    )
     if not selected_facts:
         raise RelationalResolutionError(
             "relational_evidence_unavailable", evidence_guard=evidence_guard
         )
 
     targets: list[CanonicalIdentity] = []
-    grounding: dict[str, tuple[CanonicalFact, EvidenceDirection, Any]] = {}
+    grounding: dict[str, list[tuple[CanonicalFact, EvidenceDirection, Any]]] = {}
     seen: set[str] = set()
     for fact, direction in selected_facts:
         projection = projector.project_targets(fact.source.id, fact.locator)
@@ -436,23 +516,36 @@ def _resolve_qualified_singular_write(
             projected_targets = tuple(
                 target for target in projection.targets if target.type in ordinary_types
             )
+        projected_targets = _filter_explicit_target_type(selection, projected_targets)
+        if not projected_targets and selection.type_explicit and selection.type is not None:
+            continue
         for target in projected_targets:
-            if selection.type is not None and target.type != selection.type:
-                raise RelationalResolutionError(
-                    "relational_target_type_mismatch", evidence_guard=evidence_guard
-                )
             if target.id not in seen:
                 seen.add(target.id)
                 targets.append(target)
-                grounding[target.id] = (fact, direction, projection)
+                grounding[target.id] = [(fact, direction, projection)]
+            else:
+                grounding[target.id].append((fact, direction, projection))
 
     if not targets:
-        raise RelationalResolutionError(
-            "relational_evidence_unavailable", evidence_guard=evidence_guard
+        reason = (
+            "relational_target_type_mismatch"
+            if selection.type_explicit and selection.type is not None
+            else "relational_evidence_unavailable"
         )
+        raise RelationalResolutionError(reason, evidence_guard=evidence_guard)
     if len(targets) > semantic_limit:
         raise RelationalResolutionError(
             "relational_candidate_scope_too_large", evidence_guard=evidence_guard
+        )
+
+    if len(targets) == 1:
+        target = targets[0]
+        fact, direction, projection = grounding[target.id][0]
+        source = incoming_projection.entity if incoming_projection is not None else projection.source
+        assert source is not None
+        return ResolvedRelationalReference(
+            source, projection.source, fact.locator, direction, (target,), evidence_guard
         )
 
     contextual_candidates = tuple(
@@ -478,7 +571,7 @@ def _resolve_qualified_singular_write(
             selected_target = next(
                 target for target in plausible if target.id == chosen_identity_id
             )
-            fact, direction, projection = grounding[selected_target.id]
+            fact, direction, projection = grounding[selected_target.id][0]
             source = (
                 incoming_projection.entity if incoming_projection is not None else projection.source
             )
@@ -501,7 +594,12 @@ def _resolve_qualified_singular_write(
                 selection.query,
                 plausible,
                 {
-                    target.id: _bounded_fact_evidence(grounding[target.id][0])
+                    target.id: _combine_fact_evidence(
+                        [
+                            _bounded_fact_evidence(fact)
+                            for fact, _direction, _projection in grounding[target.id]
+                        ]
+                    )
                     for target in plausible
                 },
             )
@@ -513,7 +611,7 @@ def _resolve_qualified_singular_write(
         )
 
     selected_target = next(target for target in targets if target.id == decision.id)
-    fact, direction, projection = grounding[selected_target.id]
+    fact, direction, projection = grounding[selected_target.id][0]
     source = incoming_projection.entity if incoming_projection is not None else projection.source
     assert source is not None
     return ResolvedRelationalReference(
@@ -635,6 +733,7 @@ def _select_relevant_read_facts(
                         )
                         for candidate in batch
                     ),
+                    purpose="relational_fact_relevance",
                 )
             )
             _validate_relational_selection(proposed, batch, require_occurrences=require_occurrences)
@@ -676,11 +775,21 @@ def _validate_relational_selection(
     by_id = {candidate.id: candidate for candidate in batch}
     supported_ids: set[str] = set()
     for occurrence in proposed.member_occurrences:
-        if occurrence.candidate_id not in supplied or occurrence.kind not in {"literal", "link"}:
+        if (
+            not isinstance(occurrence, SetMemberOccurrence)
+            or occurrence.candidate_id not in supplied
+            or occurrence.kind not in {"literal", "link"}
+            or type(occurrence.start) is not int
+            or type(occurrence.end) is not int
+        ):
             raise ValueError("Relational relevance occurrence is invalid")
-        text = _humanize_fact_links(by_id[occurrence.candidate_id].fact.text)
+        text, link_spans = _humanize_fact_links_with_spans(
+            by_id[occurrence.candidate_id].fact.text
+        )
         if occurrence.start < 0 or occurrence.end <= occurrence.start or occurrence.end > len(text):
             raise ValueError("Relational relevance occurrence is outside its fact")
+        if occurrence.kind == "link" and (occurrence.start, occurrence.end) not in link_spans:
+            raise ValueError("Relational relevance link span is unsupported")
         supported_ids.add(occurrence.candidate_id)
     if supplied != supported_ids:
         raise ValueError("Every relational fact requires direct selected evidence")
@@ -718,7 +827,10 @@ def _resolve_selected_read_facts(
             targets = tuple(
                 target for target in projection.targets if target.type in ordinary_types
             )
+        targets = _filter_explicit_target_type(selection, targets)
         if not targets:
+            if selection.type_explicit and selection.type is not None:
+                continue
             raise RelationalResolutionError(
                 "relational_evidence_incomplete", evidence_guard=evidence_guard
             )
@@ -729,14 +841,15 @@ def _resolve_selected_read_facts(
             if target.id not in seen_target_ids:
                 seen_target_ids.add(target.id)
                 unique_targets.append(target)
-    if selection.type is not None and any(
-        target.type != selection.type for target in unique_targets
-    ):
-        raise RelationalResolutionError(
-            "relational_target_type_mismatch", evidence_guard=evidence_guard
-        )
     relation = selection.relational_reference
     assert relation is not None and first_projection is not None and first_direction is not None
+    if not unique_targets:
+        reason = (
+            "relational_target_type_mismatch"
+            if selection.type_explicit and selection.type is not None
+            else "relational_evidence_incomplete"
+        )
+        raise RelationalResolutionError(reason, evidence_guard=evidence_guard)
     if relation.members == "one" and len(unique_targets) != 1:
         options = tuple(target.id for target in unique_targets)
         if chosen_identity_id is not None:
@@ -781,6 +894,7 @@ def _resolve_selected_read_facts(
         first_direction,
         tuple(unique_targets),
         evidence_guard,
+        tuple(fact.locator for fact, _direction in selected_candidates[1:]),
     )
 
 
@@ -797,6 +911,24 @@ def _candidate_evidence_guard(
 
 def _humanize_fact_links(text: str) -> str:
     """Show a model the visible linked fact wording without vault-relative path components."""
-    return _WIKILINK_DISPLAY.sub(
-        lambda match: (match.group(2) or PurePosixPath(match.group(1)).name).strip(), text
-    )
+    return _humanize_fact_links_with_spans(text)[0]
+
+
+def _humanize_fact_links_with_spans(text: str) -> tuple[str, frozenset[tuple[int, int]]]:
+    """Return visible link text and exact display-label spans for relational evidence checks."""
+    output: list[str] = []
+    link_spans: set[tuple[int, int]] = set()
+    cursor = 0
+    offset = 0
+    for match in _WIKILINK_DISPLAY.finditer(text):
+        literal = text[cursor : match.start()]
+        output.append(literal)
+        offset += len(literal)
+        display = (match.group(2) or PurePosixPath(match.group(1)).name).strip()
+        output.append(display)
+        if display:
+            link_spans.add((offset, offset + len(display)))
+        offset += len(display)
+        cursor = match.end()
+    output.append(text[cursor:])
+    return "".join(output), frozenset(link_spans)

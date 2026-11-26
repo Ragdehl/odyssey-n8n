@@ -22,7 +22,9 @@ from urllib.parse import urlparse
 from tests.recovery_provider_guard.settlements import ObservedHTTPResponse, try_settle_response
 
 RESERVATION_MICROS = 250_000
-MAX_CAP_MICROS = 7_000_000
+# User authorized an additional USD 5 on 2026-11-24: cumulative cap USD 12.
+# Authorization file and atomic receipt ledger may always impose a lower cap.
+MAX_CAP_MICROS = 12_000_000
 MAX_CALLS = 5
 MAX_REQUEST_BYTES = 256_000
 MAX_OUTPUT_TOKENS = 4096
@@ -76,12 +78,13 @@ def _validated_cap_micros(auth: Any) -> int:
             not cap_decimal.is_finite()
             or cap_micros != cap_micros.to_integral_value()
             or cap_micros <= 0
-            or cap_micros > MAX_CAP_MICROS
             or not incremental_decimal.is_finite()
             or incremental_decimal != cap_decimal
         ):
             _fail()
-        return int(cap_micros)
+        # The runtime hard limit is owned by code, not by a potentially stale
+        # authorization file. Larger prior authorizations remain bounded here.
+        return min(int(cap_micros), MAX_CAP_MICROS)
     except (InvalidOperation, ValueError):
         _fail()
 

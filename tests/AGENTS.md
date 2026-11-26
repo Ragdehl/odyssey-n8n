@@ -1,5 +1,7 @@
 # Tests — instrucciones locales
 
+**Próximo gate aprobado 23/11/2026:** diseñar **10–15 casos realmente inéditos en la próxima intervención del usuario**; no generarlos ni enseñarlos ahora a Codex. Mantener ocultas las frases respecto al implementador hasta que sus oráculos estén congelados; correr CLEANROOM sobre una sola huella con actor/NoteSchema/vault independientes y sin modificar código durante la tanda. Referencia [ADR 0010](../docs/decisions/0010-post-mvp-sequential-decomposition.md). Historial certificado: N01–N30 en HEAD `11e48f25` + diff `e442afcf`. N31 SELF intermitente conocido y N19 espaciado registrado; no convertir la excepción en excusa para ignorar nuevos fallos.
+
 **Norma arquitectónica obligatoria:** leer [ejecución semántica genérica](../docs/architecture/generic-semantic-execution.md). La IA interpreta significado y el código ejecuta herramientas y contratos; **prohibido** código por frase, verbo, idioma, posición/orden del sujeto o **tipo ordinario de nota**, incluso si los tests pasan. **Solo** especialización por contrato de app Odyssey gestionadora (Calendar hoy; Tasks/otras apps cuando se aprueben), jamás por texto. Auditoría de generalidad antes de aceptar.
 
 Heredar `../AGENTS.md`. Primero leer el contrato vigente y `../docs/testing/odyssey-note-test-matrix-v2.md` con sus **estados de aprobación parciales**. `odyssey-note-contract-review.md` es historia, no el oráculo actual. **No usar la producción como oráculo para fixtures**.

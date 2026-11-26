@@ -149,6 +149,29 @@ class LocalDeliveryResultStore:
             raise DeliveryResultError("delivery response is not JSON-compatible") from error
         return hashlib.sha256(encoded).hexdigest()
 
+    @classmethod
+    def response_fits_record(cls, request_id: str, response: Mapping[str, Any]) -> bool:
+        """Check whether a response fits the exact durable receipt encoding with margin.
+
+        The completion timestamp uses a conservative fixed-width placeholder; current runtime
+        timestamps are much shorter. This keeps optional response evidence from pushing an
+        otherwise deliverable result over the same byte limit enforced by ``save``.
+        """
+        try:
+            value = dict(response)
+            record = {
+                "version": 1,
+                "request_id": request_id,
+                "request_fingerprint": "0" * 64,
+                "completed_at": "x" * 64,
+                "response_sha256": cls._response_digest(value),
+                "response": value,
+            }
+            cls._encode(record)
+        except (DeliveryResultError, TypeError, ValueError):
+            return False
+        return True
+
     @staticmethod
     def _encode(record: Mapping[str, Any]) -> bytes:
         try:

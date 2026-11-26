@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from odyssey_core.context import ContextFilter
-from odyssey_core.reference_binding import render_reference_facts
+from odyssey_core.planner_capabilities import build_write_capabilities
+from odyssey_core.reference_binding import render_reference_facts, validate_rendered_facts
 from odyssey_core.reference_preflight import UnitTargetPreflight
 from odyssey_core.request_planning import PropertyChange, TagChange
 from odyssey_core.semantic_write import (
@@ -65,7 +66,7 @@ def scoped_existing(source: str, member_query: str) -> CandidateScope:
 
 
 def fact(*parts: LiteralPart | IdentityPart) -> SemanticFact:
-    """Build one ordered semantic fact."""
+    """Build ordered stored wording with literal and visible identity parts."""
     return SemanticFact(parts)
 
 
@@ -104,6 +105,7 @@ def raw_identity(
         "binding": binding,
         "direct_name": direct_name,
         "note_type": note_type,
+        "type_explicit": False,
         "filters": filters or [],
         "candidate_scope": candidate_scope,
     }
@@ -135,7 +137,7 @@ def raw_action(*operations: dict) -> dict:
 
 
 def test_simple_named_and_multiple_facts_lower_without_reference_plumbing(schema: dict) -> None:
-    """Keep explicit entity and ordered independent facts on one material unit."""
+    """Keep the lower-level compiler faithful to each operation it is given."""
     action = compile_one(
         schema,
         operation(
@@ -150,6 +152,60 @@ def test_simple_named_and_multiple_facts_lower_without_reference_plumbing(schema
     assert unit.target.query == "Marta"
     assert unit.facts == ("Trabaja en Toulouse.", "Prefiere el tren.")
     assert unit.references == ()
+
+
+def test_explicit_type_evidence_survives_decoding_and_reference_lowering(schema: dict) -> None:
+    """Core receives explicit typing for both the owner and the linked participant."""
+    owner = raw_identity("Orion", direct_name="Orion", note_type="project")
+    owner["type_explicit"] = True
+    participant = raw_identity("Ada", direct_name="Ada", note_type="person")
+    participant["type_explicit"] = True
+    action = raw_action(raw_operation(target=owner, facts=[{"parts": [
+        {"kind": "literal", "text": "Associated with "},
+        {"kind": "identity", "text": "Ada", "identity": participant},
+    ]}]))
+    compiled = compile_semantic_write(decode_semantic_write_action(action), schema)
+    assert compiled.units[0].target.type_explicit is True
+    reference_index = compiled.units[0].references[0].target_index
+    assert compiled.units[reference_index].target.type_explicit is True
+
+
+def test_repeated_owner_identity_keeps_strongest_type_evidence(schema: dict) -> None:
+    """Different evidence annotations for one owner must not create a second identity."""
+    owner = IdentityIntent("Ada", IdentityBinding.DESCRIBED, "Ada", "person", type_explicit=False)
+    mention = IdentityIntent("Ada", IdentityBinding.DESCRIBED, "Ada", "person", type_explicit=True)
+    compiled = compile_one(schema, operation(owner, fact(IdentityPart("Ada", mention), LiteralPart(" attended."))))
+    assert len(compiled.units) == 1
+    assert compiled.units[0].target.type_explicit is True
+    assert compiled.units[0].references == ()
+
+
+def test_legacy_identity_without_type_evidence_remains_unknown(schema: dict) -> None:
+    """A missing legacy annotation must not be treated as evidence of inference."""
+    owner = raw_identity("Orion", direct_name="Orion", note_type="project")
+    del owner["type_explicit"]
+    compiled = compile_semantic_write(decode_semantic_write_action(raw_action(raw_operation(target=owner))), schema)
+    assert compiled.units[0].target.type_explicit is None
+
+
+def test_repeated_participant_keeps_strongest_type_evidence(schema: dict) -> None:
+    """Repeated declarations of the same participant share one strict lookup."""
+    owner = IdentityIntent("Orion", IdentityBinding.DESCRIBED, "Orion", "project")
+    inferred = IdentityIntent("Ada", IdentityBinding.DESCRIBED, "Ada", "person", type_explicit=False)
+    explicit = IdentityIntent("Ada", IdentityBinding.DESCRIBED, "Ada", "person", type_explicit=True)
+    action = compile_one(schema, operation(owner, fact(
+        IdentityPart("Ada", inferred), LiteralPart(" and "), IdentityPart("Ada", explicit),
+    )))
+    assert len(action.units) == 2
+    assert len(action.units[0].references) == 1
+    assert action.units[action.units[0].references[0].target_index].target.type_explicit is True
+
+
+def test_explicit_type_evidence_requires_a_type() -> None:
+    owner = raw_identity("Unclassified", direct_name="Unclassified", note_type=None)
+    owner["type_explicit"] = True
+    with pytest.raises(SemanticWriteCompileError, match="type evidence"):
+        decode_semantic_write_action(raw_action(raw_operation(target=owner)))
 
 
 def test_independent_targets_remain_ordered_independent_units(schema: dict) -> None:
@@ -506,12 +562,15 @@ def test_properties_tags_intents_migration_bulk_and_complete_set_use_core_valida
     schema: dict,
 ) -> None:
     """Cover supported mutation forms while routing field and tag rules to the current validator."""
-    metadata = PropertyChange("entry_date", "set", "2026-09-29")
+    schema = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    metadata = PropertyChange("isbn", "set", "9780000000001")
     mutation = compile_one(
         schema,
         operation(
-            IdentityIntent("diario", IdentityBinding.DESCRIBED, note_type="journal_entry"),
-            fact(LiteralPart("Fue un buen día.")),
+            IdentityIntent("libro", IdentityBinding.DESCRIBED, note_type="book"),
+            fact(LiteralPart("Es una novela.")),
             properties=(metadata,),
             tags=(TagChange("add", "review"),),
         ),
@@ -527,6 +586,7 @@ def test_properties_tags_intents_migration_bulk_and_complete_set_use_core_valida
         ),
         operation(person("Obsoleto", name="Obsoleto"), intent="delete"),
     )
+    assert mutation.units[0].facts == ("Es una novela.",)
     assert mutation.units[0].properties == (metadata,)
     assert mutation.units[0].tag_changes == (TagChange("add", "review"),)
     assert [unit.intent for unit in mutation.units] == ["record", "amend", "remove", "delete"]
@@ -534,13 +594,13 @@ def test_properties_tags_intents_migration_bulk_and_complete_set_use_core_valida
     migration = compile_one(
         schema,
         operation(
-            IdentityIntent("nota diaria", IdentityBinding.DESCRIBED, note_type="concept"),
+            IdentityIntent("libro", IdentityBinding.DESCRIBED, note_type="book"),
             intent="amend",
             properties=(metadata,),
-            destination_type="journal_entry",
+            destination_type="book",
         ),
     )
-    assert migration.units[0].destination_type == "journal_entry"
+    assert migration.units[0].destination_type == "book"
     assert migration.units[0].facts == ()
 
     bulk = compile_one(
@@ -637,19 +697,20 @@ def test_unsupported_operation_shapes_fail_closed(
         compile_one(schema, bad_operation)
 
 
-def test_same_target_duplicate_and_current_property_tag_invariants_fail_closed(
+def test_same_target_mentions_stay_literal_and_other_invariants_fail_closed(
     schema: dict,
 ) -> None:
-    """Keep reference, fact, property, and tag invariants owned by Core validation."""
+    """Keep owner mentions literal while Core rejects unrelated invalid mutations."""
     marta = person("Marta", name="Marta")
-    with pytest.raises(SemanticWriteCompileError):
-        compile_one(
-            schema,
-            operation(
-                marta,
-                fact(LiteralPart("Habla con "), IdentityPart("Marta", marta), LiteralPart(".")),
-            ),
+    action = compile_one(
+        schema,
+        operation(
+            marta,
+            fact(LiteralPart("Habla con "), IdentityPart("Marta", marta), LiteralPart(".")),
         )
+    )
+    assert action.units[0].facts == ("Habla con Marta.",)
+    assert action.units[0].references == ()
     with pytest.raises(SemanticWriteCompileError):
         compile_one(
             schema,
@@ -771,6 +832,190 @@ def test_semantic_provider_objects_are_closed_and_fully_required(schema: dict) -
                 assert_closed(child)
 
     assert_closed(root)
+
+
+def test_occurrence_date_schema_explains_calendar_owned_write_date(schema: dict) -> None:
+    """Expose the temporal contract next to the provider field that carries it."""
+    occurrence_date = semantic_write_schema_definitions(schema)["semantic_operation"][
+        "properties"
+    ]["occurrence_date"]
+
+    assert occurrence_date["anyOf"] == [{"type": "null"}, {"type": "string"}]
+    assert "exact ISO event date (YYYY-MM-DD)" in occurrence_date["description"]
+    assert "Core binds a non-null date" in occurrence_date["description"]
+
+
+def test_apply_to_schema_distinguishes_target_scope_from_match_count(schema: dict) -> None:
+    """Provider schema keeps a one-target mutation distinct from an explicit bulk request."""
+    apply_to = semantic_write_schema_definitions(schema)["semantic_operation"][
+        "properties"
+    ]["apply_to"]
+
+    assert apply_to["enum"] == ["one", "all_matching"]
+    assert "one intended target" in apply_to["description"]
+    assert "complete matching set" in apply_to["description"]
+
+
+def test_fact_schema_uses_one_identity_part_for_semantics_and_visible_mention(schema: dict) -> None:
+    """The visible identity part is the single structured participant declaration."""
+    definitions = semantic_write_schema_definitions(schema)
+    identity_part = definitions["semantic_identity_part"]
+
+    assert set(identity_part["properties"]) == {"kind", "text", "identity"}
+    assert identity_part["properties"]["identity"] == {
+        "$ref": "#/$defs/semantic_participant_identity"
+    }
+    assert list(definitions["semantic_fact"]["properties"]) == ["parts"]
+    assert definitions["semantic_fact"]["required"] == ["parts"]
+    fact_description = definitions["semantic_fact"]["properties"]["parts"]["description"]
+    assert "each identity part declares one participant" in fact_description.lower()
+    assert "visible mention" in fact_description.lower()
+    target_description = definitions["semantic_identity"]["properties"]["description"]["description"]
+    assert "declared NoteSchema property narrows this identity" in target_description
+    assert "separate asserted fact" in target_description
+    assert "a verb or predicate may establish a role but is not itself a visible identity mention" in fact_description.lower()
+    assert "the mention must denote that identity" in fact_description.lower()
+    assert "represent the target as a participant only when the proposition establishes that role" in fact_description.lower()
+    assert "this part alone declares that participant" in identity_part["description"]
+    assert "insert a concise natural mention" not in identity_part["description"]
+    assert identity_part["properties"]["text"]["minLength"] == 1
+    assert "free of Markdown" in identity_part["description"]
+    assert "no identity reference embedded" in definitions["semantic_literal_part"]["description"]
+
+
+def test_semantic_identity_schema_uses_topic_owner_and_distinguishes_candidate_evidence(
+    schema: dict,
+) -> None:
+    """Keep semantic owner, relationship evidence, and property filters distinct."""
+    definitions = semantic_write_schema_definitions(schema)
+    owner = definitions["semantic_identity"]["description"].lower()
+    candidate_scope = definitions["semantic_candidate_scope"]["description"].lower()
+
+    assert "primary topic" in owner
+    assert "other established identities are participants" in owner
+    assert "canonical links" in candidate_scope
+    assert "use filters instead" in candidate_scope
+    assert "self is not a default relationship anchor" in candidate_scope
+
+
+def test_participant_identity_schema_matches_reference_compiler_contract(schema: dict) -> None:
+    """Keep participant identities narrower than operation targets where Core requires it."""
+    definitions = semantic_write_schema_definitions(schema)
+    variants = definitions["semantic_participant_identity"]["anyOf"]
+    self_variant = next(
+        item for item in variants
+        if item["properties"]["binding"]["enum"] == ["self"]
+    )
+    described_variants = [
+        item for item in variants
+        if item["properties"]["binding"]["enum"] == ["described"]
+    ]
+    assert self_variant["properties"]["direct_name"] == {"type": "null"}
+    assert self_variant["properties"]["candidate_scope"] == {"type": "null"}
+    assert self_variant["properties"]["filters"] == {
+        "$ref": "#/$defs/semantic_empty_filter_array"
+    }
+    assert definitions["semantic_empty_filter_array"]["maxItems"] == 0
+    assert definitions["semantic_empty_filter_array"]["items"] == definitions[
+        "filter_array"
+    ]["items"]
+    assert described_variants[1]["properties"]["filters"] == {
+        "$ref": "#/$defs/semantic_empty_filter_array"
+    }
+    self_types = self_variant["properties"]["note_type"]["anyOf"]
+    assert self_types[0] == {"type": "null"}
+    assert self_types[1]["enum"] == ["person"]
+    assert len(described_variants) == 2
+    assert described_variants[0]["properties"]["note_type"] == definitions[
+        "semantic_identity"
+    ]["properties"]["note_type"]
+    scoped = next(
+        item for item in described_variants
+        if item["properties"]["candidate_scope"] != {"type": "null"}
+    )
+    assert scoped["properties"]["candidate_scope"]["$ref"] == "#/$defs/semantic_participant_candidate_scope"
+    definitions_scope = definitions["semantic_participant_candidate_scope"]
+    assert definitions_scope["properties"]["extent"]["enum"] == ["one_member"]
+
+
+def test_operation_identity_schema_restricts_self_to_supported_selectors(schema: dict) -> None:
+    """Keep provider SELF values within the subset the shared identity compiler can execute."""
+    identity = semantic_write_schema_definitions(schema)["semantic_identity"]
+    self_branch = identity["anyOf"][0]["properties"]
+
+    assert self_branch["binding"]["enum"] == ["self"]
+    assert self_branch["direct_name"] == {"type": "null"}
+    assert self_branch["note_type"]["anyOf"][1]["enum"] == ["person"]
+    assert self_branch["type_explicit"]["enum"] == [False]
+    assert self_branch["filters"] == {"$ref": "#/$defs/semantic_empty_filter_array"}
+    assert self_branch["candidate_scope"] == {"type": "null"}
+    assert identity["anyOf"][1]["properties"]["binding"]["enum"] == ["described"]
+
+
+def test_implicit_participant_uses_visible_identity_mention(schema: dict) -> None:
+    """Bind an unspoken participant through the model-supplied visible output mention."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    owner = person("Marta", name="Marta")
+    self_ref = IdentityIntent("authenticated human", IdentityBinding.SELF, None, "person")
+
+    action = compile_one(
+        active,
+        operation(
+            owner,
+            fact(
+                IdentityPart("I", self_ref),
+                LiteralPart(" completed the task."),
+            ),
+        ),
+    )
+
+    assert action.units[0].facts == ("{{ref:0}} completed the task.",)
+    assert action.units[1].target.self_target == "self"
+    assert action.units[0].references[0].mention == "I"
+    assert action.units[1].target.self_target == "self"
+
+
+def test_visible_identity_part_compiles_one_reference(schema: dict) -> None:
+    """Compile a visible identity declaration into its single canonical reference."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    owner = person("the record owner", name="Marta")
+    subject = person("Amira, the explicit agent", name="Amira")
+
+    action = compile_one(
+        active,
+        operation(
+            owner,
+            fact(
+                IdentityPart("Amira", subject),
+                LiteralPart(" completed the task."),
+            ),
+        ),
+    )
+
+    assert action.units[0].facts == ("{{ref:0}} completed the task.",)
+    assert len(action.units[0].references) == 1
+    assert action.units[0].references[0].mention == "Amira"
+    assert action.units[1].target.entity == "Amira"
+
+
+def test_identity_type_and_destination_type_describe_distinct_semantics(schema: dict) -> None:
+    definitions = semantic_write_schema_definitions(schema)
+    identity_type = definitions["semantic_identity"]["properties"]["note_type"]
+    destination_type = definitions["semantic_operation"]["properties"]["destination_type"]
+
+    assert "including a missing identity" in identity_type["description"]
+    assert "do not use destination_type" in identity_type["description"]
+    assert "Null for every write" in destination_type["description"]
+    assert "Never use it to identify a new or app-managed target type" in destination_type["description"]
+    assert "explicit reclassification" in destination_type["description"]
+    assert "apply_to one" in destination_type["description"]
+    assert destination_type["anyOf"][1]["enum"] == build_write_capabilities(schema)[
+        "ordinary_types"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -915,3 +1160,495 @@ def test_semantic_identity_256_character_bound_fails_locally(schema: dict) -> No
     )
     with pytest.raises(SemanticWriteCompileError):
         compile_semantic_write(intent, schema)
+
+
+def test_semantic_calendar_fact_can_reference_authenticated_self_without_new_person() -> None:
+    """Luna's semantic WRITE can encode SELF as a fact participant in Core."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    target = IdentityIntent("2026-11-14", IdentityBinding.DESCRIBED, None, "calendar_day")
+    self_ref = IdentityIntent("authenticated speaker", IdentityBinding.SELF, None, "person")
+    other = person("a distinct existing person", name="Marta")
+    action = compile_one(
+        active,
+        operation(
+            target,
+            fact(
+                IdentityPart("I", self_ref),
+                LiteralPart(" met "),
+                IdentityPart("Marta", other),
+                LiteralPart("."),
+            ),
+        ),
+    )
+    assert action.units[0].target.type == "calendar_day"
+    assert action.units[0].target.query == "2026-11-14"
+    assert len(action.units) == 3
+    assert action.units[1].target.self_target == "self"
+    assert action.units[1].target.entity is None
+    assert action.units[1].reference_lookup_only
+    assert action.units[2].target.entity == "Marta"
+    assert action.units[2].reference_lookup_only
+
+
+def test_unspoken_self_participant_can_be_projected_to_a_visible_span() -> None:
+    """Project an identified implicit participant into an output identity span."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    target = IdentityIntent("2026-11-13", IdentityBinding.DESCRIBED, None, "calendar_day")
+    self_ref = IdentityIntent("authenticated speaker", IdentityBinding.SELF, None, "person")
+    action = compile_one(
+        active,
+        operation(
+            target,
+            fact(
+                IdentityPart("yo", self_ref),
+                LiteralPart(" reparé la bicicleta."),
+            ),
+        ),
+    )
+
+    source = action.units[0]
+    assert source.facts == ("{{ref:0}} reparé la bicicleta.",)
+    assert action.units[1].target.self_target == "self"
+    assert source.references[0].mention == "yo"
+    assert len(action.units) == 2
+    assert action.units[1].reference_lookup_only
+    assert action.units[1].target.self_target == "self"
+    rendered = render_reference_facts(
+        action,
+        (
+            UnitTargetPreflight(
+                0, WriteTargetOutcome.UPDATE, stable_id="day", canonical_name="13/11/2026",
+                path="calendar/days/2026-11-13.md",
+            ),
+            UnitTargetPreflight(
+                1, WriteTargetOutcome.UPDATE, stable_id="self", canonical_name="Alex Test",
+                path="people/alex-test.md", reference_only=True,
+            ),
+        ),
+    )
+    assert rendered.rendered_facts[0] == (
+        "[[people/alex-test|yo]] reparé la bicicleta.",
+    )
+    validate_rendered_facts(source, rendered.rendered_facts[0])
+
+
+def test_semantic_decoder_keeps_visible_identity_declaration(schema: dict) -> None:
+    """Decode the visible output mention and its participant identity together."""
+    operation = raw_operation(
+        target=raw_identity("2026-11-13", direct_name=None, note_type="calendar_day"),
+        facts=[
+            {
+                "parts": [
+                    {"kind": "identity", "text": "yo", "identity": raw_identity(
+                        "authenticated speaker", binding="self", direct_name=None, note_type="person"
+                    )},
+                    {"kind": "literal", "text": " reparé la bicicleta."},
+                ],
+            }
+        ],
+    )
+
+    decoded = decode_semantic_write_action(raw_action(operation))
+    action = compile_semantic_write(decoded, schema)
+
+    assert action.units[0].facts == ("{{ref:0}} reparé la bicicleta.",)
+    assert action.units[1].target.self_target == "self"
+
+
+def test_semantic_decoder_rejects_empty_visible_identity_mention(schema: dict) -> None:
+    """Never materialize an empty-label backlink for a declared identity participant."""
+    payload = raw_action(raw_operation(facts=[{
+        "parts": [{"kind": "identity", "text": "", "identity": raw_identity(
+            "authenticated speaker", binding="self", direct_name=None, note_type="person"
+        )}],
+    }]))
+    with pytest.raises(SemanticWriteCompileError):
+        compile_semantic_write(decode_semantic_write_action(payload), schema)
+
+
+def test_semantic_decoder_binds_visible_span_to_its_identity(schema: dict) -> None:
+    """An exact written span carries the identity it denotes."""
+    payload = raw_action(raw_operation(facts=[{
+        "parts": [
+            {"kind": "identity", "text": "Amira", "identity": raw_identity("Amira", direct_name="Amira")},
+            {"kind": "literal", "text": " spoke."},
+        ],
+    }]))
+    action = compile_semantic_write(decode_semantic_write_action(payload), schema)
+    assert action.units[0].facts == ("{{ref:0}} spoke.",)
+    assert action.units[0].references[0].mention == "Amira"
+
+
+def test_semantic_decoder_rejects_identity_span_without_identity(schema: dict) -> None:
+    """A written identity span must preserve its own semantic identity."""
+    payload = raw_action(raw_operation(facts=[{
+        "parts": [{"kind": "identity", "text": "Amira", "participant_index": 0}],
+    }]))
+    with pytest.raises(SemanticWriteCompileError, match="Semantic fact part fields"):
+        decode_semantic_write_action(payload)
+
+
+def test_implicit_and_explicit_self_renderings_resolve_to_the_same_identity() -> None:
+    """The input wording may vary while both outputs bind the same SELF identity."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    target = IdentityIntent("2026-11-13", IdentityBinding.DESCRIBED, None, "calendar_day")
+    self_ref = IdentityIntent("authenticated speaker", IdentityBinding.SELF, None, "person")
+
+    implicit = compile_one(
+        active,
+        operation(
+            target,
+            fact(
+                IdentityPart("Yo", self_ref),
+                LiteralPart(" reparé la bici."),
+            ),
+        ),
+    )
+    explicit = compile_one(
+        active,
+        operation(
+            target,
+            fact(IdentityPart("Yo", self_ref), LiteralPart(" reparé la bici.")),
+        ),
+    )
+
+    assert implicit.units[1].target.self_target == "self"
+    assert explicit.units[1].target.self_target == "self"
+    assert implicit.units[1].target.self_target == explicit.units[1].target.self_target == "self"
+    assert implicit.units[0].facts[0] == "{{ref:0}} reparé la bici."
+    assert explicit.units[0].facts[0].startswith("{{ref:0}}")
+    assert len(explicit.units) == 2
+
+
+def test_managed_occurrence_keeps_participant_equal_to_pre_mapping_target() -> None:
+    """Resolve duplicate ownership only after the managed Calendar target is selected."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    self_ref = IdentityIntent("authenticated speaker", IdentityBinding.SELF, None, "person")
+    operation = SemanticWriteOperation(
+        target=self_ref,
+        apply_to=ApplyTo.ONE,
+        intent="record",
+        facts=(
+            fact(
+                IdentityPart("I", self_ref),
+                LiteralPart(" completed the repair."),
+            ),
+        ),
+        occurrence_date="2026-11-13",
+    )
+
+    action = compile_one(active, operation)
+
+    assert action.units[0].target.type == "calendar_day"
+    assert action.units[0].target.query == "2026-11-13"
+    assert action.units[0].facts == ("{{ref:0}} completed the repair.",)
+    assert action.units[0].references[0].mention == "I"
+    assert len(action.units) == 2
+    assert action.units[1].target.self_target == "self"
+    assert action.units[1].references == ()
+    assert action.units[1].reference_lookup_only
+
+    explicit = compile_one(
+        active,
+        SemanticWriteOperation(
+            target=self_ref,
+            apply_to=ApplyTo.ONE,
+            intent="record",
+            facts=(
+                fact(IdentityPart("I", self_ref), LiteralPart(" completed the repair.")),
+            ),
+            occurrence_date="2026-11-13",
+        ),
+    )
+    assert explicit.units[0].facts == ("{{ref:0}} completed the repair.",)
+    assert explicit.units[0].references[0].mention == "I"
+    assert explicit.units[1].target.self_target == "self"
+
+    self_owned = compile_one(
+        active,
+        SemanticWriteOperation(
+            target=self_ref,
+            apply_to=ApplyTo.ONE,
+            intent="record",
+            facts=(
+                fact(
+                    LiteralPart("Completed the repair."),
+                ),
+            ),
+        ),
+    )
+    assert len(self_owned.units) == 1
+    assert self_owned.units[0].target.self_target == "self"
+    assert self_owned.units[0].facts == ("Completed the repair.",)
+
+
+def test_managed_occurrence_does_not_infer_participation_from_self_target() -> None:
+    """A SELF storage target is not a participant declaration after Calendar remapping."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    self_ref = IdentityIntent("authenticated participant", IdentityBinding.SELF, None, "person")
+    described_speaker = person("Nadia", name="Nadia")
+
+    target_only = compile_one(
+        active,
+        SemanticWriteOperation(
+            target=self_ref,
+            apply_to=ApplyTo.ONE,
+            intent="record",
+            facts=(fact(LiteralPart("Delivered the report.")),),
+            occurrence_date="2026-11-13",
+        ),
+    )
+    explicit = compile_one(
+        active,
+        SemanticWriteOperation(
+            target=self_ref,
+            apply_to=ApplyTo.ONE,
+            intent="record",
+            facts=(fact(IdentityPart("I", self_ref), LiteralPart(" delivered the report.")),),
+            occurrence_date="2026-11-13",
+        ),
+    )
+    third_party = compile_one(
+        active,
+        SemanticWriteOperation(
+            target=described_speaker,
+            apply_to=ApplyTo.ONE,
+            intent="record",
+            facts=(fact(LiteralPart("Said, 'I delivered the report.'")),),
+            occurrence_date="2026-11-13",
+        ),
+    )
+    undated_self_target = compile_one(
+        active,
+        operation(self_ref, fact(LiteralPart("The scooter is mine."))),
+    )
+
+    assert target_only.units[0].facts == ("Delivered the report.",)
+    assert target_only.units[0].references == ()
+    assert len(target_only.units) == 1
+    assert explicit.units[0].facts == ("{{ref:0}} delivered the report.",)
+    assert len(explicit.units[0].references) == 1
+    assert explicit.units[0].references[0].mention == "I"
+    assert third_party.units[0].target.type == "calendar_day"
+    assert all(unit.target.self_target != "self" for unit in third_party.units)
+    assert undated_self_target.units[0].facts == ("The scooter is mine.",)
+    assert len(undated_self_target.units) == 1
+
+
+def test_managed_occurrence_keeps_explicit_self_participant_for_another_owner() -> None:
+    """Calendar storage preserves the speaker link declared by the proposition."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    project = IdentityIntent(
+        "a project", IdentityBinding.DESCRIBED, "a project", "project", type_explicit=False
+    )
+    self_ref = IdentityIntent("authenticated speaker", IdentityBinding.SELF, None, "person")
+    action = compile_one(
+        active,
+        SemanticWriteOperation(
+            target=project,
+            apply_to=ApplyTo.ONE,
+            intent="record",
+            facts=(fact(IdentityPart("I", self_ref), LiteralPart(" worked on it.")),),
+            occurrence_date="2026-11-13",
+        ),
+    )
+
+    source = action.units[0]
+    assert source.target.type == "calendar_day"
+    assert source.target.query == "2026-11-13"
+    assert source.facts == ("{{ref:0}} worked on it.",)
+    assert source.references[0].mention == "I"
+    assert action.units[1].target.self_target == "self"
+    assert action.units[1].reference_lookup_only
+
+
+def test_unspoken_nonself_participant_preserves_third_person_identity() -> None:
+    """A non-SELF semantic participant remains a described identity."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    target = IdentityIntent("2026-11-13", IdentityBinding.DESCRIBED, None, "calendar_day")
+    speaker = person("Inés, the speaker", name="Inés")
+    action = compile_one(
+        active,
+        operation(
+            target,
+            fact(
+                IdentityPart("Inés", speaker),
+                LiteralPart(" dijo que vendría."),
+            ),
+        ),
+    )
+
+    assert action.units[1].target.entity == "Inés"
+    assert action.units[1].target.self_target is None
+    assert action.units[0].references[0].mention == "Inés"
+    assert action.units[0].facts == ("{{ref:0}} dijo que vendría.",)
+
+
+def test_attributed_first_person_does_not_bind_the_request_author_as_subject() -> None:
+    """Resolve the subject of attributed wording while keeping it distinct from the requester."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    target = person("Marta", name="Marta")
+    speaker = person("Amira", name="Amira")
+    action = compile_one(
+        active,
+        operation(
+            target,
+            fact(
+                IdentityPart("Amira", speaker),
+                LiteralPart(" said, ‘I finished the task.’"),
+            ),
+        ),
+    )
+
+    assert action.units[0].facts == ("{{ref:0}} said, ‘I finished the task.’",)
+    assert action.units[0].references[0].mention == "Amira"
+    assert len(action.units[0].references) == 1
+    assert action.units[1].target.self_target is None
+
+
+@pytest.mark.parametrize(
+    ("visible_mention", "literal_tail"),
+    [
+        ("yo", " no asistí."),
+        ("I", " did not attend."),
+    ],
+)
+def test_minimal_self_projection_preserves_negation_across_wording_variants(
+    schema: dict, visible_mention: str, literal_tail: str
+) -> None:
+    """Link an explicitly declared SELF without changing negation in the stored assertion."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    target = IdentityIntent("2026-11-13", IdentityBinding.DESCRIBED, None, "calendar_day")
+    self_ref = IdentityIntent("authenticated participant", IdentityBinding.SELF, None, "person")
+    action = compile_one(
+        active,
+        operation(
+            target,
+            fact(
+                IdentityPart(visible_mention, self_ref),
+                LiteralPart(literal_tail),
+            ),
+        ),
+    )
+
+    assert action.units[0].facts == ("{{ref:0}}" + literal_tail,)
+    assert action.units[1].target.self_target == "self"
+    assert action.units[0].references[0].mention == visible_mention
+    assert action.units[0].facts[0].endswith(literal_tail)
+
+
+def test_fact_without_identified_subject_does_not_infer_self_from_request_context() -> None:
+    """Keep the compiler from deriving SELF merely because a user submitted the fact."""
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    target = person("Marta", name="Marta")
+
+    action = compile_one(active, operation(target, fact(LiteralPart("It is raining."))))
+
+    assert action.units[0].facts == ("It is raining.",)
+    assert action.units[0].references == ()
+
+
+def test_semantic_self_reference_cannot_claim_an_untrusted_named_person() -> None:
+    active = json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
+    target = IdentityIntent("2026-11-14", IdentityBinding.DESCRIBED, None, "calendar_day")
+    invalid = IdentityIntent("speaker", IdentityBinding.SELF, "Someone", "person")
+    with pytest.raises(SemanticWriteCompileError, match="Core contract"):
+        compile_one(active, operation(target, fact(IdentityPart("I", invalid))))
+
+
+@pytest.mark.parametrize("occurrence_date", [None, "2026-11-13"])
+def test_provider_required_occurrence_date_is_accepted_by_semantic_decoder(
+    schema: dict, occurrence_date: str | None
+) -> None:
+    """A field required by Luna's Structured Output schema must not be rejected."""
+    operation = raw_operation()
+    operation["occurrence_date"] = occurrence_date
+    action = decode_semantic_write_action(raw_action(operation))
+    assert len(action.operations) == 1
+    assert action.operations[0].occurrence_date == occurrence_date
+
+
+def test_provider_decoder_rejects_multiple_new_facts_but_allows_empty_auxiliaries(
+    schema: dict,
+) -> None:
+    """Enforce the simple-message fact bound at the untrusted provider boundary."""
+    first = raw_operation(facts=[{"parts": [{"kind": "literal", "text": "Lives in Lyon."}]}])
+    second = raw_operation(
+        target=raw_identity("Nébula", direct_name="Nébula", note_type="project"),
+        facts=[{"parts": [{"kind": "literal", "text": "Works there."}]}],
+    )
+    with pytest.raises(SemanticWriteCompileError, match="multiple independent facts"):
+        decode_semantic_write_action(raw_action(first, second))
+
+    empty_auxiliary = raw_operation(
+        target=raw_identity("Lyon", direct_name="Lyon", note_type="place"), facts=[]
+    )
+    decoded = decode_semantic_write_action(raw_action(first, empty_auxiliary))
+    assert len(decoded.operations[0].facts) == 1
+    assert decoded.operations[1].facts == ()
+
+
+def test_provider_decoder_allows_one_new_fact_with_superseded_fact_removal(
+    schema: dict,
+) -> None:
+    """A requested correction may remove history while introducing one replacement fact."""
+    superseded = raw_operation(
+        facts=[{"parts": [{"kind": "literal", "text": "Lives in Paris."}]}]
+    )
+    superseded["intent"] = "remove"
+    replacement = raw_operation(
+        facts=[{"parts": [{"kind": "literal", "text": "Lives in Lyon."}]}]
+    )
+    replacement["intent"] = "amend"
+    decoded = decode_semantic_write_action(raw_action(superseded, replacement))
+    assert len(decoded.operations) == 2
+    assert decoded.operations[0].intent == "remove"
+    assert decoded.operations[0].facts[0].parts[0].text == "Lives in Paris."
+    assert decoded.operations[1].intent == "amend"
+    assert decoded.operations[1].facts[0].parts[0].text == "Lives in Lyon."
+
+
+def test_provider_required_occurrence_date_compiles_without_local_invalid_mutation(
+    schema: dict,
+) -> None:
+    """Production Luna must compile a schema-valid, explicit null occurrence date."""
+    operation = raw_operation()
+    operation["occurrence_date"] = None
+    action = compile_semantic_write(
+        decode_semantic_write_action(raw_action(operation)), schema
+    )
+    assert len(action.units) == 1
+    assert action.units[0].facts == ("Lives in Lyon.",)
+
+
+def test_semantic_decoder_rejects_unknown_fields_even_with_occurrence_date(
+    schema: dict,
+) -> None:
+    """Keep the structured provider boundary closed rather than loosening validation."""
+    operation = raw_operation()
+    operation["occurrence_date"] = None
+    operation["unauthorized_internal_field"] = True
+    with pytest.raises(SemanticWriteCompileError, match="fields"):
+        decode_semantic_write_action(raw_action(operation))

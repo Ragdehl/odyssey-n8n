@@ -66,10 +66,11 @@ def unit(
     facts=("fact",),
     refs=(),
     reference_lookup_only: bool = False,
+    type_explicit: bool | None = None,
 ):
     """Build the validated-shaped unit used by deterministic preflight cases."""
     return KnowledgeUnit(
-        SelectionCriteria(entity, query, note_type, (), None),
+        SelectionCriteria(entity, query, note_type, (), None, type_explicit=type_explicit),
         "record",
         (),
         (),
@@ -128,6 +129,49 @@ def write_existing(vault: Path, path: str, name: str = "Marta") -> None:
     target.write_text(serialize_note(value), encoding="utf-8")
 
 
+def test_duplicate_preallocated_names_require_clarification_without_writing(
+    tmp_path: Path, schema: dict[str, Any]
+) -> None:
+    """Two planned creates with the same name may be one identity or homonyms."""
+    results = run(
+        tmp_path,
+        schema,
+        action(unit("Nora", entity="Nora"), unit("nora", entity="nora")),
+        ids=("first-id", "second-id"),
+    )
+    assert [result.outcome for result in results] == [
+        WriteTargetOutcome.NEEDS_CLARIFICATION,
+        WriteTargetOutcome.NEEDS_CLARIFICATION,
+    ]
+    assert all(result.reason == "ambiguous_existing_target" for result in results)
+    assert list(tmp_path.rglob("*.md")) == []
+
+
+def test_same_name_with_distinct_explicit_schema_types_can_be_created(
+    tmp_path: Path, schema: dict[str, Any]
+) -> None:
+    """Explicit distinct canonical types distinguish two same-label identities."""
+    schema["types"].append({"id": "orbital_project", "name": "Orbital project", "properties": []})
+    results = run(
+        tmp_path,
+        schema,
+        action(
+            unit("Orion", entity="Orion", note_type="orbital_project", type_explicit=True),
+            unit("Orion", entity="Orion", note_type="person", type_explicit=True),
+        ),
+        ids=("project-id", "person-id"),
+    )
+    assert [result.outcome for result in results] == [
+        WriteTargetOutcome.CREATE,
+        WriteTargetOutcome.CREATE,
+    ]
+    assert [result.path for result in results] == [
+        "Orion - project-id.md",
+        "Orion - person-id.md",
+    ]
+    assert list(tmp_path.rglob("*.md")) == []
+
+
 def test_create_preallocates_full_uuid_and_entity_name(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
@@ -144,21 +188,18 @@ def test_create_preallocates_full_uuid_and_entity_name(
     assert result[0].path == "Marta García - 550e8400-e29b-41d4-a716-446655440000.md"
 
 
-def test_create_without_entity_uses_query_and_same_names_do_not_suffix(
+def test_creates_without_entity_with_same_query_require_clarification(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
-    """Use the human query and distinguish identical names solely by full allocated IDs."""
+    """Allocated IDs alone do not establish two distinct identities for one name."""
     result = run(
         tmp_path,
         schema,
         action(unit("Marta García"), unit("Marta García")),
         ids=["id-one", "id-two"],
     )
-    assert [item.stable_id for item in result] == ["id-one", "id-two"]
-    assert [item.path for item in result] == [
-        "Marta García - id-one.md",
-        "Marta García - id-two.md",
-    ]
+    assert all(item.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION for item in result)
+    assert all(item.path is None for item in result)
 
 
 def test_existing_target_reuses_id_path_and_metadata_name(
@@ -179,7 +220,9 @@ def test_create_reference_target_is_preflighted_once_before_any_write(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
     """Preflight reference-only targets and leave all markers/source files untouched."""
-    target = unit("Faro", note_type="project", facts=(), reference_lookup_only=True)
+    target = unit(
+        "Faro", entity="Faro", note_type="project", facts=(), reference_lookup_only=True
+    )
     document = unit(
         "Project brief",
         note_type="document",
@@ -188,20 +231,20 @@ def test_create_reference_target_is_preflighted_once_before_any_write(
     )
     result = run(tmp_path, schema, action(target, document), ids=["project-id", "document-id"])
     assert [item.outcome for item in result] == [
-        WriteTargetOutcome.NEEDS_CLARIFICATION,
+        WriteTargetOutcome.CREATE,
         WriteTargetOutcome.CREATE,
     ]
-    assert result[0].reason == "unresolved_existing_reference"
-    assert result[1].stable_id == "project-id"
+    assert result[0].stable_id == "project-id"
+    assert result[1].stable_id == "document-id"
     assert list(tmp_path.rglob("*.md")) == []
     assert target.facts == ()
     assert document.facts == ("Mentions {{ref:0}}.",)
 
 
-def test_semantic_reference_lookup_never_creates_unresolved_entity(
+def test_semantic_reference_lookup_creates_missing_typed_identity_as_empty_note(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
-    """Require existing canonical evidence before linking a semantic reference."""
+    """Preflight an absent, singular schema-typed reference for an empty identity note."""
     lookup = KnowledgeUnit(
         SelectionCriteria("Faro", "el proyecto Faro", "project", (), None),
         "record",
@@ -212,10 +255,30 @@ def test_semantic_reference_lookup_never_creates_unresolved_entity(
         reference_lookup_only=True,
     )
     result = run(tmp_path, schema, action(lookup), ids=["project-faro-id"])
+    assert result[0].outcome is WriteTargetOutcome.CREATE
+    assert result[0].stable_id == "project-faro-id"
+    assert result[0].reference_only is True
+    assert list(tmp_path.rglob("*.md")) == []
+
+
+def test_semantic_reference_description_does_not_authorize_new_identity_note(
+    tmp_path: Path, schema: dict[str, Any]
+) -> None:
+    """Keep an unresolvable description in clarification without creating an identity."""
+    lookup = KnowledgeUnit(
+        SelectionCriteria(None, "una identidad descrita por su relación", "person", (), None),
+        "record",
+        (),
+        (),
+        (),
+        (),
+        reference_lookup_only=True,
+    )
+    result = run(tmp_path, schema, action(lookup), ids=["must-not-be-used"])
     assert result[0].outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
     assert result[0].reason == "unresolved_existing_reference"
-    assert result[0].stable_id is None
     assert result[0].reference_only is True
+    assert result[0].stable_id is None
     assert list(tmp_path.rglob("*.md")) == []
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -136,6 +137,53 @@ def test_e01_existing_nominal_entity_updates_without_provider(tmp_path: Path, sc
     assert reasoner.calls == 0
 
 
+def test_reference_reuses_unique_existing_identity_across_inferred_type(
+    tmp_path: Path, schema: dict
+) -> None:
+    """An inferred participant type cannot duplicate a unique canonical identity."""
+    schema["types"].append({"id": "book", "name": "Book", "properties": []})
+    write_note(tmp_path, "books/Amber.md", note("amber-book", "book", name="Amber"))
+    reference = replace(
+        unit("Amber", entity="Amber", note_type="document"), reference_lookup_only=True
+    )
+    reference = replace(reference, target=replace(reference.target, type_explicit=False))
+
+    result = decide(tmp_path, schema, reference)
+
+    assert result.outcome is WriteTargetOutcome.UPDATE
+    assert result.existing_note_id == "amber-book"
+
+
+@pytest.mark.parametrize("requested_type,existing_type", [("person", "project"), ("project", "person")])
+@pytest.mark.parametrize("type_evidence", [True, None])
+def test_explicitly_typed_reference_does_not_reuse_incompatible_identity(
+    tmp_path: Path, schema: dict, requested_type: str, existing_type: str, type_evidence: bool | None
+) -> None:
+    """A named participant of a definite type cannot bind a different typed entity."""
+    write_note(tmp_path, "entities/cedar.md", note("cedar-existing", existing_type, name="Cedar"))
+    reference = replace(
+        unit("A typed Cedar participated", entity="Cedar", note_type=requested_type),
+        reference_lookup_only=True,
+    )
+    reference = replace(reference, target=replace(reference.target, type_explicit=type_evidence))
+    result = decide(tmp_path, schema, reference)
+    assert result.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
+    assert result.existing_note_id is None
+
+
+@pytest.mark.parametrize("requested_type,existing_type", [("person", "project"), ("project", "person")])
+def test_explicitly_typed_owner_does_not_update_incompatible_identity(
+    tmp_path: Path, schema: dict, requested_type: str, existing_type: str
+) -> None:
+    """An explicit target type conflict must not update or duplicate another identity."""
+    write_note(tmp_path, "entities/cedar.md", note("cedar-existing", existing_type, name="Cedar"))
+    owner = unit("Cedar has a new fact", entity="Cedar", note_type=requested_type)
+    owner = replace(owner, target=replace(owner.target, type_explicit=True))
+    result = decide(tmp_path, schema, owner)
+    assert result.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
+    assert result.existing_note_id is None
+
+
 @pytest.mark.parametrize(
     "query,entity", [("Marta lives in Lyon", "Marta"), ("la amiga de Marta", None)]
 )
@@ -234,9 +282,56 @@ def test_e10_type_narrows_same_name_across_canonical_types(tmp_path: Path, schem
     """E10 applies the planner's canonical type as exact identity narrowing."""
     write_note(tmp_path, "people/Marta.md", note("person-marta", "person", name="Marta"))
     write_note(tmp_path, "projects/Marta.md", note("project-marta", "project", name="Marta"))
-    result = decide(tmp_path, schema, unit("Marta", entity="Marta", note_type="project"))
+    selected = unit("Marta", entity="Marta", note_type="project")
+    selected = replace(selected, target=replace(selected.target, type_explicit=True))
+    result = decide(tmp_path, schema, selected)
     assert result.outcome is WriteTargetOutcome.UPDATE
     assert result.existing_note_id == "project-marta"
+
+
+@pytest.mark.parametrize("type_evidence", [False, None])
+def test_inferred_or_unknown_type_does_not_select_cross_type_homonym(
+    tmp_path: Path, schema: dict, type_evidence: bool | None
+) -> None:
+    """Only request-established types can narrow an existing identity lookup."""
+    write_note(tmp_path, "people/marta.md", note("person-marta", "person", name="Marta"))
+    write_note(tmp_path, "projects/marta.md", note("project-marta", "project", name="Marta"))
+    selected = unit("Marta", entity=None, note_type="project")
+    selected = replace(selected, target=replace(selected.target, type_explicit=type_evidence))
+
+    result = decide(tmp_path, schema, selected)
+
+    assert result.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
+    assert set(result.candidate_note_ids) == {"person-marta", "project-marta"}
+
+
+def test_explicit_type_can_narrow_cross_type_homonyms_without_name_token(
+    tmp_path: Path, schema: dict
+) -> None:
+    """A request-established type remains a valid selector for a semantic description."""
+    write_note(tmp_path, "people/marta.md", note("person-marta", "person", name="Marta"))
+    write_note(tmp_path, "projects/marta.md", note("project-marta", "project", name="Marta"))
+    selected = unit("Marta", entity=None, note_type="project")
+    selected = replace(selected, target=replace(selected.target, type_explicit=True))
+
+    result = decide(tmp_path, schema, selected)
+
+    assert result.outcome is WriteTargetOutcome.UPDATE
+    assert result.existing_note_id == "project-marta"
+
+
+@pytest.mark.parametrize("type_evidence", [False, None])
+def test_inferred_or_unknown_type_does_not_resolve_cross_type_homonyms(
+    tmp_path: Path, schema: dict, type_evidence: bool | None
+) -> None:
+    """A guessed type must not disambiguate identical names or aliases across types."""
+    write_note(tmp_path, "people/p.md", note("person-one", "person", name="One", aliases=["Cedar"]))
+    write_note(tmp_path, "projects/p.md", note("project-two", "project", name="Two", aliases=["Cedar"]))
+    selected = unit("Cedar has changed", entity="Cedar", note_type="project")
+    selected = replace(selected, target=replace(selected.target, type_explicit=type_evidence))
+    result = decide(tmp_path, schema, selected)
+    assert result.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
+    assert set(result.candidate_note_ids) == {"person-one", "project-two"}
 
 
 def test_e12_existing_delete_selects_only(tmp_path: Path, schema: dict) -> None:

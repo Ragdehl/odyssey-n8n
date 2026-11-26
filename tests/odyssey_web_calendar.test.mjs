@@ -163,7 +163,7 @@ test("Calendar client sends only the bounded same-origin operation and validates
         return {
           kind: "calendar_month", month: "2026-10", days: [{
             date: "2026-10-01", materialized: false, has_content: false,
-            journal_count: 0, captured_fact_count: 0, reference_count: 0,
+            captured_fact_count: 0, reference_count: 0,
           }],
         };
       },
@@ -177,11 +177,9 @@ test("Calendar client sends only the bounded same-origin operation and validates
 
   const day = validateCalendarResponse({
     kind: "calendar_day", date: "2026-10-01", materialized: false, content: [],
-    journals: [{source: summary("journal-1", "Diario", "journal_entry"), content: [block("Texto del diario.")]}],
     captures: [], references: [],
   });
-  assert.equal(day.journals[0].source.type, "journal_entry");
-  assert.equal(day.journals[0].content[0].segments[0].text, "Texto del diario.");
+  assert.deepEqual(day.captures, []);
   assert.throws(() => validateCalendarResponse({kind: "calendar_day", date: "bad"}), CalendarRequestError);
 });
 
@@ -189,17 +187,13 @@ test("month to Day to related Note is a bounded Calendar UI end-to-end flow", as
   const calls = [];
   const month = {
     kind: "calendar_month", month: "2026-10", days: [
-      {date: "2026-10-01", materialized: true, has_content: true, journal_count: 1, captured_fact_count: 2, reference_count: 1},
-      {date: "2026-10-02", materialized: false, has_content: false, journal_count: 0, captured_fact_count: 0, reference_count: 0},
+      {date: "2026-10-01", materialized: true, has_content: true, captured_fact_count: 2, reference_count: 1},
+      {date: "2026-10-02", materialized: false, has_content: false, captured_fact_count: 0, reference_count: 0},
     ],
   };
   const day = {
     kind: "calendar_day", date: "2026-10-01", materialized: true,
     content: [block("Compré una bici.")],
-    journals: [{
-      source: summary("journal-1", "Diario del jueves", "journal_entry"),
-      content: [block("Hoy fue un buen día."), linkedBlock("Hablé con ", "Marta", "marta", "person")],
-    }],
     captures: [{source: summary("marta", "Marta"), facts: [linkedBlock("Empezó en ", "Airbus", "airbus", "project"), block("Confirmó el horario.")]}],
     references: [{source: summary("trip", "Viaje", "project"), blocks: [block("La reserva corresponde al 1 de octubre.")]}],
   };
@@ -212,7 +206,7 @@ test("month to Day to related Note is a bounded Calendar UI end-to-end flow", as
   const cells = mounted.elements.grid.querySelectorAll(".calendar-day-cell");
   assert.equal(cells.length, 2);
   assert.equal(cells[0].dataset.date, "2026-10-01");
-  assert.equal(cells[0].querySelectorAll(".calendar-indicator").length, 4);
+  assert.equal(cells[0].querySelectorAll(".calendar-indicator").length, 3);
 
   cells[0].click();
   await flush();
@@ -222,15 +216,10 @@ test("month to Day to related Note is a bounded Calendar UI end-to-end flow", as
   assert.equal(mounted.elements.dayView.hidden, false);
   assert.equal(mounted.elements.dayView.textContent.includes("Contenido del día"), true);
   assert.equal(mounted.elements.dayView.textContent.includes("Compré una bici."), true);
-  assert.equal(mounted.elements.dayView.textContent.includes("Diario"), true);
-  assert.equal(mounted.elements.dayView.textContent.includes("Hoy fue un buen día."), true);
-  assert.equal(mounted.elements.dayView.textContent.split("Diario del jueves").length - 1, 1);
+  assert.equal(mounted.elements.dayView.textContent.includes("Diario"), false);
   assert.equal(mounted.elements.dayView.textContent.includes("Capturado este día"), true);
   assert.equal(mounted.elements.dayView.textContent.includes("Referencias a este día"), true);
 
-  const diary = mounted.elements.dayView.querySelectorAll(".calendar-note-link")
-    .find((item) => item.textContent === "Diario del jueves");
-  assert.ok(diary?.querySelector(".note-type"));
   const inlineLink = mounted.elements.dayView.querySelector(".calendar-inline-link");
   assert.ok(inlineLink?.querySelector(".note-type"));
 
@@ -248,9 +237,9 @@ test("Day navigation opens the previous and next natural dates without returning
   const mounted = await mountCalendar(async ({operation, payload}) => {
     calls.push({operation, payload});
     if (operation === "month") {
-      return {kind: "calendar_month", month: "2026-10", days: [{date: "2026-10-01", materialized: false, has_content: false, journal_count: 0, captured_fact_count: 0, reference_count: 0}]};
+      return {kind: "calendar_month", month: "2026-10", days: [{date: "2026-10-01", materialized: false, has_content: false, captured_fact_count: 0, reference_count: 0}]};
     }
-    return {kind: "calendar_day", date: payload.date, materialized: false, content: [], journals: [], captures: [], references: []};
+    return {kind: "calendar_day", date: payload.date, materialized: false, content: [], captures: [], references: []};
   });
 
   mounted.elements.grid.querySelector(".calendar-day-cell").click();
@@ -269,11 +258,11 @@ test("returning to month clears a stale Day error after failed date navigation",
   const mounted = await mountCalendar(async ({operation, payload}) => {
     if (operation === "month") return {
       kind: "calendar_month", month: "2026-10", days: [
-        {date: "2026-10-01", materialized: false, has_content: false, journal_count: 0, captured_fact_count: 0, reference_count: 0},
+        {date: "2026-10-01", materialized: false, has_content: false, captured_fact_count: 0, reference_count: 0},
       ],
     };
     if (payload.date === "2026-09-30") throw new CalendarRequestError("broken Day");
-    return {kind: "calendar_day", date: payload.date, materialized: false, content: [], journals: [], captures: [], references: []};
+    return {kind: "calendar_day", date: payload.date, materialized: false, content: [], captures: [], references: []};
   });
 
   mounted.elements.grid.querySelector(".calendar-day-cell").click();
@@ -290,8 +279,8 @@ test("returning to month clears a stale Day error after failed date navigation",
 
 test("an empty virtual Day opens without materializing content in the browser", async () => {
   const mounted = await mountCalendar(async ({operation, payload}) => operation === "month"
-    ? {kind: "calendar_month", month: payload.month, days: [{date: "2026-10-02", materialized: false, has_content: false, journal_count: 0, captured_fact_count: 0, reference_count: 0}]}
-    : {kind: "calendar_day", date: payload.date, materialized: false, content: [], journals: [], captures: [], references: []});
+    ? {kind: "calendar_month", month: payload.month, days: [{date: "2026-10-02", materialized: false, has_content: false, captured_fact_count: 0, reference_count: 0}]}
+    : {kind: "calendar_day", date: payload.date, materialized: false, content: [], captures: [], references: []});
 
   mounted.elements.grid.querySelector(".calendar-day-cell").click();
   await flush();
@@ -305,7 +294,7 @@ test("duplicate in-flight Day navigation shares one request", async () => {
     calls.push({operation, payload});
     if (operation === "month") return {
       kind: "calendar_month", month: "2026-10", days: [
-        {date: "2026-10-01", materialized: false, has_content: false, journal_count: 0, captured_fact_count: 0, reference_count: 0},
+        {date: "2026-10-01", materialized: false, has_content: false, captured_fact_count: 0, reference_count: 0},
       ],
     };
     return pending.promise;
@@ -316,7 +305,7 @@ test("duplicate in-flight Day navigation shares one request", async () => {
   await flush();
   assert.equal(calls.filter((call) => call.operation === "day").length, 1);
 
-  pending.resolve({kind: "calendar_day", date: "2026-09-25", materialized: false, content: [], journals: [], captures: [], references: []});
+  pending.resolve({kind: "calendar_day", date: "2026-09-25", materialized: false, content: [], captures: [], references: []});
   await Promise.all([first, second]);
   assert.equal(mounted.controller.state.dayValue.date, "2026-09-25");
   assert.equal(mounted.elements.status.textContent, "");
@@ -328,7 +317,7 @@ test("only the newest Day request may update the visible state", async () => {
   const mounted = await mountCalendar(async ({operation, payload}) => {
     if (operation === "month") return {
       kind: "calendar_month", month: "2026-10", days: [
-        {date: "2026-10-01", materialized: false, has_content: false, journal_count: 0, captured_fact_count: 0, reference_count: 0},
+        {date: "2026-10-01", materialized: false, has_content: false, captured_fact_count: 0, reference_count: 0},
       ],
     };
     if (payload.date === "2026-09-25") return pending25.promise;
@@ -338,7 +327,7 @@ test("only the newest Day request may update the visible state", async () => {
 
   const first = mounted.controller.openDay("2026-09-25");
   const second = mounted.controller.openDay("2026-09-24");
-  pending24.resolve({kind: "calendar_day", date: "2026-09-24", materialized: false, content: [], journals: [], captures: [], references: []});
+  pending24.resolve({kind: "calendar_day", date: "2026-09-24", materialized: false, content: [], captures: [], references: []});
   await second;
   assert.equal(mounted.controller.state.dayValue.date, "2026-09-24");
   assert.equal(mounted.elements.status.textContent, "");

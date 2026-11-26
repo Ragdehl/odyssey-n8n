@@ -78,10 +78,12 @@ class SemanticSetCandidate:
 
 @dataclass(frozen=True, slots=True)
 class SemanticSetCandidateView:
-    """Expose only an opaque ID and visible fact text to the selector boundary."""
+    """Expose canonical source and resolved link context alongside the fact text."""
 
     id: str
     text: str
+    source_name: str = ""
+    links: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +113,7 @@ class SemanticSetSelectionRequest:
     intent: SemanticSetIntent | None
     candidates: tuple[SemanticSetCandidateView, ...]
     typed_member_count: int | None = None
+    purpose: str = "collection_members"
 
 
 class SemanticSetSelector(Protocol):
@@ -134,9 +137,12 @@ class OpenAILunaSemanticSetSelector:
 
     def select(self, request: SemanticSetSelectionRequest) -> SetEvidenceSelection:
         """Request only supplied fact IDs and exact text spans for the lossless query."""
+        purpose = getattr(request, "purpose", "collection_members")
         key = os.environ.get("OPENAI_API_KEY")
         if not key:
             raise ValueError("Collection selector credentials are unavailable")
+        if purpose not in {"collection_members", "relational_fact_relevance"}:
+            raise ValueError("Collection selector purpose is invalid")
         self.last_call = True
         self.last_usage = None
         payload = {
@@ -148,10 +154,26 @@ class OpenAILunaSemanticSetSelector:
                 {
                     "role": "system",
                     "content": (
-                        "Select only members directly supported by the supplied current fact text "
-                        "for the complete user query. Return all supported members, including "
-                        "literal values and exact wikilink occurrences. Use only supplied candidate "
-                        "IDs and zero-based exact character spans. Do not infer relationships, "
+                        "Select only supplied canonical fact IDs and exact visible occurrences "
+                        "that support the requested relationship from its already-resolved "
+                        "source. This operation selects relevant facts, not note identities; "
+                        "Core re-projects linked participants after selection. Do not mark scope "
+                        "uncertain because participant count or identity is unknown. Set it only "
+                        "when the requested relationship scope itself is materially ambiguous."
+                        if purpose == "relational_fact_relevance"
+                        else
+                        "Select all members directly supported by the supplied current fact text "
+                        "for the complete user query. First distinguish the requested members "
+                        "from entities mentioned only to identify them. When requested members "
+                        "are source notes containing links to an identified target, select every "
+                        "supporting link whose fact satisfies the requested relationship as source_link: "
+                        "its source is the member and its target "
+                        "is evidence, not a member. Select link only when the linked target itself "
+                        "is a requested member; select literal for a requested literal value. "
+                        "Use the supplied resolved target name and type, "
+                        "not a link's visible label, to interpret its identity. Use only supplied candidate "
+                        "IDs and zero-based exact character spans. For link and source_link, "
+                        "copy the selected supplied link's start and end exactly. Do not infer relationships, "
                         "identities, members, or completeness beyond these facts. If the intended "
                         "scope is genuinely uncertain, set scope_uncertain=true. Multiple supported "
                         "members are results, not ambiguity."
@@ -162,6 +184,7 @@ class OpenAILunaSemanticSetSelector:
                     "content": json.dumps(
                         {
                             "query": request.query,
+                            "purpose": purpose,
                             "candidates": [asdict(candidate) for candidate in request.candidates],
                         },
                         ensure_ascii=False,
@@ -173,7 +196,7 @@ class OpenAILunaSemanticSetSelector:
                     "type": "json_schema",
                     "name": "odyssey_collection_occurrences",
                     "strict": True,
-                    "schema": semantic_set_selection_schema(),
+                    "schema": semantic_set_selection_schema(include_source_links=purpose == "collection_members"),
                 }
             },
         }
@@ -196,7 +219,11 @@ class OpenAILunaSemanticSetSelector:
                 for content in item["content"]
                 if content.get("type") == "output_text"
             )
-            return parse_semantic_set_selection(json.loads(text))
+            return parse_semantic_set_selection(
+                json.loads(text),
+                infer_supplied_fact_ids=purpose == "collection_members",
+                include_source_links=purpose == "collection_members",
+            )
         except (
             urllib.error.URLError,
             TimeoutError,
@@ -207,19 +234,18 @@ class OpenAILunaSemanticSetSelector:
             raise ValueError("Collection selector response was unusable") from error
 
 
-def semantic_set_selection_schema() -> dict:
+def semantic_set_selection_schema(*, include_source_links: bool = False) -> dict:
     """Constrain the selector to bounded candidate IDs and exact occurrence coordinates."""
-    return {
+    properties = {
         "type": "object",
         "properties": {
-            "supplied_fact_ids": {"type": "array", "items": {"type": "string"}},
             "member_occurrences": {
                 "type": "array",
                 "items": {
                     "type": "object",
                     "properties": {
                         "candidate_id": {"type": "string"},
-                        "kind": {"type": "string", "enum": ["literal", "link"]},
+                        "kind": {"type": "string", "enum": ["literal", "link"] + (["source_link"] if include_source_links else [])},
                         "start": {"type": "integer"},
                         "end": {"type": "integer"},
                     },
@@ -229,24 +255,32 @@ def semantic_set_selection_schema() -> dict:
             },
             "scope_uncertain": {"type": "boolean"},
         },
-        "required": ["supplied_fact_ids", "member_occurrences", "scope_uncertain"],
+        "required": ["member_occurrences", "scope_uncertain"],
         "additionalProperties": False,
     }
+    if not include_source_links:
+        properties["properties"]["supplied_fact_ids"] = {
+            "type": "array",
+            "items": {"type": "string"},
+        }
+        properties["required"].insert(0, "supplied_fact_ids")
+    return properties
 
 
-def parse_semantic_set_selection(value: object) -> SetEvidenceSelection:
+def parse_semantic_set_selection(
+    value: object,
+    *,
+    infer_supplied_fact_ids: bool = False,
+    include_source_links: bool = False,
+) -> SetEvidenceSelection:
     """Reject malformed selector output before Core checks candidate membership and spans."""
-    if not isinstance(value, dict) or set(value) != {
-        "supplied_fact_ids",
-        "member_occurrences",
-        "scope_uncertain",
-    }:
+    fields = {"member_occurrences", "scope_uncertain"}
+    if not infer_supplied_fact_ids:
+        fields.add("supplied_fact_ids")
+    if not isinstance(value, dict) or set(value) != fields:
         raise ValueError("Collection selector output fields are invalid")
-    ids, occurrences, uncertain = (
-        value["supplied_fact_ids"],
-        value["member_occurrences"],
-        value["scope_uncertain"],
-    )
+    occurrences, uncertain = value["member_occurrences"], value["scope_uncertain"]
+    ids = value.get("supplied_fact_ids", [])
     if (
         not isinstance(ids, list)
         or not all(isinstance(item, str) for item in ids)
@@ -262,12 +296,15 @@ def parse_semantic_set_selection(value: object) -> SetEvidenceSelection:
             not isinstance(item, dict)
             or set(item) != {"candidate_id", "kind", "start", "end"}
             or not isinstance(item["candidate_id"], str)
-            or item["kind"] not in {"literal", "link"}
+            or item["kind"]
+            not in ({"literal", "link", "source_link"} if include_source_links else {"literal", "link"})
             or type(item["start"]) is not int
             or type(item["end"]) is not int
         ):
             raise ValueError("Collection selector occurrence fields are invalid")
         parsed.append(SetMemberOccurrence(**item))
+    if infer_supplied_fact_ids:
+        ids = list(dict.fromkeys(item.candidate_id for item in parsed))
     return SetEvidenceSelection(tuple(ids), tuple(parsed), uncertain)
 
 
@@ -281,6 +318,7 @@ class SetEvidenceProvenance:
     start: int
     end: int
     kind: str
+    target_note_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,7 +436,34 @@ def resolve_semantic_set(
     if not candidates:
         return SemanticSetResolution(SemanticSetOutcome.NO_RELEVANT_EVIDENCE)
     inventory = _inventory(candidates)
-    batches = _candidate_batches(candidates, bounds)
+    link_spans = [(candidate, match) for candidate in candidates for match in _LINK.finditer(candidate.fact.text)]
+    try:
+        targets = projector.resolve_link_occurrences(
+            (candidate.fact.source.id, candidate.fact.locator, match.start(), match.end())
+            for candidate, match in link_spans
+        )
+    except RelationshipEvidenceError:
+        return SemanticSetResolution(SemanticSetOutcome.OPERATIONAL_FAILURE, reason="canonical_scan")
+    grounded_links = {
+        (candidate.id, match.start(), match.end()): target
+        for (candidate, match), target in zip(link_spans, targets, strict=True) if target is not None
+    }
+    target_names: dict[tuple[str, str], set[str]] = {}
+    try:
+        for target in projector.all_identities():
+            target_names.setdefault((target.name.casefold(), target.type), set()).add(target.id)
+    except RelationshipEvidenceError:
+        return SemanticSetResolution(SemanticSetOutcome.OPERATIONAL_FAILURE, reason="canonical_scan")
+    views = {
+        candidate.id: SemanticSetCandidateView(
+            candidate.id, candidate.fact.text, candidate.fact.source.name,
+            tuple({"start": start, "end": end, "target_name": target.name, "target_type": target.type}
+                  for (candidate_id, start, end), target in grounded_links.items() if candidate_id == candidate.id),
+        ) for candidate in candidates
+    }
+    view_sizes = {key: len(json.dumps(asdict(view), ensure_ascii=False).encode("utf-8"))
+                  for key, view in views.items()}
+    batches = _candidate_batches(candidates, bounds, view_sizes=view_sizes)
     if isinstance(batches, SemanticSetResolution):
         return batches
     members: list[SetMember] = []
@@ -412,33 +477,48 @@ def resolve_semantic_set(
                     query=query,
                     intent=intent,
                     candidates=tuple(
-                        SemanticSetCandidateView(candidate.id, candidate.fact.text)
-                        for candidate in batch
+                        views[candidate.id] for candidate in batch
                     ),
                     typed_member_count=len(typed_member_ids)
                     if typed_member_ids is not None
                     else None,
                 )
             )
-            _validate_selection(selection, batch, bounds)
-        except (TypeError, ValueError):
-            return SemanticSetResolution(
-                SemanticSetOutcome.OPERATIONAL_FAILURE, reason="invalid_selection"
-            )
         except Exception:
             return SemanticSetResolution(
                 SemanticSetOutcome.OPERATIONAL_FAILURE, reason="selector_failure"
+            )
+        try:
+            _validate_selection(selection, batch, bounds)
+        except (TypeError, ValueError) as error:
+            # Validation messages are fixed local strings; retaining this bounded detail lets a
+            # persisted CLEANROOM trace distinguish a malformed candidate/span from a provider
+            # transport or decoding failure without exposing raw model output.
+            detail = str(error)[:96] or type(error).__name__
+            return SemanticSetResolution(
+                SemanticSetOutcome.OPERATIONAL_FAILURE,
+                reason=f"invalid_selection:{detail}",
             )
         if selection.scope_uncertain:
             return SemanticSetResolution(
                 SemanticSetOutcome.AMBIGUOUS_SET_SCOPE,
                 candidate_count=len(candidates),
             )
+        for occurrence in selection.member_occurrences:
+            if occurrence.kind == "source_link":
+                target = grounded_links.get((occurrence.candidate_id, occurrence.start, occurrence.end))
+                if target is not None:
+                    identities = target_names.get((target.name.casefold(), target.type), set())
+                    if target.id not in identities:
+                        return SemanticSetResolution(SemanticSetOutcome.STALE_EVIDENCE, reason="link_target_changed")
+                    if len(identities) > 1:
+                        return SemanticSetResolution(SemanticSetOutcome.AMBIGUOUS_REFERENCE, reason="link_target_ambiguous")
         if not selection.member_occurrences:
             continue
         selected_any = True
         grounded = _ground_selection(
-            projector, intent, batch, selection, bounds, typed_member_ids=typed_member_ids
+            projector, intent, batch, selection, bounds, typed_member_ids=typed_member_ids,
+            supplied_links=grounded_links,
         )
         if isinstance(grounded, SemanticSetResolution):
             return grounded
@@ -480,7 +560,7 @@ def resolve_semantic_set(
             SemanticSetOutcome.NO_RELEVANT_EVIDENCE, candidate_count=len(candidates)
         )
     source_count = len({candidate.fact.source.id for candidate in candidates})
-    source_bytes = sum(_candidate_bytes(candidate) for candidate in candidates)
+    source_bytes = sum(max(_candidate_bytes(candidate), view_sizes[candidate.id]) for candidate in candidates)
     grounded_set = GroundedSemanticSet(
         collection_subject or (intent.subject_kind if intent is not None else None),
         intent.subject_query if intent is not None else None,
@@ -554,7 +634,8 @@ def _candidate_bytes(candidate: SemanticSetCandidate) -> int:
 
 
 def _candidate_batches(
-    candidates: Sequence[SemanticSetCandidate], bounds: SemanticSetBounds
+    candidates: Sequence[SemanticSetCandidate], bounds: SemanticSetBounds,
+    *, view_sizes: dict[str, int] | None = None,
 ) -> tuple[tuple[SemanticSetCandidate, ...], ...] | SemanticSetResolution:
     """Partition a complete inventory into stable payload-bounded selector batches."""
     if min(bounds.source_notes, bounds.facts, bounds.source_bytes) < 1:
@@ -568,7 +649,7 @@ def _candidate_batches(
     source_ids: set[str] = set()
     serialized = 0
     for candidate in candidates:
-        size = _candidate_bytes(candidate)
+        size = max(_candidate_bytes(candidate), (view_sizes or {}).get(candidate.id, 0))
         if size > bounds.source_bytes:
             return SemanticSetResolution(
                 SemanticSetOutcome.INCOMPLETE_EVIDENCE, reason="evidence_item_too_large"
@@ -620,7 +701,7 @@ def serialize_semantic_set_candidate_payload(
     *,
     query: str = "",
 ) -> bytes:
-    """Serialize the exact selector-visible candidate payload for deterministic budget evidence."""
+    """Serialize the legacy fact-only candidate projection for local benchmark comparisons."""
     payload = {
         "query": query,
         "candidates": [{"id": item.id, "text": item.fact.text} for item in candidates],
@@ -667,12 +748,16 @@ def _validate_selection(
     for occurrence in selection.member_occurrences:
         if (
             not isinstance(occurrence, SetMemberOccurrence)
-            or occurrence.candidate_id not in selected_ids
-            or occurrence.kind not in {"literal", "link"}
-            or not isinstance(occurrence.start, int)
-            or not isinstance(occurrence.end, int)
         ):
-            raise ValueError("Semantic-set member occurrence is invalid")
+            raise ValueError("Semantic-set member occurrence fields are invalid")
+        if occurrence.candidate_id not in candidate_ids:
+            raise ValueError("Semantic-set occurrence cites an unknown candidate")
+        if occurrence.candidate_id not in selected_ids:
+            raise ValueError("Semantic-set occurrence candidate was not selected")
+        if occurrence.kind not in {"literal", "link", "source_link"}:
+            raise ValueError("Semantic-set occurrence kind is invalid")
+        if not isinstance(occurrence.start, int) or not isinstance(occurrence.end, int):
+            raise ValueError("Semantic-set occurrence span types are invalid")
         text = lookup[occurrence.candidate_id].fact.text
         if occurrence.start < 0 or occurrence.end <= occurrence.start or occurrence.end > len(text):
             raise ValueError("Semantic-set occurrence is outside its fact")
@@ -684,7 +769,7 @@ def _validate_selection(
         if any(occurrence.start < end and start < occurrence.end for start, end in spans):
             raise ValueError("Semantic-set occurrences overlap")
         spans.append((occurrence.start, occurrence.end))
-        if occurrence.kind == "link" and not any(
+        if occurrence.kind in {"link", "source_link"} and not any(
             match.start() == occurrence.start and match.end() == occurrence.end
             for match in _LINK.finditer(text)
         ):
@@ -699,6 +784,7 @@ def _ground_selection(
     bounds: SemanticSetBounds,
     *,
     typed_member_ids: frozenset[str] | None,
+    supplied_links: dict,
 ) -> GroundedSemanticSet | SemanticSetResolution:
     """Re-read every selected source and construct identity/literal members from exact spans."""
     lookup = {candidate.id: candidate for candidate in candidates}
@@ -715,7 +801,7 @@ def _ground_selection(
     literals: set[tuple[str, str, int, int]] = set()
     members: list[SetMember] = []
     link_occurrences = tuple(
-        occurrence for occurrence in selection.member_occurrences if occurrence.kind == "link"
+        occurrence for occurrence in selection.member_occurrences if occurrence.kind in {"link", "source_link"}
     )
     identities_by_occurrence = iter(
         projector.resolve_link_occurrences(
@@ -731,14 +817,8 @@ def _ground_selection(
     for occurrence in selection.member_occurrences:
         candidate = lookup[occurrence.candidate_id]
         fact = current_facts[(candidate.fact.source.id, candidate.fact.locator)]
-        evidence = SetEvidenceProvenance(
-            fact.source.id,
-            fact.locator,
-            fact.source.source_hash,
-            occurrence.start,
-            occurrence.end,
-            occurrence.kind,
-        )
+        evidence = SetEvidenceProvenance(fact.source.id, fact.locator, fact.source.source_hash,
+                                         occurrence.start, occurrence.end, occurrence.kind)
         if occurrence.kind == "literal":
             value = fact.text[occurrence.start : occurrence.end]
             if not value.strip():
@@ -755,6 +835,13 @@ def _ground_selection(
             return SemanticSetResolution(
                 SemanticSetOutcome.INCOMPLETE_EVIDENCE, reason="identity_link"
             )
+        supplied = supplied_links.get((occurrence.candidate_id, occurrence.start, occurrence.end))
+        if supplied != identity:
+            return SemanticSetResolution(SemanticSetOutcome.STALE_EVIDENCE, reason="link_target_changed")
+        if occurrence.kind == "source_link":
+            evidence = SetEvidenceProvenance(fact.source.id, fact.locator, fact.source.source_hash,
+                                             occurrence.start, occurrence.end, occurrence.kind, identity.id)
+            identity = fact.source
         if typed_member_ids is not None and identity.id not in typed_member_ids:
             return SemanticSetResolution(
                 SemanticSetOutcome.INCOMPLETE_EVIDENCE, reason="member_type_mismatch"

@@ -33,6 +33,30 @@ def test_completed_result_round_trips_without_persisting_request_text(tmp_path: 
     assert request not in raw
 
 
+def test_correlated_decision_trace_survives_same_id_replay(tmp_path: Path) -> None:
+    """A durable replay carries the same bounded semantic evidence without another plan."""
+    store = LocalDeliveryResultStore(tmp_path / "results")
+    request = "synthetic relation lookup"
+    fingerprint = store.fingerprint(request, "main")
+    response = _response()
+    response["operational"] = {
+        "request_id": "web-delivery-1",
+        "decisions": [
+            {
+                "request_id": "web-delivery-1",
+                "stage": "core.relational_resolution",
+                "decision": "source_binding",
+                "outcome": "unresolved",
+                "reason_code": "relational_source_unresolved",
+            }
+        ],
+    }
+
+    store.save("web-delivery-1", fingerprint, response, "2026-09-21T12:00:00Z")
+
+    assert store.load("web-delivery-1", fingerprint) == response
+
+
 def test_request_id_rebinding_and_corrupt_records_fail_closed(tmp_path: Path) -> None:
     """Reject a different logical request and tampered response under one stable ID."""
     store = LocalDeliveryResultStore(tmp_path / "results")

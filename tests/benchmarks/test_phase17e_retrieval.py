@@ -26,17 +26,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _historical_phase17e_schema() -> dict:
-    """Restore the retired store type only inside the frozen Phase 17E corpus."""
+    """Restore retired corpus-only types inside the frozen Phase 17E benchmark fixture."""
     schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
-    schema["types"].append(
-        {
-            "id": "store",
-            "name": "Store",
-            "description": "Historical benchmark-only store type.",
-            "examples": ["Carrefour Balma"],
-            "properties": [],
-        }
-    )
+    for note_type in ("concept", "store"):
+        schema["types"].append(
+            {
+                "id": note_type,
+                "name": note_type.title(),
+                "description": f"Historical benchmark-only {note_type} type.",
+                "examples": [note_type],
+                "properties": [],
+            }
+        )
     return schema
 
 

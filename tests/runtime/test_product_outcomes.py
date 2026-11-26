@@ -9,8 +9,16 @@ from odyssey_core.application import (
     ApplicationStatus,
     UnitResult,
     UnitStatus,
+    _bounded_result_metadata,
 )
 from odyssey_core.context import ContextPackage
+from odyssey_core.observability import (
+    OperationalDecision,
+    OperationalEvidence,
+    OperationalOutcome,
+    OperationalStage,
+    ProviderCallEvidence,
+)
 from odyssey_core.semantic_sets import (
     GroundedSemanticSet,
     LiteralSetMember,
@@ -19,6 +27,7 @@ from odyssey_core.semantic_sets import (
     SemanticSetResolution,
     SetEvidenceProvenance,
 )
+from odyssey_runtime.delivery_results import LocalDeliveryResultStore
 from odyssey_runtime.serialization import application_result_to_response
 
 
@@ -55,6 +64,40 @@ def test_multiple_grounded_collection_members_are_answer_not_ambiguity() -> None
     ]
 
 
+def test_optional_trace_is_dropped_before_it_can_overflow_delivery_receipt(tmp_path) -> None:
+    """A near-limit business response remains deliverable when trace metadata is present."""
+    result = ApplicationResult(
+        "request",
+        ApplicationStatus.COMPLETED,
+        (),
+        (),
+        operational=OperationalEvidence(
+            decisions=(
+                OperationalDecision(
+                    "core.persist",
+                    "materialize",
+                    "completed",
+                    "persisted",
+                    None,
+                    None,
+                    (),
+                    (),
+                    (),
+                ),
+            )
+        ),
+        note_result_snapshot={"synthetic": "x" * (2 * 1024 * 1024 - 1_300)},
+    )
+
+    response = application_result_to_response(result)
+
+    assert "decisions" not in response["operational"]
+    store = LocalDeliveryResultStore(tmp_path / "results")
+    fingerprint = store.fingerprint("synthetic request", "main")
+    store.save("request", fingerprint, response, "2026-11-25T12:00:00Z")
+    assert store.load("request", fingerprint) == response
+
+
 def test_scope_ambiguity_clarifies_but_missing_evidence_cannot_answer() -> None:
     """Only a resolvable decision is a clarification, not all non-answers."""
     ambiguous = _result(
@@ -86,8 +129,8 @@ def test_scope_ambiguity_clarifies_but_missing_evidence_cannot_answer() -> None:
     )
 
 
-def test_ambiguous_write_target_clarifies_with_only_candidate_ids() -> None:
-    """Core may offer a bounded identity decision without fabricating a write target."""
+def test_ambiguous_write_target_asks_for_clarification_without_writing() -> None:
+    """An ambiguous mutation target is exposed as a clarification before execution."""
     response = _result(
         ActionResult(
             0,
@@ -109,6 +152,45 @@ def test_ambiguous_write_target_clarifies_with_only_candidate_ids() -> None:
     assert response["actions"][0]["units"][0]["candidates"] == ["note-one", "note-two"]
 
 
+def test_ambiguous_typed_reference_asks_for_clarification_without_writing() -> None:
+    """Ambiguity in a referenced identity blocks the whole write as well."""
+    response = _result(
+        ActionResult(
+            0,
+            "write",
+            ActionStatus.DEFERRED,
+            unit_results=(
+                UnitResult(
+                    0,
+                    UnitStatus.DEFERRED,
+                    reason="ambiguous_existing_reference",
+                    candidates=("project-one", "place-one"),
+                ),
+            ),
+        ),
+        ApplicationStatus.NEEDS_ATTENTION,
+    )
+    assert response["product_outcome"] == "CLARIFY"
+    assert response["product_reason"] == "AMBIGUOUS_REFERENCE"
+    assert response["actions"][0]["units"][0]["candidates"] == [
+        "project-one",
+        "place-one",
+    ]
+
+
+def test_static_semantic_compile_diagnostics_survive_the_runtime_boundary() -> None:
+    """Retain bounded compiler literals while refusing arbitrary planner prose."""
+    safe = {
+        "local_semantic_compile_reasons": [
+            "Amend and remove require a mutation payload",
+        ],
+    }
+    assert _bounded_result_metadata(safe) == safe
+    assert _bounded_result_metadata(
+        {"local_semantic_compile_reasons": ["user supplied content: secret"]}
+    ) is None
+
+
 def test_understood_but_unrepresentable_planner_result_is_unavailable() -> None:
     """Keep planner inability distinct from unintelligible user input."""
     response = application_result_to_response(
@@ -124,6 +206,95 @@ def test_understood_but_unrepresentable_planner_result_is_unavailable() -> None:
     assert (response["product_outcome"], response["product_reason"]) == (
         "CANNOT_ANSWER",
         "UNREPRESENTABLE_REQUEST",
+    )
+
+
+def test_ambiguous_planner_result_remains_terminal_clarification() -> None:
+    """An understood ambiguous request is distinct from unsupported meaning."""
+    response = application_result_to_response(
+        ApplicationResult(
+            "request",
+            ApplicationStatus.NEEDS_ATTENTION,
+            (),
+            (),
+            clarification_code="AMBIGUOUS_REFERENCE",
+        )
+    )
+
+    assert (response["product_outcome"], response["product_reason"]) == (
+        "CLARIFY",
+        "AMBIGUOUS_REFERENCE",
+    )
+
+
+def test_all_local_planner_validation_rejections_are_safe_non_answers() -> None:
+    """A rejected structured plan gets safe wording while retaining its operational evidence."""
+    calls = tuple(
+        ProviderCallEvidence(
+            name=name,
+            outcome=OperationalOutcome.FAILED,
+            error_category="LocalPlannerValidationError",
+            validation_stage=stage,
+            validation_code="INVALID_MUTATION",
+        )
+        for name, stage in (
+            ("planner.luna", "WRITE_ACTION"),
+            ("planner.sol_fallback", "KNOWLEDGE_UNIT"),
+        )
+    )
+    response = application_result_to_response(
+        ApplicationResult(
+            "request",
+            ApplicationStatus.FAILED,
+            (),
+            (),
+            operational=OperationalEvidence(
+                stages=(
+                    OperationalStage(
+                        "planner", OperationalOutcome.FAILED, provider_calls=calls
+                    ),
+                )
+            ),
+        )
+    )
+
+    assert (response["product_outcome"], response["product_reason"]) == (
+        "CANNOT_ANSWER",
+        "UNREPRESENTABLE_REQUEST",
+    )
+    assert response["actions"] == []
+    assert len(response["operational"]["stages"][0]["provider_calls"]) == 2
+
+
+def test_planner_transport_failure_remains_an_operational_failure() -> None:
+    """Do not mask planner transport errors as semantic inability or ambiguity."""
+    response = application_result_to_response(
+        ApplicationResult(
+            "request",
+            ApplicationStatus.FAILED,
+            (),
+            (),
+            operational=OperationalEvidence(
+                stages=(
+                    OperationalStage(
+                        "planner",
+                        OperationalOutcome.FAILED,
+                        provider_calls=(
+                            ProviderCallEvidence(
+                                name="planner.luna",
+                                outcome=OperationalOutcome.FAILED,
+                                error_category="TimeoutError",
+                            ),
+                        ),
+                    ),
+                )
+            ),
+        )
+    )
+
+    assert (response["product_outcome"], response["product_reason"]) == (
+        "CANNOT_ANSWER",
+        "OPERATIONAL_FAILURE",
     )
 
 

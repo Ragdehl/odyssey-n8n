@@ -61,8 +61,10 @@ class ForbiddenWriter:
 
 @pytest.fixture
 def schema() -> dict:
-    """Load the canonical schema used by the production validators."""
-    return json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    """Inject the canonical synthetic test schema used by Core validators."""
+    return json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
 
 
 def fact(text: str, request: str = "fixture", ordinal: int = 0) -> str:
@@ -121,7 +123,7 @@ def relationship_action(source_name: str, members: tuple[str, ...]) -> WriteActi
     )
     markers = ", ".join(f"{{{{ref:{index}}}}}" for index in range(len(members)))
     source = KnowledgeUnit(
-        SelectionCriteria(source_name, source_name, "journal_entry", (), None),
+        SelectionCriteria(source_name, source_name, "project", (), None),
         "record",
         (),
         (),
@@ -177,8 +179,7 @@ def shared_fixture(vault: Path) -> None:
         "visit",
         "Visita",
         fact("Asistieron [[Marta]], [[Juan]] y [[Pedro]]."),
-        note_type="journal_entry",
-        properties={"entry_date": "2026-09-23"},
+        note_type="project",
     )
 
 
@@ -249,8 +250,7 @@ def test_unique_singular_target_is_pre_resolved_without_create(
         "source",
         "Source",
         fact("Mi hija es [[Chloe]]."),
-        note_type="journal_entry",
-        properties={"entry_date": "2026-09-23"},
+        note_type="project",
     )
     locator = (
         RelationshipEvidenceProjector(VaultRepository(vault), schema)
@@ -383,8 +383,7 @@ def test_stale_or_incomplete_relationship_evidence_blocks_all_write_preparation(
             fact("Asistieron [[Marta]], [[Juan]] y [[Pedro]].")
             + "\n\n"
             + fact("Cambio.", "later", 1),
-            note_type="journal_entry",
-            properties={"entry_date": "2026-09-23"},
+            note_type="project",
         )
     else:
         (vault / "people/pedro.md").unlink()

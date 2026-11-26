@@ -26,6 +26,13 @@ from .relationship_evidence import (
 )
 from .request_planning import KnowledgeReference, KnowledgeUnit, SelectionCriteria, WriteAction
 from .storage import VaultRepository
+from .temporal import (
+    CalendarDayCollisionError,
+    CalendarDayRepository,
+    calendar_day_id,
+    calendar_day_path,
+    normalize_iso_date,
+)
 from .write_target import WriteTargetDecision, WriteTargetOutcome, decide_write_target
 
 
@@ -62,7 +69,7 @@ class ResolvedRelationshipMember:
 
 @dataclass(frozen=True, slots=True)
 class RelationshipWriteBinding:
-    """Describe one current source fact and its exact reference-only member bindings.
+    """Describe current source facts and their exact reference-only member bindings.
 
     This is Core-internal write preparation data. The source ID and locator are re-grounded against
     current Markdown before any target ID is admitted to the ordinary preflight table. Member stable
@@ -74,6 +81,7 @@ class RelationshipWriteBinding:
     evidence_source_id: str
     fact_locator: str
     members: tuple[ResolvedRelationshipMember, ...]
+    additional_fact_locators: tuple[str, ...] = ()
 
 
 def allocate_stable_id() -> str:
@@ -159,8 +167,17 @@ def _preflight_write_action(
     """Implement preflight with private, relationship-validated target bindings."""
     if not isinstance(action, WriteAction):
         raise ValueError("Reference preflight requires a WriteAction")
-    if clarification_choice is not None and len(action.units) != 1:
-        raise ReferencePreflightError("Clarified write requires one unit")
+    choice_index = (
+        clarification_choice.unit_index if clarification_choice is not None else None
+    )
+    if clarification_choice is not None:
+        choice_index = 0 if choice_index is None else choice_index
+        if (
+            not isinstance(choice_index, int)
+            or isinstance(choice_index, bool)
+            or not 0 <= choice_index < len(action.units)
+        ):
+            raise ReferencePreflightError("Clarified write unit is invalid")
     results: list[UnitTargetPreflight] = []
     allocated_paths: set[str] = set()
     existing_paths = set(repository.list_markdown_paths())
@@ -244,12 +261,13 @@ def _preflight_write_action(
             if span_recorder is not None
             else decision_function(unit, **target_kwargs)
         )
-        if clarification_choice is not None:
+        if clarification_choice is not None and unit_index == choice_index:
             still_offered = (
                 decision.existing_note_id == clarification_choice.stable_id
                 if decision.outcome is WriteTargetOutcome.UPDATE
                 else decision.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
-                and decision.reason == "ambiguous_existing_target"
+                and decision.reason
+                in {"ambiguous_existing_target", "ambiguous_existing_reference"}
                 and clarification_choice.stable_id in decision.candidate_note_ids
             )
             if not still_offered:
@@ -274,6 +292,38 @@ def _preflight_write_action(
                 id_allocator=id_allocator,
             )
         )
+    # Independently preallocated creates do not see each other in the vault.
+    # Equal names may be separate identities only when each has explicit, different
+    # NoteSchema type evidence. Otherwise they may be the same identity or homonyms.
+    created_names: dict[str, list[int]] = {}
+    for result in results:
+        if result.outcome is WriteTargetOutcome.CREATE and result.canonical_name:
+            created_names.setdefault(result.canonical_name.strip().casefold(), []).append(
+                result.unit_index
+            )
+    for indexes in created_names.values():
+        if len(indexes) > 1:
+            ambiguous_indexes: set[int] = set()
+            for offset, left_index in enumerate(indexes):
+                left = action.units[left_index].target
+                for right_index in indexes[offset + 1 :]:
+                    right = action.units[right_index].target
+                    distinct_explicit_types = (
+                        left.type_explicit is True
+                        and right.type_explicit is True
+                        and left.type is not None
+                        and right.type is not None
+                        and left.type != right.type
+                    )
+                    if not distinct_explicit_types:
+                        ambiguous_indexes.update((left_index, right_index))
+            for index in ambiguous_indexes:
+                results[index] = UnitTargetPreflight(
+                    index,
+                    WriteTargetOutcome.NEEDS_CLARIFICATION,
+                    reason="ambiguous_existing_target",
+                    reference_only=action.units[index].reference_lookup_only,
+                )
     return tuple(results)
 
 
@@ -415,6 +465,7 @@ def prepare_relationship_shared_fact_action(
             ResolvedRelationshipMember(index, target.id)
             for index, target in enumerate(resolved.targets, start=1)
         ),
+        resolved.additional_fact_locators,
     )
     return WriteAction((source, *members)), binding
 
@@ -474,14 +525,23 @@ def preflight_relationship_write_action(
         )
     ):
         raise RelationshipWritePreflightError("Relationship member bindings are invalid")
-    projection = relationship_projector.project_targets(
-        binding.evidence_source_id, binding.fact_locator
-    )
-    if projection.status is not TargetProjectionStatus.COMPLETE or projection.source is None:
-        raise RelationshipWritePreflightError(
-            "Relationship evidence is stale, unavailable, or incomplete"
-        )
-    projected_ids = tuple(target.id for target in projection.targets)
+    if not isinstance(binding.additional_fact_locators, tuple) or any(
+        not isinstance(locator, str) or not locator
+        for locator in binding.additional_fact_locators
+    ):
+        raise RelationshipWritePreflightError("Relationship evidence locators are invalid")
+    locators = (binding.fact_locator, *binding.additional_fact_locators)
+    if len(set(locators)) != len(locators):
+        raise RelationshipWritePreflightError("Relationship evidence locators are invalid")
+    projected_ids: list[str] = []
+    for locator in locators:
+        projection = relationship_projector.project_targets(binding.evidence_source_id, locator)
+        if projection.status is not TargetProjectionStatus.COMPLETE or projection.source is None:
+            raise RelationshipWritePreflightError(
+                "Relationship evidence is stale, unavailable, or incomplete"
+            )
+        projected_ids.extend(target.id for target in projection.targets)
+    projected_ids = list(dict.fromkeys(projected_ids))
     if (
         len(projected_ids) != len(member_ids)
         or len(set(projected_ids)) != len(projected_ids)
@@ -538,11 +598,12 @@ def _decide_reference_only_target(
     self_binding_repository: SelfBindingRepository | None = None,
     semantic_set_selector: Any | None = None,
 ) -> WriteTargetDecision:
-    """Resolve a reference only to existing evidence; never create implicit identity notes.
+    """Resolve a reference and authorize a typed identity create when safely absent.
 
     A bounded relationship reference resolves only inside its current canonical member set and never
-    falls back to global semantic search. Ordinary reference selections keep the layered resolver,
-    but missing identities require clarification rather than an additional persistent note.
+    falls back to global semantic search. Ordinary references use the same layered target resolver as
+    writes: an unambiguous, schema-typed missing identity may be created as an empty note, while
+    unknown types, unresolved identities, and ambiguity remain fail-closed.
     """
     if unit.target.relational_reference is not None:
         try:
@@ -591,7 +652,16 @@ def _decide_reference_only_target(
         authenticated_actor=authenticated_actor,
         self_binding_repository=self_binding_repository,
     )
-    if decision.outcome is WriteTargetOutcome.CREATE or (
+    if decision.outcome is WriteTargetOutcome.CREATE and unit.target.entity is None:
+        # A semantic description can resolve an existing identity, but it is not a
+        # canonical name that authorizes materializing a new auxiliary identity.
+        # Keep the distinction in the structured selector rather than guessing from
+        # wording or canonical note type.
+        return WriteTargetDecision(
+            WriteTargetOutcome.NEEDS_CLARIFICATION,
+            reason="unresolved_existing_reference",
+        )
+    if (
         decision.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION
         and decision.reason == "unresolved_existing_target"
     ):
@@ -664,6 +734,28 @@ def _materialize_decision(
     name = unit.target.entity or unit.target.query
     if not isinstance(name, str) or not name.strip():
         raise ReferencePreflightError("CREATE target has no canonical human-readable name")
+    managed_definition = next(
+        (
+            item
+            for item in schema.get("types", ())
+            if isinstance(item, dict) and item.get("id") == unit.target.type
+        ),
+        None,
+    )
+    if managed_definition is not None and managed_definition.get("managed_by") == "calendar":
+        try:
+            day_date = normalize_iso_date(unit.target.query)
+            day = CalendarDayRepository(repository, schema).resolve(day_date)
+        except (CalendarDayCollisionError, TypeError, ValueError) as error:
+            raise ReferencePreflightError("Calendar Day target is invalid") from error
+        if day.materialized:
+            raise ReferencePreflightError("Calendar Day appeared after target resolution")
+        stable_id = calendar_day_id(day_date)
+        path = calendar_day_path(day_date)
+        if path in existing_paths or path in allocated_paths:
+            raise ReferencePreflightError("Calendar Day path is already occupied")
+        allocated_paths.add(path)
+        return UnitTargetPreflight(unit_index, decision.outcome, stable_id, day_date, path)
     stable_id = id_allocator()
     if (
         not isinstance(stable_id, str)
@@ -676,7 +768,14 @@ def _materialize_decision(
     if path in existing_paths or path in allocated_paths:
         raise ReferencePreflightError(f"CREATE path already exists: {path}")
     allocated_paths.add(path)
-    return UnitTargetPreflight(unit_index, decision.outcome, stable_id, name, path)
+    return UnitTargetPreflight(
+        unit_index,
+        decision.outcome,
+        stable_id,
+        name,
+        path,
+        reference_only=unit.reference_lookup_only,
+    )
 
 
 def _find_existing_identity(

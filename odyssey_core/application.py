@@ -6,6 +6,7 @@ materialization, and bulk membership remain in their existing Phase 13--16 bound
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -13,6 +14,7 @@ from time import perf_counter
 from typing import Any, Protocol, cast
 from uuid import uuid4
 
+from .atomic_facts import parse_atomic_facts
 from .bulk_update import BulkUpdateResult, execute_bulk_update
 from .clarification import ClarificationChoice
 from .clarification_presentation import ClarificationPresentation
@@ -26,20 +28,22 @@ from .materialization import (
     materialize_delete,
     materialize_type_migration,
     materialize_update,
-    rollback_created_reference,
 )
 from .observability import (
+    MAX_OPERATIONAL_DECISIONS,
+    OperationalDecision,
     OperationalEvidence,
     OperationalOutcome,
     OperationalStage,
     ProviderCallEvidence,
     SpanRecorder,
+    make_decision,
     normalize_provider_usage,
+    observability_mode,
 )
 from .persistence import ActorInput
 from .reference_binding import (
     PendingReference,
-    bind_canonical_reference_mentions,
     render_reference_facts,
 )
 from .reference_preflight import (
@@ -53,6 +57,7 @@ from .reference_preflight import (
 )
 from .relational_resolution import RelationalResolutionError, resolve_relational_reference
 from .relationship_evidence import RelationshipEvidenceProjector
+from .request_context import request_context
 from .request_planning import (
     DelegateAction,
     KnowledgeUnit,
@@ -61,9 +66,11 @@ from .request_planning import (
     RequestPlan,
     RetrieveAction,
     SelectionCriteria,
+    SELF_TARGET,
     WriteAction,
 )
 from .resolution import ExistingEntityOutcome, resolve_existing_entity
+from .schema_types import approved_application_type_definitions
 from .semantic_sets import (
     SemanticSetOutcome,
     SemanticSetResolution,
@@ -230,6 +237,7 @@ def execute_request(
     monotonic: Callable[[], float] = perf_counter,
     conversation_context: Sequence[Mapping[str, str]] = (),
     clarification_choice: ClarificationChoice | None = None,
+    managed_resource_reader: Callable[[str, str], ContextPackage] | None = None,
 ) -> ApplicationResult:
     """Plan and execute one raw request through existing Odyssey Core primitives.
 
@@ -272,6 +280,7 @@ def execute_request(
     request_id = request_id_factory()
     if not isinstance(request_id, str) or not request_id.strip():
         raise ValueError("request_id_factory must return a non-empty string")
+    decisions: list[OperationalDecision] = []
     if authenticated_actor is not None and not isinstance(
         authenticated_actor, AuthenticatedActorContext
     ):
@@ -279,17 +288,32 @@ def execute_request(
     planner_started = monotonic()
     provider_recorder = _ProviderCallRecorder(monotonic, planner_started)
     try:
-        if getattr(planner, "is_local_replay", False):
-            plan = planner.plan(user_request)
-        else:
-            plan = (
-                provider_recorder.invoke(
-                    "planner", planner, planner.plan, user_request, conversation_context
+        with request_context(request_id):
+            if getattr(planner, "is_local_replay", False):
+                plan = planner.plan(user_request)
+            else:
+                plan = (
+                    provider_recorder.invoke(
+                        "planner", planner, planner.plan, user_request, conversation_context
+                    )
+                    if conversation_context
+                    else provider_recorder.invoke("planner", planner, planner.plan, user_request)
                 )
-                if conversation_context
-                else provider_recorder.invoke("planner", planner, planner.plan, user_request)
-            )
     except Exception as error:
+        validation_code = getattr(error, "validation_code", None)
+        validation_code = getattr(validation_code, "value", validation_code)
+        _append_decision(
+            decisions,
+            make_decision(
+                "planner.validation",
+                "plan_validation",
+                "failed",
+                reason_code=validation_code if isinstance(validation_code, str) else "PLANNER_FAILURE",
+                attributes={
+                    "validation_stage": str(getattr(error, "validation_stage", "unknown"))[:64]
+                },
+            ),
+        )
         stages.append(
             OperationalStage(
                 "planner",
@@ -320,9 +344,14 @@ def execute_request(
             stages,
             started,
             monotonic,
+            decisions,
         )
     planner_duration_ms = _elapsed_ms(planner_started, monotonic())
     if isinstance(plan, PlannerClarification):
+        _append_decision(
+            decisions,
+            make_decision("planner", "request_plan", "clarification", reason_code=plan.code),
+        )
         stages.append(
             OperationalStage(
                 "planner",
@@ -353,9 +382,11 @@ def execute_request(
             stages,
             started,
             monotonic,
+            decisions,
         )
     if not isinstance(plan, RequestPlan):
         raise TypeError("planner must return a PlannerResult")
+    _record_plan_decisions(decisions, plan)
     planner_calls = _planner_attempts(planner, provider_recorder.calls)
 
     history_snapshot: GitHistorySnapshot | None = None
@@ -417,6 +448,8 @@ def execute_request(
                 semantic_set_selector=measured_semantic_set_selector,
                 clarification_choice=clarification_choice,
                 allow_multiple_notes=plan.presentation_intent != "answer",
+                managed_resource_reader=managed_resource_reader,
+                decisions=decisions,
             )
         elif isinstance(action, WriteAction):
             unit_ordinals: tuple[tuple[int, ...], ...] = tuple(
@@ -445,6 +478,7 @@ def execute_request(
                 self_binding_repository,
                 action_spans,
                 clarification_choice,
+                decisions,
             )
         elif isinstance(action, DelegateAction):
             result = ActionResult(
@@ -458,6 +492,85 @@ def execute_request(
         else:  # RequestPlan validation should make this unreachable.
             raise TypeError("RequestPlan contains an unsupported action type")
         actions.append(result)
+        _append_decision(
+            decisions,
+            make_decision(
+                f"core.action[{action_index}]",
+                action.kind,
+                result.status.value,
+                reason_code=result.reason,
+                action_index=action_index,
+                counts={
+                    "candidate_count": len(result.candidate_note_ids),
+                    "unit_count": len(result.unit_results),
+                    "affected_count": len(_affected_ids(result)),
+                    "selected_note_count": (
+                        len(getattr(result.retrieval, "items", ())) if result.retrieval else 0
+                    ),
+                    "related_evidence_count": (
+                        len(getattr(result.retrieval, "related_items", ()))
+                        if result.retrieval
+                        else 0
+                    ),
+                },
+                attributes={
+                    "presentation_intent": plan.presentation_intent,
+                },
+            ),
+        )
+        if isinstance(action, RetrieveAction):
+            selected_count = len(getattr(result.retrieval, "items", ())) if result.retrieval else 0
+            related_count = (
+                len(getattr(result.retrieval, "related_items", ())) if result.retrieval else 0
+            )
+            _append_decision(
+                decisions,
+                make_decision(
+                    f"core.action[{action_index}].selection",
+                    "candidate_selection",
+                    "selected" if selected_count or related_count else "no_matches",
+                    reason_code=(
+                        "FILTERS_RETURNED_NO_MATCHES"
+                        if action.plan.filters and not selected_count and not related_count
+                        else None
+                    ),
+                    action_index=action_index,
+                    counts={
+                        "filter_count": len(action.plan.filters),
+                        "selected_note_count": selected_count,
+                        "related_evidence_count": related_count,
+                    },
+                    attributes={
+                        "type": action.plan.type or "unspecified",
+                        "selector": _selector_kind(action.plan),
+                        "filter_fields": ",".join(sorted({item.field for item in action.plan.filters}))[:96],
+                    },
+                ),
+            )
+        for unit_result in result.unit_results:
+            unit = action.units[unit_result.unit_index] if isinstance(action, WriteAction) else None
+            _append_decision(
+                decisions,
+                make_decision(
+                    f"core.action[{action_index}].unit[{unit_result.unit_index}]",
+                    unit.intent if unit is not None else "write_unit",
+                    unit_result.status.value,
+                    reason_code=unit_result.reason,
+                    action_index=action_index,
+                    unit_index=unit_result.unit_index,
+                    counts={"candidate_count": len(unit_result.candidates)},
+                    attributes={
+                        "operation": unit_result.operation or "none",
+                        "target_type": unit.target.type or "unspecified" if unit else "unspecified",
+                        "reference_roles": ",".join(sorted({ref.role for ref in unit.references}))[:96] if unit else "",
+                        "property_count": len(unit.properties) if unit else 0,
+                        "fact_count": len(unit.facts) if unit else 0,
+                    },
+                    details={
+                        "planned_fact": "\n".join(unit.facts) if unit else "",
+                    },
+                ),
+            )
         affected.extend(_affected_ids(result))
         stages.append(
             OperationalStage(
@@ -531,7 +644,7 @@ def execute_request(
         result = replace(result, history=history)
     if not any(action.status is not ActionStatus.COMPLETED for action in actions):
         stages.append(OperationalStage("pending", OperationalOutcome.SKIPPED))
-        return _with_operational(result, stages, started, monotonic)
+        return _with_operational(result, stages, started, monotonic, decisions)
     if pending_recorder is None:
         stages.append(OperationalStage("pending", OperationalOutcome.UNAVAILABLE))
         return _with_operational(
@@ -544,6 +657,7 @@ def execute_request(
             stages,
             started,
             monotonic,
+            decisions,
         )
     pending_started = monotonic()
     try:
@@ -562,6 +676,7 @@ def execute_request(
             stages,
             started,
             monotonic,
+            decisions,
         )
     stages.append(
         OperationalStage(
@@ -579,6 +694,7 @@ def execute_request(
         stages,
         started,
         monotonic,
+        decisions,
     )
 
 
@@ -599,6 +715,8 @@ def _execute_retrieve(
     semantic_set_selector: Any = None,
     clarification_choice: ClarificationChoice | None = None,
     allow_multiple_notes: bool = False,
+    managed_resource_reader: Callable[[str, str], ContextPackage] | None = None,
+    decisions: list[OperationalDecision] | None = None,
 ) -> ActionResult:
     """Execute retrieval, restricting relational intent to its exact current member identities."""
     if action.plan.link_scope is not None:
@@ -607,6 +725,37 @@ def _execute_retrieve(
             action.kind,
             ActionStatus.DEFERRED,
             reason="UNSUPPORTED_RETRIEVAL_LINK_SCOPE",
+        )
+    resource = (
+        next(
+            (
+                item
+                for item in approved_application_type_definitions(schema)
+                if item["id"] == action.plan.type and item.get("managed_by") == "calendar"
+            ),
+            None,
+        )
+        if action.plan.type is not None
+        else None
+    )
+    if resource is not None:
+        if managed_resource_reader is None:
+            return ActionResult(
+                action_index, action.kind, ActionStatus.DEFERRED, reason="managed_reader_unavailable"
+            )
+        try:
+            package = spans.invoke(
+                "managed_resource_read",
+                managed_resource_reader,
+                action.plan.type,
+                action.plan.query,
+            )
+        except Exception as error:
+            return ActionResult(
+                action_index, action.kind, ActionStatus.FAILED, reason=_safe_reason(error)
+            )
+        return ActionResult(
+            action_index, action.kind, ActionStatus.COMPLETED, retrieval=package
         )
     if action.result_shape == "collection" or action.plan.semantic_set is not None:
         if not callable(getattr(semantic_set_selector, "select", None)):
@@ -667,6 +816,20 @@ def _execute_retrieve(
             return ActionResult(
                 action_index, action.kind, ActionStatus.FAILED, reason=_safe_reason(error)
             )
+        _append_decision(
+            decisions if decisions is not None else [],
+            make_decision(
+                "core.identity_resolution",
+                "singular_selector",
+                resolution.outcome.value.lower(),
+                action_index=action_index,
+                counts={
+                    "candidate_count": len(resolution.candidate_ids),
+                    "selected_count": 1 if resolution.id is not None else 0,
+                },
+                attributes={"type": action.plan.type or "unspecified"},
+            ),
+        )
         if resolution.offers_clarification:
             if clarification_choice is None:
                 return ActionResult(
@@ -748,6 +911,21 @@ def _execute_retrieve(
                 ),
             )
         except RelationalResolutionError as error:
+            _append_decision(
+                decisions if decisions is not None else [],
+                make_decision(
+                    "core.relational_resolution",
+                    "source_binding",
+                    "unresolved",
+                    reason_code=error.args[0] if error.args else "relational_source_unresolved",
+                    action_index=action_index,
+                    counts={"candidate_count": len(error.candidate_ids)},
+                    attributes={
+                        "relation_members": action.plan.relational_reference.members,
+                        "direction": "source_to_target",
+                    },
+                ),
+            )
             return ActionResult(
                 action_index,
                 action.kind,
@@ -762,6 +940,21 @@ def _execute_retrieve(
                 action_index, action.kind, ActionStatus.FAILED, reason=_safe_reason(error)
             )
         allowed_note_ids = frozenset(target.id for target in resolved.targets)
+        _append_decision(
+            decisions if decisions is not None else [],
+            make_decision(
+                "core.relational_resolution",
+                "source_binding",
+                "resolved" if allowed_note_ids else "incomplete",
+                reason_code=None if allowed_note_ids else "relational_evidence_incomplete",
+                action_index=action_index,
+                counts={"selected_target_count": len(allowed_note_ids), "grounded_fact_count": 1},
+                attributes={
+                    "relation_members": action.plan.relational_reference.members,
+                    "direction": resolved.direction.value,
+                },
+            ),
+        )
         if not allowed_note_ids:
             return ActionResult(
                 action_index,
@@ -798,20 +991,24 @@ def _execute_retrieve(
             allowed_note_ids = frozenset({clarification_choice.stable_id})
     if action.plan.self_target is not None:
         if action.plan.self_target != "self":
+            _record_self_resolution(decisions, action_index, "unavailable", "self_identity_unavailable")
             return ActionResult(
                 action_index, action.kind, ActionStatus.DEFERRED, reason="self_identity_unavailable"
             )
         if authenticated_actor is None or self_binding_repository is None:
+            _record_self_resolution(decisions, action_index, "unavailable", "self_identity_unavailable")
             return ActionResult(
                 action_index, action.kind, ActionStatus.DEFERRED, reason="self_identity_unavailable"
             )
         try:
             binding = self_binding_repository.resolve(authenticated_actor.stable_user_id)
         except SelfBindingError:
+            _record_self_resolution(decisions, action_index, "unavailable", "self_identity_unavailable")
             return ActionResult(
                 action_index, action.kind, ActionStatus.DEFERRED, reason="self_identity_unavailable"
             )
         allowed_note_ids = frozenset({binding.person_note_id})
+        _record_self_resolution(decisions, action_index, "resolved", None)
     try:
         context_kwargs: dict[str, Any] = {}
         if allowed_note_ids is not None:
@@ -857,6 +1054,7 @@ def _execute_write(
     self_binding_repository: SelfBindingRepository | None,
     spans: SpanRecorder,
     clarification_choice: ClarificationChoice | None = None,
+    decisions: list[OperationalDecision] | None = None,
 ) -> ActionResult:
     """Execute one write action without reopening target decisions or reference binding."""
     if any(
@@ -884,6 +1082,7 @@ def _execute_write(
             self_binding_repository,
             spans,
             clarification_choice,
+            decisions,
         )
     cardinalities = {unit.cardinality for unit in action.units}
     if len(cardinalities) != 1:
@@ -931,7 +1130,7 @@ def _execute_write(
             semantic_set_selector=semantic_set_selector,
             **kwargs,
         )
-        executable = bind_canonical_reference_mentions(action, preflight)
+        executable = action
         rendering = spans.invoke("reference_render", render_reference_facts, executable, preflight)
     except Exception as error:
         return ActionResult(
@@ -951,6 +1150,8 @@ def _execute_write(
         unit_ordinals,
         fact_selector,
         spans,
+        decisions,
+        action_index=action_index,
     )
     return ActionResult(
         action_index, action.kind, _action_status(results), unit_results=tuple(results)
@@ -1054,6 +1255,7 @@ def _execute_relational_write(
     self_binding_repository: SelfBindingRepository | None,
     spans: SpanRecorder,
     clarification_choice: ClarificationChoice | None = None,
+    decisions: list[OperationalDecision] | None = None,
 ) -> ActionResult:
     """Route one relational write through current evidence and relationship-only preflight."""
     relational_indexes = tuple(
@@ -1100,6 +1302,21 @@ def _execute_relational_write(
                 clarification_choice.stable_id if clarification_choice is not None else None
             ),
         )
+        _append_decision(
+            decisions if decisions is not None else [],
+            make_decision(
+                "core.relational_resolution",
+                "source_binding",
+                "resolved",
+                action_index=action_index,
+                unit_index=relational_index,
+                counts={"selected_target_count": len(resolved.targets), "grounded_fact_count": 1},
+                attributes={
+                    "relation_members": relation.members,
+                    "direction": resolved.direction.value,
+                },
+            ),
+        )
         if clarification_choice is not None and not _relational_clarification_still_valid(
             resolved, clarification_choice, repository, schema
         ):
@@ -1127,11 +1344,23 @@ def _execute_relational_write(
             self_binding_repository=self_binding_repository,
             spans=spans,
         )
-        executable = bind_canonical_reference_mentions(executable, preflight)
         rendering = spans.invoke("reference_render", render_reference_facts, executable, preflight)
         if rendering.pending_references:
             raise RelationshipWritePreflightError("Relationship member binding is incomplete")
     except RelationalResolutionError as error:
+        _append_decision(
+            decisions if decisions is not None else [],
+            make_decision(
+                "core.relational_resolution",
+                "source_binding",
+                "unresolved",
+                reason_code=error.args[0] if error.args else "relational_source_unresolved",
+                action_index=action_index,
+                unit_index=relational_index,
+                counts={"candidate_count": len(error.candidate_ids)},
+                attributes={"relation_members": relation.members},
+            ),
+        )
         return ActionResult(
             action_index,
             action.kind,
@@ -1161,6 +1390,8 @@ def _execute_relational_write(
         ordinals,
         fact_selector,
         spans,
+        decisions,
+        action_index=action_index,
     )
     if relation.members == "complete_set":
         results = results[:1]
@@ -1225,11 +1456,36 @@ def _execute_single_units(
     unit_ordinals: tuple[tuple[int, ...], ...],
     fact_selector: AtomicFactSelector | None,
     spans: SpanRecorder,
+    decisions: list[OperationalDecision] | None = None,
+    *,
+    action_index: int = 0,
 ) -> list[UnitResult]:
     """Run safe units in deterministic dependency order while preserving independent outcomes."""
     dependencies = _create_dependencies(action, preflight)
     results: dict[int, UnitResult] = {}
     for index, target in enumerate(preflight):
+        unit = action.units[index]
+        _append_decision(
+            decisions if decisions is not None else [],
+            make_decision(
+                "core.write_target",
+                "target_resolution",
+                target.outcome.value.lower(),
+                reason_code=target.reason,
+                action_index=action_index,
+                unit_index=index,
+                counts={
+                    "candidate_count": len(target.candidate_note_ids),
+                    "selected_count": 1 if target.outcome is WriteTargetOutcome.UPDATE else 0,
+                },
+                attributes={
+                    "target_type": unit.target.type or "unspecified",
+                    "intent": unit.intent,
+                    "reference_only": target.reference_only,
+                    "reference_roles": ",".join(sorted({ref.role for ref in unit.references}))[:96],
+                },
+            ),
+        )
         if target.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION:
             results[index] = UnitResult(
                 index,
@@ -1238,6 +1494,19 @@ def _execute_single_units(
                 candidates=target.candidate_note_ids,
                 clarification=target.clarification,
             )
+    # A simple request represents one fact, even if the planner lowers it to
+    # several units. Do not persist any of them when a target is unresolved.
+    if results:
+        blocker = min(results)
+        for index in range(len(action.units)):
+            if index not in results:
+                results[index] = UnitResult(
+                    index,
+                    UnitStatus.DEFERRED,
+                    reason="DEPENDENCY_FAILED",
+                    dependencies=(DependencyEvidence(index, blocker, "DEPENDENCY_FAILED"),),
+                )
+        return [results[index] for index in range(len(action.units))]
     for cycle_index in _cyclic_nodes(dependencies):
         if cycle_index not in results:
             results[cycle_index] = UnitResult(
@@ -1267,7 +1536,7 @@ def _execute_single_units(
             continue
         unit = action.units[index]
         target = preflight[index]
-        if target.reference_only:
+        if target.reference_only and target.outcome is not WriteTargetOutcome.CREATE:
             results[index] = UnitResult(
                 index,
                 UnitStatus.SUCCEEDED,
@@ -1277,6 +1546,12 @@ def _execute_single_units(
             )
             continue
         decision = WriteTargetDecision(target.outcome, existing_note_id=target.stable_id)
+        writer_output_markdown: str | None = None
+
+        def observe_writer_output(body: str) -> None:
+            nonlocal writer_output_markdown
+            writer_output_markdown = body
+
         try:
             if target.outcome is WriteTargetOutcome.CREATE:
                 persisted = spans.invoke(
@@ -1316,20 +1591,25 @@ def _execute_single_units(
                     now=now,
                 )
             else:
+                update_kwargs: dict[str, Any] = {
+                    "repository": repository,
+                    "schema": schema,
+                    "writer": writer,
+                    "rendered_facts": rendered_facts[index],
+                    "request_id": request_id,
+                    "fact_ordinals": unit_ordinals[index],
+                    "fact_selector": fact_selector,
+                }
+                if observability_mode() == "deep":
+                    update_kwargs["writer_output_observer"] = observe_writer_output
                 persisted = spans.invoke(
                     f"unit[{index}].materialize",
                     materialize_update,
                     unit,
                     decision,
-                    repository=repository,
-                    schema=schema,
                     actor=actor,
                     now=now,
-                    writer=writer,
-                    rendered_facts=rendered_facts[index],
-                    request_id=request_id,
-                    fact_ordinals=unit_ordinals[index],
-                    fact_selector=fact_selector,
+                    **update_kwargs,
                 )
         except Exception as error:
             results[index] = UnitResult(
@@ -1339,6 +1619,18 @@ def _execute_single_units(
                 stable_note_id=target.stable_id,
                 reason=_safe_reason(error),
             )
+            _append_decision(
+                decisions if decisions is not None else [],
+                make_decision(
+                    "core.materialization",
+                    "markdown_persist",
+                    "failed",
+                    reason_code=type(error).__name__,
+                    action_index=action_index,
+                    unit_index=index,
+                    attributes={"intent": unit.intent, "target_type": unit.target.type or "unspecified"},
+                ),
+            )
         else:
             results[index] = UnitResult(
                 index,
@@ -1346,58 +1638,48 @@ def _execute_single_units(
                 operation=persisted.operation.value,
                 stable_note_id=persisted.id,
             )
-    _rollback_orphan_reference_creates(action, preflight, results, repository, schema)
+            persisted_facts: tuple[str, ...] = ()
+            persisted_markdown: str | None = None
+            # Deep comparisons are opt-in and accepted only behind the existing synthetic guard.
+            # Their bounded read is telemetry-only and any read/parse failure is ignored.
+            if observability_mode() == "deep":
+                try:
+                    persisted_markdown = repository.read_text(persisted.path)
+                    persisted_facts = tuple(
+                        fact.text
+                        for fact in parse_atomic_facts(persisted_markdown)
+                        if fact.request_id == request_id
+                    )
+                except Exception:
+                    persisted_facts = ()
+            _append_decision(
+                decisions if decisions is not None else [],
+                make_decision(
+                    "core.materialization",
+                    "markdown_persist",
+                    persisted.operation.value.lower(),
+                    action_index=action_index,
+                    unit_index=index,
+                    counts={
+                        "planned_fact_count": len(unit.facts),
+                        "rendered_fact_count": len(rendered_facts[index]),
+                        **(
+                            {"persisted_fact_count": len(persisted_facts)}
+                            if observability_mode() == "deep"
+                            else {}
+                        ),
+                    },
+                    attributes={"intent": unit.intent, "target_type": unit.target.type or "unspecified"},
+                    details={
+                        "planned_fact": "\n".join(unit.facts),
+                        "rendered_fact": "\n".join(rendered_facts[index]),
+                        "writer_output": writer_output_markdown or "",
+                        "persisted_fact": "\n".join(persisted_facts),
+                        "persisted_markdown": persisted_markdown or "",
+                    },
+                ),
+            )
     return [results[index] for index in range(len(action.units))]
-
-
-def _rollback_orphan_reference_creates(
-    action: WriteAction,
-    preflight: tuple[UnitTargetPreflight, ...],
-    results: dict[int, UnitResult],
-    repository: VaultRepository,
-    schema: dict[str, Any],
-) -> None:
-    """Rollback new reference helpers unless at least one consuming source fact succeeded."""
-    consumers: dict[int, set[int]] = {index: set() for index, _ in enumerate(action.units)}
-    for source_index, unit in enumerate(action.units):
-        for reference in unit.references:
-            consumers[reference.target_index].add(source_index)
-
-    for target_index, unit in enumerate(action.units):
-        target = preflight[target_index]
-        result = results.get(target_index)
-        if (
-            not unit.reference_lookup_only
-            or target.outcome is not WriteTargetOutcome.CREATE
-            or result is None
-            or result.status is not UnitStatus.SUCCEEDED
-            or result.operation != "CREATED"
-        ):
-            continue
-        if any(
-            (source_result := results.get(source_index)) is not None
-            and source_result.status is UnitStatus.SUCCEEDED
-            and source_result.materially_affected
-            for source_index in consumers[target_index]
-        ):
-            continue
-        try:
-            rollback_created_reference(target, repository=repository, schema=schema)
-        except Exception as error:
-            results[target_index] = UnitResult(
-                target_index,
-                UnitStatus.FAILED,
-                operation="CREATE",
-                stable_note_id=target.stable_id,
-                reason=f"REFERENCE_CREATE_ROLLBACK_FAILED: {_safe_reason(error)}",
-            )
-        else:
-            results[target_index] = UnitResult(
-                target_index,
-                UnitStatus.DEFERRED,
-                reason="DEPENDENT_FACT_NOT_WRITTEN",
-                materially_affected=False,
-            )
 
 
 def _fact_ordinal_starts(action: WriteAction, start: int) -> tuple[tuple[int, KnowledgeUnit], ...]:
@@ -1413,8 +1695,42 @@ def _fact_ordinal_starts(action: WriteAction, start: int) -> tuple[tuple[int, Kn
 def _create_dependencies(
     action: WriteAction, preflight: tuple[UnitTargetPreflight, ...]
 ) -> dict[int, set[int]]:
-    """Return only source-to-new-CREATE prerequisites; existing notes require no mutation dependency."""
+    """Order reference creates and same-note mutations while preserving corrected properties."""
     dependencies = {index: set() for index, _ in enumerate(action.units)}
+    mutations_by_note: dict[str, list[int]] = {}
+    for index, target in enumerate(preflight):
+        if target.stable_id is not None and not target.reference_only:
+            mutations_by_note.setdefault(target.stable_id, []).append(index)
+    for indices in mutations_by_note.values():
+        previous_by_class: dict[bool, int] = {}
+        destructive = {
+            index for index in indices if action.units[index].intent in {"remove", "delete"}
+        }
+        additive = set(indices) - destructive
+        removed_property_fields = {
+            change.field
+            for index in destructive
+            for change in action.units[index].properties
+            if change.op == "remove"
+        }
+        replacement_units = {
+            index
+            for index in additive
+            if any(
+                change.op == "set" and change.field in removed_property_fields
+                for change in action.units[index].properties
+            )
+        }
+        for index in indices:
+            is_destructive = index in destructive
+            previous = previous_by_class.get(is_destructive)
+            if previous is not None:
+                dependencies[index].add(previous)
+            previous_by_class[is_destructive] = index
+            if is_destructive:
+                dependencies[index].update(additive - replacement_units)
+            elif index in replacement_units:
+                dependencies[index].update(destructive)
     for source, unit in enumerate(action.units):
         for reference in unit.references:
             target = preflight[reference.target_index]
@@ -1546,6 +1862,7 @@ def _with_operational(
     stages: list[OperationalStage],
     started: float,
     monotonic: Callable[[], float],
+    decisions: list[OperationalDecision] | None = None,
 ) -> ApplicationResult:
     """Attach bounded stage and total timing evidence without changing request semantics."""
     return cast(
@@ -1553,8 +1870,133 @@ def _with_operational(
         replace(
             result,
             operational=OperationalEvidence(
-                total_duration_ms=_elapsed_ms(started, monotonic()), stages=tuple(stages)
+                total_duration_ms=_elapsed_ms(started, monotonic()),
+                stages=tuple(stages),
+                decisions=tuple((decisions or ())[:MAX_OPERATIONAL_DECISIONS]),
             ),
+        ),
+    )
+
+
+def _append_decision(
+    decisions: list[OperationalDecision], decision: OperationalDecision | None
+) -> None:
+    """Keep request-local trace collection bounded and non-blocking."""
+    if decision is not None and len(decisions) < MAX_OPERATIONAL_DECISIONS:
+        decisions.append(decision)
+
+
+def _record_plan_decisions(
+    decisions: list[OperationalDecision], plan: RequestPlan
+) -> None:
+    """Record normalized plan shape, selector constraints and semantic roles without text."""
+    _append_decision(
+        decisions,
+        make_decision(
+            "planner.normalized",
+            "request_plan",
+            "accepted",
+            counts={"action_count": len(plan.actions)},
+            attributes={"presentation_intent": plan.presentation_intent},
+        ),
+    )
+    for action_index, action in enumerate(plan.actions):
+        selections: tuple[SelectionCriteria, ...] = ()
+        if isinstance(action, RetrieveAction):
+            selections = (action.plan,)
+        elif isinstance(action, WriteAction):
+            selections = tuple(unit.target for unit in action.units)
+            self_target_units = {
+                unit_index
+                for unit_index, candidate in enumerate(action.units)
+                if candidate.target.self_target == SELF_TARGET
+            }
+            for unit_index, unit in enumerate(action.units):
+                _append_decision(
+                    decisions,
+                    make_decision(
+                        "planner.normalized.unit",
+                        "write_unit",
+                        "accepted",
+                        action_index=action_index,
+                        unit_index=unit_index,
+                        counts={
+                            "fact_count": len(unit.facts),
+                            "property_count": len(unit.properties),
+                            "reference_count": len(unit.references),
+                            "self_reference_count": sum(
+                                (
+                                    reference.selection is not None
+                                    and reference.selection.self_target == SELF_TARGET
+                                )
+                                or reference.target_index in self_target_units
+                                for reference in unit.references
+                            ),
+                            "filter_count": len(unit.target.filters),
+                        },
+                        attributes={
+                            "intent": unit.intent,
+                            "target_type": unit.target.type or "unspecified",
+                            "target_type_explicit": bool(unit.target.type_explicit),
+                            "selector": _selector_kind(unit.target),
+                            "reference_roles": ",".join(sorted({ref.role for ref in unit.references}))[:96],
+                        },
+                        details={"planned_fact": "\n".join(unit.facts)},
+                    ),
+                )
+        for selection_index, selection in enumerate(selections):
+            _append_decision(
+                decisions,
+                make_decision(
+                    "planner.normalized.selector",
+                    "selector",
+                    "accepted",
+                    action_index=action_index,
+                    unit_index=selection_index if isinstance(action, WriteAction) else None,
+                    counts={"filter_count": len(selection.filters)},
+                    attributes={
+                        "selector": _selector_kind(selection),
+                        "type": selection.type or "unspecified",
+                        "type_explicit": bool(selection.type_explicit),
+                        "relational": selection.relational_reference is not None,
+                        "self_target": selection.self_target or "none",
+                        "semantic_set": selection.semantic_set is not None,
+                        "filter_fields": ",".join(sorted({item.field for item in selection.filters}))[:96],
+                    },
+                ),
+            )
+
+
+def _selector_kind(selection: SelectionCriteria) -> str:
+    """Summarize the normalized selector's evidence shape without selector values."""
+    if selection.relational_reference is not None:
+        return "relational"
+    if selection.self_target is not None:
+        return "self"
+    if selection.entity is not None:
+        return "entity"
+    if selection.filters:
+        return "property_filtered"
+    return "query"
+
+
+def _record_self_resolution(
+    decisions: list[OperationalDecision] | None,
+    action_index: int,
+    outcome: str,
+    reason_code: str | None,
+) -> None:
+    """Trace SELF binding without retaining actor identifiers or authentication material."""
+    _append_decision(
+        decisions if decisions is not None else [],
+        make_decision(
+            "core.self_resolution",
+            "authenticated_self_binding",
+            outcome,
+            reason_code=reason_code,
+            action_index=action_index,
+            counts={"selected_count": 1 if outcome == "resolved" else 0},
+            attributes={"binding": "self"},
         ),
     )
 
@@ -1623,6 +2065,9 @@ class _ProviderCallRecorder:
             parse_status=_bounded_evidence_string(getattr(provider, "last_parse_status", None)),
             result_kind=_bounded_evidence_string(getattr(provider, "last_result_kind", None)),
             result_counts=_bounded_result_counts(getattr(provider, "last_result_counts", None)),
+            result_metadata=_bounded_result_metadata(
+                getattr(provider, "last_result_metadata", None)
+            ),
             start_offset_ms=_elapsed_ms(self.origin, started),
             ordinal=len(self.calls) + 1,
             substeps=getattr(provider, "last_spans", ()),
@@ -1669,6 +2114,74 @@ def _bounded_result_counts(value: Any) -> dict[str, int] | None:
             return None
         counts[key] = bounded
     return counts
+
+
+def _bounded_result_metadata(value: Any) -> dict[str, object] | None:
+    """Keep only closed operational metadata, including static planner compile causes."""
+    if not isinstance(value, dict):
+        return None
+    resource_keys = {
+        "application_resource_selections",
+        "date_scoped_application_reads",
+        "exact_date_keyed_application_reads",
+    }
+    if set(value) == resource_keys:
+        selections = value["application_resource_selections"]
+        if (
+            not isinstance(selections, list)
+            or len(selections) > 16
+            or any(
+                not isinstance(item, str)
+                or re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", item) is None
+                for item in selections
+            )
+        ):
+            return None
+        date_scoped = _bounded_non_negative_int(value["date_scoped_application_reads"])
+        exact_keyed = _bounded_non_negative_int(value["exact_date_keyed_application_reads"])
+        if date_scoped is None or exact_keyed is None or exact_keyed > date_scoped:
+            return None
+        return {
+            "application_resource_selections": sorted(set(selections)),
+            "date_scoped_application_reads": date_scoped,
+            "exact_date_keyed_application_reads": exact_keyed,
+        }
+
+    compile_keys = {
+        "local_semantic_compile_reasons",
+        "inner_validation_stage",
+        "inner_validation_code",
+        "inner_validation_reason_sha256",
+    }
+    if (
+        "local_semantic_compile_reasons" not in value
+        or set(value) - compile_keys
+    ):
+        return None
+    reasons = value["local_semantic_compile_reasons"]
+    if not isinstance(reasons, list) or not 1 <= len(reasons) <= 5 or any(
+        not isinstance(reason, str)
+        or re.fullmatch(r"[A-Za-z][A-Za-z0-9 ,'-]{0,159}", reason) is None
+        for reason in reasons
+    ):
+        return None
+    result: dict[str, object] = {"local_semantic_compile_reasons": reasons}
+    stage = value.get("inner_validation_stage")
+    code = value.get("inner_validation_code")
+    reason_hash = value.get("inner_validation_reason_sha256")
+    if stage is not None:
+        if not isinstance(stage, str) or re.fullmatch(r"[A-Z_]{1,64}", stage) is None:
+            return None
+        result["inner_validation_stage"] = stage
+    if code is not None:
+        if not isinstance(code, str) or re.fullmatch(r"[A-Z_]{1,64}", code) is None:
+            return None
+        result["inner_validation_code"] = code
+    if reason_hash is not None:
+        if not isinstance(reason_hash, str) or re.fullmatch(r"[0-9a-f]{16}", reason_hash) is None:
+            return None
+        result["inner_validation_reason_sha256"] = reason_hash
+    return result
 
 
 class _MeasuredEmbedder:

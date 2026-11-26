@@ -235,15 +235,30 @@ def _build_link_resolver(
 class RelationshipEvidenceProjector:
     """Project one-hop relationship and bounded entity context evidence from Markdown.
 
-    The projector intentionally reads and validates the authoritative vault for every call. It does
-    not consume a link index as knowledge evidence and it never follows links beyond the selected
-    literal targets.
+    By default, each projection reads and validates the authoritative vault. Request-local
+    operations that need several mutually consistent projections may bind one current Markdown
+    snapshot explicitly. It does not consume a link index as knowledge evidence and never follows
+    links beyond the selected literal targets.
     """
 
     def __init__(self, repository: VaultRepository, schema: dict[str, Any]) -> None:
         """Bind the authoritative vault and canonical schema used to re-ground all evidence."""
         self.repository = repository
         self.schema = schema
+        self._snapshot: dict[str, _GroundedNote] | None = None
+
+    @classmethod
+    def from_current_markdown(
+        cls, repository: VaultRepository, schema: dict[str, Any]
+    ) -> RelationshipEvidenceProjector:
+        """Bind one fully read and validated Markdown snapshot for a bounded operation.
+
+        This is intended for request-local batches that project multiple candidates from the same
+        canonical state. Callers that need a later refresh construct a new projector instead.
+        """
+        projector = cls(repository, schema)
+        projector._snapshot = projector._read_notes()
+        return projector
 
     def facts_for_source(self, source_id: str) -> tuple[CanonicalFact, ...]:
         """List visible current canonical fact blocks for one stable source identity.
@@ -355,6 +370,10 @@ class RelationshipEvidenceProjector:
             for note_id, note in sorted(self._load_notes().items())
             if note.identity.type == note_type
         )
+
+    def all_identities(self) -> tuple[CanonicalIdentity, ...]:
+        """Return active identities, including notes with no visible facts or backlinks."""
+        return tuple(note.identity for note in self._load_notes().values())
 
     def project_targets(self, source_id: str, fact_locator: str) -> TargetProjection:
         """Resolve every literal direct target in one selected canonical fact or fail closed.
@@ -484,6 +503,10 @@ class RelationshipEvidenceProjector:
 
     def _load_notes(self) -> dict[str, _GroundedNote]:
         """Read active Markdown once, validate it, then resolve literal links within that snapshot."""
+        return self._snapshot if self._snapshot is not None else self._read_notes()
+
+    def _read_notes(self) -> dict[str, _GroundedNote]:
+        """Read and validate current Markdown, then resolve literal links within that snapshot."""
         unlinked: dict[str, tuple[CanonicalIdentity, Mapping[str, Any], tuple[str, ...]]] = {}
         paths: dict[str, tuple[CanonicalIdentity, Mapping[str, Any], tuple[str, ...]]] = {}
         basenames: dict[

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
@@ -72,6 +73,7 @@ class IdentityIntent:
     note_type: str | None = None
     filters: tuple[ContextFilter, ...] = ()
     candidate_scope: CandidateScope | None = None
+    type_explicit: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +85,7 @@ class LiteralPart:
 
 @dataclass(frozen=True, slots=True)
 class IdentityPart:
-    """Keep one exact fact mention together with its independently selectable identity."""
+    """Link one visible output mention to its semantic identity."""
 
     text: str
     identity: IdentityIntent
@@ -91,7 +93,7 @@ class IdentityPart:
 
 @dataclass(frozen=True, slots=True)
 class SemanticFact:
-    """Represent one ordered fact before Core assigns local reference markers."""
+    """Keep literal wording separate from visible, typed identity mentions."""
 
     parts: tuple[LiteralPart | IdentityPart, ...]
 
@@ -107,6 +109,7 @@ class SemanticWriteOperation:
     properties: tuple[PropertyChange, ...] = ()
     tag_changes: tuple[TagChange, ...] = ()
     destination_type: str | None = None
+    occurrence_date: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,10 +132,25 @@ def semantic_write_schema_definitions(schema: Mapping[str, Any]) -> dict[str, An
         "anyOf": [
             {"type": "null"},
             {"type": "string", "enum": list(retrieval["types"])},
-        ]
+        ],
+        "description": (
+            "Canonical note type of this identity when its meaning safely determines one. "
+            "Use this field for the typed target, including a missing identity that Core may "
+            "create; do not use destination_type to choose an identity's type."
+        ),
+    }
+    type_evidence = {
+        "type": "boolean",
+        "description": "True only when the request directly classifies this identity as this specific canonical type. Titles, property roles, relationships, and contextual inference do not count; when uncertain, use false.",
     }
     candidate_scope = {
         "type": "object",
+        "description": (
+            "Use only when current canonical links establish the candidate identity through a "
+            "separate anchor note. Put the independently identified anchor in source and the "
+            "identity sought through its links in member_query. When NoteSchema properties "
+            "identify the target, use filters instead; SELF is not a default relationship anchor."
+        ),
         "properties": {
             "source": {
                 "anyOf": [
@@ -165,33 +183,81 @@ def semantic_write_schema_definitions(schema: Mapping[str, Any]) -> dict[str, An
         "required": ["source", "member_query", "extent"],
         "additionalProperties": False,
     }
+    participant_scope = deepcopy(candidate_scope)
+    participant_scope["properties"]["extent"]["enum"] = ["one_member"]
+    participant_scope["properties"]["member_query"]["minLength"] = 1
+    participant_scope["properties"]["source"]["anyOf"][1]["properties"]["description"][
+        "minLength"
+    ] = 1
+    identity_properties = {
+        "description": {
+            "type": "string",
+            "maxLength": 256,
+            "description": (
+                "Describe the semantic target identity and preserve identifying context. "
+                "When a declared NoteSchema property narrows this identity, also encode that "
+                "predicate in filters; the selector remains compatible with a separate asserted fact."
+            ),
+        },
+        "binding": {"type": "string", "enum": ["self", "described"]},
+        "direct_name": {"type": ["string", "null"]},
+        "note_type": note_type,
+        "type_explicit": type_evidence,
+        "filters": {"$ref": "#/$defs/filter_array"},
+        "candidate_scope": {
+            "anyOf": [
+                {"type": "null"},
+                {"$ref": "#/$defs/semantic_candidate_scope"},
+            ]
+        },
+    }
     identity = {
         "type": "object",
-        "properties": {
-            "description": {"type": "string", "maxLength": 256},
-            "binding": {"type": "string", "enum": ["self", "described"]},
-            "direct_name": {"type": ["string", "null"]},
-            "note_type": note_type,
-            "filters": {"$ref": "#/$defs/filter_array"},
-            "candidate_scope": {
-                "anyOf": [
-                    {"type": "null"},
-                    {"$ref": "#/$defs/semantic_candidate_scope"},
-                ]
+        "description": (
+            "The target is the identity that owns the asserted proposition's primary topic. "
+            "Other established identities are participants. A declared managed_by contract may "
+            "redirect storage without changing semantic ownership."
+        ),
+        "properties": identity_properties,
+        "required": list(identity_properties),
+        "anyOf": [
+            {
+                "type": "object",
+                "properties": {
+                    **deepcopy(identity_properties),
+                    "binding": {"type": "string", "enum": ["self"]},
+                    "direct_name": {"type": "null"},
+                    "note_type": {
+                        "anyOf": [
+                            {"type": "null"},
+                            {"type": "string", "enum": ["person"]},
+                        ]
+                    },
+                    "type_explicit": {"type": "boolean", "enum": [False]},
+                    "filters": {"$ref": "#/$defs/semantic_empty_filter_array"},
+                    "candidate_scope": {"type": "null"},
+                },
+                "required": list(identity_properties),
+                "additionalProperties": False,
             },
-        },
-        "required": [
-            "description",
-            "binding",
-            "direct_name",
-            "note_type",
-            "filters",
-            "candidate_scope",
+            {
+                "type": "object",
+                "properties": {
+                    **deepcopy(identity_properties),
+                    "binding": {"type": "string", "enum": ["described"]},
+                },
+                "required": list(identity_properties),
+                "additionalProperties": False,
+            },
         ],
         "additionalProperties": False,
     }
     literal_part = {
         "type": "object",
+        "description": (
+            "A plain wording span with no identity reference embedded. Do not put Markdown, "
+            "wikilink syntax, stable IDs, or Core reference markers in this text."
+        ),
         "properties": {
             "kind": {"type": "string", "enum": ["literal"]},
             "text": {"type": "string"},
@@ -201,13 +267,94 @@ def semantic_write_schema_definitions(schema: Mapping[str, Any]) -> dict[str, An
     }
     identity_part = {
         "type": "object",
+        "description": (
+            "A plain visible identity mention in the stored fact wording and the identity it "
+            "denotes; this part alone declares that participant. Keep the mention free of Markdown "
+            "and wikilink syntax; Core supplies canonical links."
+        ),
         "properties": {
             "kind": {"type": "string", "enum": ["identity"]},
-            "text": {"type": "string", "maxLength": 256},
-            "identity": {"$ref": "#/$defs/semantic_identity"},
+            "text": {"type": "string", "minLength": 1, "maxLength": 256},
+            "identity": {"$ref": "#/$defs/semantic_participant_identity"},
         },
         "required": ["kind", "text", "identity"],
         "additionalProperties": False,
+    }
+    identity_fields = [
+        "description",
+        "binding",
+        "direct_name",
+        "note_type",
+        "type_explicit",
+        "filters",
+        "candidate_scope",
+    ]
+    empty_filters = {
+        "type": "array",
+        "items": deepcopy(planner_filter_array_json_schema(retrieval)["items"]),
+        "maxItems": 0,
+    }
+    participant_note_type = {
+        "anyOf": [
+            {"type": "null"},
+            *(
+                [{"type": "string", "enum": ["person"]}]
+                if "person" in retrieval["types"]
+                else []
+            ),
+        ]
+    }
+    participant_identity = {
+        "anyOf": [
+            {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string", "minLength": 1, "maxLength": 256},
+                    "binding": {"type": "string", "enum": ["self"]},
+                    "direct_name": {"type": "null"},
+                    "note_type": participant_note_type,
+                    "type_explicit": type_evidence,
+                    "filters": {"$ref": "#/$defs/semantic_empty_filter_array"},
+                    "candidate_scope": {"type": "null"},
+                },
+                "required": identity_fields,
+                "additionalProperties": False,
+            },
+            {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string", "minLength": 1, "maxLength": 256},
+                    "binding": {"type": "string", "enum": ["described"]},
+                    "direct_name": {
+                        "type": ["string", "null"],
+                        "minLength": 1,
+                        "maxLength": 256,
+                    },
+                    "note_type": note_type,
+                    "type_explicit": type_evidence,
+                    "filters": {"$ref": "#/$defs/filter_array"},
+                    "candidate_scope": {"type": "null"},
+                },
+                "required": identity_fields,
+                "additionalProperties": False,
+            },
+            {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string", "minLength": 1, "maxLength": 256},
+                    "binding": {"type": "string", "enum": ["described"]},
+                    "direct_name": {"type": "null"},
+                    "note_type": note_type,
+                    "type_explicit": type_evidence,
+                    "filters": {"$ref": "#/$defs/semantic_empty_filter_array"},
+                    "candidate_scope": {
+                        "$ref": "#/$defs/semantic_participant_candidate_scope"
+                    },
+                },
+                "required": identity_fields,
+                "additionalProperties": False,
+            },
+        ]
     }
     fact = {
         "type": "object",
@@ -215,13 +362,20 @@ def semantic_write_schema_definitions(schema: Mapping[str, Any]) -> dict[str, An
             "parts": {
                 "type": "array",
                 "minItems": 1,
+                "description": (
+                "Preserve the assertion's wording and truth conditions. Each identity part declares "
+                    "one participant using a visible mention; the mention must denote that identity, "
+                    "not only its grammatical role. A verb or predicate may establish a role but is "
+                    "not itself a visible identity mention. Represent the target as a participant only "
+                    "when the proposition establishes that role."
+                ),
                 "items": {
                     "anyOf": [
                         {"$ref": "#/$defs/semantic_literal_part"},
                         {"$ref": "#/$defs/semantic_identity_part"},
                     ]
                 },
-            }
+            },
         },
         "required": ["parts"],
         "additionalProperties": False,
@@ -230,7 +384,24 @@ def semantic_write_schema_definitions(schema: Mapping[str, Any]) -> dict[str, An
         "type": "object",
         "properties": {
             "target": {"$ref": "#/$defs/semantic_identity"},
-            "apply_to": {"type": "string", "enum": ["one", "all_matching"]},
+            "occurrence_date": {
+                "anyOf": [{"type": "null"}, {"type": "string"}],
+                "description": (
+                    "For a dated everyday occurrence whose date resolves from the supplied current "
+                    "context, provide that exact ISO event date (YYYY-MM-DD). Use null only when "
+                    "the mutation has no occurrence date. Core binds a non-null date to the "
+                    "unique schema-declared Calendar resource and derives its canonical day key."
+                ),
+            },
+            "apply_to": {
+                "type": "string",
+                "enum": ["one", "all_matching"],
+                "description": (
+                    "Use one when the request denotes one intended target, even if its selector "
+                    "may match several notes. Use all_matching only when the user intends the "
+                    "complete matching set to receive the operation."
+                ),
+            },
             "intent": {"type": "string", "enum": ["record", "amend", "remove", "delete"]},
             "facts": {
                 "type": "array",
@@ -252,12 +423,18 @@ def semantic_write_schema_definitions(schema: Mapping[str, Any]) -> dict[str, An
             "destination_type": {
                 "anyOf": [
                     {"type": "null"},
-                    {"type": "string", "enum": sorted(writable["types"])},
-                ]
+                    {"type": "string", "enum": writable["ordinary_types"]},
+                ],
+                "description": (
+                    "Null for every write except an explicit reclassification of one existing "
+                    "note (intent amend, apply_to one, no facts). "
+                    "Never use it to identify a new or app-managed target type."
+                ),
             },
         },
         "required": [
             "target",
+            "occurrence_date",
             "apply_to",
             "intent",
             "facts",
@@ -269,8 +446,11 @@ def semantic_write_schema_definitions(schema: Mapping[str, Any]) -> dict[str, An
     }
     return {
         "filter_array": planner_filter_array_json_schema(retrieval),
+        "semantic_empty_filter_array": empty_filters,
         "semantic_candidate_scope": candidate_scope,
+        "semantic_participant_candidate_scope": participant_scope,
         "semantic_identity": identity,
+        "semantic_participant_identity": participant_identity,
         "semantic_literal_part": literal_part,
         "semantic_identity_part": identity_part,
         "semantic_fact": fact,
@@ -312,7 +492,24 @@ def decode_semantic_write_action(raw: Any) -> SemanticWriteIntent:
         raise SemanticWriteCompileError("Semantic write action fields are invalid")
     if raw["kind"] != "write" or not isinstance(raw["operations"], list):
         raise SemanticWriteCompileError("Semantic write action is invalid")
-    return SemanticWriteIntent(tuple(_decode_operation(item) for item in raw["operations"]))
+    intent = SemanticWriteIntent(tuple(_decode_operation(item) for item in raw["operations"]))
+    _validate_provider_fact_count(intent.operations)
+    return intent
+
+
+def _validate_provider_fact_count(
+    operations: tuple[SemanticWriteOperation, ...],
+) -> None:
+    """Keep Luna's simple-message output within the approved zero-or-one fact contract."""
+    new_fact_count = sum(
+        len(operation.facts)
+        for operation in operations
+        if operation.intent in {"record", "amend"}
+    )
+    if new_fact_count > 1:
+        raise SemanticWriteCompileError(
+            "One simple write response cannot introduce multiple independent facts"
+        )
 
 
 def _decode_operation(raw: Any) -> SemanticWriteOperation:
@@ -326,7 +523,11 @@ def _decode_operation(raw: Any) -> SemanticWriteOperation:
         "tag_changes",
         "destination_type",
     }
-    if not isinstance(raw, dict) or set(raw) != required:
+    # Existing frozen teaching examples predate occurrence_date; the provider-facing schema
+    # requires it, while the decoder accepts their absence as the same meaning as null.
+    if not isinstance(raw, dict) or set(raw) not in (
+        required, required | {"occurrence_date"}
+    ):
         raise SemanticWriteCompileError("Semantic write operation fields are invalid")
     try:
         apply_to = ApplyTo(raw["apply_to"])
@@ -349,6 +550,7 @@ def _decode_operation(raw: Any) -> SemanticWriteOperation:
         properties=tuple(_decode_property(item) for item in properties),
         tag_changes=tuple(_decode_tag(item) for item in tags),
         destination_type=raw["destination_type"],
+        occurrence_date=raw.get("occurrence_date"),
     )
 
 
@@ -362,8 +564,13 @@ def _decode_identity(raw: Any) -> IdentityIntent:
         "filters",
         "candidate_scope",
     }
-    if not isinstance(raw, dict) or set(raw) != required:
+    if not isinstance(raw, dict) or set(raw) not in (required, required | {"type_explicit"}):
         raise SemanticWriteCompileError("Semantic identity fields are invalid")
+    type_explicit = raw.get("type_explicit")
+    if (type_explicit is not None and not isinstance(type_explicit, bool)) or (
+        type_explicit is True and raw["note_type"] is None
+    ):
+        raise SemanticWriteCompileError("Semantic identity type evidence is invalid")
     try:
         binding = IdentityBinding(raw["binding"])
     except (TypeError, ValueError) as error:
@@ -383,6 +590,7 @@ def _decode_identity(raw: Any) -> IdentityIntent:
         note_type=raw["note_type"],
         filters=tuple(decoded_filters),
         candidate_scope=_decode_candidate_scope(raw["candidate_scope"]),
+        type_explicit=type_explicit,
     )
 
 
@@ -409,8 +617,12 @@ def _decode_candidate_scope(raw: Any) -> CandidateScope | None:
 
 
 def _decode_fact(raw: Any) -> SemanticFact:
-    """Decode one fact and its closed ordered part union."""
-    if not isinstance(raw, dict) or set(raw) != {"parts"} or not isinstance(raw["parts"], list):
+    """Decode ordered literal text and visible identity mentions."""
+    if (
+        not isinstance(raw, dict)
+        or set(raw) != {"parts"}
+        or not isinstance(raw["parts"], list)
+    ):
         raise SemanticWriteCompileError("Semantic fact fields are invalid")
     parts: list[LiteralPart | IdentityPart] = []
     for part in raw["parts"]:
@@ -530,10 +742,27 @@ def _compile_operation(operation: SemanticWriteOperation) -> dict[str, Any]:
         raise SemanticWriteCompileError("Semantic WRITE operation payload is invalid")
 
     target = _compile_identity(operation.target, allow_self=True, allow_complete_set=True)
+    owner_key = _semantic_identity_key(operation.target)
+    for fact in operation.facts:
+        if not isinstance(fact, SemanticFact):
+            continue
+        for part in fact.parts:
+            if (isinstance(part, IdentityPart) and isinstance(part.identity, IdentityIntent)
+                    and operation.target.note_type is not None
+                    and part.identity.note_type == operation.target.note_type
+                    and _semantic_identity_key(part.identity) == owner_key):
+                evidence = part.identity.type_explicit
+                if evidence is True or (evidence is None and target["type_explicit"] is False):
+                    target["type_explicit"] = evidence
     _validate_operation_shape(operation, target)
-    facts, references = _compile_facts(operation.facts, operation.target)
+    facts, references = _compile_facts(
+        operation.facts,
+        operation.target,
+        target_is_remapped=operation.occurrence_date is not None,
+    )
     return {
         "target": target,
+        "occurrence_date": operation.occurrence_date,
         "cardinality": operation.apply_to.value,
         "intent": operation.intent,
         "properties": [_property_raw(change) for change in operation.properties],
@@ -570,7 +799,7 @@ def _validate_operation_shape(operation: SemanticWriteOperation, target: dict[st
             operation.apply_to is not ApplyTo.ONE
             or operation.intent != "record"
             or len(operation.facts) != 1
-            or any(isinstance(part, IdentityPart) for part in operation.facts[0].parts)
+            or _fact_has_identity_part(operation.facts[0])
             or operation.properties
             or operation.tag_changes
             or operation.destination_type is not None
@@ -585,9 +814,17 @@ def _validate_operation_shape(operation: SemanticWriteOperation, target: dict[st
 
 
 def _compile_facts(
-    facts: tuple[SemanticFact, ...], target: IdentityIntent
+    facts: tuple[SemanticFact, ...],
+    target: IdentityIntent,
+    *,
+    target_is_remapped: bool = False,
 ) -> tuple[list[str], list[dict[str, Any]]]:
-    """Render semantic fact parts and create local semantic reference selections."""
+    """Render semantic fact parts and create local semantic reference selections.
+
+    A non-null occurrence date causes the Core validator to replace the semantic target with the
+    schema-managed Calendar resource. Participant references remain declarations on the fact;
+    choosing a target does not establish participation.
+    """
     rendered: list[str] = []
     references: list[dict[str, Any]] = []
     reference_keys: list[tuple[IdentityIntent, str]] = []
@@ -598,6 +835,7 @@ def _compile_facts(
             or not fact.parts
         ):
             raise SemanticWriteCompileError("Semantic fact is invalid")
+        owner_key = _semantic_identity_key(target)
         pieces: list[str] = []
         for part in fact.parts:
             if isinstance(part, LiteralPart):
@@ -606,11 +844,25 @@ def _compile_facts(
                 continue
             if not isinstance(part, IdentityPart):
                 raise SemanticWriteCompileError("Semantic fact part is invalid")
+            if not isinstance(part.identity, IdentityIntent):
+                raise SemanticWriteCompileError("Semantic fact identity span is invalid")
             _safe_text(part.text)
-            selection = _compile_identity(part.identity, allow_self=False, allow_complete_set=False)
-            if part.identity == target:
-                raise SemanticWriteCompileError("Fact reference cannot select its own target")
-            reference_key = (part.identity, part.text)
+            identity_key = _semantic_identity_key(part.identity)
+            if identity_key == owner_key and not target_is_remapped:
+                pieces.append(part.text)
+                continue
+            selection = _compile_identity(part.identity, allow_self=True, allow_complete_set=False)
+            # The reference contract is deliberately compact, unlike a full
+            # operation target. SELF is an explicit alternative to relational
+            # and ordinary selectors, not a source-fact relationship.
+            keys = (
+                ("entity", "query", "type", "type_explicit", "filters", "self_target")
+                if part.identity.binding is IdentityBinding.SELF
+                else ("entity", "query", "type", "type_explicit", "filters", "relational_reference")
+            )
+            selection = {key: selection[key] for key in keys}
+            mention = part.text
+            reference_key = (replace(part.identity, type_explicit=None), mention)
             reference_index = next(
                 (
                     index
@@ -623,11 +875,37 @@ def _compile_facts(
                 reference_index = len(references)
                 reference_keys.append(reference_key)
                 references.append(
-                    {"selection": selection, "role": "identity", "mention": part.text}
+                    {"selection": selection, "role": "identity", "mention": mention}
                 )
+            else:
+                existing = references[reference_index]["selection"]
+                evidence = selection["type_explicit"]
+                if evidence is True or (evidence is None and existing["type_explicit"] is False):
+                    existing["type_explicit"] = evidence
             pieces.append(f"{{{{ref:{reference_index}}}}}")
         rendered.append("".join(pieces))
     return rendered, references
+
+
+def _semantic_identity_key(identity: IdentityIntent) -> tuple[Any, ...]:
+    """Match a participant declaration to an explicit span without inferring from authorship."""
+    if identity.binding is IdentityBinding.SELF:
+        return ("self",)
+    if identity.direct_name is not None:
+        return (
+            "described-name",
+            identity.note_type,
+            identity.direct_name.strip().casefold(),
+            identity.filters,
+            identity.candidate_scope,
+        )
+    return (
+        "described",
+        identity.description.strip().casefold(),
+        identity.note_type,
+        identity.filters,
+        identity.candidate_scope,
+    )
 
 
 def _compile_identity(
@@ -643,6 +921,10 @@ def _compile_identity(
         _safe_text(identity.direct_name)
     if identity.note_type is not None:
         _safe_text(identity.note_type)
+    if (identity.type_explicit is not None and not isinstance(identity.type_explicit, bool)) or (
+        identity.type_explicit is True and identity.note_type is None
+    ):
+        raise SemanticWriteCompileError("Identity type evidence is invalid")
     if not isinstance(identity.filters, tuple) or not all(
         isinstance(item, ContextFilter) for item in identity.filters
     ):
@@ -658,6 +940,7 @@ def _compile_identity(
             "entity": None,
             "query": identity.description,
             "type": identity.note_type,
+            "type_explicit": identity.type_explicit,
             "filters": [_filter_raw(item) for item in identity.filters],
             "link_scope": None,
             "self_target": SELF_TARGET,
@@ -674,6 +957,7 @@ def _compile_identity(
         "entity": identity.direct_name,
         "query": identity.description,
         "type": identity.note_type,
+        "type_explicit": identity.type_explicit,
         "filters": [_filter_raw(item) for item in identity.filters],
         "link_scope": None,
         "self_target": None,
@@ -684,7 +968,7 @@ def _compile_identity(
     if not allow_self:
         return {
             key: result[key]
-            for key in ("entity", "query", "type", "filters", "relational_reference")
+            for key in ("entity", "query", "type", "type_explicit", "filters", "relational_reference")
         }
     return result
 
@@ -744,7 +1028,7 @@ def _safe_literal_text(value: object) -> None:
 
 
 def _fact_has_identity_part(fact: SemanticFact) -> bool:
-    """Return whether one fact needs a reference selection unavailable to bulk writes."""
+    """Return whether a fact resolves a visible typed identity mention."""
     return isinstance(fact, SemanticFact) and any(
         isinstance(part, IdentityPart) for part in fact.parts
     )

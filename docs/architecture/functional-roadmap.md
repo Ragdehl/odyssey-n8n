@@ -1,6 +1,18 @@
 # Functional Roadmap
 
-This is Odyssey's canonical source for **functional implementation status, intended order, and the next adoption gate**. Detailed contracts and historical evidence live in linked phase documents, ADRs, and benchmarks rather than being copied here.
+**ESTADO VIGENTE DE LA RAMA DE RECUPERACIÓN — 23/11/2026.** La [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md) fija la dirección aprobada, el orden de implementación y los límites de los mensajes complejos. **Prevalece este bloque para el trabajo actual**. Los hitos y estados de fases anteriores que siguen debajo se conservan como **historial de otra línea de desarrollo**: no son órdenes para restaurar Router, el fallback Sol, un answerer o DEV/PROD.
+
+| Orden aprobado | Estado real en esta rama | Gate |
+| --- | --- | --- |
+| 0. Núcleo simple de notas | **CERTIFICADO N01–N30** el 23/11/2026 sobre HEAD `11e48f25` + diff `e442afcf`; N31 SELF implícito intermitente excluido; N19 con un espacio de renderizado defectuoso | Preservar un checkpoint reproducible incluyendo cambios sin commit; no cambiar el núcleo para maquillar casos |
+| **1. 10–15 casos realmente nuevos** | **SIGUIENTE**, no diseñados todavía (reservados al siguiente mensaje) | Oráculos semánticos y fixture congelados sin acceso previo de Codex, una sola huella, E2E CLEANROOM sin correcciones durante la tanda; resultados y fallos genuinos a revisar antes de avanzar |
+| 2. PoC del descompositor | APROBADO EL ENFOQUE, **NO IMPLEMENTADO** | Convertir mensajes de 2–3 hechos de notas en peticiones simples autosuficientes, ejecutarlas secuencialmente por el MVP sin tocar Core ni reconstruir Router/E3 |
+| 3. Apps por operaciones simples | PLANIFICADO, no implementado en la rama recuperada | Recuperar Tasks; luego Events; después Work Sessions, subtareas y UX, cada uno con E2E independiente |
+| 4. Composición | PLANIFICADO | Mensajes mixtos mediante descompositor + operaciones simples ya aprobadas; manejo seguro de fallos parciales |
+
+**Regla de arquitectura:** descomposición y ejecución del MVP son independientes; una petición simple no paga una etapa extra. Una secuencia espera escritura durable e índice actualizado antes de ejecutar la siguiente; los pasos usan IDs idempotentes, comunican éxito parcial y pueden reanudarse. No bus E3, no IDs provisionales pasados entre CIAs, no otra lógica de propietario ni escritor. Ver [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md).
+
+**Histórico de roadmap previo a la recuperación — no normativo para esta rama:**
 
 Status: ✅ **IMPLEMENTED** · ➡️ **NEXT** · ⬜ **PLANNED** · 💡 **LATER / CONDITIONAL**
 

@@ -75,7 +75,7 @@ def schema() -> dict:
 def repository(tmp_path: Path, schema: dict) -> VaultRepository:
     """Create an active Marta note and an unchanged inbound backlink."""
     (tmp_path / "people").mkdir()
-    (tmp_path / "journals").mkdir()
+    (tmp_path / "calendar" / "days").mkdir(parents=True)
     vault = VaultRepository(tmp_path)
     create_entity(
         vault,
@@ -90,9 +90,9 @@ def repository(tmp_path: Path, schema: dict) -> VaultRepository:
     create_entity(
         vault,
         schema,
-        path="journals/today.md",
-        entity_id="today",
-        metadata={"name": "Today", "type": "journal_entry", "entry_date": "2026-08-27"},
+        path="calendar/days/2026-08-27.md",
+        entity_id="calendar-day-2026-08-27",
+        metadata={"name": "2026-08-27", "type": "calendar_day", "date": "2026-08-27"},
         content="Hoy he comido con [[Marta]].\n",
         actor="test",
         now=NOW,
@@ -124,7 +124,7 @@ def test_soft_delete_preserves_note_and_backlinks_with_revision_guard(
 ) -> None:
     """Retire exactly one note without moving its file, body, or other-note wikilinks."""
     before = parse_note(repository.read_text("people/marta.md"))
-    backlink = repository.read_text("journals/today.md")
+    backlink = repository.read_text("calendar/days/2026-08-27.md")
     with pytest.raises(ProtectedMetadataError):
         update_entity(
             repository,
@@ -151,7 +151,7 @@ def test_soft_delete_preserves_note_and_backlinks_with_revision_guard(
         key: before.metadata[key] for key in ("id", "name", "type", "aliases", "tags")
     }
     assert after.metadata["deleted"] is True
-    assert repository.read_text("journals/today.md") == backlink
+    assert repository.read_text("calendar/days/2026-08-27.md") == backlink
     with pytest.raises(EntityRevisionMismatchError):
         soft_delete_entity(
             repository,
@@ -197,7 +197,7 @@ def test_deleted_notes_are_excluded_from_exact_indexes_context_and_duplicate_ids
     """Omit retired notes from active projections while retaining stable-ID uniqueness."""
     semantic = SemanticEntityIndex(tmp_path.parent / f"{tmp_path.name}-semantic.sqlite3")
     context = ContextIndex(tmp_path.parent / f"{tmp_path.name}-context.sqlite3")
-    assert semantic.rebuild(repository, schema, Embedder()) == 2
+    assert semantic.rebuild(repository, schema, Embedder()) == 1
     assert context.rebuild(repository, schema, Embedder()) == 2
     soft_delete_entity(
         repository,
@@ -209,7 +209,7 @@ def test_deleted_notes_are_excluded_from_exact_indexes_context_and_duplicate_ids
         now=NOW,
     )
     assert find_exact_entity_candidates(repository, schema, "Marta") == ()
-    assert semantic.rebuild(repository, schema, Embedder()) == 1
+    assert semantic.rebuild(repository, schema, Embedder()) == 0
     assert context.rebuild(repository, schema, Embedder()) == 1
     with pytest.raises(EntityAlreadyExistsError):
         create_entity(

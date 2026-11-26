@@ -105,13 +105,6 @@ def _check_protected_fields(fields: Sequence[str], operation: str) -> None:
         )
 
 
-def _validated_existing_note(
-    repository: VaultRepository, schema: dict[str, Any], path: str
-) -> Note:
-    """Read, parse, and validate one existing canonical note before using it."""
-    return _parse_and_validate(repository.read_text(path), schema)
-
-
 def _parse_and_validate(markdown: str, schema: dict[str, Any]) -> Note:
     """Parse and validate Markdown at a persistence boundary."""
     note = parse_note(markdown)
@@ -201,7 +194,8 @@ def update_entity(
     if set(set_metadata) & set(remove_fields):
         raise ValueError("A metadata field cannot be both set and removed")
 
-    existing = _validated_existing_note(repository, schema, path)
+    existing_content = repository.read_text(path)
+    existing = _parse_and_validate(existing_content, schema)
     if existing.metadata.get("id") != expected_id:
         raise EntityIdentityMismatchError(f"Expected entity ID at path {path!r}")
     if expected_revision is not None and existing.metadata.get("revision") != expected_revision:
@@ -226,7 +220,7 @@ def update_entity(
     )
     updated = Note(metadata=metadata, content=resulting_content)
     validate_note(updated, schema)
-    repository.replace_text(path, serialize_note(updated))
+    repository.replace_text_if_unchanged(path, existing_content, serialize_note(updated))
     return EntityPersistenceResult(
         PersistenceOperation.UPDATED, expected_id, path, updated.metadata["revision"]
     )
@@ -246,7 +240,8 @@ def migrate_entity(
     """Persist a complete active-note type migration at the same path and stable identity."""
     if not isinstance(destination, Note):
         raise TypeError("destination must be a Note")
-    existing = _validated_existing_note(repository, schema, path)
+    existing_content = repository.read_text(path)
+    existing = _parse_and_validate(existing_content, schema)
     if existing.metadata.get("id") != expected_id or destination.metadata.get("id") != expected_id:
         raise EntityIdentityMismatchError(f"Expected entity ID at path {path!r}")
     if existing.metadata.get("revision") != expected_revision:
@@ -269,7 +264,7 @@ def migrate_entity(
     )
     updated = Note(metadata=metadata, content=destination.content)
     validate_note(updated, schema)
-    repository.replace_text(path, serialize_note(updated))
+    repository.replace_text_if_unchanged(path, existing_content, serialize_note(updated))
     return EntityPersistenceResult(
         PersistenceOperation.MIGRATED, expected_id, path, expected_revision + 1
     )
@@ -292,7 +287,8 @@ def soft_delete_entity(
         or expected_revision < 1
     ):
         raise TypeError("expected_revision must be a positive integer")
-    existing = _validated_existing_note(repository, schema, path)
+    existing_content = repository.read_text(path)
+    existing = _parse_and_validate(existing_content, schema)
     if existing.metadata.get("id") != expected_id:
         raise EntityIdentityMismatchError(f"Expected entity ID at path {path!r}")
     if existing.metadata.get("revision") != expected_revision:
@@ -312,7 +308,7 @@ def soft_delete_entity(
     )
     updated = Note(metadata=metadata, content=existing.content)
     validate_note(updated, schema)
-    repository.replace_text(path, serialize_note(updated))
+    repository.replace_text_if_unchanged(path, existing_content, serialize_note(updated))
     return EntityPersistenceResult(
         PersistenceOperation.DELETED, expected_id, path, expected_revision + 1
     )

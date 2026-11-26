@@ -26,6 +26,7 @@ from odyssey_core import (
     materialize_update,
     update_entity,
 )
+from odyssey_core import application as core_application
 from odyssey_core.atomic_facts import append_atomic_facts
 from odyssey_core.notes import parse_note, serialize_note
 from odyssey_core.request_planning import (
@@ -39,6 +40,9 @@ from odyssey_core.storage import VaultRepository
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+TEST_SCHEMA = json.loads(
+    (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+)
 NOW = "2026-08-25T10:00:00+02:00"
 
 
@@ -104,16 +108,16 @@ def decision() -> WriteTargetDecision:
 
 
 def count_persistence(monkeypatch: pytest.MonkeyPatch, repository: VaultRepository) -> list[int]:
-    """Count Phase 12 file replacements without changing repository behavior."""
+    """Count final raw note replacements without changing repository behavior."""
     calls = [0]
-    original = repository.replace_text
+    original = repository._replace_text_unlocked
 
     def counted(*args: object, **kwargs: object) -> None:
         """Record the one final replacement before delegating to the repository."""
         calls[0] += 1
         original(*args, **kwargs)
 
-    monkeypatch.setattr(repository, "replace_text", counted)
+    monkeypatch.setattr(repository, "_replace_text_unlocked", counted)
     return calls
 
 
@@ -123,6 +127,7 @@ def materialize(
     writer: FakeWriter | None = None,
     rendered_facts: tuple[str, ...] | None = None,
     schema: dict[str, Any] = SCHEMA,
+    request_id: str | None = None,
 ):
     """Execute the public UPDATE materialization API with stable lifecycle inputs."""
     return materialize_update(
@@ -134,6 +139,7 @@ def materialize(
         now="2026-08-25T11:00:00+02:00",
         writer=writer,
         rendered_facts=rendered_facts,
+        request_id=request_id,
     )
 
 
@@ -151,6 +157,74 @@ def test_exact_normalized_duplicate_skips_writer_and_persistence(
     assert writer.requests == []
     assert calls == [0]
     assert repository.read_text("people/bea.md") == before
+
+
+def test_semantically_equivalent_record_may_append_without_writer_call(
+    repository: VaultRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Semantic duplicate detection is deferred; literal dedup remains local."""
+    writer = FakeWriter({"operations": [{"op": "NO_CHANGE"}]})
+    measured_writer = core_application._MeasuredWriter(
+        writer, core_application._ProviderCallRecorder(lambda: 0.0, 0.0)
+    )
+    calls = count_persistence(monkeypatch, repository)
+    before = repository.read_text("people/bea.md")
+
+    result = materialize_update(
+        unit(facts=("Bea is employed by Airbus.",), intent="record"),
+        decision(),
+        repository=repository,
+        schema=TEST_SCHEMA,
+        actor="test",
+        now=NOW,
+        writer=measured_writer,
+        request_id="semantic-duplicate",
+        fact_ordinals=(0,),
+    )
+
+    assert result.operation is PersistenceOperation.UPDATED
+    assert writer.requests == []
+    assert calls == [1]
+    assert repository.read_text("people/bea.md") != before
+
+
+def test_writer_observer_receives_bounded_result_and_cannot_fail_materialization(
+    repository: VaultRepository,
+) -> None:
+    """Diagnostic comparison can inspect the staged writer result without affecting writes."""
+    observed: list[str] = []
+    writer = FakeWriter({"operations": [{"op": "APPEND", "text": "Bea teaches music."}]})
+
+    result = materialize_update(
+        unit(facts=("Bea teaches music.",), intent="record"),
+        decision(),
+        repository=repository,
+        schema=SCHEMA,
+        actor="test",
+        now=NOW,
+        writer=writer,
+        writer_output_observer=observed.append,
+    )
+
+    assert result.operation is PersistenceOperation.UPDATED
+    assert len(observed) == 1
+    assert "Bea teaches music." in observed[0]
+    assert parse_note(repository.read_text("people/bea.md")).content == observed[0]
+
+    # A failing diagnostic callback is isolated from the already validated business operation.
+    second_writer = FakeWriter({"operations": [{"op": "APPEND", "text": "Bea plays cello."}]})
+    second = materialize_update(
+        unit(facts=("Bea plays cello.",), intent="record"),
+        decision(),
+        repository=repository,
+        schema=SCHEMA,
+        actor="test",
+        now=NOW,
+        writer=second_writer,
+        writer_output_observer=lambda _body: (_ for _ in ()).throw(RuntimeError("trace failure")),
+    )
+    assert second.operation is PersistenceOperation.UPDATED
+    assert "Bea plays cello." in repository.read_text("people/bea.md")
 
 
 def test_same_request_fact_ordinal_skips_planner_variation_on_replay(
@@ -199,6 +273,7 @@ def test_production_writer_payload_is_luna_medium_full_note_and_no_storage() -> 
         "FULL_NOTE",
     )
     assert payload["model"] == WRITER_MODEL and payload["store"] is False
+    assert payload["max_output_tokens"] == 1024
     assert payload["reasoning"] == {"effort": "medium"}
     assert "current_authoritative_markdown_body" in payload["input"][1]["content"]
 
@@ -222,17 +297,17 @@ def test_append_uses_full_note_context_and_one_persistence_call(
     assert "Bea works at Airbus." in body and "Bea plays piano." in body
 
 
-def test_remove_exact_existing_fact_reaches_writer_and_persists_once(
+def test_remove_exact_existing_fact_without_writer_persists_once(
     repository: VaultRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A remove fact is not swallowed by the positive-update duplicate shortcut."""
-    writer = FakeWriter({"operations": [{"op": "REMOVE", "old": "- Bea works at Airbus.\n"}]})
+    """An exact whole-line removal uses the Core-bounded span without a provider decision."""
+    writer = FakeWriter({"operations": [{"op": "NO_CHANGE"}]})
     calls = count_persistence(monkeypatch, repository)
 
     result = materialize(repository, unit(intent="remove", facts=("Bea works at Airbus.",)), writer)
 
     assert result.operation is PersistenceOperation.UPDATED
-    assert len(writer.requests) == 1
+    assert writer.requests == []
     assert calls == [1]
     assert "Bea works at Airbus." not in repository.read_text("people/bea.md")
 
@@ -263,6 +338,82 @@ def test_request_context_removes_marked_fact_without_writer(repository: VaultRep
         and "Bea plays piano." in body
         and "Legacy prose." in body
     )
+
+
+def test_remove_legacy_fact_ignores_atomic_facts_created_earlier_in_same_request(
+    repository: VaultRepository,
+) -> None:
+    """A same-request addition is not a selector candidate for removing legacy prose."""
+    note = parse_note(repository.read_text("people/bea.md"))
+    note.content = append_atomic_facts(
+        "- Bea lives in Toulouse.\n",
+        ("Bea lives in Paris.",),
+        "correction-request",
+        (1,),
+        NOW,
+    )
+    repository.replace_text("people/bea.md", serialize_note(note))
+    writer = FakeWriter(
+        {"operations": [{"op": "REMOVE", "old": "- Bea lives in Toulouse.\n"}]}
+    )
+
+    result = materialize_update(
+        unit(intent="remove", facts=("Bea no longer lives in Toulouse.",)),
+        decision(),
+        repository=repository,
+        schema=SCHEMA,
+        actor="test",
+        now=NOW,
+        writer=writer,
+        request_id="correction-request",
+        fact_ordinals=(0,),
+    )
+
+    body = parse_note(repository.read_text("people/bea.md")).content
+    assert result.operation is PersistenceOperation.UPDATED
+    assert len(writer.requests) == 1
+    assert "Bea lives in Toulouse." not in body
+    assert "Bea lives in Paris." in body
+    assert "ordinal=1" in body
+
+
+def test_remove_writer_cannot_delete_a_fact_created_by_the_same_request(
+    repository: VaultRepository,
+) -> None:
+    """A bounded model result cannot erase a current-request atomic fact or persist partial edits."""
+    note = parse_note(repository.read_text("people/bea.md"))
+    note.content = append_atomic_facts(
+        "Legacy statement.\n",
+        ("Bea lives in Paris.",),
+        "correction-request",
+        (1,),
+        NOW,
+    )
+    repository.replace_text("people/bea.md", serialize_note(note))
+    before = repository.read_text("people/bea.md")
+    marked_fact = (
+        "# Added 25-08-2026\n"
+        "- Bea lives in Paris.\n"
+        "  <!-- odyssey:fact request=correction-request ordinal=1 -->"
+    )
+    writer = FakeWriter(
+        {"operations": [{"op": "REMOVE", "old": marked_fact}]}
+    )
+
+    with pytest.raises(MaterializationError, match="changed a fact from the current request"):
+        materialize_update(
+            unit(intent="remove", facts=("Bea lives in Paris.",)),
+            decision(),
+            repository=repository,
+            schema=SCHEMA,
+            actor="test",
+            now=NOW,
+            writer=writer,
+            request_id="correction-request",
+            fact_ordinals=(0,),
+        )
+
+    assert repository.read_text("people/bea.md") == before
 
 
 def test_ordered_remove_then_add_correction_preserves_plan_ordinal(
@@ -393,6 +544,24 @@ def test_property_only_and_tag_only_updates_skip_writer(
     assert 'origin: "friend"' in raw and 'tags: ["review"]' in raw
 
 
+def test_fact_and_property_share_one_update_and_preserve_unrelated_metadata(
+    repository: VaultRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    update_entity(repository, TEST_SCHEMA, path="people/bea.md", expected_id="person-bea",
+                  expected_revision=1, set_metadata={"ciudad": "Toulouse", "profesion": "Designer"},
+                  actor="test", now=NOW)
+    calls = count_persistence(monkeypatch, repository)
+    assertion = "Bea now lives in Nantes."
+    writer = FakeWriter({"operations": [{"op": "APPEND", "text": "- " + assertion}]})
+    materialize(repository, unit(intent="record", properties=(PropertyChange("ciudad", "set", "Nantes"),),
+                                 facts=(assertion,)), writer, schema=TEST_SCHEMA)
+    note = parse_note(repository.read_text("people/bea.md"))
+    assert calls == [1]
+    assert note.metadata["ciudad"] == "Nantes"
+    assert note.metadata["profesion"] == "Designer"
+    assert assertion in note.content and "Bea lives in Toulouse" in note.content
+
+
 def test_update_tag_mutations_are_idempotent_and_revision_guarded(
     repository: VaultRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -463,6 +632,96 @@ def test_invalid_writer_operations_fail_closed(
     assert calls == [0] and repository.read_text("people/bea.md") == before
 
 
+@pytest.mark.parametrize(
+    ("intent", "operation"),
+    [
+        ("record", {"op": "REPLACE", "old": "Airbus", "new": "Thales"}),
+        ("record", {"op": "REMOVE", "old": "Airbus"}),
+        ("remove", {"op": "APPEND", "text": "- unrelated"}),
+        ("remove", {"op": "REPLACE", "old": "Airbus", "new": "Thales"}),
+    ],
+)
+def test_writer_operations_must_match_mutation_intent(
+    repository: VaultRepository,
+    monkeypatch: pytest.MonkeyPatch,
+    intent: str,
+    operation: dict[str, str],
+) -> None:
+    """Reject a bounded writer action that exceeds the authorized mutation intent."""
+    calls = count_persistence(monkeypatch, repository)
+    before = repository.read_text("people/bea.md")
+
+    with pytest.raises(WriterOutputError, match="not allowed for this intent"):
+        materialize(
+            repository,
+            unit(facts=("Bea's current assertion.",), intent=intent),
+            FakeWriter({"operations": [operation]}),
+        )
+
+    assert calls == [0]
+    assert repository.read_text("people/bea.md") == before
+
+
+def test_writer_payload_keeps_record_and_amend_instructions_consistent() -> None:
+    """The model sees the same per-intent operation boundary enforced by Core."""
+    payload = build_openai_writer_payload(
+        WriterRequest(
+            "person-bea", "person", "amend", ("Corrected fact.",), "Old fact.", "Bea"
+        )
+    )
+    instructions = payload["input"][0]["content"]
+    user_context = json.loads(payload["input"][1]["content"])
+
+    assert "For record intent, use only NO_CHANGE or APPEND" in instructions
+    assert "For amend intent, use APPEND for a new assertion" in instructions
+    assert "REMOVE only when the supplied correction explicitly negates" in instructions
+    assert "for remove, the supplied content is absent" in instructions
+    assert "When remove intent supplies content that is present, REMOVE its exact span" in instructions
+    assert "For remove intent, use only NO_CHANGE or REMOVE" in instructions
+    assert "canonical subject" in instructions
+    assert user_context["canonical_note_name"] == "Bea"
+
+
+def test_remove_writer_gets_note_subject_when_body_uses_implicit_subject(
+    repository: VaultRepository,
+) -> None:
+    """A note's canonical name is context when its body omits the assertion subject."""
+    path = "people/bea.md"
+    current = parse_note(repository.read_text(path))
+    body = "# Acuerdo Lirio\n\nEstá en [[places/taller-sur|Taller Sur]].\n\nNota distinta."
+    update_entity(
+        repository,
+        SCHEMA,
+        path=path,
+        expected_id="person-bea",
+        expected_revision=current.metadata["revision"],
+        set_metadata={"name": "Acuerdo Lirio"},
+        remove_metadata=(),
+        content=body,
+        actor="fixture",
+        now=NOW,
+    )
+    writer = FakeWriter(
+        {"operations": [{"op": "REMOVE", "old": "Está en [[places/taller-sur|Taller Sur]]."}]}
+    )
+
+    result = materialize(
+        repository,
+        unit(facts=("Acuerdo Lirio está en Taller Sur.",), intent="remove"),
+        writer,
+    )
+
+    assert result.operation is PersistenceOperation.UPDATED
+    assert writer.requests[0].note_name == "Acuerdo Lirio"
+    payload_context = json.loads(
+        build_openai_writer_payload(writer.requests[0])["input"][1]["content"]
+    )
+    assert payload_context["canonical_note_name"] == "Acuerdo Lirio"
+    after = repository.read_text(path)
+    assert "Está en [[places/taller-sur|Taller Sur]]." not in after
+    assert "Nota distinta." in after
+
+
 def test_provider_failure_persists_nothing(
     repository: VaultRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -506,6 +765,107 @@ def test_writer_no_change_and_unrelated_formatting_are_preserved(
     )
     assert result.operation is PersistenceOperation.NO_CHANGE
     assert repository.read_text("people/bea.md") == before
+
+
+def test_remove_exact_legacy_line_with_wikilink_label_without_writer(
+    repository: VaultRepository,
+) -> None:
+    """An explicit removal can safely match one exact legacy line by visible link label."""
+    path = "people/bea.md"
+    current = parse_note(repository.read_text(path))
+    body = "# Bea\n\nBea lives in [[places/toulouse|Toulouse]].\n\nKeep this unrelated note."
+    update_entity(
+        repository,
+        SCHEMA,
+        path=path,
+        expected_id="person-bea",
+        expected_revision=current.metadata["revision"],
+        set_metadata={},
+        remove_metadata=(),
+        content=body,
+        actor="fixture",
+        now=NOW,
+    )
+
+    before = repository.read_text(path)
+    writer = FakeWriter({"operations": [{"op": "NO_CHANGE"}]})
+    result = materialize(
+        repository,
+        unit(facts=("Bea lives in Toulouse.",), intent="remove"),
+        writer=writer,
+        request_id="correction-request",
+    )
+    after = repository.read_text(path)
+
+    assert result.operation is PersistenceOperation.UPDATED
+    assert "Bea lives in [[places/toulouse|Toulouse]]." not in after
+    assert "Keep this unrelated note." in after
+    assert before != after
+    assert writer.requests == []
+    assert result.operation is not PersistenceOperation.NO_CHANGE
+
+
+def test_remove_ambiguous_legacy_lines_fails_closed(repository: VaultRepository) -> None:
+    """Never choose between repeated legacy assertions by deleting more than one."""
+    path = "people/bea.md"
+    current = parse_note(repository.read_text(path))
+    body = "# Bea\n\nBea lives in Toulouse.\n\nBea lives in Toulouse."
+    update_entity(
+        repository,
+        SCHEMA,
+        path=path,
+        expected_id="person-bea",
+        expected_revision=current.metadata["revision"],
+        set_metadata={},
+        remove_metadata=(),
+        content=body,
+        actor="fixture",
+        now=NOW,
+    )
+    before = repository.read_text(path)
+
+    with pytest.raises(MaterializationError, match="removal is ambiguous"):
+        materialize(
+            repository,
+            unit(facts=("Bea lives in Toulouse.",), intent="remove"),
+            request_id="correction-request",
+        )
+
+    assert repository.read_text(path) == before
+
+
+def test_remove_no_change_is_rejected_while_visible_content_remains(
+    repository: VaultRepository,
+) -> None:
+    """A bounded writer cannot acknowledge an explicit removal while its text remains."""
+    path = "people/bea.md"
+    current = parse_note(repository.read_text(path))
+    body = "# Bea\n\nHistory: Bea lives in Toulouse. Keep the rest of this sentence."
+    update_entity(
+        repository,
+        SCHEMA,
+        path=path,
+        expected_id="person-bea",
+        expected_revision=current.metadata["revision"],
+        set_metadata={},
+        remove_metadata=(),
+        content=body,
+        actor="fixture",
+        now=NOW,
+    )
+    before = repository.read_text(path)
+    writer = FakeWriter({"operations": [{"op": "NO_CHANGE"}]})
+
+    with pytest.raises(WriterOutputError, match="requested removal remains"):
+        materialize(
+            repository,
+            unit(facts=("Bea lives in Toulouse.",), intent="remove"),
+            writer=writer,
+            request_id="correction-request",
+        )
+
+    assert len(writer.requests) == 1
+    assert repository.read_text(path) == before
 
 
 def test_changed_target_revision_fails_closed_before_materializer_persistence(
@@ -631,8 +991,8 @@ def test_delete_intent_is_rejected_without_persistence(
     assert repository.read_text("people/bea.md") == before
 
 
-def test_atomic_update_materializes_navigable_capture_day(repository: VaultRepository) -> None:
-    """A persisted Added heading creates its deterministic Day target before the source link commits."""
+def test_atomic_update_does_not_materialize_capture_day(repository: VaultRepository) -> None:
+    """Capture metadata alone does not create an event Calendar Day."""
     result = materialize_update(
         unit(facts=("Bea started a new project.",)),
         decision(),
@@ -646,12 +1006,8 @@ def test_atomic_update_materializes_navigable_capture_day(repository: VaultRepos
 
     assert result.operation is PersistenceOperation.UPDATED
     source = parse_note(repository.read_text("people/bea.md"))
-    assert "# Added [[calendar/days/2026-08-25|25-08-2026]]" in source.content
-    day = parse_note(repository.read_text("calendar/days/2026-08-25.md"))
-    assert day.metadata["id"] == "date:2026-08-25"
-    assert day.metadata["type"] == "calendar_day"
-    assert day.metadata["date"] == "2026-08-25"
-    assert day.metadata["revision"] == 1
+    assert "# Added 25-08-2026" in source.content
+    assert "calendar/days/2026-08-25.md" not in repository.list_markdown_paths()
 
 
 def test_malformed_reserved_calendar_link_fails_before_source_persistence(

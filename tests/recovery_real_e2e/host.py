@@ -69,7 +69,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(400)
             return
         body = self.rfile.read(length)
-        if self.path == "/api/request" and SYNTHETIC_AUTHENTICATED_ACTOR is not None:
+        if (
+            self.path in {"/api/request", "/api/conversation", "/api/calendar", "/api/notes"}
+            and SYNTHETIC_AUTHENTICATED_ACTOR is not None
+        ):
             try:
                 payload = json.loads(body)
             except (UnicodeDecodeError, json.JSONDecodeError):

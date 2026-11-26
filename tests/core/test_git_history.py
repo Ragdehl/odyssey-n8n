@@ -318,7 +318,7 @@ def test_linked_calendar_day_materialized_by_request_is_in_same_commit(tmp_path:
         SCHEMA,
         path="concepts/gardening.md",
         entity_id="gardening",
-        metadata={"name": "Gardening", "type": "concept"},
+        metadata={"name": "Gardening", "type": "project"},
         content=f"# Gardening\n\n[[{day.path.removesuffix('.md')}|29-08-2026]]\n",
         actor="fixture",
         now="2026-08-29T10:00:00+02:00",

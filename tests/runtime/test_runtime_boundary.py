@@ -20,7 +20,7 @@ from odyssey_core.application import (
     UnitStatus,
 )
 from odyssey_core.bulk_update import BulkUpdateFailure, BulkUpdateResult
-from odyssey_core.calendar_queries import CalendarDayView, CalendarJournal
+from odyssey_core.calendar_queries import CalendarDayView
 from odyssey_core.context import ContextItem, ContextPackage, RelatedContextItem
 from odyssey_core.direct_note_mutations import DirectNoteMutationError
 from odyssey_core.git_history import GitHistoryResult
@@ -74,7 +74,11 @@ def test_application_result_serialization_exposes_only_public_evidence() -> None
         "actions": [],
         "pending_work": {"required": False, "persisted": False, "record_id": None, "error": None},
         "history": {"status": "DISABLED", "commit_sha": None, "reason": None},
-        "operational": {"total_duration_ms": None, "stages": []},
+        "operational": {
+            "total_duration_ms": None,
+            "stages": [],
+            "request_id": "request-test",
+        },
     }
     assert "reasoning" not in json.dumps(response)
     assert "prompt" not in json.dumps(response)
@@ -106,9 +110,11 @@ def test_application_result_serialization_exposes_bounded_operational_evidence()
 
     assert response["operational"] == {
         "total_duration_ms": 12.5,
+        "request_id": "request-observed",
         "stages": [
             {
                 "name": "planner",
+                "request_id": "request-observed",
                 "outcome": "completed",
                 "duration_ms": 4.0,
                 "model": "gpt-5.6-sol",
@@ -151,6 +157,13 @@ def test_clarification_and_provider_diagnostics_serialize_without_raw_output() -
                             parse_status="succeeded",
                             result_kind="clarify",
                             result_counts={"actions": 0, "units": 0},
+                            result_metadata={
+                                "application_resource_selections": [
+                                    "calendar:calendar_day:retrieve"
+                                ],
+                                "date_scoped_application_reads": 1,
+                                "exact_date_keyed_application_reads": 1,
+                            },
                         ),
                     ),
                 ),
@@ -163,7 +176,10 @@ def test_clarification_and_provider_diagnostics_serialize_without_raw_output() -
     assert response["clarification_code"] == "UNRECOGNIZED_REQUEST"
     assert response["actions"] == []
     provider = response["operational"]["stages"][0]["provider_calls"][0]
+    assert response["operational"]["request_id"] == "request-bdbd-sentinel"
+    assert response["operational"]["stages"][0]["request_id"] == "request-bdbd-sentinel"
     assert provider == {
+        "request_id": "request-bdbd-sentinel",
         "name": "planner",
         "outcome": "completed",
         "duration_ms": None,
@@ -182,6 +198,11 @@ def test_clarification_and_provider_diagnostics_serialize_without_raw_output() -
         "parse_status": "succeeded",
         "result_kind": "clarify",
         "result_counts": {"actions": 0, "units": 0},
+        "result_metadata": {
+            "application_resource_selections": ["calendar:calendar_day:retrieve"],
+            "date_scoped_application_reads": 1,
+            "exact_date_keyed_application_reads": 1,
+        },
     }
     encoded = json.dumps(response)
     assert '"output_text":' not in encoded
@@ -331,14 +352,14 @@ def test_retrieval_serialization_preserves_grounded_identity_and_all_content() -
 def test_retrieval_serialization_keeps_related_fact_source_provenance() -> None:
     """Expose a linked fact as source evidence rather than pretending it belongs to Bruno."""
     related = RelatedContextItem(
-        id="related-cena",
+        id="related-calendar-day",
         target_id="bruno",
         target_name="Bruno",
         direction="incoming",
-        source_id="cena",
-        source_path="journal/cena.md",
-        source_name="Cena",
-        source_type="journal_entry",
+        source_id="calendar-day-2026-09-24",
+        source_path="calendar/days/2026-09-24.md",
+        source_name="2026-09-24",
+        source_type="calendar_day",
         content="Bruno fue al colegio Laia con [[Bruno]].",
         similarity=0.9,
     )
@@ -361,8 +382,8 @@ def test_retrieval_serialization_keeps_related_fact_source_provenance() -> None:
     )
 
     item = response["actions"][0]["retrieval"]["related_items"][0]
-    assert item["source_id"] == "cena"
-    assert item["source_path"] == "journal/cena.md"
+    assert item["source_id"] == "calendar-day-2026-09-24"
+    assert item["source_path"] == "calendar/days/2026-09-24.md"
     assert item["target_id"] == "bruno"
     assert item["content"] == "Bruno fue al colegio Laia con [[Bruno]]."
 
@@ -477,26 +498,13 @@ def test_http_calendar_boundary_projects_month_and_day_with_typed_actor() -> Non
         server.server_close()
 
 
-def test_http_calendar_boundary_serializes_journal_source_and_content() -> None:
-    """Regression: CalendarJournal crosses Core -> runtime -> HTTP without shape drift."""
+def test_http_calendar_boundary_serializes_day_content_without_legacy_journal_shape() -> None:
+    """Serialize the app-managed Day contract without a retired journal subresource."""
     user = OdysseyUser.new()
-    journal = CalendarJournal(
-        source=NoteSummary(
-            id="journal-2026-10-01",
-            name="Diario 1 octubre",
-            type="journal_entry",
-            tags=(),
-            created_at="2026-10-01T20:00:00+02:00",
-            updated_at="2026-10-01T20:00:00+02:00",
-            properties={"entry_date": "2026-10-01"},
-        ),
-        content=(NoteBodyBlock("paragraph", (NoteBodySegment("Buen día."),)),),
-    )
     day = CalendarDayView(
         date="2026-10-01",
-        materialized=False,
-        content=(),
-        journals=(journal,),
+        materialized=True,
+        content=(NoteBodyBlock("paragraph", (NoteBodySegment("Buen día."),)),),
         captures=(),
         references=(),
     )
@@ -522,20 +530,14 @@ def test_http_calendar_boundary_serializes_journal_source_and_content() -> None:
         response = connection.getresponse()
         assert response.status == 200
         payload = json.loads(response.read())
-        assert payload["journals"] == [
-            {
-                "source": {
-                    "id": "journal-2026-10-01",
-                    "name": "Diario 1 octubre",
-                    "type": "journal_entry",
-                    "tags": [],
-                    "created_at": "2026-10-01T20:00:00+02:00",
-                    "updated_at": "2026-10-01T20:00:00+02:00",
-                    "properties": {"entry_date": "2026-10-01"},
-                },
-                "content": [{"kind": "paragraph", "segments": [{"text": "Buen día."}]}],
-            }
-        ]
+        assert payload == {
+            "kind": "calendar_day",
+            "date": "2026-10-01",
+            "materialized": True,
+            "content": [{"kind": "paragraph", "segments": [{"text": "Buen día."}]}],
+            "captures": [],
+            "references": [],
+        }
     finally:
         server.shutdown()
         server.server_close()
@@ -716,7 +718,7 @@ def test_http_notes_rejects_malformed_mutation_without_leaking_details() -> None
         server.server_close()
 
 
-def test_http_boundary_forwards_only_normalized_actor_context() -> None:
+def test_http_boundary_forwards_only_normalized_actor_context(tmp_path: Path) -> None:
     """Forward a validated Odyssey user identity while excluding raw provider identity."""
     calls: list[tuple[str, str | None, str | None]] = []
     user = OdysseyUser.new()
@@ -726,7 +728,13 @@ def test_http_boundary_forwards_only_normalized_actor_context() -> None:
         calls.append((request, request_id, actor.stable_user_id))
         return _result()
 
-    server = _test_server(RuntimeComposition(core_execute=execute, refresh_indexes=lambda: None))
+    server = _test_server(
+        RuntimeComposition(
+            core_execute=execute,
+            refresh_indexes=lambda: None,
+            conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+        )
+    )
     try:
         connection = HTTPConnection("127.0.0.1", server.server_port)
         connection.request(
@@ -1011,12 +1019,13 @@ def test_http_boundary_classifies_internal_value_and_type_errors_as_500(
         server.server_close()
 
 
-def test_http_runtime_failure_retains_safe_delivery_correlation() -> None:
+def test_http_runtime_failure_retains_safe_delivery_correlation(tmp_path: Path) -> None:
     """Expose only the supplied correlation and runtime stage when Core fails before a result."""
     server = _test_server(
         RuntimeComposition(
             core_execute=lambda request, request_id: (_ for _ in ()).throw(RuntimeError("secret")),
             refresh_indexes=lambda: None,
+            conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
         )
     )
     try:
@@ -1028,10 +1037,12 @@ def test_http_runtime_failure_retains_safe_delivery_correlation() -> None:
         )
         response = connection.getresponse()
         assert response.status == 500
-        assert json.loads(response.read()) == {
+        payload = json.loads(response.read())
+        assert payload == {
             "error": "runtime failure",
             "request_id": "delivery-1",
             "stage": "runtime",
+            "error_category": "RuntimeError",
         }
     finally:
         server.shutdown()
@@ -1073,21 +1084,33 @@ def test_runtime_exposes_index_refresh_failure_after_core_mutation() -> None:
     assert calls == [("remember this", "delivery-1")]
 
 
-def test_http_boundary_preserves_delivery_identity_for_retries_and_distinguishes_duplicates() -> (
-    None
-):
+def test_http_boundary_preserves_delivery_identity_for_retries_and_distinguishes_duplicates(
+    tmp_path: Path,
+) -> None:
     """Forward one stable delivery ID while keeping intentional executions distinguishable."""
     calls: list[tuple[str, str | None]] = []
 
     def execute(request: str, request_id: str | None) -> ApplicationResult:
         """Capture request identity at the Core boundary without executing semantic work."""
         calls.append((request, request_id))
-        return _result()
+        return ApplicationResult(
+            request_id=request_id or "request-test",
+            status=ApplicationStatus.COMPLETED,
+            action_results=(),
+            affected_stable_note_ids=("note-test",),
+            history=GitHistoryResult.disabled(),
+        )
 
-    server = _test_server(RuntimeComposition(core_execute=execute, refresh_indexes=lambda: None))
+    server = _test_server(
+        RuntimeComposition(
+            core_execute=execute,
+            refresh_indexes=lambda: None,
+            conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+        )
+    )
     try:
         connection = HTTPConnection("127.0.0.1", server.server_port)
-        for request_id in ("n8n-123", "n8n-123", "n8n-124"):
+        for index, request_id in enumerate(("n8n-123", "n8n-123", "n8n-124")):
             connection.request(
                 "POST",
                 "/execute",
@@ -1095,12 +1118,10 @@ def test_http_boundary_preserves_delivery_identity_for_retries_and_distinguishes
             )
             response = connection.getresponse()
             assert response.status == 200
-            response.read()
-        assert calls == [
-            ("remember this", "n8n-123"),
-            ("remember this", "n8n-123"),
-            ("remember this", "n8n-124"),
-        ]
+            body = json.loads(response.read())
+            assert body["request_id"] == request_id
+            assert body.get("delivery_replayed", False) is (index == 1)
+        assert calls == [("remember this", "n8n-123"), ("remember this", "n8n-124")]
     finally:
         server.shutdown()
         server.server_close()

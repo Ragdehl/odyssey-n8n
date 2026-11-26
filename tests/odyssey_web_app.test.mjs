@@ -309,7 +309,6 @@ test("clarification renders grounded controls while leaving the composer usable"
     request_id: "web-rich", status: "needs_attention", kind: "clarification",
     message: "Aclara la identidad.", clarification: {
       request_id: "web-rich", requested_reference: "mi hijo mayor",
-      explanation: "No puedo identificar con seguridad a “mi hijo mayor”. He encontrado estas posibilidades en tus notas.",
       options: [
         {id: "cloe", label: "Cloe", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
         {id: "bruno", label: "Bruno", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
@@ -323,15 +322,15 @@ test("clarification renders grounded controls while leaving the composer usable"
   assert.equal(page.elements.clarificationStatus.hidden, false);
   assert.equal(page.elements.input.disabled, false);
   card.querySelector(".clarification-option").querySelector("button").click();
-  assert.deepEqual(submissions, ["Guarda esto", "He elegido a Cloe."]);
+  assert.deepEqual(submissions, ["Guarda esto", "Cloe"]);
   const visibleChoice = page.elements.conversation.children.at(-2);
-  assert.equal(visibleChoice.querySelector(".message-text").textContent, "He elegido a Cloe.");
+  assert.equal(visibleChoice.querySelector(".message-text").textContent, "Cloe");
   const inspect = card.querySelector(".clarification-option").querySelector(".clarification-controls").children[1];
   inspect.click();
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "cloe");
   card.querySelector(".clarification-cancel").click();
-  assert.deepEqual(submissions, ["Guarda esto", "He elegido a Cloe.", "cancel"]);
+  assert.deepEqual(submissions, ["Guarda esto", "Cloe", "cancel"]);
 });
 
 test("conversation reload renders the exact durable affected-note affordance", async () => {

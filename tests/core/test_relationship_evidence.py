@@ -21,8 +21,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def schema() -> dict:
-    """Load the canonical schema used by the real Core validators."""
-    return json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    """Inject the canonical synthetic test schema used by Core validators."""
+    return json.loads(
+        (ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text(encoding="utf-8")
+    )
 
 
 def write(
@@ -106,6 +108,37 @@ def test_unique_singular_target_uses_one_current_literal_link_hop(
     )
     stale_fact = projector(vault, schema).project_targets("edgar", source_fact.locator)
     assert stale_fact.status is TargetProjectionStatus.FACT_UNAVAILABLE
+
+
+def test_request_snapshot_reuses_one_validated_markdown_read(
+    tmp_path: Path, schema: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Share one authoritative snapshot across candidate and target projections in a request."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(vault, "people/chloe.md", "chloe", "Chloe", "")
+    write(vault, "people/edgar.md", "edgar", "Edgar", fact("Edgar conoce a [[Chloe]]."))
+    repository = VaultRepository(vault)
+    original = repository.list_markdown_paths
+    calls = 0
+
+    def counted_paths() -> tuple[str, ...]:
+        nonlocal calls
+        calls += 1
+        return original()
+
+    monkeypatch.setattr(repository, "list_markdown_paths", counted_paths)
+    evidence = RelationshipEvidenceProjector.from_current_markdown(repository, schema)
+
+    candidates = evidence.project_entity_evidence_candidates("edgar")
+    assert candidates is not None
+    assert [item.target.id for item in candidates.outgoing] == ["chloe"]
+    source_fact = candidates.outgoing[0].fact
+    targets = evidence.project_targets("edgar", source_fact.locator)
+
+    assert targets.complete is True
+    assert [item.id for item in targets.targets] == ["chloe"]
+    assert calls == 1
 
 
 def test_exact_link_occurrence_requires_one_current_path_or_basename_target(
@@ -204,8 +237,7 @@ def test_complete_finite_set_preserves_literal_order_and_rejects_partial_members
         "visit",
         "Visita",
         fact("Asistieron [[Marta]], [[Juan]] y [[Pedro]]."),
-        note_type="journal_entry",
-        properties={"entry_date": "2026-09-23"},
+        note_type="project",
     )
     evidence = projector(vault, schema)
     source_fact = evidence.facts_for_source("visit")[0]

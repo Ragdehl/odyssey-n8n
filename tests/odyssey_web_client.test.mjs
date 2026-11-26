@@ -141,7 +141,6 @@ test("rich clarification requires bounded canonical candidate evidence", () => {
     message: "No puedo identificar con seguridad a “mi hijo mayor”.",
     clarification: {
       request_id: "web-rich", requested_reference: "mi hijo mayor",
-      explanation: "No puedo identificar con seguridad a “mi hijo mayor”. He encontrado estas posibilidades en tus notas.",
       options: [
         {id: "cloe", label: "Cloe", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
         {id: "bruno", label: "Bruno", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},

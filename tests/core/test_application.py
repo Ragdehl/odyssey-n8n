@@ -31,6 +31,7 @@ from odyssey_core import (
 from odyssey_core.clarification import ClarificationChoice, evidence_digest
 from odyssey_core.observability import OperationalOutcome, ProviderCallEvidence
 from odyssey_core.persistence import EntityPersistenceResult, PersistenceOperation
+from odyssey_core.request_planning import PropertyChange
 from odyssey_core.reference_binding import PendingReference, ReferenceRenderingResult
 from odyssey_core.reference_preflight import UnitTargetPreflight
 from odyssey_core.resolution import (
@@ -211,6 +212,78 @@ def test_retrieve_uses_existing_context_and_propagates_one_request_id(
     assert result.action_results[0].retrieval is retrieved
     assert result.operational.stages[1].provider_calls == ()
     assert calls == [{"query": "Marta", "limit": 5, "type": None, "filters": ()}]
+
+
+def test_decision_trace_on_and_off_preserve_the_same_core_effects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Turning request-local telemetry off changes evidence only, not decisions or effects."""
+    retrieved = object()
+    monkeypatch.setattr(application, "get_context", lambda *args, **kwargs: retrieved)
+    plan = RequestPlan((RetrieveAction(SelectionCriteria(None, "Marta", None, (), None)),), ())
+
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "metadata")
+    with_trace = run(plan, monkeypatch)
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "off")
+    without_trace = run(plan, monkeypatch)
+
+    assert (with_trace.status, with_trace.action_results, with_trace.affected_stable_note_ids) == (
+        without_trace.status,
+        without_trace.action_results,
+        without_trace.affected_stable_note_ids,
+    )
+    assert any(item.stage == "planner.normalized.selector" for item in with_trace.operational.decisions)
+    assert with_trace.operational.decisions
+    assert without_trace.operational.decisions == ()
+
+
+def test_filtered_retrieval_trace_explains_empty_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A valid property-filtered read distinguishes no matches from an execution failure."""
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "diagnostic")
+    monkeypatch.setattr(
+        application,
+        "get_context",
+        lambda *args, **kwargs: SimpleNamespace(items=(), related_items=()),
+    )
+    filter_value = SimpleNamespace(field="capacity", op="gte", value=6)
+    plan = RequestPlan(
+        (RetrieveAction(SelectionCriteria(None, "room for at least six", None, (filter_value,), None)),),
+        (),
+    )
+
+    result = run(plan, monkeypatch)
+
+    selection = next(
+        item for item in result.operational.decisions if item.decision == "candidate_selection"
+    )
+    assert selection.reason_code == "FILTERS_RETURNED_NO_MATCHES"
+    assert dict(selection.counts) == {
+        "filter_count": 1,
+        "selected_note_count": 0,
+        "related_evidence_count": 0,
+    }
+    assert dict(selection.attributes)["filter_fields"] == "capacity"
+
+
+def test_schema_managed_retrieval_uses_resource_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Route only a schema-declared managed resource through its app reader."""
+    schema = json.loads((Path(__file__).resolve().parents[2] / "config/note-schema.json").read_text())
+    package = object()
+    calls: list[tuple[str, str]] = []
+    plan = RequestPlan(
+        (RetrieveAction(SelectionCriteria(None, "2026-11-13", "calendar_day", (), None)),), ()
+    )
+    result = run(
+        plan,
+        monkeypatch,
+        schema=schema,
+        managed_resource_reader=lambda type_id, key: calls.append((type_id, key)) or package,
+    )
+
+    assert result.action_results[0].retrieval is package
+    assert calls == [("calendar_day", "2026-11-13")]
 
 
 def test_recent_context_reaches_planner_once_but_not_canonical_retrieval(
@@ -561,7 +634,12 @@ def test_create_dependency_runs_target_first_with_preflighted_identity(
             0, WriteTargetOutcome.CREATE, "laura-id", "Laura", "Laura - laura-id.md"
         ),
         UnitTargetPreflight(
-            1, WriteTargetOutcome.CREATE, "airbus-id", "Airbus", "Airbus - airbus-id.md"
+            1,
+            WriteTargetOutcome.CREATE,
+            "airbus-id",
+            "Airbus",
+            "Airbus - airbus-id.md",
+            reference_only=True,
         ),
     )
     calls: list[int] = []
@@ -608,10 +686,10 @@ def test_create_dependency_runs_target_first_with_preflighted_identity(
     ]
 
 
-def test_pending_reference_allows_safe_source_and_defers_target(
+def test_pending_reference_defers_all_units_without_writing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Persist a safe source with a plain unresolved mention while deferring its target."""
+    """An unresolved participant must not leave a partially persisted fact."""
     action = WriteAction(
         (unit("Laura", references=(KnowledgeReference(1, "friend", "Marta"),)), unit("Marta"))
     )
@@ -647,11 +725,11 @@ def test_pending_reference_allows_safe_source_and_defers_target(
     result = run(RequestPlan((action,), ()), monkeypatch)
 
     source, target = result.action_results[0].unit_results
-    assert source.status is UnitStatus.SUCCEEDED
-    assert source.stable_note_id == "laura-id"
+    assert source.status is UnitStatus.DEFERRED
+    assert source.reason == "DEPENDENCY_FAILED"
     assert target.status is UnitStatus.DEFERRED
     assert target.candidates == ("m1", "m2")
-    assert writes == [0]
+    assert writes == []
 
 
 def test_failed_create_defers_dependent_but_runs_independent(
@@ -691,6 +769,69 @@ def test_failed_create_defers_dependent_but_runs_independent(
     assert source_result.status is UnitStatus.DEFERRED
     assert source_result.dependencies
     assert independent_result.status is UnitStatus.SUCCEEDED
+    assert result.status is ApplicationStatus.PARTIAL
+
+
+def test_failed_fact_write_keeps_created_reference_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Do not delete a newly created identity when its consuming fact later fails."""
+    source = KnowledgeUnit(
+        SelectionCriteria("Laura", "Laura", "person", (), None),
+        "record",
+        (),
+        (),
+        ("Laura works at Airbus.",),
+        (KnowledgeReference(1, "employer", "Airbus"),),
+    )
+    reference = KnowledgeUnit(
+        SelectionCriteria("Airbus", "Airbus", "project", (), None),
+        "record",
+        (),
+        (),
+        (),
+        (),
+        reference_lookup_only=True,
+    )
+    action = WriteAction((source, reference))
+    preflight = (
+        UnitTargetPreflight(0, WriteTargetOutcome.CREATE, "laura-id", "Laura", "Laura.md"),
+        UnitTargetPreflight(
+            1,
+            WriteTargetOutcome.CREATE,
+            "airbus-id",
+            "Airbus",
+            "Airbus.md",
+            reference_only=True,
+        ),
+    )
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda *args: ReferenceRenderingResult(
+            (("Laura works at [[Airbus.md|Airbus]].",), ()), ()
+        ),
+    )
+    writes: list[int] = []
+
+    def create(*args: Any, unit_index: int, **kwargs: Any) -> EntityPersistenceResult:
+        writes.append(unit_index)
+        if unit_index == 0:
+            raise RuntimeError("owner persistence failed")
+        target = preflight[unit_index]
+        return EntityPersistenceResult(
+            PersistenceOperation.CREATED, target.stable_id or "", target.path or "", 1
+        )
+
+    monkeypatch.setattr(application, "materialize_create", create)
+    result = run(RequestPlan((action,), ()), monkeypatch)
+
+    source_result, reference_result = result.action_results[0].unit_results
+    assert writes == [1, 0]
+    assert source_result.status is UnitStatus.FAILED
+    assert reference_result.status is UnitStatus.SUCCEEDED
+    assert reference_result.stable_note_id == "airbus-id"
     assert result.status is ApplicationStatus.PARTIAL
 
 
@@ -1092,6 +1233,131 @@ def test_multiple_unresolved_references_block_source_write_atomically(
     assert result.action_results[0].unit_results[2].status is UnitStatus.DEFERRED
     assert writes == []
     assert rendered[0] == ("Marta and Airbus",)
+
+
+def test_same_note_replacement_failure_preserves_existing_fact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run replacement before removal so a failed correction keeps the old assertion."""
+    target = SelectionCriteria("Acuerdo Lirio", "Acuerdo Lirio", "document", (), None)
+    action = WriteAction(
+        (
+            KnowledgeUnit(target, "remove", (), (), ("Old location.",), ()),
+            KnowledgeUnit(target, "amend", (), (), ("Corrected location.",), ()),
+        )
+    )
+    preflight = tuple(
+        UnitTargetPreflight(index, WriteTargetOutcome.UPDATE, "acuerdo-lirio", "Acuerdo Lirio", "acuerdo.md")
+        for index in range(2)
+    )
+    writes: list[int] = []
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda *args: ReferenceRenderingResult(((), ()), ()),
+    )
+
+    def update(*args: Any, **kwargs: Any) -> EntityPersistenceResult:
+        index = len(writes)
+        writes.append(index)
+        raise RuntimeError("writer failed")
+
+    monkeypatch.setattr(application, "materialize_update", update)
+    result = run(RequestPlan((action,), ()), monkeypatch)
+
+    units = result.action_results[0].unit_results
+    assert units[0].status is UnitStatus.DEFERRED
+    assert units[0].reason == "DEPENDENCY_FAILED"
+    assert units[1].status is UnitStatus.FAILED
+    assert writes == [0]
+
+
+def test_same_note_property_correction_removes_old_value_before_setting_new_value() -> None:
+    """A field removed by an explicit correction is set only after that removal."""
+    target = SelectionCriteria("Acta", "Acta", "document", (), None)
+    action = WriteAction(
+        (
+            KnowledgeUnit(
+                target,
+                "remove",
+                (PropertyChange("signed_on", "remove", None),),
+                (),
+                (),
+                (),
+            ),
+            KnowledgeUnit(
+                target,
+                "amend",
+                (PropertyChange("signed_on", "set", "2025-01-11"),),
+                (),
+                (),
+                (),
+            ),
+        )
+    )
+    preflight = tuple(
+        UnitTargetPreflight(index, WriteTargetOutcome.UPDATE, "acta", "Acta", "acta.md")
+        for index in range(2)
+    )
+
+    dependencies = application._create_dependencies(action, preflight)
+
+    assert dependencies == {0: set(), 1: {0}}
+
+
+def test_same_note_property_correction_executes_in_dependency_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Application execution follows the field correction edge, not request unit order."""
+    target = SelectionCriteria("Acta", "Acta", "document", (), None)
+    action = WriteAction(
+        (
+            KnowledgeUnit(
+                target,
+                "amend",
+                (PropertyChange("signed_on", "set", "2025-01-11"),),
+                (),
+                ("The corrected signed date is 2025-01-11.",),
+                (),
+            ),
+            KnowledgeUnit(
+                target,
+                "remove",
+                (PropertyChange("signed_on", "remove", None),),
+                (),
+                ("The prior signed date is withdrawn.",),
+                (),
+            ),
+        )
+    )
+    preflight = tuple(
+        UnitTargetPreflight(index, WriteTargetOutcome.UPDATE, "acta", "Acta", "acta.md")
+        for index in range(2)
+    )
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda *args: ReferenceRenderingResult(((), ()), ()),
+    )
+    executed: list[int] = []
+
+    def update(unit: KnowledgeUnit, *args: Any, **kwargs: Any) -> EntityPersistenceResult:
+        executed.append(unit.intent)
+        return EntityPersistenceResult(
+            PersistenceOperation.UPDATED, "acta", "acta.md", 1
+        )
+
+    monkeypatch.setattr(application, "materialize_update", update)
+
+    result = run(RequestPlan((action,), ()), monkeypatch)
+
+    assert executed == ["remove", "amend"], result.action_results[0].unit_results
+    assert [item.status for item in result.action_results[0].unit_results] == [
+        UnitStatus.SUCCEEDED,
+        UnitStatus.SUCCEEDED,
+    ]
 
 
 @pytest.mark.parametrize(

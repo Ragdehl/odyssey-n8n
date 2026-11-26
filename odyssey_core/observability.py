@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+import os
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
 from typing import Any
+
+_DECISION_CODE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,79}\Z")
+_TRACE_DETAIL_KEYS = frozenset(
+    {"planned_fact", "rendered_fact", "writer_output", "persisted_fact", "persisted_markdown"}
+)
+MAX_OPERATIONAL_DECISIONS = 128
+_MAX_TRACE_DETAIL_CHARS = 768
+_SECRET_TEXT = re.compile(
+    r"(?i)(?:\bBearer\s+\S+|\bsk-[A-Za-z0-9_-]{12,}|\b(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+)"
+)
 
 
 class OperationalOutcome(StrEnum):
@@ -28,6 +40,106 @@ class OperationalSpan:
     start_offset_ms: float
     duration_ms: float
     error_category: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OperationalDecision:
+    """Expose a bounded semantic decision without retaining arbitrary request payloads."""
+
+    stage: str
+    decision: str
+    outcome: str
+    reason_code: str | None = None
+    action_index: int | None = None
+    unit_index: int | None = None
+    counts: tuple[tuple[str, int], ...] = ()
+    attributes: tuple[tuple[str, str | int | bool], ...] = ()
+    details: tuple[tuple[str, str], ...] = ()
+
+
+def observability_mode() -> str:
+    """Return the configured trace level, keeping content traces synthetic-only."""
+    requested = os.environ.get("ODYSSEY_OBSERVABILITY_MODE", "metadata").strip().lower()
+    if requested not in {"off", "metadata", "diagnostic", "deep"}:
+        return "metadata"
+    if requested == "deep" and os.environ.get("ODYSSEY_SYNTHETIC_PROVIDER_GUARD") != "1":
+        return "diagnostic"
+    return requested
+
+
+def make_decision(
+    stage: str,
+    decision: str,
+    outcome: str,
+    **kwargs: Any,
+) -> OperationalDecision | None:
+    """Fail open when telemetry construction itself encounters an invalid value."""
+    try:
+        return _make_decision(stage, decision, outcome, **kwargs)
+    except Exception:
+        return None
+
+
+def _make_decision(
+    stage: str,
+    decision: str,
+    outcome: str,
+    *,
+    reason_code: str | None = None,
+    action_index: int | None = None,
+    unit_index: int | None = None,
+    counts: Mapping[str, int] | None = None,
+    attributes: Mapping[str, str | int | bool] | None = None,
+    details: Mapping[str, str] | None = None,
+) -> OperationalDecision | None:
+    """Build one safe bounded decision record; invalid telemetry is dropped, never raised."""
+    mode = observability_mode()
+    if mode == "off":
+        return None
+    safe_counts = tuple(
+        (key[:48], value)
+        for key, value in (counts or {}).items()
+        if isinstance(key, str) and isinstance(value, int) and value >= 0
+    )[:12]
+    safe_attributes = (
+        tuple(
+            (key[:48], value[:96] if isinstance(value, str) else value)
+            for key, value in (attributes or {}).items()
+            if isinstance(key, str)
+            and isinstance(value, (str, int, bool))
+            and not isinstance(value, float)
+        )[:16]
+        if mode in {"diagnostic", "deep"}
+        else ()
+    )
+    safe_details: tuple[tuple[str, str], ...] = ()
+    if mode == "deep" and details:
+        safe_details = tuple(
+            (key, _SECRET_TEXT.sub("[REDACTED]", value)[:_MAX_TRACE_DETAIL_CHARS])
+            for key, value in details.items()
+            if key in _TRACE_DETAIL_KEYS and isinstance(value, str)
+        )[:5]
+    safe_stage = stage[:80] if isinstance(stage, str) else "unknown"
+    safe_decision = decision[:80] if isinstance(decision, str) else "unknown"
+    safe_outcome = outcome[:80] if isinstance(outcome, str) else "unknown"
+    safe_reason = (
+        reason_code
+        if isinstance(reason_code, str)
+        and _DECISION_CODE.fullmatch(reason_code)
+        and (any(char in reason_code for char in "_.-") or reason_code.isupper())
+        else None
+    )
+    return OperationalDecision(
+        safe_stage,
+        safe_decision,
+        safe_outcome,
+        safe_reason,
+        action_index if isinstance(action_index, int) and action_index >= 0 else None,
+        unit_index if isinstance(unit_index, int) and unit_index >= 0 else None,
+        safe_counts,
+        safe_attributes,
+        safe_details,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +252,7 @@ class ProviderCallEvidence:
     parse_status: str | None = None
     result_kind: str | None = None
     result_counts: dict[str, int] | None = None
+    result_metadata: dict[str, object] | None = None
     start_offset_ms: float | None = None
     ordinal: int | None = None
     substeps: tuple[OperationalSpan, ...] = ()
@@ -169,6 +282,7 @@ class OperationalEvidence:
 
     total_duration_ms: float | None = None
     stages: tuple[OperationalStage, ...] = ()
+    decisions: tuple[OperationalDecision, ...] = ()
 
 
 def normalize_provider_usage(value: Any) -> dict[str, int] | None:

@@ -205,7 +205,7 @@ function hasExactKeys(value, keys) {
 
 function validClarificationKeys(value, shape) {
   const allowed = shape === "rich"
-    ? new Set(["request_id", "options", "requested_reference", "explanation"])
+    ? new Set(["request_id", "options", "requested_reference"])
     : new Set(["request_id", "options"]);
   return Object.keys(value).every((key) => allowed.has(key));
 }
@@ -213,8 +213,7 @@ function validClarificationKeys(value, shape) {
 function validClarificationMetadata(value, shape) {
   if (shape !== "rich") return true;
   return typeof value.requested_reference === "string" && value.requested_reference.trim() &&
-    value.requested_reference.length <= 240 && typeof value.explanation === "string" &&
-    value.explanation.trim() && value.explanation.length <= 500;
+    value.requested_reference.length <= 240;
 }
 
 function validClarificationOption(option, shape) {

@@ -169,6 +169,84 @@ def test_collection_uses_lossless_query_without_planner_ontology(tmp_path: Path)
     assert [member.value for member in result.grounded_set.members] == list(values)
 
 
+@pytest.mark.parametrize("query", ["Which notes link to the Archive?", "Where is the Archive referenced?"])
+def test_collection_returns_grounded_link_sources_not_target_or_misleading_label(tmp_path: Path, query: str) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(vault, "archive.md", "archive", "Archive", "", "document")
+    write(vault, "other.md", "other", "Elsewhere", "", "project")
+    write(vault, "person.md", "person", "Person", "Visited [[archive|Archive]].")
+    write(vault, "project.md", "project", "Project", "See [[archive|Archive]].", "project")
+    write(vault, "misleading.md", "misleading", "Misleading", "See [[other|Archive]].", "document")
+    before = {p.name: p.read_bytes() for p in vault.glob("*.md")}
+
+    class ChooseResolvedSource:
+        def select(self, request):
+            choices = [(candidate.id, link) for candidate in request.candidates for link in candidate.links
+                       if link["target_name"] == "Archive"]
+            return SetEvidenceSelection(tuple(candidate_id for candidate_id, _ in choices),
+                tuple(SetMemberOccurrence(candidate_id, "source_link", link["start"], link["end"])
+                      for candidate_id, link in choices))
+
+    result = run(vault, ChooseResolvedSource(), intent=None, query=query)
+    assert result.outcome is SemanticSetOutcome.ANSWERABLE
+    assert result.grounded_set is not None
+    members = result.grounded_set.members
+    assert {member.stable_id for member in members} == {"person", "project"}
+    assert all(member.evidence.target_note_id == "archive" and member.evidence.kind == "source_link" for member in members)
+    assert {p.name: p.read_bytes() for p in vault.glob("*.md")} == before
+
+
+def test_collection_source_link_requires_resolvable_target(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(vault, "source.md", "source", "Source", "See [[missing|Archive]].")
+    selector = Select(lambda candidate: [("source_link", candidate.text.index("[["), candidate.text.index("]]") + 2)])
+    result = run(vault, selector, intent=None, query="Which notes link to Archive?")
+    assert result.outcome is SemanticSetOutcome.INCOMPLETE_EVIDENCE
+
+
+def test_collection_reports_bounded_local_selection_validation_reason(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(vault, "source.md", "source", "Source", "See [[missing|Archive]].")
+
+    class InvalidSpanSelector:
+        def select(self, request):
+            candidate = request.candidates[0]
+            return SetEvidenceSelection(
+                (candidate.id,), (SetMemberOccurrence(candidate.id, "source_link", 0, 5),)
+            )
+
+    result = run(vault, InvalidSpanSelector(), intent=None, query="Which notes link to Archive?")
+
+    assert result.outcome is SemanticSetOutcome.OPERATIONAL_FAILURE
+    assert result.reason == "invalid_selection:Semantic-set link occurrence is unsupported"
+
+
+def test_collection_source_link_fails_closed_for_indistinguishable_targets(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(vault, "a.md", "a", "Archive", "", "document")
+    write(vault, "b.md", "b", "Archive", "", "document")
+    write(vault, "s1.md", "s1", "One", "See [[a|Archive]].")
+    write(vault, "s2.md", "s2", "Two", "See [[b|Archive]].")
+    selector = Select(lambda candidate: [("source_link", candidate.text.index("[["), candidate.text.index("]]") + 2)] if "[[" in candidate.text else [])
+    result = run(vault, selector, intent=None, query="Which notes link to Archive?")
+    assert result.outcome is SemanticSetOutcome.AMBIGUOUS_REFERENCE
+
+
+def test_collection_counts_resolved_link_context_in_selector_bound(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(vault, "target.md", "target", "T" * 500, "", "document")
+    write(vault, "source.md", "source", "Source", "See [[target]].")
+    result = run(vault, Select(lambda _: []), intent=None, query="sources",
+                 bounds=SemanticSetBounds(source_bytes=200))
+    assert result.outcome is SemanticSetOutcome.INCOMPLETE_EVIDENCE
+    assert result.reason == "evidence_item_too_large"
+
+
 def test_semantic_set_selector_defaults_to_56_and_allows_explicit_dev_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -223,10 +301,19 @@ def test_semantic_set_selector_output_limit_fits_synthetic_provider_guard(
 
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-test-only")
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-    result = OpenAILunaSemanticSetSelector().select(SimpleNamespace(query="items", candidates=()))
+    result = OpenAILunaSemanticSetSelector().select(
+        SimpleNamespace(query="items", candidates=(), purpose="relational_fact_relevance")
+    )
 
     assert result == SetEvidenceSelection((), (), False)
     assert captured[0]["max_output_tokens"] == 4096
+    assert captured[0]["input"][0]["content"].startswith(
+        "Select only supplied canonical fact IDs and exact visible occurrences"
+    )
+    assert "not note identities" in captured[0]["input"][0]["content"]
+    assert json.loads(captured[0]["input"][1]["content"])["purpose"] == (
+        "relational_fact_relevance"
+    )
 
 
 def test_selector_contract_contains_only_supplied_ids_exact_spans_and_uncertainty() -> None:
@@ -255,6 +342,37 @@ def test_selector_contract_contains_only_supplied_ids_exact_spans_and_uncertaint
                 "member_occurrences": [],
                 "scope_uncertain": False,
                 "note_id": "invented",
+            }
+        )
+
+
+def test_collection_selection_derives_selected_ids_from_member_occurrences() -> None:
+    """Avoid requiring a collection selector to repeat each occurrence's candidate ID."""
+    selector_schema = semantic_set_selection_schema(include_source_links=True)
+    assert set(selector_schema["properties"]) == {"member_occurrences", "scope_uncertain"}
+    assert selector_schema["additionalProperties"] is False
+    parsed = parse_semantic_set_selection(
+        {
+            "member_occurrences": [
+                {"candidate_id": "candidate-1", "kind": "source_link", "start": 1, "end": 8},
+                {"candidate_id": "candidate-0", "kind": "source_link", "start": 2, "end": 9},
+                {"candidate_id": "candidate-1", "kind": "source_link", "start": 10, "end": 17},
+            ],
+            "scope_uncertain": False,
+        },
+        infer_supplied_fact_ids=True,
+        include_source_links=True,
+    )
+    assert parsed.supplied_fact_ids == ("candidate-1", "candidate-0")
+    assert parsed.member_occurrences[0].candidate_id == "candidate-1"
+    with pytest.raises(ValueError):
+        parse_semantic_set_selection(
+            {
+                "supplied_fact_ids": ["candidate-1"],
+                "member_occurrences": [
+                    {"candidate_id": "candidate-1", "kind": "source_link", "start": 1, "end": 8}
+                ],
+                "scope_uncertain": False,
             }
         )
 

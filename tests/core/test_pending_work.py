@@ -126,8 +126,11 @@ def test_record_round_trip_preserves_whole_action_and_all_dependencies(tmp_path:
     ]
 
 
-def test_pending_selection_retains_relational_reference_for_safe_future_resume() -> None:
-    """Do not silently erase a validated reference from the durable pending projection."""
+@pytest.mark.parametrize("type_explicit", [True, False, None])
+def test_pending_selection_retains_resolution_evidence_for_safe_future_resume(
+    type_explicit: bool | None,
+) -> None:
+    """Do not erase validated relationship or type evidence from durable pending work."""
     target = SelectionCriteria(
         None,
         "my daughter",
@@ -135,11 +138,13 @@ def test_pending_selection_retains_relational_reference_for_safe_future_resume()
         (),
         None,
         relational_reference=RelationalReference("my daughter", "self", None, "one"),
+        type_explicit=type_explicit,
     )
     projected = pending_work._selection(target)
     assert projected is not None
     assert "self_target" in projected
     assert projected["self_target"] is None
+    assert projected["type_explicit"] is type_explicit
     assert projected["relational_reference"] == {
         "reference": "my daughter",
         "source_kind": "self",

@@ -106,7 +106,7 @@ _TECHNICAL_METADATA = frozenset(
 )
 # Knowledge-classification facets are intentionally outside identity evidence.
 _NON_IDENTITY_FACETS = frozenset({"tags"})
-_WIKILINK_PATTERN = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]")
+_WIKILINK_PATTERN = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 
 
 def build_provider_evidence(note: Note, path: str) -> str:
@@ -257,6 +257,22 @@ def resolve_existing_entity(
         if _is_current_active_candidate(repository, schema, candidate.path, candidate.id)
     )
     candidates = _merge_candidates(semantic_candidates, exact.candidates)
+    if expand_relationship_context and self_note_id is not None and not candidates:
+        # When ordinary retrieval found no candidates, the trusted SELF is
+        # still available as bounded evidence. Do not pollute an already-grounded
+        # relationship candidate set or infer that the reference means SELF.
+        # The same contextual reasoner must authorize any selection.
+        self_candidate = _authenticated_self_candidate(
+            repository,
+            schema,
+            self_note_id,
+            note_type=type,
+            allowed_candidate_ids=allowed_candidate_ids,
+        )
+        if self_candidate is not None and self_candidate.id not in {
+            candidate.id for candidate in candidates
+        }:
+            candidates = (*candidates, self_candidate)
     relationship_evidence: dict[str, tuple[str, ...]] = {}
     if expand_relationship_context and candidates:
         candidates, relationship_evidence = _expand_relationship_candidates(
@@ -284,6 +300,7 @@ def resolve_existing_entity(
                 schema,
                 candidate.path,
                 relationship_evidence=relationship_evidence.get(candidate.id, ()),
+                authenticated_self=(candidate.id == self_note_id),
             ),
         )
         for candidate in candidates
@@ -440,7 +457,7 @@ def _expand_relationship_candidates(
     candidates. The contextual reasoner still decides whether exactly one supplied candidate is
     supported by the user's wording.
     """
-    projector = RelationshipEvidenceProjector(repository, schema)
+    projector = RelationshipEvidenceProjector.from_current_markdown(repository, schema)
     ordered: list[SemanticEntityCandidate | ExactEntityCandidate] = list(candidates)
     seen = {candidate.id for candidate in ordered}
     evidence_by_id: dict[str, list[str]] = {candidate.id: [] for candidate in ordered}
@@ -507,12 +524,55 @@ def _render_relationship_evidence(
     return f"[{direction}; source={source_label}] {visible}"
 
 
+def _authenticated_self_candidate(
+    repository: VaultRepository,
+    schema: dict[str, Any],
+    self_note_id: str,
+    *,
+    note_type: str | None,
+    allowed_candidate_ids: frozenset[str] | None,
+) -> SemanticEntityCandidate | None:
+    """Project an existing trusted SELF as a candidate, never as an automatic match."""
+    if allowed_candidate_ids is not None and self_note_id not in allowed_candidate_ids:
+        return None
+    found: list[SemanticEntityCandidate] = []
+    for path in repository.list_markdown_paths():
+        try:
+            note = parse_note(repository.read_text(path))
+            validate_note(note, schema)
+        except (NoteFormatError, NoteValidationError, OSError) as error:
+            raise ExistingEntityResolutionError(
+                "Cannot validate authenticated SELF identity candidate"
+            ) from error
+        if note.metadata.get("id") != self_note_id:
+            continue
+        if (
+            note.metadata.get("deleted") is True
+            or note.metadata.get("type") not in ordinary_type_ids(schema)
+            or (note_type is not None and note.metadata["type"] != note_type)
+        ):
+            return None
+        found.append(
+            SemanticEntityCandidate(
+                self_note_id,
+                path,
+                note.metadata["type"],
+                note.metadata["name"],
+                0.0,
+            )
+        )
+    if len(found) > 1:
+        raise ExistingEntityResolutionError("Authenticated SELF ID is ambiguous")
+    return found[0] if found else None
+
+
 def _load_provider_evidence(
     repository: VaultRepository,
     schema: dict[str, Any],
     path: str,
     *,
     relationship_evidence: tuple[str, ...] = (),
+    authenticated_self: bool = False,
 ) -> str:
     """Read, validate, and minimally enrich one candidate before contextual resolution."""
     try:
@@ -523,6 +583,13 @@ def _load_provider_evidence(
             "Cannot safely load a contextual candidate note"
         ) from error
     evidence = build_provider_evidence(note, path)
+    if authenticated_self:
+        evidence += (
+            "\nAuthenticated SELF: this is the canonical note bound to the "
+            "human making the request. Treat this as reliable identity "
+            "evidence, but select it only when the user's referent is "
+            "the speaker, not merely another person in their context."
+        )
     if relationship_evidence:
         evidence += "\nRelated canonical evidence:\n" + "\n".join(relationship_evidence)
     return evidence

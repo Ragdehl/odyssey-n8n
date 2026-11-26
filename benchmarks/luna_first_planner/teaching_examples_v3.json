@@ -28,6 +28,34 @@
       "lesson": "July is purchase event time, not note creation time, so preserve it in the lossless query rather than using lifecycle filters. Because the user asks to enumerate the purchases themselves, use result_shape=collection with no direct selector and let Core discover grounded evidence; ordinary facts or synthesis about one subject remain single."
     },
     {
+      "id": "teach-single-calendar-resource-read",
+      "request": "Show me the complete entry for the calendar day April 19, 2026, including existing references to that day.",
+      "result": {
+        "outcome": "PLAN",
+        "actions": [
+          {
+            "kind": "retrieve",
+            "result_shape": "single",
+            "plan": {
+              "entity": null,
+              "query": "2026-04-19",
+              "type": "calendar_day",
+              "filters": [],
+              "link_scope": null,
+              "self_target": null,
+              "relational_reference": null,
+              "date_scope": "2026-04-19",
+              "collection_subject": null
+            }
+          }
+        ],
+        "limitations": [],
+        "clarification_code": null,
+        "presentation_intent": "answer"
+      },
+      "lesson": "A request for the complete knowledge in one calendar date is a direct read of a single schema-owned Calendar Day resource, even when it includes several facts and inbound links. Use date_scope equal to the uniquely resolved ISO date (also for relative dates using the provided current context), with type equal to the declared managed resource, result_shape=single, and no semantic collection, graph traversal, or created_at/updated_at lifecycle filter. Core retrieves the full resource and its explicit existing backlinks; the planner supplies no note IDs, facts, or inferred links."
+    },
+    {
       "id": "teach-lifecycle-date",
       "request": "Which notes did I create in July 2026?",
       "result": {
@@ -161,7 +189,7 @@
     },
     {
       "id": "teach-write-target",
-      "request": "Remember that Marta lives in Lyon and works at Thales.",
+      "request": "Remember that Marta works on the Aurora project.",
       "result": {
         "outcome": "PLAN",
         "actions": [
@@ -184,15 +212,23 @@
                     "parts": [
                       {
                         "kind": "literal",
-                        "text": "Lives in Lyon."
-                      }
-                    ]
-                  },
-                  {
-                    "parts": [
+                        "text": "Works on "
+                      },
+                      {
+                        "kind": "identity",
+                        "text": "the Aurora project",
+                        "identity": {
+                          "description": "Aurora project",
+                          "binding": "described",
+                          "direct_name": "Aurora",
+                          "note_type": "project",
+                          "filters": [],
+                          "candidate_scope": null
+                        }
+                      },
                       {
                         "kind": "literal",
-                        "text": "Works at Thales."
+                        "text": "."
                       }
                     ]
                   }
@@ -208,11 +244,11 @@
         "clarification_code": null,
         "presentation_intent": "answer"
       },
-      "lesson": "One semantic operation keeps independent durable facts separate, while Core derives reference and unit mechanics after target resolution."
+      "lesson": "Keep one user fact on its person owner and represent the schema-typed project as a separate identity participant. Core resolves and links the project after target selection."
     },
     {
-      "id": "teach-source-relationship-participants",
-      "request": "Remember that Hana and Luis joined me for a museum visit.",
+      "id": "teach-explicit-fact-replacement",
+      "request": "Correct the archive's association: it belongs to North Archive, not South Archive.",
       "result": {
         "outcome": "PLAN",
         "actions": [
@@ -221,10 +257,110 @@
             "operations": [
               {
                 "target": {
-                  "description": "the authenticated human",
-                  "binding": "self",
-                  "direct_name": null,
-                  "note_type": "person",
+                  "description": "the archive",
+                  "binding": "described",
+                  "direct_name": "the archive",
+                  "note_type": "document",
+                  "filters": [],
+                  "candidate_scope": null
+                },
+                "apply_to": "one",
+                "intent": "remove",
+                "facts": [
+                  {
+                    "parts": [
+                      {
+                        "kind": "literal",
+                        "text": "Belongs to "
+                      },
+                      {
+                        "kind": "identity",
+                        "text": "South Archive",
+                        "identity": {
+                          "description": "South Archive",
+                          "binding": "described",
+                          "direct_name": "South Archive",
+                          "note_type": "project",
+                          "filters": [],
+                          "candidate_scope": null
+                        }
+                      },
+                      {
+                        "kind": "literal",
+                        "text": "."
+                      }
+                    ]
+                  }
+                ],
+                "properties": [],
+                "tag_changes": [],
+                "destination_type": null
+              },
+              {
+                "target": {
+                  "description": "the archive",
+                  "binding": "described",
+                  "direct_name": "the archive",
+                  "note_type": "document",
+                  "filters": [],
+                  "candidate_scope": null
+                },
+                "apply_to": "one",
+                "intent": "amend",
+                "facts": [
+                  {
+                    "parts": [
+                      {
+                        "kind": "literal",
+                        "text": "Belongs to "
+                      },
+                      {
+                        "kind": "identity",
+                        "text": "North Archive",
+                        "identity": {
+                          "description": "North Archive",
+                          "binding": "described",
+                          "direct_name": "North Archive",
+                          "note_type": "project",
+                          "filters": [],
+                          "candidate_scope": null
+                        }
+                      },
+                      {
+                        "kind": "literal",
+                        "text": "."
+                      }
+                    ]
+                  }
+                ],
+                "properties": [],
+                "tag_changes": [],
+                "destination_type": null
+              }
+            ]
+          }
+        ],
+        "limitations": [],
+        "clarification_code": null,
+        "presentation_intent": "answer"
+      },
+      "lesson": "An explicit correction replaces the false prior fact with the corrected fact: use remove for the old relation and amend for the new relation on the same owner. Do not keep the old assertion or add a negated paraphrase as a substitute for removal."
+    },
+    {
+      "id": "teach-source-relationship-participants",
+      "request": "Remember that Hana, Luis, and I reviewed the report together.",
+      "result": {
+        "outcome": "PLAN",
+        "actions": [
+          {
+            "kind": "write",
+            "operations": [
+              {
+                "target": {
+                  "description": "the report",
+                  "binding": "described",
+                  "direct_name": "the report",
+                  "note_type": "document",
                   "filters": [],
                   "candidate_scope": null
                 },
@@ -247,7 +383,7 @@
                       },
                       {
                         "kind": "literal",
-                        "text": " and "
+                        "text": ", "
                       },
                       {
                         "kind": "identity",
@@ -263,7 +399,23 @@
                       },
                       {
                         "kind": "literal",
-                        "text": " joined me for a museum visit."
+                        "text": ", and "
+                      },
+                      {
+                        "kind": "identity",
+                        "text": "I",
+                        "identity": {
+                          "description": "the authenticated human",
+                          "binding": "self",
+                          "direct_name": null,
+                          "note_type": "person",
+                          "filters": [],
+                          "candidate_scope": null
+                        }
+                      },
+                      {
+                        "kind": "literal",
+                        "text": " reviewed it together."
                       }
                     ]
                   }
@@ -279,11 +431,11 @@
         "clarification_code": null,
         "presentation_intent": "answer"
       },
-      "lesson": "The authenticated human owns this one relationship fact. Keep one self-targeted operation and encode each safely selectable participant as an identity part; do not create participant-targeted operations."
+      "lesson": "The report owns this one relationship fact. Keep one source-targeted operation and encode every safely selectable participant, including an explicit SELF mention, as an identity part; do not create participant-targeted operations."
     },
     {
       "id": "teach-relational-target-with-described-reference",
-      "request": "Remember that my mentor who works remotely attended a conference with the designer from the existing Riverside workshop roster who lives in Porto.",
+      "request": "Remember that my mentor who works remotely attended a conference with the designer from the existing Riverside workshop roster who lives in Porto as part of the Atlas project.",
       "result": {
         "outcome": "PLAN",
         "actions": [
@@ -335,6 +487,22 @@
                       },
                       {
                         "kind": "literal",
+                        "text": " as part of "
+                      },
+                      {
+                        "kind": "identity",
+                        "text": "the Atlas project",
+                        "identity": {
+                          "description": "Atlas project",
+                          "binding": "described",
+                          "direct_name": "Atlas",
+                          "note_type": "project",
+                          "filters": [],
+                          "candidate_scope": null
+                        }
+                      },
+                      {
+                        "kind": "literal",
                         "text": "."
                       }
                     ]
@@ -351,7 +519,7 @@
         "clarification_code": null,
         "presentation_intent": "answer"
       },
-      "lesson": "Keep the bounded target and bounded fact participant independent. When the participant explicitly comes from an existing canonical source, preserve that source in identity candidate_scope and keep other qualifiers in description."
+      "lesson": "Keep the bounded target and every independently named fact participant separate. Preserve the existing canonical source for a described person, and encode the named schema-typed project as another identity part rather than leaving it as literal prose."
     },
     {
       "id": "teach-relational-complete-set-write",
@@ -402,6 +570,125 @@
         "presentation_intent": "answer"
       },
       "lesson": "Use candidate_scope with an existing source only when the request actually identifies an existing canonical source. For a complete current member set, use extent=complete_set and apply_to=one; do not turn mere event context into an invented source."
+    },
+    {
+      "id": "teach-incoming-reference-retrieval",
+      "request": "Which people use the yellow bicycle?",
+      "result": {
+        "outcome": "PLAN",
+        "actions": [
+          {
+            "kind": "retrieve",
+            "result_shape": "single",
+            "plan": {
+              "entity": null,
+              "query": "people who use the yellow bicycle",
+              "type": "person",
+              "filters": [],
+              "link_scope": null,
+              "self_target": null,
+              "relational_reference": {
+                "reference": "people who use the yellow bicycle",
+                "source_kind": "existing",
+                "source_query": "yellow bicycle",
+                "members": "one"
+              }
+            }
+          }
+        ],
+        "limitations": [],
+        "clarification_code": null,
+        "presentation_intent": "answer"
+      },
+      "lesson": "When a question asks for the singular identity participating in a relationship with a named existing source, preserve the source-relative relationship as relational_reference and keep the full requested predicate in query. Core validates the source and current linked fact, then resolves only a grounded participant; do not enumerate identities or assert links."
+    },
+    {
+      "id": "teach-calendar-event-with-related-participants",
+      "request": "Three days ago I received a report from Mira.",
+      "result": {
+        "outcome": "PLAN",
+        "actions": [
+          {
+            "kind": "write",
+            "operations": [
+              {
+                "target": {
+                  "description": "2026-11-11",
+                  "binding": "described",
+                  "direct_name": null,
+                  "note_type": "calendar_day",
+                  "filters": [],
+                  "candidate_scope": null
+                },
+                "apply_to": "one",
+                "intent": "record",
+                "occurrence_date": "2026-11-11",
+                "facts": [
+                  {
+                    "parts": [
+                      {
+                        "kind": "identity",
+                        "text": "I",
+                        "identity": {
+                          "description": "the authenticated human",
+                          "binding": "self",
+                          "direct_name": null,
+                          "note_type": "person",
+                          "filters": [],
+                          "candidate_scope": null
+                        }
+                      },
+                      {
+                        "kind": "literal",
+                        "text": " received "
+                      },
+                      {
+                        "kind": "identity",
+                        "text": "a report",
+                        "identity": {
+                          "description": "the report",
+                          "binding": "described",
+                          "direct_name": "Report",
+                          "note_type": "document",
+                          "filters": [],
+                          "candidate_scope": null
+                        }
+                      },
+                      {
+                        "kind": "literal",
+                        "text": " from "
+                      },
+                      {
+                        "kind": "identity",
+                        "text": "Mira",
+                        "identity": {
+                          "description": "Mira",
+                          "binding": "described",
+                          "direct_name": "Mira",
+                          "note_type": "person",
+                          "filters": [],
+                          "candidate_scope": null
+                        }
+                      },
+                      {
+                        "kind": "literal",
+                        "text": "."
+                      }
+                    ]
+                  }
+                ],
+                "properties": [],
+                "tag_changes": [],
+                "destination_type": null
+              }
+            ]
+          }
+        ],
+        "limitations": [],
+        "clarification_code": null,
+        "presentation_intent": "answer"
+      },
+      "lesson": "A dated interaction involving multiple identities is one Calendar-owned occurrence fact. Resolve the date from current context, put the authenticated human and every expressed participant in that one fact, and never split participants into separate owner operations."
     }
   ]
 }

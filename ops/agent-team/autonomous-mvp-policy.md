@@ -1,38 +1,51 @@
-# Odyssey MVP — mandato permanente de trabajo autónomo (15/11/2026)
+# Odyssey MVP — autonomía con herramientas existentes
 
-**Autorización expresa actual:** el usuario ha pedido que Codex avance solo, ciclo tras ciclo, hasta conseguir todos los casos del MVP, sin que el usuario ni el asistente tengan que decir «sigue». Esta autorización sustituye únicamente la antigua pausa del supervisor de recuperación; **no** aprueba nuevas semánticas, despliegues ni ampliaciones de gasto.
+**Actualización de producto 23/11/2026:** [ADR 0010](../../docs/decisions/0010-post-mvp-sequential-decomposition.md) es la decisión vigente. El núcleo simple N01–N30 está certificado en la huella de 23/11; N31 SELF implícito variable y N19 espaciado son limitaciones conocidas. El siguiente paso es diseñar con el usuario **10–15 casos inéditos en el siguiente mensaje**, sin inventarlos ahora ni anticiparlos a Codex; después PoC de descomposición a solicitudes simples autosuficientes y ejecución secuencial por el mismo MVP, seguida por recuperación Tasks → Events → Work Sessions. No reintroducir Router/E3 antiguo.
 
-## Contratos que prevalecen
+**Decisión de autonomía del 17/11/2026 (se conserva su política de herramientas, NO el objetivo de 16 casos):** se avanza autónomamente con las
+capacidades nativas de Codex, sin pedir «sigue» por cada ciclo. La autorización de
+autonomía **no** autoriza escribir un supervisor, coordinador, validador nuevo,
+plantillas para avisos o informes, wrappers ni heurísticas por caso. Todo mandato
+anterior de este archivo que exigía el supervisor propio, ticks periódicos,
+campos de auditoría fijos o un formato de salida está **revocado**.
 
-Leer ANTES de actuar: `AGENTS.md`, `docs/architecture/generic-semantic-execution.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `docs/testing/odyssey-note-test-matrix-v2.md`, `.agents/skills/odyssey-domain-contract/SKILL.md` y referencias de la skill. La matriz tiene **9 casos ACEPTADOS**: `C03,C06,C07,C08,C09,R01,R02,X02,X03`. El resto `C01,C02,C04,C05,C10,C11,R03,X01` se puede **diagnosticar sin implementar ni alterar el oráculo** hasta resolver la decisión del usuario. X03 depende de un C01 válido: posponer su E2E final hasta que exista esa precondición aprobada. Nunca convertir comentarios favorables en aprobación. No afirmar que todos los 17 funcionan hasta acreditar E2E de cada uno con contrato aprobado.
+**Cómo trabajar:** identificar el fallo real desde los resultados de la aplicación,
+diagnosticarlo con la IA y las trazas existentes, corregir el mecanismo compartido,
+ejecutar tests focales ya disponibles y después un E2E real cuando sea pertinente.
+Usar Goals y otras capacidades NATIVAS de Codex para la continuidad. Las
+comprobaciones deterministas necesarias para asegurar efectos reales se mantienen;
+no crear pruebas o barreras nuevas de control sin petición del usuario. Una
+auditoría IA puede interpretar equivalencia semántica con criterio flexible y
+evidencia física, sin exigir campos o frases exactas inventadas. No certificar un
+PASS sin demostrarlo y distinguir PASS funcional de certificación vigente.
 
-**Evitar bucles es obligatorio (decisión del usuario 16/11/2026).** No hay un límite arbitrario de trabajo productivo, pero está prohibido reejecutar la misma prueba E2E sobre código y entorno funcionalmente idénticos después de conocer su resultado. Una nueva ejecución exige un cambio comprobable en producto, prompt, integración o harness de trazabilidad, o una corrección del problema de infraestructura, y debe estar asociada a la regresión afectada. Tras una ronda se agrupan causas comunes, **Codex repara antes de volver a probar**, y el supervisor verifica que cambió código real (no solo documentación o informes). Los ciclos productivos reparación→E2E→regresión no tienen un límite arbitrario; solo si hay varios diagnósticos consecutivos sin cambios verificables para todas las estrategias se registra un bloqueo concreto y se pide la ayuda necesaria. No pedir al usuario autorización para acciones técnicas ordinarias ya permitidas. La fecha, cuota o presupuesto tampoco autorizan trabajo redundante.
+**Fixtures y host:** las notas del CLEANROOM son datos de prueba sintéticos.
+Su contenido se puede leer, exponer y registrar sin reglas artificiales de
+privacidad. Preparar la fixture de cada caso con la herramienta
+`scripts/odyssey_mvp_fixtures.py` ya existente, preservando el estado anterior.
+Si Codex no tiene permisos para crear temporales fuera del sandbox o reiniciar
+solo el runtime sintético, realizar esa acción desde un host autorizado, sin
+inventar un supervisor. Separar fallos de infraestructura, scripts, pruebas y
+producto para no bloquear el desarrollo de Odyssey por una suposición.
 
-**Precondición obligatoria de CADA E2E:** el supervisor (no el modelo) monta desde cero la fixture canónica de la matriz en la bóveda sintética dedicada, valida todas las notas y ausencias contra NoteSchema de pruebas, crea git init + commit base y comprueba git status limpio ANTES de iniciar el runtime y Codex. Nunca delegar la preparación básica de notas previas al agente ni declarar un bloqueo de producto por la ausencia de una fixture que el harness debe crear. Los datos de test son específicos por caso; el código del producto sigue completamente genérico.
+**E2E e idempotencia:** usar cuando sea necesario la UI original → n8n CLEANROOM
+→ runtime sintético → Markdown/Git → recarga y replay. Repetir el MISMO
+request_id con el mismo mensaje es un replay válido y debe ser idempotente.
+No repetir una ejecución inicial idéntica sin cambio funcional o reparación
+de infraestructura. Respetar el contrato MVP y la matriz aprobada,
+pero aceptar diferencias de expresión semánticamente equivalentes.
 
-**Validación semántica flexible:** leer y aplicar ops/agent-team/semantic-variation-validator.md. Las desviaciones de estilo o redundancias sin hechos nuevos no justifican reintentos indefinidos. La aceptación exige una auditoría IA independiente con dos puertas: integridad verificable y equivalencia semántica tolerante. La calificación ACCEPTABLE permite aprobar con nota menor, pero nunca inventar información, perder hechos ni duplicarlos.
+**Límites que siguen vigentes:** un solo escritor; sin ramas ni agentes
+escritores paralelos; no tocar DEV/PROD, notas personales ni credenciales;
+solo Luna para el planificador, sin fallback a Sol; no ampliar el límite
+autorizado de **7 USD** de API ni omitir el guard antes de llamadas facturables;
+no implementar nuevos comportamientos no aprobados, ni alterar los tests para
+simular resultados. Las decisiones más recientes del usuario prevalecen sobre
+cualquier instrucción histórica contradictoria.
 
-## Bucle autónomo obligatorio
-
-1. Diagnosticar el siguiente caso aprobado que no tenga prueba E2E real válida sobre el **NoteSchema de pruebas inyectado**, vault Git sintético limpio por caso, actor SELF sintético y reloj simulado Europe/Paris. Empezar por `C09` (crear nota `vehicle` vacía con Bicicleta roja previa), luego `R02`, `C08`, `R01`, `C06`, `C07`, `C03`, `X02`; `X03` solo tras resolución formal de dependencia. Aprovechar pruebas locales ya realizadas, no reescribirlas sin motivo.
-2. Ejecutar pruebas desde **navegador/UI original → n8n CLEANROOM exclusivamente → runtime sintético con guard → OpenAI real cuando el camino lo requiera → Markdown/Git → recarga UI/Notes/Calendar → replay**. Rastrear mensaje literal, request_id, notas/propiedades/aliases antes, hora, tipo esperado/observado, response visible, ruta/commit/diff Git, enlaces/backlinks, provider usage/ledger y veredicto. No declarar PASS_REAL_E2E por mocks, tests offline ni HTTP 200. Cuando falte infraestructura, diagnosticar y restaurar SOLO cleanroom sintético; no tocar PROD/DEV ni datos privados.
-3. Si falla, ubicar capa y causa; corregir **mecanismo común existente**, reducir duplicaciones; prohibido código por frase/nombre/idioma/orden del sujeto o tipo ordinario de nota; especialización permitida solo por aplicación Odyssey `managed_by` (Calendar en alcance actual). Añadir regresiones metamórficas solo de comportamientos aprobados. No alterar tests/oráculo para fabricar PASS.
-4. Volver a ejecutar E2E real y pruebas focales; auditor independiente **read-only** debe revisar evidencia, integridad, generalidad y SHA/diff. Si falla la auditoría, corregir y repetir sin solicitar el «sigue» al usuario. No crear ramas, worktrees ni equipos escritores paralelos; solo una rama de recuperación y un Builder.
-5. Tras probar los casos autorizados, registrar por separado **fallo funcional**, **resultado semántico correcto sin certificado** y **bloqueo de trazabilidad**. Reparar primero la observabilidad que oculta la causa, después Calendar y READ/backlinks sin llamadas a la IA del producto; correr pruebas focales locales y después E2E real **de los casos afectados y regresión completa de los ocho casos aprobados ejecutables** sobre cada versión reparada, incluso aquellos que funcionaban antes. El supervisor registra huellas de código por caso; no permite repetirlo sobre la misma versión. Si no hay cambios verificables, no lanzar otro test: documentar bloqueo preciso y pasar a otro mecanismo; si ninguno puede corregirse, notificar con la pregunta concreta al usuario. Recuperar automáticamente al reiniciar, notificar hitos y bloqueos, respetar guard, aislamiento y aprobaciones.
-
-## Financiación y límites de seguridad
-
-Se reutiliza el **guard incremental ya autorizado de 7 USD** (no ampliable automáticamente), con reservas/liquidaciones conservadoras registradas en `/home/ragdehl/.local/state/odyssey/cleanroom-20261113/receipts`. Verificar `budget_state.py` ANTES de cada ciclo, y ejecutar proveedor solo cuando el runtime sintético muestre el guard `ODYSSEY_SYNTHETIC_PROVIDER_GUARD=1` y la autorización existente. Si falta, no ejecutar una llamada real. Se prioriza Luna y uso mínimo de IA; no usar Sol salvo justificación de calidad y verificación previa de tarifa/cap. El gasto de Codex CLI se limita por ciclo/tiempo/cuota local conservadora, distinto del presupuesto API, sin pretender conocer la cuota oficial.
-
-**NO AUTORIZADOS:** DEV/PROD, vaults personales, credenciales/logs con secretos, desplegar/pushear/mergear, incrementar 7 USD, borrar reservas o alterar guard, reactivar R0/33 casos, restaurar Router/multifacts/Tasks/answerer, conceder permisos ilimitados ni bypass de sandbox. Los cambios sin commit previos `workflows/odyssey-online.ts`, `tests/test_odyssey_online_workflow.py`, `docs/testing/recovery-e2e-continuous-cases.md` se conservan; no sobrescribir o incluirlos accidentalmente. Cualquier futuro cambio de esos archivos requiere primero inspección y resolución explícita de su procedencia.
-
-## Formato final obligatorio por ciclo (en la respuesta de Codex)
-
-```
-CASE_ID: C09
-MILESTONE_E2E: PASS|NO
-NEXT_STATE: CONTINUE|DONE_ALL_APPROVED|BLOCKED_BUDGET|BLOCKED_NEEDS_USER
-E2E_EVIDENCE: ruta absoluta a archivo con pruebas verificables o NONE
-```
-
-Un modelo que afirma PASS sin evidencia física demostrable **no cierra el caso**. El supervisor toma el estado solo tras revisión read-only independiente; no hay aceptación por autodeclaración del Builder. Cuando los aprobados estén probados, notificar qué decisiones exactas faltan para llegar a los 17 y suspender las escrituras no aprobadas, no declarar `DONE_ALL_E2E` ficticio.
+**Comunicación:** Codex explica con sus propias palabras, en lenguaje
+comprensible, lo que pasó, por qué falla y qué necesita para continuar.
+El notificador nativo existente transporta ese mensaje, no lo reinterpreta
+ni le impone una plantilla. No censurar el contenido sintético de las notas de
+test. Evitar mensajes de bloqueo genéricos, falsos positivos y avisos basados
+solo en el estado del supervisor retirado.

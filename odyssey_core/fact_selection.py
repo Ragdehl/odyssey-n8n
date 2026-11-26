@@ -66,6 +66,7 @@ class OpenAILunaFactSelector:
         payload = {
             "model": FACT_SELECTOR_MODEL,
             "store": False,
+            "max_output_tokens": 128,
             "reasoning": {"effort": FACT_SELECTOR_REASONING_EFFORT},
             "input": [
                 {

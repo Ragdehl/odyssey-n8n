@@ -26,13 +26,17 @@ from odyssey_core.clarification import (
     ClarificationClassifier,
     ClarificationOption,
     LocalClarificationStore,
-    OpenAILunaClarificationClassifier,
     PendingClarification,
     resolve_clarification_reply,
 )
-from odyssey_core.context import ContextFilter, ContextIndex
+from odyssey_core.context import (
+    ContextFilter,
+    ContextIndex,
+    ContextItem,
+    ContextPackage,
+    RelatedContextItem,
+)
 from odyssey_core.contextual import OpenAIContextualReasoner
-from odyssey_core.contextual_calibration import load_contextual_calibration_examples
 from odyssey_core.conversations import MAIN_CONVERSATION_ID
 from odyssey_core.cost_aware_planning import LunaFirstRequestPlanner
 from odyssey_core.direct_note_mutations import (
@@ -58,6 +62,7 @@ from odyssey_core.note_queries import (
     NotesQueryService,
 )
 from odyssey_core.note_result_snapshots import NoteResultSnapshot, affected_notes_snapshot
+from odyssey_core.notes import parse_note, validate_note
 from odyssey_core.observability import (
     OperationalEvidence,
     OperationalOutcome,
@@ -78,6 +83,7 @@ from odyssey_core.request_planning import (
 from odyssey_core.semantic import FastEmbedTextEmbedder, SemanticEntityIndex
 from odyssey_core.semantic_sets import OpenAILunaSemanticSetSelector
 from odyssey_core.storage import VaultRepository
+from odyssey_core.temporal import CalendarDayRepository, calendar_day_id, calendar_day_path
 
 from .delivery_results import LocalDeliveryResultStore
 from .serialization import application_result_to_response, operational_to_response
@@ -88,6 +94,85 @@ _VAULT_REPOSITORY_TYPE = VaultRepository
 # Runtime tests and downstream composition overrides can keep patching this symbol; it now points to
 # the validated Luna-first planner rather than the former Sol-only planner.
 OpenAIRequestPlanner = LunaFirstRequestPlanner
+
+
+def _ambiguous_write_candidates(
+    action: object, execution: object
+) -> tuple[int, tuple[str, ...]] | None:
+    """Return one unresolved target only when every other unit is a completed reference lookup."""
+    if not isinstance(action, dict) or not isinstance(execution, dict):
+        return None
+    units = action.get("units")
+    results = execution.get("unit_results")
+    if not isinstance(units, list) or not isinstance(results, list) or len(units) != len(results):
+        return None
+    ambiguous: list[tuple[int, tuple[str, ...]]] = []
+    for index, (unit, result) in enumerate(zip(units, results, strict=True)):
+        if not isinstance(unit, dict) or not isinstance(result, dict):
+            return None
+        if result.get("reason") == "ambiguous_existing_target":
+            candidates = result.get("candidates")
+            if result.get("status") != "deferred" or not isinstance(candidates, list):
+                return None
+            candidate_ids = tuple(item for item in candidates if isinstance(item, str))
+            if len(candidate_ids) != len(candidates):
+                return None
+            ambiguous.append((index, candidate_ids))
+            continue
+        # A reference lookup may ground an auxiliary identity, but it must have no mutation
+        # payload and must already be complete. Any other completed unit could be a partial write.
+        if (
+            result.get("status") != "succeeded"
+            or result.get("operation") != "REFERENCE_BOUND"
+            or unit.get("intent") != "record"
+            or unit.get("facts") != []
+            or unit.get("properties") != []
+            or unit.get("tag_changes") != []
+            or unit.get("references") != []
+        ):
+            return None
+    if len(ambiguous) != 1 or not 1 < len(ambiguous[0][1]) <= 4:
+        return None
+    return ambiguous[0]
+
+
+def _ambiguous_reference_candidates(
+    action: object, execution: object
+) -> tuple[int, tuple[str, ...]] | None:
+    """Return one ambiguous reference only when the action has no executed mutation."""
+    if not isinstance(action, dict) or not isinstance(execution, dict):
+        return None
+    units = action.get("units")
+    results = execution.get("unit_results")
+    if not isinstance(units, list) or not isinstance(results, list) or len(units) != len(results):
+        return None
+    ambiguous: list[tuple[int, tuple[str, ...]]] = []
+    for index, (unit, result) in enumerate(zip(units, results, strict=True)):
+        if not isinstance(unit, dict) or not isinstance(result, dict):
+            return None
+        if result.get("reason") == "ambiguous_existing_reference":
+            candidates = result.get("candidates")
+            if result.get("status") != "deferred" or not isinstance(candidates, list):
+                return None
+            candidate_ids = tuple(item for item in candidates if isinstance(item, str))
+            if len(candidate_ids) != len(candidates) or not 1 < len(candidate_ids) <= 4:
+                return None
+            ambiguous.append((index, candidate_ids))
+            continue
+        if result.get("status") == "deferred" and result.get("reason") == "DEPENDENCY_FAILED":
+            continue
+        if (
+            result.get("status") == "succeeded"
+            and result.get("operation") == "REFERENCE_BOUND"
+            and unit.get("intent") == "record"
+            and unit.get("facts") == []
+            and unit.get("properties") == []
+            and unit.get("tag_changes") == []
+            and unit.get("references") == []
+        ):
+            continue
+        return None
+    return ambiguous[0] if len(ambiguous) == 1 else None
 
 
 class _FixedRequestPlanner:
@@ -129,6 +214,7 @@ class RuntimeComposition:
     vault_repository: VaultRepository | None = None
     canonical_schema: dict[str, object] | None = None
     clarification_classifier: ClarificationClassifier | None = None
+    clarification_continuation_enabled: bool = False
     intelligent_notes_execute: (
         Callable[[str, Sequence[object]], NotePage | tuple[NotePage, OperationalEvidence]] | None
     ) = None
@@ -159,16 +245,22 @@ class RuntimeComposition:
         actor = self._resolve_actor(authenticated_actor, external_principal)
         store: LocalDeliveryResultStore | None = None
         fingerprint: str | None = None
-        if request_id is not None and conversation_id is not None:
+        if request_id is not None:
             if self.conversation_root_resolver is None:
                 raise ValueError("conversation root resolver is unavailable")
             store = LocalDeliveryResultStore(
                 self.conversation_root_resolver.resolve(actor) / "delivery-results"
             )
-            fingerprint = store.fingerprint(user_request, conversation_id)
+            # The product HTTP boundary permits clients that do not send a conversation ID
+            # (the CLEANROOM n8n transport is one such client). Bind those deliveries to the
+            # canonical main conversation so request-ID replay still short-circuits planning.
+            delivery_conversation_id = conversation_id or MAIN_CONVERSATION_ID
+            fingerprint = store.fingerprint(user_request, delivery_conversation_id)
         clarification_store = (
             LocalClarificationStore(self.conversation_root_resolver.resolve(actor), conversation_id)
-            if conversation_id is not None and self.conversation_root_resolver is not None
+            if self.clarification_continuation_enabled
+            and conversation_id is not None
+            and self.conversation_root_resolver is not None
             else None
         )
         with (
@@ -227,6 +319,7 @@ class RuntimeComposition:
                         decision,
                         pending.evidence_guards[option_index],
                         pending.source_evidence_guard,
+                        pending.target_unit_index,
                     )
                     result = self.execute(
                         user_request,
@@ -281,6 +374,7 @@ class RuntimeComposition:
                 force_replay
                 or result.affected_stable_note_ids
                 or response["product_outcome"] == "CLARIFY"
+                or _has_provider_attempts(result)
             )
         ):
             store.save(result.request_id, fingerprint, response, _current_time()["timestamp"])
@@ -312,7 +406,17 @@ class RuntimeComposition:
             source_guard: str | None = None
             relational = False
             if action["kind"] == "write":
-                relational = action["units"][0]["target"].get("relational_reference") is not None
+                units = action.get("units")
+                if not isinstance(units, list):
+                    return None
+                relational_indices = [
+                    index
+                    for index, unit in enumerate(units)
+                    if isinstance(unit, dict)
+                    and isinstance(unit.get("target"), dict)
+                    and unit["target"].get("relational_reference") is not None
+                ]
+                relational = len(relational_indices) == 1
                 action_level = relational and execution["reason"] in {
                     "relational_evidence_ambiguous",
                     "relational_singular_ambiguous",
@@ -320,14 +424,14 @@ class RuntimeComposition:
                 if action_level:
                     candidates = execution["candidate_note_ids"]
                     source_guard = execution.get("relational_evidence_guard")
-                elif (
-                    len(action["units"]) != 1
-                    or len(execution["unit_results"]) != 1
-                    or execution["unit_results"][0]["reason"] != "ambiguous_existing_target"
-                ):
-                    return None
+                    target_unit_index = relational_indices[0]
                 else:
-                    candidates = execution["unit_results"][0]["candidates"]
+                    candidates = _ambiguous_write_candidates(action, execution)
+                    if candidates is None:
+                        candidates = _ambiguous_reference_candidates(action, execution)
+                    if candidates is None:
+                        return None
+                    target_unit_index, candidates = candidates
             elif action["kind"] == "retrieve":
                 relational = action["plan"].get("relational_reference") is not None
                 ordinary = (
@@ -366,7 +470,7 @@ class RuntimeComposition:
                 tuple(guards),
                 source_guard,
                 view.get("requested_reference"),
-                view.get("explanation"),
+                target_unit_index if action["kind"] == "write" else None,
             )
         except (
             KeyError,
@@ -395,21 +499,40 @@ class RuntimeComposition:
         evidence = record["incomplete_actions"][0]["execution_result"]
         candidate_ids = tuple(option.id for option in pending.options)
         if action.get("kind") == "write":
+            units = action.get("units")
+            selected_index = pending.target_unit_index
             relational = (
-                len(action.get("units", ())) == 1
-                and action["units"][0].get("target", {}).get("relational_reference") is not None
+                isinstance(units, list)
+                and isinstance(selected_index, int)
+                and 0 <= selected_index < len(units)
+                and isinstance(units[selected_index], dict)
+                and isinstance(units[selected_index].get("target"), dict)
+                and units[selected_index]["target"].get("relational_reference") is not None
             )
             safe = (
-                relational
-                and evidence.get("reason")
-                in {"relational_evidence_ambiguous", "relational_singular_ambiguous"}
-                and tuple(evidence.get("candidate_note_ids", ())) == candidate_ids
-                and evidence.get("relational_evidence_guard") == pending.source_evidence_guard
-            ) or (
-                len(action.get("units", ())) == 1
-                and len(evidence.get("unit_results", ())) == 1
-                and evidence["unit_results"][0].get("reason") == "ambiguous_existing_target"
-                and tuple(evidence["unit_results"][0].get("candidates", ())) == candidate_ids
+                (
+                    relational
+                    and evidence.get("reason")
+                    in {"relational_evidence_ambiguous", "relational_singular_ambiguous"}
+                    and tuple(evidence.get("candidate_note_ids", ())) == candidate_ids
+                    and evidence.get("relational_evidence_guard") == pending.source_evidence_guard
+                )
+                or (
+                    (candidate := _ambiguous_write_candidates(action, evidence)) is not None
+                    and candidate[1] == candidate_ids
+                    and (
+                        pending.target_unit_index is None
+                        or candidate[0] == pending.target_unit_index
+                    )
+                )
+                or (
+                    (candidate := _ambiguous_reference_candidates(action, evidence)) is not None
+                    and candidate[1] == candidate_ids
+                    and (
+                        pending.target_unit_index is None
+                        or candidate[0] == pending.target_unit_index
+                    )
+                )
             )
         elif action.get("kind") == "retrieve":
             relational = action.get("plan", {}).get("relational_reference") is not None
@@ -486,7 +609,6 @@ class RuntimeComposition:
                 "request_id": pending.original_request_id,
                 "reason": "AMBIGUOUS_REFERENCE",
                 "requested_reference": pending.requested_reference,
-                "explanation": pending.explanation,
                 "options": [
                     {
                         "id": item.id,
@@ -530,7 +652,11 @@ class RuntimeComposition:
                     "relational_singular_ambiguous",
                 }
                 or unit is not None
-                and unit.reason == "ambiguous_existing_target"
+                and unit.reason
+                in {
+                    "ambiguous_existing_target",
+                    "ambiguous_existing_reference",
+                }
             ),
             (),
         )
@@ -569,7 +695,6 @@ class RuntimeComposition:
             "requested_reference": presentation.requested_reference
             if presentation is not None
             else None,
-            "explanation": presentation.explanation if presentation is not None else None,
             "pending_record_id": result.pending_work.record_id
             if result.pending_work.persisted
             else None,
@@ -1074,6 +1199,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
     history_recorder = GitHistoryRecorder(vault_root)
     actor = os.environ.get("ODYSSEY_ACTOR", "odyssey-runtime")
     context_limit = _positive_int_env("ODYSSEY_CONTEXT_LIMIT", 10)
+    managed_resource_reader: Callable[[str, str], ContextPackage] | None = None
 
     def core_execute(
         user_request: str,
@@ -1129,6 +1255,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
                 else ()
             ),
             clarification_choice=clarification_choice,
+            managed_resource_reader=managed_resource_reader,
         )
         calls = getattr(planner, "last_provider_calls", ())
         return _replace_planner_provider_calls(result, calls)
@@ -1248,6 +1375,66 @@ def build_runtime_from_environment() -> RuntimeComposition:
 
     notes_service = NotesQueryService(repository, schema, context_index)
     calendar_service = CalendarQueryService(repository, schema, notes_service)
+
+    def read_managed_resource(type_id: str, key: str) -> ContextPackage:
+        """Read a schema-declared managed resource and its current explicit backlinks."""
+        declared = next(
+            (item for item in schema.get("types", []) if item.get("id") == type_id), None
+        )
+        if declared is None or declared.get("managed_by") != "calendar":
+            raise ValueError("Managed retrieval resource is unavailable")
+        identifier = calendar_day_id(key)
+        direct: list[ContextItem] = []
+        day_path = calendar_day_path(key)
+        day = CalendarDayRepository(repository, schema).resolve(key)
+        if day.materialized:
+            note = parse_note(repository.read_text(day_path))
+            validate_note(note, schema)
+            if (
+                note.metadata.get("id") != identifier
+                or note.metadata.get("type") != type_id
+                or note.metadata.get("date") != key
+            ):
+                raise ValueError("Managed Calendar resource identity changed")
+            definition = next(item for item in schema["types"] if item.get("id") == type_id)
+            property_ids = {
+                field["id"] for field in definition.get("properties", []) if isinstance(field, dict)
+            }
+            direct.append(
+                ContextItem(
+                    identifier,
+                    day_path,
+                    str(note.metadata["name"]),
+                    type_id,
+                    tuple(note.metadata.get("tags", [])),
+                    {
+                        field_id: note.metadata[field_id]
+                        for field_id in property_ids
+                        if field_id in note.metadata
+                    },
+                    note.content,
+                    1.0,
+                )
+            )
+        backlinks = notes_service.backlinks_all(identifier).items
+        related = [
+            RelatedContextItem(
+                f"{identifier}:{backlink.source.id}",
+                identifier,
+                day.date,
+                "incoming",
+                backlink.source.id,
+                backlink.source_path,
+                backlink.source.name,
+                backlink.source.type,
+                backlink.source_body,
+                1.0,
+            )
+            for backlink in backlinks
+        ]
+        return ContextPackage(key, tuple(direct), tuple(related))
+
+    managed_resource_reader = read_managed_resource
     return RuntimeComposition(
         core_execute=core_execute,
         refresh_indexes=refresh_indexes,
@@ -1259,7 +1446,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
         pending_recorder=pending_recorder,
         vault_repository=repository,
         canonical_schema=schema,
-        clarification_classifier=OpenAILunaClarificationClassifier(),
+        clarification_continuation_enabled=False,
         intelligent_notes_execute=intelligent_notes,
         direct_notes_mutations=DirectNoteMutationService(
             repository, schema, notes_service, history_recorder
@@ -1310,7 +1497,6 @@ def _calendar_to_response(value: CalendarMonth | CalendarDayView) -> dict[str, o
                     "date": item.date,
                     "materialized": item.materialized,
                     "has_content": item.has_content,
-                    "journal_count": item.journal_count,
                     "captured_fact_count": item.captured_fact_count,
                     "reference_count": item.reference_count,
                 }
@@ -1323,13 +1509,6 @@ def _calendar_to_response(value: CalendarMonth | CalendarDayView) -> dict[str, o
             "date": value.date,
             "materialized": value.materialized,
             "content": [_calendar_block_to_response(block) for block in value.content],
-            "journals": [
-                {
-                    "source": _summary_to_response(item.source),
-                    "content": [_calendar_block_to_response(block) for block in item.content],
-                }
-                for item in value.journals
-            ],
             "captures": [
                 {
                     "source": _summary_to_response(item.source),
@@ -1506,6 +1685,11 @@ def _replace_planner_provider_calls(
     )
 
 
+def _has_provider_attempts(result: ApplicationResult) -> bool:
+    """Persist terminal outcomes that already incurred provider work, including safe failures."""
+    return any(stage.provider_calls for stage in result.operational.stages)
+
+
 def _path_env(name: str, default: str) -> Path:
     """Read one non-empty filesystem path from environment configuration."""
     value = os.environ.get(name, default).strip()
@@ -1515,11 +1699,10 @@ def _path_env(name: str, default: str) -> Path:
 
 
 def _build_contextual_reasoner() -> OpenAIContextualReasoner:
-    """Build the production contextual reasoner with the canonical few-shot prefix."""
+    """Build the production contextual reasoner without historical calibration examples."""
     return OpenAIContextualReasoner(
-        os.environ.get("ODYSSEY_CONTEXTUAL_MODEL", "gpt-5.6-luna"),
+        "gpt-5.6-luna",
         reasoning_effort="medium",
-        examples=load_contextual_calibration_examples(),
         max_output_tokens=512,
     )
 
@@ -1539,9 +1722,24 @@ def _current_time() -> dict[str, str]:
     """Return the explicit planner and persistence clock values for the configured timezone."""
     timezone_name = os.environ.get("TZ", "Europe/Paris")
     try:
-        current = datetime.now(ZoneInfo(timezone_name))
+        zone = ZoneInfo(timezone_name)
     except (KeyError, ValueError) as error:
         raise ValueError("TZ must name a valid IANA timezone") from error
+    simulated_now = os.environ.get("ODYSSEY_TEST_CLOCK_NOW")
+    if simulated_now is not None:
+        if os.environ.get("ODYSSEY_SYNTHETIC_PROVIDER_GUARD") != "1":
+            raise ValueError("ODYSSEY_TEST_CLOCK_NOW requires the synthetic provider guard")
+        try:
+            supplied = datetime.fromisoformat(simulated_now)
+        except ValueError as error:
+            raise ValueError(
+                "ODYSSEY_TEST_CLOCK_NOW must be a timezone-aware ISO timestamp"
+            ) from error
+        if supplied.tzinfo is None or supplied.utcoffset() is None:
+            raise ValueError("ODYSSEY_TEST_CLOCK_NOW must be a timezone-aware ISO timestamp")
+        current = supplied.astimezone(zone)
+    else:
+        current = datetime.now(zone)
     return {
         "date": current.date().isoformat(),
         "time": current.time().replace(microsecond=0).isoformat(),

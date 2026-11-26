@@ -51,7 +51,7 @@ class FakeHistoryRecorder:
         self.begin_calls += 1
         if self.begin_error is not None:
             raise self.begin_error
-        return GitHistorySnapshot(frozenset())
+        return GitHistorySnapshot(frozenset(), lock_file=None)
 
     def record(self, **kwargs: Any) -> GitHistoryResult:
         """Return no-change history unless a record failure was configured."""

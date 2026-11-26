@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .request_planning import KnowledgeReference, KnowledgeUnit, WriteAction
@@ -42,36 +42,6 @@ class ReferenceRenderingResult:
 
     rendered_facts: tuple[tuple[str, ...], ...]
     pending_references: tuple[PendingReference, ...]
-
-
-def bind_canonical_reference_mentions(
-    action: WriteAction,
-    preflight: tuple[UnitTargetPreflight, ...],
-) -> WriteAction:
-    """Replace resolved reference mentions with the target canonical name.
-
-    Unresolved references retain the user's wording so clarification remains readable. Resolved
-    references use canonical display text in durable Markdown; identity is still carried by the
-    authoritative preflight path/stable ID.
-    """
-    if len(preflight) != len(action.units):
-        raise ReferenceBindingError("Reference preflight table must match unit count exactly")
-    bound_units: list[KnowledgeUnit] = []
-    for unit in action.units:
-        bound_references: list[KnowledgeReference] = []
-        for reference in unit.references:
-            if reference.target_index is None or reference.target_index >= len(preflight):
-                raise ReferenceBindingError("Reference target index is out of range")
-            target = preflight[reference.target_index]
-            if target.outcome in {WriteTargetOutcome.UPDATE, WriteTargetOutcome.CREATE}:
-                if not target.canonical_name:
-                    raise ReferenceBindingError("Resolved reference target has no canonical name")
-                mention = _wikilink_display(target.canonical_name)
-                bound_references.append(replace(reference, mention=mention))
-            else:
-                bound_references.append(reference)
-        bound_units.append(replace(unit, references=tuple(bound_references)))
-    return replace(action, units=tuple(bound_units))
 
 
 def render_reference_facts(
@@ -122,7 +92,8 @@ def validate_rendered_facts(unit: KnowledgeUnit, rendered_facts: tuple[str, ...]
 
     The materializer does not reopen identity resolution. It does, however, verify the structural
     hand-off: literal source text must remain byte-for-byte identical and every marker replacement
-    must be either that reference's exact mention or one safe ``[[target|mention]]`` value.
+    must be either that reference's visible mention or one safe ``[[target|mention]]`` value.
+    Empty mentions are rejected so active facts never acquire unlabeled trailing links.
 
     Args:
         unit: Original validated marker-bearing knowledge unit.
@@ -165,16 +136,34 @@ def _render_fact(
         if reference_index >= len(references):
             raise ReferenceBindingError("Reference marker index is out of range")
         reference = references[reference_index]
+        if not isinstance(reference.mention, str) or not reference.mention.strip():
+            raise ReferenceBindingError("Reference requires a visible identity mention")
         if reference.target_index >= len(preflight):
             raise ReferenceBindingError("Reference target index is out of range")
         target = preflight[reference.target_index]
         if target.outcome in {WriteTargetOutcome.UPDATE, WriteTargetOutcome.CREATE}:
             if not target.path:
                 raise ReferenceBindingError("Resolved reference target has no path")
+            source = preflight[source_index]
+            if (
+                source.outcome in {WriteTargetOutcome.UPDATE, WriteTargetOutcome.CREATE}
+                and source.stable_id is not None
+                and target.stable_id == source.stable_id
+            ):
+                # Distinct selectors can resolve to the same canonical note. Its
+                # identity is implicit in the fact owner, so preserve the user's
+                # wording without materializing a self-link.
+                output.append(reference.mention)
+                cursor = match.end()
+                continue
             target_without_suffix = _wikilink_target(target.path)
             if not target.canonical_name:
                 raise ReferenceBindingError("Resolved reference target has no canonical name")
-            display = _wikilink_display(target.canonical_name)
+            display = (
+                _wikilink_display(reference.mention)
+                if _is_safe_wikilink_display(reference.mention)
+                else _wikilink_display(target.canonical_name)
+            )
             output.append(f"[[{target_without_suffix}|{display}]]")
         elif target.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION:
             output.append(reference.mention)
@@ -223,6 +212,8 @@ def _validate_rendered_fact(
         mention = references[reference_index].mention
         literal = source[cursor : match.start()]
         pattern.append(re.escape(literal))
+        if not isinstance(mention, str) or not mention.strip():
+            raise ReferenceBindingError("Reference requires a visible identity mention")
         plain = re.escape(mention)
         if _is_safe_wikilink_display(mention):
             group_name = f"target_{ordinal}"

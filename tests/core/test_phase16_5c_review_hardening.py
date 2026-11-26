@@ -53,8 +53,8 @@ def _target(index: int, path: str, *, name: str | None = None) -> UnitTargetPref
     )
 
 
-def test_renderer_rejects_canonical_name_that_breaks_wikilink_syntax() -> None:
-    """A resolved canonical name must never create an ambiguous pipe-delimited wikilink."""
+def test_renderer_uses_safe_visible_mention_when_canonical_name_has_delimiter() -> None:
+    """A safe supplied identity mention keeps a canonical pipe out of link display syntax."""
     action = WriteAction(
         (
             _unit("Hablé con {{ref:0}}.", mention="la persona descrita"),
@@ -63,14 +63,15 @@ def test_renderer_rejects_canonical_name_that_breaks_wikilink_syntax() -> None:
             ),
         )
     )
-    with pytest.raises(ReferenceBindingError, match="display text"):
-        render_reference_facts(
-            action,
-            (
-                _target(0, "people/Bea.md"),
-                _target(1, "people/A - id.md", name="A | B"),
-            ),
-        )
+    rendered = render_reference_facts(
+        action,
+        (
+            _target(0, "people/Bea.md"),
+            _target(1, "people/A - id.md", name="A | B"),
+        ),
+    )
+    assert rendered.rendered_facts[0][0] == "Hablé con [[people/A - id|la persona descrita]]."
+    validate_rendered_facts(action.units[0], rendered.rendered_facts[0])
 
 
 @pytest.mark.parametrize(

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -19,7 +20,7 @@ from odyssey_core.atomic_facts import (
     render_atomic_facts,
 )
 from odyssey_core.fact_selection import AtomicFactSelector, FactCandidate, validate_fact_selection
-from odyssey_core.notes import Note, NoteFormatError, NoteValidationError, parse_note, validate_note
+from odyssey_core.notes import Note, parse_note, validate_note
 from odyssey_core.observability import normalize_provider_usage
 from odyssey_core.persistence import (
     ActorInput,
@@ -38,17 +39,22 @@ from odyssey_core.reference_binding import (
 )
 from odyssey_core.reference_preflight import UnitTargetPreflight
 from odyssey_core.request_planning import KnowledgeUnit, PropertyChange, TagChange
-from odyssey_core.storage import NoteUnavailableError, VaultAccessError, VaultRepository
+from odyssey_core.storage import VaultRepository
 from odyssey_core.temporal import (
     CalendarDayCollisionError,
+    CalendarDayRepository,
     TemporalValueError,
+    calendar_day_id,
+    calendar_day_path,
     materialize_calendar_day_links,
+    normalize_iso_date,
 )
 from odyssey_core.write_target import WriteTargetDecision, WriteTargetOutcome
 
 WRITER_MODEL = "gpt-5.6-luna"
 WRITER_REASONING_EFFORT = "medium"
 WRITER_CONTEXT_MODE = "FULL_NOTE"
+WRITER_MAX_OUTPUT_TOKENS = 1024
 _WRITER_INSTRUCTIONS = (
     "You are Odyssey's bounded Markdown writer. You receive already-interpreted facts and a fixed "
     "UPDATE intent. Do not resolve identity, choose a note ID or path, add metadata, properties, "
@@ -56,10 +62,18 @@ _WRITER_INSTRUCTIONS = (
     "preserve their exact targets and display text, do not invent additional wikilinks, and do not "
     "resolve or alter link identity. Return the smallest faithful bounded "
     "operations against the supplied current Markdown body. Every old span must be exact. Do not "
-    "rewrite the whole body. Use NO_CHANGE only when every supplied fact is already represented, "
-    "and then return it as the only operation. Use APPEND for independent facts, REPLACE for "
-    "corrections or temporal changes, and REMOVE only for exact supplied content. Preserve "
-    "unrelated information. For record/amend, do not drop a supplied bound wikilink while "
+    "rewrite the whole body. Use NO_CHANGE only when the requested state already holds: for "
+    "record/amend, every supplied assertion is already represented; for remove, the supplied "
+    "content is absent. When remove intent supplies content that is present, REMOVE its exact "
+    "span. NO_CHANGE must be the only operation. For record intent, use only NO_CHANGE or APPEND; "
+    "never replace or remove existing content. For amend intent, use APPEND for a new assertion, "
+    "REPLACE to substitute an exact old assertion with the supplied correction, or REMOVE only "
+    "when the supplied correction explicitly negates or removes that assertion. For remove "
+    "intent, use only NO_CHANGE or REMOVE of exact supplied content. A note body may omit its "
+    "canonical subject because the note itself supplies that subject. When matching a supplied "
+    "assertion to existing body text, account for that implicit note subject while preserving the "
+    "assertion's meaning; remove only the exact matching span. Preserve unrelated information. "
+    "For record/amend, do not drop a supplied bound wikilink while "
     "representing its fact; an explicit remove may remove that fact. Return only the requested "
     "Structured Outputs object."
 )
@@ -75,36 +89,6 @@ class WriterProviderError(MaterializationError):
 
 class WriterOutputError(MaterializationError):
     """Indicate malformed, unsafe, or conflicting bounded writer operations."""
-
-
-def rollback_created_reference(
-    preflight: UnitTargetPreflight,
-    *,
-    repository: VaultRepository,
-    schema: dict[str, Any],
-) -> None:
-    """Remove one just-created reference helper when no consuming fact materialized.
-
-    The rollback is intentionally narrower than user-facing deletion: it accepts only a preflighted
-    CREATE identity/path, revalidates the current note, requires revision 1, and then removes that
-    newly created file through the contained storage boundary.
-    """
-    if (
-        preflight.outcome is not WriteTargetOutcome.CREATE
-        or not preflight.stable_id
-        or not preflight.path
-    ):
-        raise MaterializationError("Reference CREATE rollback requires the exact CREATE hand-off")
-    try:
-        note = parse_note(repository.read_text(preflight.path))
-        validate_note(note, schema)
-    except (NoteFormatError, NoteValidationError, NoteUnavailableError, VaultAccessError) as error:
-        raise MaterializationError(
-            "Reference CREATE rollback cannot revalidate the created note"
-        ) from error
-    if note.metadata.get("id") != preflight.stable_id or note.metadata.get("revision") != 1:
-        raise MaterializationError("Reference CREATE rollback identity or revision changed")
-    repository.remove_text(preflight.path)
 
 
 def _materialize_new_calendar_links(
@@ -128,6 +112,41 @@ def _materialize_new_calendar_links(
         )
     except (CalendarDayCollisionError, TemporalValueError, ValueError, OSError) as error:
         raise MaterializationError("Calendar Day link materialization failed") from error
+
+
+def _is_calendar_managed_type(schema: dict[str, Any], type_id: str) -> bool:
+    """Return whether the active schema delegates this canonical type to Calendar."""
+    return any(
+        isinstance(item, dict)
+        and item.get("id") == type_id
+        and item.get("managed_by") == "calendar"
+        for item in schema.get("types", ())
+    )
+
+
+def _validate_request_atomic_facts_preserved(
+    before: str, after: str, request_id: str
+) -> None:
+    """Reject bounded edits that alter facts already materialized by this request."""
+    try:
+        before_facts = tuple(
+            sorted(
+                (fact.ordinal, fact.text)
+                for fact in parse_atomic_facts(before)
+                if fact.request_id == request_id
+            )
+        )
+        after_facts = tuple(
+            sorted(
+                (fact.ordinal, fact.text)
+                for fact in parse_atomic_facts(after)
+                if fact.request_id == request_id
+            )
+        )
+    except ValueError as error:
+        raise MaterializationError("Current request atomic facts are malformed") from error
+    if after_facts != before_facts:
+        raise MaterializationError("Bounded edit changed a fact from the current request")
 
 
 def materialize_create(
@@ -177,8 +196,40 @@ def materialize_create(
     if any("{{ref:" in fact for fact in prepared_facts):
         raise MaterializationError("Raw reference markers cannot reach CREATE persistence")
     metadata = _stage_create_metadata(unit, preflight)
+    managed_definition = next(
+        (
+            item
+            for item in schema.get("types", ())
+            if isinstance(item, dict) and item.get("id") == unit.target.type
+        ),
+        None,
+    )
+    calendar_managed_target = (
+        managed_definition is not None and managed_definition.get("managed_by") == "calendar"
+    )
+    if calendar_managed_target:
+        try:
+            day_date = normalize_iso_date(unit.target.query)
+            day = CalendarDayRepository(repository, schema).resolve(day_date)
+        except (CalendarDayCollisionError, TypeError, ValueError) as error:
+            raise MaterializationError("Calendar Day target cannot be revalidated") from error
+        if (
+            day.materialized
+            or preflight.stable_id != calendar_day_id(day_date)
+            or preflight.path != calendar_day_path(day_date)
+            or preflight.canonical_name != day_date
+        ):
+            raise MaterializationError("Calendar Day CREATE identity changed after preflight")
+        metadata["name"] = day_date
+        metadata["date"] = day_date
     content = (
-        render_atomic_facts(prepared_facts, request_id, fact_ordinals or (), now)
+        render_atomic_facts(
+            prepared_facts,
+            request_id,
+            fact_ordinals or (),
+            now,
+            capture_heading=not calendar_managed_target,
+        )
         if request_id is not None and prepared_facts
         else "\n".join(prepared_facts)
     )
@@ -186,6 +237,11 @@ def materialize_create(
     _materialize_new_calendar_links(
         content, repository=repository, schema=schema, actor=actor, now=now
     )
+    if calendar_managed_target:
+        try:
+            CalendarDayRepository(repository, schema).ensure_directory()
+        except (CalendarDayCollisionError, OSError, ValueError) as error:
+            raise MaterializationError("Calendar Day directory cannot be prepared safely") from error
     return create_entity(
         repository,
         schema,
@@ -293,6 +349,7 @@ class WriterRequest:
     intent: str
     facts: tuple[str, ...]
     current_body: str
+    note_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -379,6 +436,7 @@ def build_openai_writer_payload(request: WriterRequest) -> dict[str, Any]:
     """
     return {
         "model": WRITER_MODEL,
+        "max_output_tokens": WRITER_MAX_OUTPUT_TOKENS,
         "store": False,
         "reasoning": {"effort": WRITER_REASONING_EFFORT},
         "input": [
@@ -389,6 +447,7 @@ def build_openai_writer_payload(request: WriterRequest) -> dict[str, Any]:
                     {
                         "mode": "UPDATE",
                         "canonical_note_id": request.note_id,
+                        "canonical_note_name": request.note_name,
                         "canonical_note_type": request.note_type,
                         "write_intent": request.intent,
                         "facts": list(request.facts),
@@ -444,6 +503,7 @@ def materialize_update(
     request_id: str | None = None,
     fact_ordinals: tuple[int, ...] | None = None,
     fact_selector: AtomicFactSelector | None = None,
+    writer_output_observer: Callable[[str], None] | None = None,
 ) -> EntityPersistenceResult:
     """Materialize one resolved existing-note UPDATE with one guarded persistence operation.
 
@@ -489,6 +549,7 @@ def materialize_update(
         )
     )
     content = existing.content
+    existing_atomic: tuple = ()
     if request_id is not None and unit.intent == "remove":
         try:
             existing_atomic = parse_atomic_facts(existing.content)
@@ -496,6 +557,7 @@ def materialize_update(
                 target
                 for description in prepared_facts
                 if (target := find_unique_atomic_fact(existing.content, description)) is not None
+                and target.request_id != request_id
             )
         except ValueError as error:
             raise MaterializationError("Existing atomic facts are malformed") from error
@@ -506,20 +568,30 @@ def materialize_update(
                 content = remove_atomic_fact(content, target)
             remaining_facts = ()
         elif existing_atomic:
-            if fact_selector is None or len(prepared_facts) != 1:
-                raise MaterializationError("Atomic fact removal is ambiguous or lacks a selector")
-            candidates = tuple(FactCandidate(fact.locator, fact.text) for fact in existing_atomic)
-            selected = validate_fact_selection(
-                fact_selector.select(
-                    decision.existing_note_id or "", prepared_facts[0], candidates
-                ),
-                candidates,
+            prior_atomic = tuple(
+                fact for fact in existing_atomic if fact.request_id != request_id
             )
-            if selected.outcome != "MATCH":
-                raise MaterializationError(f"Atomic fact selector returned {selected.outcome}")
-            target = next(fact for fact in existing_atomic if fact.locator == selected.locator)
-            content = remove_atomic_fact(content, target)
-            remaining_facts = ()
+            if not prior_atomic:
+                # Earlier units in this request may already have appended facts to this
+                # note. They are not historical candidates for a later correction/removal.
+                # Leave legacy content to the bounded writer, which receives the current
+                # body and can preserve those newly materialized facts.
+                pass
+            elif fact_selector is None or len(prepared_facts) != 1:
+                raise MaterializationError("Atomic fact removal is ambiguous or lacks a selector")
+            else:
+                candidates = tuple(FactCandidate(fact.locator, fact.text) for fact in prior_atomic)
+                selected = validate_fact_selection(
+                    fact_selector.select(
+                        decision.existing_note_id or "", prepared_facts[0], candidates
+                    ),
+                    candidates,
+                )
+                if selected.outcome != "MATCH":
+                    raise MaterializationError(f"Atomic fact selector returned {selected.outcome}")
+                target = next(fact for fact in prior_atomic if fact.locator == selected.locator)
+                content = remove_atomic_fact(content, target)
+                remaining_facts = ()
     if request_id is not None and unit.intent != "remove":
         if fact_ordinals is None or len(fact_ordinals) != len(prepared_facts):
             raise MaterializationError("Atomic UPDATE requires one deterministic ordinal per fact")
@@ -541,11 +613,29 @@ def materialize_update(
             for fact, ordinal in zip(prepared_facts, fact_ordinals, strict=True)
             if ordinal not in replayed_ordinals and normalize_atomic_fact(fact) not in known
         )
+        remaining_facts = ()
         if additions:
             content = append_atomic_facts(
-                existing.content, additions, request_id, addition_ordinals, now
+                existing.content,
+                additions,
+                request_id,
+                addition_ordinals,
+                now,
+                capture_heading=not _is_calendar_managed_type(schema, existing.metadata["type"]),
             )
-        remaining_facts = ()
+    if remaining_facts and unit.intent == "remove" and not existing_atomic:
+        matching_lines = _matching_visible_markdown_lines(existing.content, remaining_facts)
+        if len(matching_lines) > 1:
+            raise MaterializationError("Legacy fact removal is ambiguous")
+        exact_line = matching_lines[0] if matching_lines else None
+        if exact_line is not None:
+            operations = validate_writer_output(
+                {"operations": [{"op": "REMOVE", "text": None, "old": exact_line, "new": None}]},
+                existing.content,
+                intent="remove",
+            )
+            content = apply_writer_operations(existing.content, operations)
+            remaining_facts = ()
     if remaining_facts:
         if writer is None:
             raise MaterializationError("A bounded writer is required for non-duplicate facts")
@@ -557,14 +647,26 @@ def materialize_update(
                     unit.intent,
                     remaining_facts,
                     existing.content,
+                    existing.metadata["name"],
                 )
             )
         except MaterializationError:
             raise
         except Exception as error:
             raise WriterProviderError("Bounded writer failed") from error
-        operations = validate_writer_output(output, existing.content)
+        operations = validate_writer_output(output, existing.content, intent=unit.intent)
+        if unit.intent == "remove" and any(operation.op == "NO_CHANGE" for operation in operations):
+            if _contains_requested_visible_text(existing.content, remaining_facts):
+                raise WriterOutputError("Writer declared no change while requested removal remains")
         content = apply_writer_operations(existing.content, operations)
+        if writer_output_observer is not None:
+            try:
+                writer_output_observer(content)
+            except Exception:
+                # Diagnostic collection is advisory and cannot change materialization.
+                pass
+        if request_id is not None:
+            _validate_request_atomic_facts_preserved(existing.content, content, request_id)
         _validate_bound_wikilinks(existing.content, content, remaining_facts, unit.intent)
     _validate_staged_note(existing, schema, set_metadata, remove_metadata, content)
     if not set_metadata and not remove_metadata and content == existing.content:
@@ -718,14 +820,25 @@ def _validate_bound_wikilinks(
         raise WriterOutputError("Writer output invented an unbound wikilink")
 
 
-def validate_writer_output(output: object, body: str) -> tuple[WriterOperation, ...]:
+def validate_writer_output(
+    output: object, body: str, *, intent: str
+) -> tuple[WriterOperation, ...]:
     """Validate untrusted writer output against the exact supplied authoritative body."""
+    allowed_operations = {
+        "record": frozenset({"NO_CHANGE", "APPEND"}),
+        "amend": frozenset({"NO_CHANGE", "APPEND", "REPLACE", "REMOVE"}),
+        "remove": frozenset({"NO_CHANGE", "REMOVE"}),
+    }.get(intent)
+    if allowed_operations is None:
+        raise WriterOutputError("Writer intent is unsupported")
     if not isinstance(output, Mapping) or set(output) != {"operations"}:
         raise WriterOutputError("Writer output has an invalid schema")
     raw_operations = output["operations"]
     if not isinstance(raw_operations, list) or not raw_operations:
         raise WriterOutputError("Writer output requires non-empty operations")
     operations = tuple(_validate_operation(item) for item in raw_operations)
+    if any(operation.op not in allowed_operations for operation in operations):
+        raise WriterOutputError("Writer operation is not allowed for this intent")
     if any(operation.op == "NO_CHANGE" for operation in operations) and len(operations) != 1:
         raise WriterOutputError("NO_CHANGE cannot be combined with mutations")
     ranges: list[tuple[int, int]] = []
@@ -782,6 +895,44 @@ def is_exact_normalized_duplicate(body: str, fact: str) -> bool:
     return bool(normalized_fact) and any(
         normalized_fact == _normalize_exact_text(line) for line in body.splitlines()
     )
+
+
+def _matching_visible_markdown_lines(body: str, descriptions: tuple[str, ...]) -> tuple[str, ...]:
+    """Find whole legacy Markdown lines matching an explicit removal fact exactly.
+
+    Link destinations are ignored for comparison, while the original line remains the removal
+    span. Partial-line matches are left to the bounded writer.
+    """
+    if len(descriptions) != 1:
+        return ()
+
+    requested = normalize_atomic_fact(_visible_markdown_text(descriptions[0]))
+    if not requested or "\n" in requested or "\r" in requested:
+        return ()
+    matches: list[str] = []
+    for line in body.splitlines(keepends=True):
+        original = line.rstrip("\r\n")
+        candidate = original.strip()
+        if candidate.startswith(("- ", "* ", "+ ")):
+            candidate = candidate[2:].strip()
+        if normalize_atomic_fact(_visible_markdown_text(candidate)) == requested:
+            matches.append(original)
+    return tuple(matches)
+
+
+def _contains_requested_visible_text(body: str, descriptions: tuple[str, ...]) -> bool:
+    """Check whether an explicit removal description remains visibly present in the body."""
+    visible_body = normalize_atomic_fact(_visible_markdown_text(body))
+    return any(
+        (candidate := normalize_atomic_fact(_visible_markdown_text(description)))
+        and candidate in visible_body
+        for description in descriptions
+    )
+
+
+def _visible_markdown_text(text: str) -> str:
+    """Project wikilinks to their displayed labels for exact visible-text checks."""
+    return re.sub(r"\[\[[^\]|]+\|([^\]]+)\]\]", r"\1", text)
 
 
 def _load_existing_target(

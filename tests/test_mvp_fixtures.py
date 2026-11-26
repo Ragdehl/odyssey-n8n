@@ -72,4 +72,15 @@ def test_fixture_builder_refuses_unowned_and_unapproved_state(tmp_path: Path) ->
         fixtures.prepare("C09", vault, tmp_path / "archives")
     assert (vault / "private-note.md").read_text(encoding="utf-8") == "Do not touch"
     with pytest.raises(ValueError, match="no approved independent fixture"):
-        fixtures.prepare("C01", _test_vault(tmp_path), tmp_path / "archives")
+        fixtures.prepare("Z99", _test_vault(tmp_path), tmp_path / "archives")
+
+
+def test_r01_baseline_contains_a_real_incoming_book_link(tmp_path: Path) -> None:
+    vault = _test_vault(tmp_path)
+    receipt = fixtures.prepare("R01", vault, tmp_path / "archives")
+    assert receipt["note_count"] == 9
+    source = parse_note((vault / "projects/faro.md").read_text(encoding="utf-8"))
+    book = parse_note((vault / "books/libro-azul.md").read_text(encoding="utf-8"))
+    assert "[[books/libro-azul|Libro azul]]" in source.content
+    assert book.content == "El libro tiene 200 páginas.\n"
+    assert not (vault / "people/guille.md").exists()

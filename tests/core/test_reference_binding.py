@@ -31,9 +31,16 @@ def target(
     *,
     path: str | None = None,
     name: str = "Canonical",
+    stable_id: str | None = None,
 ) -> UnitTargetPreflight:
     """Build one deterministic preflight fixture."""
-    return UnitTargetPreflight(index, outcome, stable_id="id", canonical_name=name, path=path)
+    return UnitTargetPreflight(
+        index,
+        outcome,
+        stable_id=stable_id or f"id-{index}",
+        canonical_name=name,
+        path=path,
+    )
 
 
 def test_resolved_update_and_preallocated_create_render_authoritative_paths() -> None:
@@ -68,8 +75,8 @@ def test_resolved_update_and_preallocated_create_render_authoritative_paths() ->
     assert result.pending_references == ()
 
 
-def test_canonical_name_is_display_text_and_two_references_keep_folders() -> None:
-    """Render canonical target names even when user occurrence wording is descriptive."""
+def test_occurrence_mentions_are_display_text_and_two_references_keep_folders() -> None:
+    """Preserve grammatical occurrence wording while links carry canonical paths."""
     action = WriteAction(
         (
             unit(
@@ -103,8 +110,66 @@ def test_canonical_name_is_display_text_and_two_references_keep_folders() -> Non
     )
     assert (
         result.rendered_facts[0][0]
-        == "Hablé con [[people/Marta García|Marta García]] sobre [[places/Toulouse - id|Toulouse]]."
+        == "Hablé con [[people/Marta García|la amiga de Laura]] sobre [[places/Toulouse - id|Toulouse]]."
     )
+    assert result.pending_references == ()
+
+
+def test_reference_without_visible_mention_is_rejected() -> None:
+    """Never emit an empty-label wikilink for a participant without a visible projection."""
+    action = WriteAction(
+        (
+            unit(("repaired the bicycle.{{ref:0}}",), (KnowledgeReference(1, "self", ""),)),
+            unit(("Alex",)),
+        )
+    )
+    with pytest.raises(ReferenceBindingError, match="visible identity mention"):
+        render_reference_facts(
+            action,
+            (
+                target(0, WriteTargetOutcome.UPDATE, path="calendar/day.md"),
+                target(1, WriteTargetOutcome.UPDATE, path="people/alex.md"),
+            ),
+        )
+
+
+def test_first_person_occurrence_stays_grammatical_when_linked() -> None:
+    """A canonical target name must not replace an inflected first-person mention."""
+    action = WriteAction(
+        (
+            unit(("{{ref:0}} encontré con Sara.",), (KnowledgeReference(1, "self", "me"),)),
+            unit(("SELF",)),
+        )
+    )
+    result = render_reference_facts(
+        action,
+        (
+            target(0, WriteTargetOutcome.UPDATE, path="calendar/day.md"),
+            target(1, WriteTargetOutcome.UPDATE, path="people/alex.md", name="Alex Test"),
+        ),
+    )
+    assert result.rendered_facts[0] == ("[[people/alex|me]] encontré con Sara.",)
+
+
+def test_canonical_reference_to_fact_owner_stays_literal() -> None:
+    """Selectors may differ while resolving to the same canonical owner note."""
+    action = WriteAction(
+        (
+            unit(
+                ("Hablé con {{ref:0}}.",),
+                (KnowledgeReference(1, "person", "Marta García"),),
+            ),
+            unit(("target alias",)),
+        )
+    )
+    result = render_reference_facts(
+        action,
+        (
+            target(0, WriteTargetOutcome.UPDATE, path="people/Marta García.md", name="Marta García", stable_id="marta"),
+            target(1, WriteTargetOutcome.UPDATE, path="people/Marta García.md", name="Marta García", stable_id="marta"),
+        ),
+    )
+    assert result.rendered_facts[0] == ("Hablé con Marta García.",)
 
 
 def test_ambiguous_reference_becomes_plain_mention_once_pending() -> None:

@@ -4,6 +4,8 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
+
 from odyssey_core import (
     KnowledgeUnit,
     SelectionCriteria,
@@ -31,6 +33,107 @@ class ConstantEmbedder:
 
     def embed_queries(self, texts: Sequence[str]) -> list[list[float]]:
         return [[1.0, 0.5] for _ in texts]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known MVP limit accepted by user: a failed mult-file write can leave an empty auxiliary Calendar Day.",
+)
+def test_failed_owner_update_does_not_leave_new_calendar_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An owner write failure must leave neither its fact nor an auxiliary Day."""
+    from odyssey_core import materialization
+
+    schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    (tmp_path / "people").mkdir()
+    repository = VaultRepository(tmp_path)
+    create_entity(
+        repository, schema, path="people/ada.md", entity_id="ada",
+        metadata={"name": "Ada", "type": "person"}, content="Existing context.",
+        actor="fixture", now="2026-09-30T10:00:00+02:00",
+    )
+    before = repository.read_text("people/ada.md")
+
+    def fail_update(*args: object, **kwargs: object) -> None:
+        raise OSError("synthetic owner persistence failure")
+
+    monkeypatch.setattr(materialization, "update_entity", fail_update)
+    unit = KnowledgeUnit(
+        SelectionCriteria("Ada", "Ada", "person", (), None), "record", (), (),
+        ("A date [[calendar/days/2026-10-05|05-10-2026]].",), (),
+    )
+    with pytest.raises(OSError, match="synthetic owner persistence failure"):
+        materialize_update(
+            unit, WriteTargetDecision(WriteTargetOutcome.UPDATE, existing_note_id="ada"),
+            repository=repository, schema=schema, actor="test", now="2026-10-01T09:00:00+02:00",
+            request_id="atomic-day-failure", fact_ordinals=(0,),
+        )
+
+    assert repository.read_text("people/ada.md") == before
+    assert repository.list_markdown_paths() == ["people/ada.md"]
+
+
+def test_failed_owner_update_preserves_existing_calendar_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rollback must not remove a Day that predates the failed operation."""
+    from odyssey_core import materialization
+    from odyssey_core.temporal import CalendarDayRepository
+
+    schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    (tmp_path / "people").mkdir()
+    repository = VaultRepository(tmp_path)
+    create_entity(repository, schema, path="people/ada.md", entity_id="ada",
+                  metadata={"name": "Ada", "type": "person"}, content="Existing.",
+                  actor="fixture", now="2026-09-30T10:00:00+02:00")
+    CalendarDayRepository(repository, schema).materialize(
+        "2026-10-05", actor="fixture", now="2026-09-30T10:00:00+02:00"
+    )
+    before = repository.read_text("calendar/days/2026-10-05.md")
+
+    def fail_update(*args: object, **kwargs: object) -> None:
+        raise OSError("synthetic owner persistence failure")
+
+    monkeypatch.setattr(materialization, "update_entity", fail_update)
+    unit = KnowledgeUnit(SelectionCriteria("Ada", "Ada", "person", (), None), "record", (), (),
+                         ("A date [[calendar/days/2026-10-05|05-10-2026]].",), ())
+    with pytest.raises(OSError, match="synthetic owner persistence failure"):
+        materialize_update(unit, WriteTargetDecision(WriteTargetOutcome.UPDATE, existing_note_id="ada"),
+                           repository=repository, schema=schema, actor="test",
+                           now="2026-10-01T09:00:00+02:00", request_id="existing-day", fact_ordinals=(0,))
+    assert repository.read_text("calendar/days/2026-10-05.md") == before
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known MVP limit accepted by user: a failed mult-file write can leave an empty auxiliary Calendar Day.",
+)
+def test_later_calendar_link_failure_rolls_back_earlier_new_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure partway through preparation cannot leave an earlier new Day."""
+    from odyssey_core.temporal import CalendarDayRepository, materialize_calendar_day_links
+
+    schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    repository = VaultRepository(tmp_path)
+    original = CalendarDayRepository.materialize
+    calls = 0
+
+    def fail_second(self: CalendarDayRepository, value: str, **kwargs: object):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("synthetic second day failure")
+        return original(self, value, **kwargs)
+
+    monkeypatch.setattr(CalendarDayRepository, "materialize", fail_second)
+    with pytest.raises(OSError, match="synthetic second day failure"):
+        materialize_calendar_day_links(
+            "[[calendar/days/2026-10-05]] [[calendar/days/2026-10-06]]",
+            repository=repository, schema=schema, actor="test", now="2026-10-01T09:00:00+02:00",
+        )
+    assert repository.list_markdown_paths() == []
 
 
 def test_write_to_markdown_day_materialization_and_backlinks_end_to_end(tmp_path: Path) -> None:
@@ -91,17 +194,16 @@ def test_write_to_markdown_day_materialization_and_backlinks_end_to_end(tmp_path
     )
 
     source = parse_note(repository.read_text("people/marta.md"))
-    assert source.content.count("# Added [[calendar/days/2026-10-01|01-10-2026]]") == 1
+    assert source.content.count("# Added 01-10-2026") == 1
     assert "request=req-1 ordinal=0" in source.content
     assert "request=req-2 ordinal=0" in source.content
     assert repository.list_markdown_paths() == [
-        "calendar/days/2026-10-01.md",
         "calendar/days/2026-10-05.md",
         "people/marta.md",
     ]
 
     index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
-    assert index.rebuild(repository, schema, ConstantEmbedder()) == 3
+    assert index.rebuild(repository, schema, ConstantEmbedder()) == 2
     notes = NotesQueryService(repository, schema, index)
 
     # Calendar-managed Days remain outside the ordinary Notes feed.
@@ -114,14 +216,7 @@ def test_write_to_markdown_day_materialization_and_backlinks_end_to_end(tmp_path
         for segment in block.segments
         if segment.target_id is not None
     ]
-    assert ("01-10-2026", "date:2026-10-01", "calendar_day") in linked
     assert ("05-10-2026", "date:2026-10-05", "calendar_day") in linked
-
-    capture = notes.backlinks("date:2026-10-01")
-    assert capture.total == 1
-    assert capture.items[0].source.id == "marta"
-    assert capture.items[0].occurrences == 1
-    assert capture.items[0].snippets[0].block.kind == "heading"
 
     semantic_day = notes.backlinks("date:2026-10-05")
     assert semantic_day.total == 1
@@ -136,19 +231,19 @@ def test_write_to_markdown_day_materialization_and_backlinks_end_to_end(tmp_path
     )
 
 
-def test_explicit_fact_date_and_capture_day_are_canonical_and_reused(tmp_path: Path) -> None:
-    """An explicit date link and capture date derive canonical Days without duplicate notes."""
+def test_explicit_fact_date_creates_day_but_capture_date_does_not(tmp_path: Path) -> None:
+    """Only a fact's explicit event date materializes a Calendar Day."""
     schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
     vault = tmp_path / "vault"
     vault.mkdir()
-    (vault / "concepts").mkdir()
+    (vault / "projects").mkdir()
     repository = VaultRepository(vault)
     create_entity(
         repository,
         schema,
-        path="concepts/gardening.md",
+        path="projects/gardening.md",
         entity_id="gardening",
-        metadata={"name": "Gardening", "type": "concept"},
+        metadata={"name": "Gardening", "type": "project"},
         content="Existing context.",
         actor="fixture",
         now="2026-10-01T08:00:00+02:00",
@@ -161,7 +256,7 @@ def test_explicit_fact_date_and_capture_day_are_canonical_and_reused(tmp_path: P
     ):
         materialize_update(
             KnowledgeUnit(
-                SelectionCriteria("Gardening", "Gardening", "concept", (), None),
+                SelectionCriteria("Gardening", "Gardening", "project", (), None),
                 "amend",
                 (),
                 (),
@@ -178,18 +273,17 @@ def test_explicit_fact_date_and_capture_day_are_canonical_and_reused(tmp_path: P
         )
 
     paths = repository.list_markdown_paths()
-    assert paths.count("calendar/days/2026-10-01.md") == 1
+    assert paths.count("calendar/days/2026-10-01.md") == 0
     assert paths.count("calendar/days/2026-10-05.md") == 1
-    capture_day = parse_note(repository.read_text("calendar/days/2026-10-01.md"))
     explicit_day = parse_note(repository.read_text("calendar/days/2026-10-05.md"))
-    for note, date_value in ((capture_day, "2026-10-01"), (explicit_day, "2026-10-05")):
+    for note, date_value in ((explicit_day, "2026-10-05"),):
         assert note.metadata["id"] == f"date:{date_value}"
         assert note.metadata["type"] == "calendar_day"
         assert note.metadata["date"] == date_value
         assert note.metadata["created_by"] == {"human": None, "app": "synthetic-actor"}
         assert note.metadata["updated_by"] == note.metadata["created_by"]
         assert note.metadata["revision"] == 1
-    source = parse_note(repository.read_text("concepts/gardening.md"))
+    source = parse_note(repository.read_text("projects/gardening.md"))
     assert source.metadata["revision"] == 3
-    assert source.content.count("# Added [[calendar/days/2026-10-01|01-10-2026]]") == 1
+    assert source.content.count("# Added 01-10-2026") == 1
     assert source.content.count("[[calendar/days/2026-10-05|05-10-2026]]") == 1

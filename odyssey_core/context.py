@@ -31,7 +31,7 @@ _INDEX_MARKERS = {"application": "odyssey", "format": "context-index", "format_v
 _TECHNICAL_METADATA = frozenset(
     {"id", "created_at", "updated_at", "created_by", "updated_by", "revision", "schema_version"}
 )
-_WIKILINK_PATTERN = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
+_WIKILINK_PATTERN = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]*))?\]\]")
 _CONTEXT_TOKEN_PATTERN = re.compile(r"\w+", re.UNICODE)
 
 
@@ -40,17 +40,17 @@ def extract_wikilink_targets(markdown: str) -> tuple[tuple[str, str], ...]:
 
     The function deliberately does not resolve a target. Resolution needs the complete validated
     vault path map, and is therefore performed while rebuilding the derived index or serving a
-    current note. Unsafe and empty targets are omitted instead of becoming derived authority.
+    current note. Empty labels remain empty so a link can preserve a structural backlink without
+    adding visible source text.
     """
     if not isinstance(markdown, str):
         raise TypeError("Markdown must be text")
     links: list[tuple[str, str]] = []
     for match in _WIKILINK_PATTERN.finditer(markdown):
         target = match.group(1).strip()
-        label = (match.group(2) or target).strip()
+        label = (match.group(2) if match.group(2) is not None else target).strip()
         if (
             not target
-            or not label
             or "\\" in target
             or "\x00" in target
             or target.startswith("/")
@@ -63,7 +63,12 @@ def extract_wikilink_targets(markdown: str) -> tuple[tuple[str, str], ...]:
 
 def _humanize_wikilinks(markdown: str) -> str:
     """Replace wikilinks with their visible label or target text."""
-    return _WIKILINK_PATTERN.sub(lambda match: (match.group(2) or match.group(1)).strip(), markdown)
+    return _WIKILINK_PATTERN.sub(
+        lambda match: (
+            match.group(2) if match.group(2) is not None else match.group(1)
+        ).strip(),
+        markdown,
+    )
 
 
 def _normalized_vector(values: Sequence[float]) -> tuple[float, ...]:
@@ -980,7 +985,7 @@ def _related_context_items(
     """
     if not items:
         return ()
-    projector = RelationshipEvidenceProjector(repository, schema)
+    projector = RelationshipEvidenceProjector.from_current_markdown(repository, schema)
     evidence: list[tuple[RelationshipEvidence, str, str]] = []
     seen: set[tuple[str, str, str, str]] = set()
     for item in items:

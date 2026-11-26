@@ -58,7 +58,9 @@ def run_case(case: dict[str, Any], writer: OpenAILunaWriter) -> dict[str, Any]:
     }
     try:
         output = writer.write(request)
-        operations = validate_writer_output(output, request.current_body)
+        operations = validate_writer_output(
+            output, request.current_body, intent=request.intent
+        )
         rendered_body = apply_writer_operations(request.current_body, operations)
         _validate_bound_wikilinks(
             request.current_body, rendered_body, request.facts, request.intent

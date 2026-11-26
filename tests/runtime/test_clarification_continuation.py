@@ -40,7 +40,11 @@ from odyssey_core.request_planning import (
 )
 from odyssey_core.semantic_sets import SetEvidenceSelection, SetMemberOccurrence
 from odyssey_core.storage import VaultRepository
-from odyssey_runtime.composition import RuntimeComposition
+from odyssey_runtime.composition import (
+    RuntimeComposition,
+    _ambiguous_reference_candidates,
+    _ambiguous_write_candidates,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTOR = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
@@ -50,7 +54,98 @@ OPTIONS = (
 )
 
 
-def _pending_runtime(tmp_path: Path, core_execute: object, classifier: object = None):
+def test_ambiguous_target_can_resume_after_completed_reference_lookup() -> None:
+    """A completed identity lookup is safe support for one unresolved write target."""
+    action = {
+        "units": [
+            {
+                "intent": "record",
+                "facts": ["Approved {{ref:0}}."],
+                "properties": [],
+                "tag_changes": [],
+                "references": [{"target_index": 1}],
+            },
+            {
+                "intent": "record",
+                "facts": [],
+                "properties": [],
+                "tag_changes": [],
+                "references": [],
+            },
+        ]
+    }
+    execution = {
+        "unit_results": [
+            {
+                "status": "deferred",
+                "reason": "ambiguous_existing_target",
+                "candidates": ["ines-a", "ines-b"],
+            },
+            {"status": "succeeded", "operation": "REFERENCE_BOUND"},
+        ]
+    }
+    assert _ambiguous_write_candidates(action, execution) == (0, ("ines-a", "ines-b"))
+
+    action["units"][1]["facts"] = ["An unrelated write."]
+    assert _ambiguous_write_candidates(action, execution) is None
+
+
+def test_ambiguous_reference_can_resume_without_partial_mutation() -> None:
+    action = {
+        "units": [
+            {
+                "intent": "record",
+                "facts": ["Located {{ref:0}}."],
+                "properties": [],
+                "tag_changes": [],
+                "references": [{"target_index": 1}],
+            },
+            {
+                "intent": "record",
+                "facts": [],
+                "properties": [],
+                "tag_changes": [],
+                "references": [],
+            },
+        ]
+    }
+    execution = {
+        "unit_results": [
+            {"status": "deferred", "reason": "DEPENDENCY_FAILED"},
+            {
+                "status": "deferred",
+                "reason": "ambiguous_existing_reference",
+                "candidates": ["prisma-project", "prisma-place"],
+            },
+        ]
+    }
+    assert _ambiguous_reference_candidates(action, execution) == (
+        1,
+        ("prisma-project", "prisma-place"),
+    )
+    action["units"][0]["facts"] = []
+    action["units"][0]["references"] = []
+    execution["unit_results"][0] = {"status": "succeeded", "operation": "UPDATED"}
+    assert _ambiguous_reference_candidates(action, execution) is None
+
+
+class FixedClassifier:
+    """Return a test-supplied bounded decision without interpreting reply text."""
+
+    def __init__(self, decision: str) -> None:
+        self.decision = decision
+
+    def classify(self, reply, original_request, options):
+        return self.decision
+
+
+def _pending_runtime(
+    tmp_path: Path,
+    core_execute: object,
+    classifier: object = None,
+    *,
+    continuation_enabled: bool = True,
+):
     """Build only local pending-work and conversation fixtures, with no provider dependency."""
     pending_root = tmp_path / "pending"
     pending_root.mkdir()
@@ -112,6 +207,7 @@ def _pending_runtime(tmp_path: Path, core_execute: object, classifier: object = 
         pending_recorder=pending_repo,
         canonical_schema=json.loads((ROOT / "config/note-schema.json").read_text()),
         clarification_classifier=classifier,
+        clarification_continuation_enabled=continuation_enabled,
     )
     return runtime, store
 
@@ -121,16 +217,16 @@ def _completed(request_id: str) -> ApplicationResult:
     return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
 
 
-def test_numeric_reply_resumes_saved_write_without_replanning(tmp_path: Path) -> None:
-    """The reply fixes one supplied decision and preserves original explicit mutation intent."""
+def test_classified_reply_resumes_saved_write_without_replanning(tmp_path: Path) -> None:
+    """A bounded classifier result preserves the original explicit mutation intent."""
     calls = []
 
     def core(request, request_id, actor, conversation_id, plan, choice):
         calls.append((request, request_id, actor, conversation_id, plan, choice))
         return _completed(request_id)
 
-    runtime, state = _pending_runtime(tmp_path, core)
-    response = runtime.execute_product("2", "delivery-2", "main", ACTOR)
+    runtime, state = _pending_runtime(tmp_path, core, FixedClassifier("marta-2"))
+    response = runtime.execute_product("Marta in Madrid", "delivery-2", "main", ACTOR)
 
     assert response["product_outcome"] == "ANSWER"
     assert state.read() is None
@@ -139,20 +235,23 @@ def test_numeric_reply_resumes_saved_write_without_replanning(tmp_path: Path) ->
     assert calls[0][4].actions[0].kind == "write"
     assert calls[0][5].stable_id == "marta-2"
     assert calls[0][5].evidence_guard == "b" * 64
-    assert runtime.execute_product("2", "delivery-2", "main", ACTOR)["delivery_replayed"] is True
+    assert (
+        runtime.execute_product("Marta in Madrid", "delivery-2", "main", ACTOR)["delivery_replayed"]
+        is True
+    )
     assert len(calls) == 1
 
 
-def test_ui_choice_sentence_resumes_saved_write_without_replanning(tmp_path: Path) -> None:
-    """The rendered choice sentence is a deterministic continuation and durable user turn."""
+def test_classifier_choice_resumes_saved_write_without_replanning(tmp_path: Path) -> None:
+    """A bounded classifier decision resumes the saved write and records the user turn."""
     calls = []
 
     def core(request, request_id, actor, conversation_id, plan, choice):
         calls.append((request, choice.stable_id))
         return _completed(request_id)
 
-    runtime, state = _pending_runtime(tmp_path, core)
-    reply = "He elegido a Marta in Madrid."
+    runtime, state = _pending_runtime(tmp_path, core, FixedClassifier("marta-2"))
+    reply = "Marta in Madrid"
     response = runtime.execute_product(reply, "delivery-ui-choice", "main", ACTOR)
 
     assert response["product_outcome"] == "ANSWER"
@@ -172,6 +271,7 @@ def test_cancel_clears_without_core_execution(tmp_path: Path) -> None:
     runtime, state = _pending_runtime(
         tmp_path,
         lambda *args: (_ for _ in ()).throw(AssertionError("Core must not execute")),
+        FixedClassifier("CANCEL"),
     )
     response = runtime.execute_product("cancel", "delivery-cancel", "main", ACTOR)
     assert response["product_control"] == "CANCEL"
@@ -185,7 +285,7 @@ def test_unresolved_keeps_same_state_and_options(tmp_path: Path) -> None:
         lambda *args: (_ for _ in ()).throw(AssertionError("Core must not execute")),
     )
     response = runtime.execute_product("perhaps", "delivery-unknown", "main", ACTOR)
-    assert response["product_outcome"] == "CLARIFY"
+    assert response["product_outcome"] == "CLARIFY", response
     assert response["clarification"]["options"] == [
         {"id": option.id, "label": option.label} for option in OPTIONS
     ]
@@ -193,7 +293,7 @@ def test_unresolved_keeps_same_state_and_options(tmp_path: Path) -> None:
 
 
 def test_unresolved_reply_preserves_rich_version_three_presentation(tmp_path: Path) -> None:
-    """Re-render the same canonical explanation and evidence without another Core execution."""
+    """Re-render the same grounded options without another Core execution."""
     runtime, state = _pending_runtime(
         tmp_path,
         lambda *args: (_ for _ in ()).throw(AssertionError("Core must not execute")),
@@ -211,13 +311,12 @@ def test_unresolved_reply_preserves_rich_version_three_presentation(tmp_path: Pa
             ("a" * 64, "b" * 64),
             None,
             "Marta",
-            "No puedo identificar con seguridad a “Marta”. He encontrado estas posibilidades en tus notas.",
         )
     )
 
     response = runtime.execute_product("quizá", "delivery-rich", "main", ACTOR)
 
-    assert response["clarification"]["explanation"].startswith("No puedo identificar")
+    assert "explanation" not in response["clarification"]
     assert response["clarification"]["options"] == [
         {
             "id": option.id,
@@ -255,8 +354,10 @@ def test_new_request_supersedes_pending_without_cancel_step(tmp_path: Path) -> N
     assert state.read() is None
 
 
-def test_ambiguous_write_creates_one_guarded_pending_decision(tmp_path: Path) -> None:
-    """Only the complete bounded Core candidate set becomes actor-local continuation state."""
+def test_ambiguous_ordinary_write_requests_clarification_without_continuation(
+    tmp_path: Path,
+) -> None:
+    """An ambiguous ordinary write requests clarification without continuation state."""
     vault = tmp_path / "vault"
     vault.mkdir()
     for note_id, name in (("marta-1", "Marta in Lyon"), ("marta-2", "Marta in Madrid")):
@@ -287,6 +388,7 @@ def test_ambiguous_write_creates_one_guarded_pending_decision(tmp_path: Path) ->
     runtime, state = _pending_runtime(
         tmp_path,
         lambda *args: (_ for _ in ()).throw(AssertionError("not used")),
+        continuation_enabled=False,
     )
     state.clear()
     runtime.vault_repository = VaultRepository(vault)
@@ -312,17 +414,12 @@ def test_ambiguous_write_creates_one_guarded_pending_decision(tmp_path: Path) ->
         (),
         pending_work=PendingWorkStatus(required=True, persisted=True, record_id="request-original"),
     )
-    view = runtime._clarification_view(result)
-    pending = runtime._pending_decision(result, view)
-    assert pending is not None
-    assert pending.options == OPTIONS
-    assert all(len(guard) == 64 for guard in pending.evidence_guards)
     runtime.core_execute = lambda *args: result
     response = runtime.execute_product(
         "Remember that Marta visited Lyon.", "request-original", "main", ACTOR
     )
     assert response["product_outcome"] == "CLARIFY"
-    assert state.read() == pending
+    assert state.read() is None
 
 
 def test_runtime_projects_only_bounded_core_clarification_presentation() -> None:
@@ -360,7 +457,6 @@ def test_runtime_projects_only_bounded_core_clarification_presentation() -> None
         "request_id": "relational-rich",
         "reason": "AMBIGUOUS_REFERENCE",
         "requested_reference": "mi descendiente",
-        "explanation": presentation.explanation,
         "options": [
             {
                 "id": "cloe",
@@ -429,6 +525,8 @@ def test_singular_read_resumes_without_replaying_a_note_set(tmp_path: Path) -> N
         conversation_root_resolver=resolver,
         pending_recorder=pending_repo,
         canonical_schema=json.loads((ROOT / "config/note-schema.json").read_text()),
+        clarification_classifier=FixedClassifier("italy-a"),
+        clarification_continuation_enabled=True,
     )
     response = runtime.execute_product("1", "read-reply", "main", ACTOR)
     assert response["product_outcome"] == "ANSWER"
@@ -543,6 +641,7 @@ def _relational_write_e2e_fixture(
     candidate_specs: tuple[tuple[str, str], ...] = (("cloe", "Cloe"), ("bruno", "Bruno")),
     note_type: str = "person",
     new_fact: str = "Se ha apuntado a natación.",
+    prepend_reference_lookup: bool = False,
 ):
     """Build the real Core→pending→runtime path for one bounded relational WRITE."""
     vault = tmp_path / "vault"
@@ -576,8 +675,6 @@ def _relational_write_e2e_fixture(
         relative = f"items/{note_id}.md"
         write_note(relative, note_id, label, "", kind=note_type)
         candidate_paths[note_id] = vault / relative
-    before = {path: path.read_bytes() for path in vault.rglob("*.md")}
-
     selection = SelectionCriteria(
         None,
         reference,
@@ -586,8 +683,24 @@ def _relational_write_e2e_fixture(
         None,
         relational_reference=RelationalReference(reference, "self", None, "one"),
     )
+    units = [KnowledgeUnit(selection, "record", (), (), (new_fact,), ())]
+    if prepend_reference_lookup:
+        write_note("projects/atlas.md", "atlas", "Atlas", "", kind="project")
+        units.insert(
+            0,
+            KnowledgeUnit(
+                SelectionCriteria("Atlas", "Atlas", "project", (), None),
+                "record",
+                (),
+                (),
+                (),
+                (),
+                reference_lookup_only=True,
+            ),
+        )
+    before = {path: path.read_bytes() for path in vault.rglob("*.md")}
     plan = RequestPlan(
-        (WriteAction((KnowledgeUnit(selection, "record", (), (), (new_fact,), ()),)),),
+        (WriteAction(tuple(units)),),
         (),
     )
 
@@ -599,9 +712,10 @@ def _relational_write_e2e_fixture(
         model_name = "tests"
         model_version = "1"
 
-    class AbstainingReasoner:
+    class AmbiguousReasoner:
         def resolve(self, _request):
-            return {"outcome": "UNRESOLVED", "id": None, "ambiguous_ids": []}, {}
+            candidate_ids = [candidate.id for candidate in _request.candidates]
+            return {"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": candidate_ids}, {}
 
     class RelationSelector:
         def select(self, request):
@@ -637,7 +751,7 @@ def _relational_write_e2e_fixture(
             context_index=object(),
             semantic_index=EmptyIndex(),
             embedder=Embedder(),
-            contextual_reasoner=AbstainingReasoner(),
+            contextual_reasoner=AmbiguousReasoner(),
             actor="test",
             now="2026-09-30T12:00:00Z",
             context_limit=5,
@@ -657,6 +771,7 @@ def _relational_write_e2e_fixture(
         pending_recorder=pending,
         vault_repository=repository,
         canonical_schema=schema,
+        clarification_continuation_enabled=True,
     )
     return SimpleNamespace(
         runtime=runtime,
@@ -673,13 +788,30 @@ def _relational_write_e2e_fixture(
     )
 
 
+def test_relational_clarification_resumes_when_target_unit_is_not_first(
+    tmp_path: Path,
+) -> None:
+    """Continue an ambiguous target by its evidence index after a grounded helper unit."""
+    fixture = _relational_write_e2e_fixture(tmp_path, prepend_reference_lookup=True)
+    _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
+
+    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
+    response = fixture.runtime.execute_product("Bruno", "delivery-nonfirst-unit", "main", ACTOR)
+
+    assert response["product_outcome"] == "ANSWER"
+    assert fixture.new_fact in fixture.paths["bruno"].read_text()
+    assert fixture.new_fact not in fixture.paths["cloe"].read_text()
+    atlas = fixture.vault / "projects/atlas.md"
+    assert atlas.read_bytes() == fixture.before[atlas]
+
+
 def _assert_initial_relational_clarification(fixture, request: str):
     """Assert the shared safe first turn before exercising one continuation branch."""
     response = fixture.runtime.execute_product(request, "delivery-ambiguous", "main", ACTOR)
     assert response["product_outcome"] == "CLARIFY"
     assert response["product_reason"] == "AMBIGUOUS_REFERENCE"
     assert "product_control" not in response
-    assert response["clarification"]["explanation"].startswith("No puedo identificar")
+    assert "explanation" not in response["clarification"]
     assert [item["id"] for item in response["clarification"]["options"]] == [
         item[0] for item in fixture.candidate_specs
     ]
@@ -697,6 +829,7 @@ def test_ambiguous_relational_write_round_trips_through_core_runtime_and_choice(
     fixture = _relational_write_e2e_fixture(tmp_path)
     _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
 
+    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
     second = fixture.runtime.execute_product("Bruno", "delivery-choice", "main", ACTOR)
 
     assert second["product_outcome"] == "ANSWER"
@@ -709,6 +842,7 @@ def test_relational_write_cancel_keeps_every_note_unchanged_end_to_end(tmp_path:
     fixture = _relational_write_e2e_fixture(tmp_path)
     _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
 
+    fixture.runtime.clarification_classifier = FixedClassifier("CANCEL")
     response = fixture.runtime.execute_product("cancel", "delivery-cancel", "main", ACTOR)
 
     assert response["product_control"] == "CANCEL"
@@ -734,6 +868,7 @@ def test_relational_write_choice_rejects_changed_target_evidence_end_to_end(tmp_
     fixture = _relational_write_e2e_fixture(tmp_path)
     _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
     fixture.write_note("items/bruno.md", "bruno", "Bruno", "Información nueva.", kind="person")
+    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
 
     response = fixture.runtime.execute_product("Bruno", "delivery-stale-target", "main", ACTOR)
 
@@ -753,6 +888,7 @@ def test_relational_write_choice_rejects_changed_source_evidence_end_to_end(tmp_
         )
     )
     fixture.write_note("people/self.md", "self", "Self", changed, kind="person")
+    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
 
     response = fixture.runtime.execute_product("Bruno", "delivery-stale-source", "main", ACTOR)
 
@@ -775,21 +911,23 @@ def test_relational_clarification_is_generic_for_project_notes_end_to_end(tmp_pa
     )
 
     assert {item["note_type"] for item in first["clarification"]["options"]} == {"project"}
+    fixture.runtime.clarification_classifier = FixedClassifier("atlas")
     second = fixture.runtime.execute_product("Atlas", "delivery-project", "main", ACTOR)
     assert second["product_outcome"] == "ANSWER"
     assert fixture.new_fact in fixture.paths["atlas"].read_text()
     assert fixture.new_fact not in fixture.paths["nova"].read_text()
 
 
-def test_relational_write_numeric_choice_replays_without_duplicate_mutation_end_to_end(
+def test_relational_write_classified_choice_replays_without_duplicate_mutation_end_to_end(
     tmp_path: Path,
 ) -> None:
-    """Exercise the browser-style numeric choice and keep same-delivery replay idempotent."""
+    """Exercise a bounded choice and keep same-delivery replay idempotent."""
     fixture = _relational_write_e2e_fixture(tmp_path)
     _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
 
-    response = fixture.runtime.execute_product("2", "delivery-numeric", "main", ACTOR)
-    replay = fixture.runtime.execute_product("2", "delivery-numeric", "main", ACTOR)
+    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
+    response = fixture.runtime.execute_product("Bruno", "delivery-choice", "main", ACTOR)
+    replay = fixture.runtime.execute_product("Bruno", "delivery-choice", "main", ACTOR)
 
     assert response["product_outcome"] == "ANSWER"
     assert replay["delivery_replayed"] is True

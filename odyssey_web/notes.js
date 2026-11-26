@@ -2,7 +2,6 @@
 import {NotesRequestError, requestNotes} from "./notes-client.js";
 
 const TYPE_PRESENTATION = Object.freeze({
-  concept: {label: "Concepto", paths: ["M12 3a6 6 0 0 0-3.8 10.6c.8.6 1.3 1.5 1.5 2.4h4.6c.2-.9.7-1.8 1.5-2.4A6 6 0 0 0 12 3Z", "M10 19h4M10.5 22h3"]},
   project: {label: "Proyecto", paths: ["m12 3 8 4.5-8 4.5L4 7.5 12 3Z", "m4 12.5 8 4.5 8-4.5", "m4 17 8 4.5 8-4.5"]},
   task: {label: "Tarea", paths: ["M5 4h14v16H5z", "m8 12 2.5 2.5L16 9"]},
   store: {label: "Tienda", paths: ["M4 10h16v10H4z", "M3 6h18l-1 4H4L3 6Z", "M8 20v-6h5v6"]},
@@ -11,7 +10,6 @@ const TYPE_PRESENTATION = Object.freeze({
   recipe: {label: "Receta", paths: ["M4 12h16", "M6 12a6 6 0 0 0 12 0", "M8 5v4m4-5v5m4-4v4"]},
   document: {label: "Documento", paths: ["M7 3h7l4 4v14H7z", "M14 3v5h4", "M10 12h5M10 16h5"]},
   person: {label: "Persona", paths: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M5 21a7 7 0 0 1 14 0"]},
-  journal_entry: {label: "Entrada de diario", paths: ["M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 0-3 1V4Z", "M8 8h7M8 12h7M8 16h5"]},
 });
 const GENERAL_FIELDS = new Set(["type", "tags", "created_at", "updated_at"]);
 
@@ -858,7 +856,7 @@ function numberRangeField(prefix, label, field) {
   return group;
 }
 function filterLabel(field) {
-  return ({type: "Tipo", tags: "Etiqueta", created_at: "Creada", updated_at: "Actualizada", entry_date: "Fecha de la entrada"})[field] ?? field.replaceAll("_", " ");
+  return ({type: "Tipo", tags: "Etiqueta", created_at: "Creada", updated_at: "Actualizada"})[field] ?? field.replaceAll("_", " ");
 }
 function filterValueLabel(filter) {
   if (filter.field === "type" && typeof filter.value === "string") return typeLabel(filter.value);

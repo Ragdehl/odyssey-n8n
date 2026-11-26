@@ -35,12 +35,12 @@ export function validateCalendarResponse(value) {
   }
   if (value.kind === "calendar_day") {
     if (!isoDate(value.date) || typeof value.materialized !== "boolean" || !Array.isArray(value.content) ||
-        !Array.isArray(value.journals) || !Array.isArray(value.captures) || !Array.isArray(value.references)) {
+        !Array.isArray(value.captures) || !Array.isArray(value.references)) {
       throw new CalendarRequestError("Día inválido.");
     }
     return {
       kind: "calendar_day", date: value.date, materialized: value.materialized,
-      content: value.content.map(validateBlock), journals: value.journals.map(validateJournal),
+      content: value.content.map(validateBlock),
       captures: value.captures.map(validateCapture), references: value.references.map(validateReference),
     };
   }
@@ -52,13 +52,9 @@ function validateMonthDay(value) {
       typeof value.has_content !== "boolean") throw new CalendarRequestError("Día mensual inválido.");
   return {
     date: value.date, materialized: value.materialized, has_content: value.has_content,
-    journal_count: count(value.journal_count), captured_fact_count: count(value.captured_fact_count),
+    captured_fact_count: count(value.captured_fact_count),
     reference_count: count(value.reference_count),
   };
-}
-function validateJournal(value) {
-  if (!value || !Array.isArray(value.content)) throw new CalendarRequestError("Diario inválido.");
-  return {source: validateSummary(value.source), content: value.content.map(validateBlock)};
 }
 function validateCapture(value) {
   if (!value || !Array.isArray(value.facts)) throw new CalendarRequestError("Captura inválida.");

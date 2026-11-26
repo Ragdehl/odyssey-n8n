@@ -96,7 +96,19 @@ def test_compatible_same_id_filter_fields_merge_type_scope(schema: dict) -> None
 
     capabilities = build_planner_capabilities(changed)
 
-    assert capabilities["filters"]["domain_status"]["applies_to"] == ["concept", "project"]
+    assert capabilities["filters"]["domain_status"]["applies_to"] == ["project", "document"]
+
+
+def test_domain_date_limitation_does_not_discard_temporal_facts(schema: dict) -> None:
+    """Clarify that a missing selector does not block storing supported temporal knowledge."""
+    limitations = build_planner_capabilities(schema)["limitations"]
+    description = limitations["unsupported_domain_date"]
+
+    assert "as a selector" in description
+    assert "stated precision" in description
+    assert "fact on its semantic owner" in description
+    assert "update an applicable supported property" in description
+    assert "never infer missing date components" in description
 
 
 def test_incompatible_same_id_filter_fields_fail_closed(schema: dict) -> None:
@@ -125,8 +137,8 @@ def test_incompatible_same_id_filter_fields_fail_closed(schema: dict) -> None:
         build_planner_capabilities(changed)
 
 
-def test_application_managed_types_are_hidden_from_generic_planner(schema: dict) -> None:
-    """Keep Calendar-owned canonical types out of ordinary retrieval/write planning."""
+def test_application_managed_resources_are_exactly_exposed_for_retrieval(schema: dict) -> None:
+    """Expose managed ownership for exact reads without ordinary type filters."""
     without_managed = deepcopy(schema)
     without_managed["types"] = [
         item for item in without_managed["types"] if "managed_by" not in item
@@ -135,11 +147,17 @@ def test_application_managed_types_are_hidden_from_generic_planner(schema: dict)
     retrieval = build_planner_capabilities(schema)
     writes = build_write_capabilities(schema)
 
-    assert "calendar_day" not in retrieval["types"]
+    assert "calendar_day" in retrieval["types"]
+    assert retrieval["application_resources"]["calendar_day"]["managed_by"] == "calendar"
     assert "calendar_day" not in retrieval["filters"]["type"]["controlled_values"]
-    assert "calendar_day" not in writes["types"]
-    assert retrieval == build_planner_capabilities(without_managed)
-    assert writes == build_write_capabilities(without_managed)
+    assert "calendar_day" in writes["types"]
+    assert writes["types"]["calendar_day"]["properties"] == {}
+    assert writes["application_resources"]["calendar_day"]["properties"]["date"]["required"] is True
+    assert "calendar_day" not in build_planner_capabilities(without_managed)["types"]
+    assert "calendar_day" not in build_planner_capabilities(without_managed)["application_resources"]
+    ordinary_writes = build_write_capabilities(without_managed)
+    assert "calendar_day" not in ordinary_writes["types"]
+    assert ordinary_writes["application_resources"] == {}
 
 
 def test_managed_type_filter_properties_do_not_leak_to_planner(schema: dict) -> None:
@@ -153,8 +171,8 @@ def test_managed_type_filter_properties_do_not_leak_to_planner(schema: dict) -> 
     assert "date" not in capabilities["filters"]
 
 
-def test_concept_description_is_positive_not_fallback(schema: dict) -> None:
-    """Keep concept as a reusable abstraction rather than an underclassification escape hatch."""
-    concept = next(item for item in schema["types"] if item["id"] == "concept")
-    assert "semantic identity of its own" in concept["description"]
-    assert "not a generic fallback" in concept["description"]
+def test_retired_generic_types_are_absent_from_product_schema(schema: dict) -> None:
+    """Keep retired note types out of production planner capabilities."""
+    type_ids = {item["id"] for item in schema["types"]}
+    assert "concept" not in type_ids
+    assert "journal_entry" not in type_ids

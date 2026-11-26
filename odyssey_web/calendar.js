@@ -72,7 +72,6 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     const indicators = document.createElement("span");
     indicators.className = "calendar-day-indicators";
     if (day.has_content) indicators.append(indicator("contenido"));
-    if (day.journal_count) indicators.append(indicator("diario"));
     if (day.captured_fact_count) indicators.append(indicator("captura"));
     if (day.reference_count) indicators.append(indicator("referencia"));
     value.append(indicators);
@@ -137,7 +136,6 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     const sections = document.createElement("div");
     sections.className = "calendar-day-sections";
     if (day.content.length) sections.append(blockSection("Contenido del día", day.content));
-    if (day.journals.length) sections.append(journalSection(day.journals));
     if (day.captures.length) sections.append(captureSection(day.captures));
     if (day.references.length) sections.append(referenceSection(day.references));
     if (!sections.children.length) {
@@ -155,21 +153,6 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     body.className = "calendar-blocks";
     renderBlocks(body, blocks);
     section.append(body);
-    return section;
-  }
-
-  function journalSection(journals) {
-    const section = sectionWithHeading("Diario");
-    for (const journal of journals) {
-      const group = document.createElement("article");
-      group.className = "calendar-related-group calendar-journal-group";
-      group.append(noteButton(journal.source));
-      const body = document.createElement("div");
-      body.className = "calendar-related-blocks";
-      renderBlocks(body, journal.content);
-      group.append(body);
-      section.append(group);
-    }
     return section;
   }
 
@@ -289,7 +272,6 @@ function indicator(kind) {
 function dayAriaLabel(day) {
   const details = [];
   if (day.has_content) details.push("contenido propio");
-  if (day.journal_count) details.push(`${day.journal_count} diario` + (day.journal_count === 1 ? "" : "s"));
   if (day.captured_fact_count) details.push(`${day.captured_fact_count} hechos capturados`);
   if (day.reference_count) details.push(`${day.reference_count} referencias`);
   return `${dayLabel(day.date)}${details.length ? `. ${details.join(", ")}` : ""}`;

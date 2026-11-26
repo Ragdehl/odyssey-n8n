@@ -1,6 +1,6 @@
 # MVP Odyssey recuperado desde el 1 de octubre — alcance funcional
 
-**Decisión del usuario de 13 de noviembre de 2026.** Esta es la única definición normativa de producto para la rama de recuperación; [AGENTS.md](../../AGENTS.md) contiene las reglas complementarias de proceso y seguridad.
+**Decisión original del usuario de 13 de noviembre de 2026:** sigue definiendo el **motor simple**. Su estado posterior y siguiente secuencia aprobada son los de la [ADR 0010 del 23/11](../decisions/0010-post-mvp-sequential-decomposition.md), el [roadmap](functional-roadmap.md) y [AGENTS.md](../../AGENTS.md). No interpretar la exclusión temporal de Tasks/Events o del mensaje complejo como prohibición futura.
 
 ## Qué haremos ahora
 
@@ -31,7 +31,7 @@ La complejidad no se mide por longitud ni por número de verbos, sino por **hech
 
 ## Aceptación estricta
 
-**Aún no hay PASS de producto.** Exigir un solo recorrido real reproducible con actor/vault sintéticos en la misma versión:
+**Criterio formulado el 13/11 (ya cumplido para N01–N30):** el 23/11/2026 se certificaron físicamente 30/30 casos del núcleo simple en CLEANROOM, con HEAD `11e48f25` y diff `e442afcf`; N31 no está certificado por SELF implícito intermitente y N19 presenta un espacio de formato incorrecto. Evidencia en `/home/ragdehl/.local/state/odyssey/mvp-e2e-evidence/certification-N01-N30-e442-20261123.md`. Para pruebas nuevas o ampliaciones sigue siendo obligatorio el recorrido:
 
 1. Solicitud desde interfaz web original autenticada, hacia n8n aislado.
 2. Interpretación por proveedor **IA real** con presupuesto autorizado; no utilizar mocks para afirmar éxito.
@@ -41,8 +41,11 @@ La complejidad no se mide por longitud ni por número de verbos, sino por **hech
 
 Un test offline de Core/UI es evidencia de componente, no de este recorrido. Registrar al menos commit, requestId sintético, resultado final y paso concreto de fallo. No correr series masivas ni presupuestos nuevos para una sola frase.
 
-## Después, pero no ahora
+## Después de la certificación: orden aprobado el 23/11/2026
 
-Tras conseguir y estabilizar el MVP, ampliar **una sola capacidad de intención simple cada vez** (Tasks, Events, Work Sessions, subtareas, etc.), recuperando requisitos y pruebas del [inventario histórico](../roadmap/2026-11-13-deferred-functionality.md). **Mucho después**, crear un Router que comprenda mensajes complejos, resuelva sus sujetos/tiempos/referencias y redacte solicitudes simples plenamente explícitas **como si las hubiera escrito el usuario**. Ese Router llamará al mismo MVP sin cambiar su comportamiento ni introducir un segundo intérprete dentro de él.
+1. **Ahora / próximo mensaje:** preparar y aprobar **10–15 casos inéditos** para el motor simple, sin proponerlos ni entregarlos anticipadamente a Codex. Probarlos congelados y sin adaptar el código durante la tanda.
+2. **Después:** PoC **separada** del descompositor semántico de mensajes complejos a peticiones simples autosuficientes; ejecutar cada petición una tras otra por el mismo MVP hasta confirmar efectos e índice. Sin Router antiguo, sin plan global multifactual en Core ni bus E3 de contextos.
+3. **Luego:** recuperar **Tasks** para peticiones simples, después **Events** simples y posteriormente Work Sessions, subtareas y UX histórica; cada función con su gate propio.
+4. **Finalmente:** combinar descompositor probado con Apps probadas para procesar mensajes mixtos.
 
-Si no puede explicitar una referencia sin inventarla, el Router futuro pedirá aclaración; el MVP no tendrá que saber que existe Router.
+Esta secuencia y sus límites, incluido éxito parcial/reanudación y las referencias SELF/temporales, se definen **solo** en [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md). Esta página define el contrato del núcleo simple, no un diseño alternativo del futuro orquestador.

@@ -32,22 +32,6 @@ def test_dirty_checkout_is_not_coherent() -> None:
     assert coherence_result(CURRENT, CURRENT, CURRENT, " M scripts/odyssey-dev") is False
 
 
-def test_publish_allows_only_the_approved_dev_answerer_credential() -> None:
-    """Keep DEV deployment bounded to its single explicitly approved credential."""
-    source = SCRIPT.read_text(encoding="utf-8")
-    assert "SELECT name, type FROM credentials_entity ORDER BY name" in source
-    assert "Odyssey DEV OpenAI Answerer" in source
-    assert "httpBearerAuth" in source
-    assert "DEV n8n credentials are not exactly the approved DEV answerer credential" in source
-
-
-def test_render_binds_the_isolated_answerer_credential_id() -> None:
-    """Keep the generated DEV workflow bound to the isolated credential record."""
-    source = SCRIPT.read_text(encoding="utf-8")
-    assert "ODYSSEY_DEV_ANSWERER_CREDENTIAL_ID" in source
-    assert 'name: "Odyssey DEV OpenAI Answerer"' in source
-
-
 def test_dev_runtime_service_loads_the_approved_provider_environment() -> None:
     """Keep the isolated DEV planner able to use the existing protected provider key."""
     service = (Path(__file__).parents[1] / "deploy" / "odyssey-dev-runtime.service").read_text(
@@ -56,6 +40,55 @@ def test_dev_runtime_service_loads_the_approved_provider_environment() -> None:
     assert "EnvironmentFile=/home/ragdehl/.config/odyssey/secrets.env" in service
     assert "Environment=ODYSSEY_CONTEXTUAL_MODEL=gpt-6-luna" in service
     assert "Environment=ODYSSEY_SEMANTIC_SET_MODEL=gpt-6-luna" in service
+
+
+def test_dev_operator_defaults_to_the_existing_dev_vault_and_allows_only_the_approved_synthetic_vault() -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert 'DEV_VAULT=${ODYSSEY_DEV_VAULT_ROOT:-$DEV_ROOT/vault}' in source
+    assert 'DEV_STATE=${ODYSSEY_DEV_STATE_ROOT:-$DEV_ROOT/state}' in source
+    assert 'SYNTHETIC_VAULT_ROOT=/home/ragdehl/.local/state/odyssey/mvp-e2e-synthetic-vault' in source
+    assert 'DEV_SCHEMA=$DEV_SOURCE/tests/fixtures/odyssey-test-note-schema.json' in source
+    assert 'synthetic DEV state must remain under DEV runtime' in source
+    assert 'install -d -m 750 "$DEV_STATE"' in source
+    assert 'elif [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then' in source
+    assert 'synthetic DEV vault sentinel is missing' in source
+    assert 'synthetic DEV vault path must not resolve through a symlink' in source
+    assert 'if [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then\n    # Acceptance fixtures supply their own SELF note and actor binding.' in source
+    assert 'DEV vault must be the default vault or the approved synthetic vault' in source
+
+
+def test_dev_operator_rejects_an_unapproved_vault_override() -> None:
+    command = f"source {shlex.quote(str(SCRIPT))}; DEV_VAULT=/data/odyssey/vault; guard"
+    result = subprocess.run(["bash", "-c", command], check=False, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "DEV vault must be the default vault or the approved synthetic vault" in result.stderr
+
+
+def test_dev_operator_rejects_the_persistent_dev_state_with_the_synthetic_vault(
+    tmp_path: Path,
+) -> None:
+    synthetic_vault = tmp_path / "synthetic-vault"
+    synthetic_vault.mkdir()
+    (synthetic_vault / ".odyssey-mvp-synthetic-fixture.json").write_text('{"schema": 1, "synthetic": true}', encoding="utf-8")
+    subprocess.run(["git", "init", "--quiet", str(synthetic_vault)], check=True)
+    temporary_dev_root = tmp_path / "dev-root"
+    command = f"""
+source {shlex.quote(str(SCRIPT))}
+DEV_ROOT={shlex.quote(str(temporary_dev_root))}
+DEV_STATE="$DEV_ROOT/state"
+DEV_PENDING="$DEV_STATE/pending"
+DEV_RUNTIME="$DEV_ROOT/runtime"
+DEV_CACHE="$DEV_RUNTIME/embedding-cache"
+DEV_WEB="$DEV_RUNTIME/web"
+N8N_RENDER="$DEV_RUNTIME/n8n-render"
+DEV_ACTOR_FILE="$DEV_STATE/dev-actor.json"
+SYNTHETIC_VAULT_ROOT={shlex.quote(str(synthetic_vault))}
+DEV_VAULT="$SYNTHETIC_VAULT_ROOT"
+guard
+"""
+    result = subprocess.run(["bash", "-c", command], check=False, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "synthetic DEV state must remain under DEV runtime" in result.stderr
 
 
 def test_dev_provenance_binds_host_and_mounted_web_assets_to_the_commit() -> None:
@@ -334,15 +367,6 @@ def test_readiness_waits_for_route_not_only_n8n_health() -> None:
     assert "route_readiness_once" in source
     assert "static_route_readiness_once" in source
     assert '"http://$N8N_HOST:$N8N_PORT/api/request"' in source
-
-
-def test_readiness_probe_is_invalid_and_cannot_reach_runtime_or_provider() -> None:
-    """Keep the route readiness probe on the validation branch before runtime execution."""
-    source = SCRIPT.read_text(encoding="utf-8")
-    assert '"request":""' in source
-    assert '"request_id":"dev-readiness-invalid"' in source
-    assert '"status": "failed"' in source
-    assert '"kind": "error"' in source
 
 
 def test_deployment_record_follows_workflow_readiness() -> None:
