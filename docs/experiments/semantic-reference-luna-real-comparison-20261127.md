@@ -62,3 +62,7 @@ Una frase como “persona que utiliza el patinete” puede quedar como descripci
 ## Límites
 
 Este protocolo revisa una salida semántica aislada. No comprueba propiedades reales, selección de notas, backlinks, permisos, actor autenticado, NoteSchema aplicado, escritura ni persistencia. Un acierto de Luna no es PASS de componente productivo ni PASS E2E. Un fallo JSON se conserva como tal; no se reparan respuestas ni se cambia el prompt durante la tanda.
+
+## Estado de ejecución (27/11)
+
+Se han ejecutado **4 de 24** llamadas previstas, N02/N06/N09/N11 en R1. Las cuatro produjeron JSON válido, pero N06 confundió WRITE con READ, N09 produjo un hint de tipo no justificado y N11 precisó una hora no informada. No hay aún replicación ni datos de los ocho casos restantes. La continuación se detuvo por controles del entorno remoto, sin intentos de eludirlos. Véase [análisis de primera tanda](semantic-reference-luna-first4-observations-20261127.md).
