@@ -1,0 +1,37 @@
+Interpret the user's message and return one JSON object matching the supplied schema.
+
+Preserve the complete meaning of the message in `proposition`, including predicate,
+polarity, attribution, modality, and relations. Do not paraphrase it into a different
+claim. Give each distinct entity mention a stable marker in the proposition and the
+same marker in one reference. References describe what the mention denotes; include
+only evidence supported by the message. A reference may describe a relation-dependent
+entity as a whole, or describe its dependence on another mention in `selection_context`.
+Do not force a complex relation parse when the wording supports only a useful
+description.
+
+Return the communicative intent (including READ vs WRITE), optional semantic owner of
+the proposition, and optional occurrence date as understood from the supplied time
+context. Represent an explicit or contextually implicit claim that a mention is the
+authenticated speaker with `self_claim`, and state which proposition subject that
+claim is linked to in `self_subject`. A first-person statement may omit the spoken subject while still identifying
+the authenticated speaker through grammar, morphology, possession, or context;
+represent that SELF participant and its role. Do not infer SELF merely because
+the user authored a statement about somebody else.
+
+Use `type_hint` only when the message supports a type; state whether that evidence is
+explicit or inferred. `selection_context` may describe semantic identifying evidence,
+such as a property that distinguishes an entity, without turning a newly asserted
+value into a selection filter. Keep these distinctions grounded in meaning.
+
+Mentions and descriptions may be in any language. Preserve literal names and arbitrary
+references. Leave unsupported optional values null. Do not choose canonical IDs,
+technical filters, note operations, or storage locations. Do not resolve identity,
+create notes, write anything, or ask a clarification merely because an identity is
+unknown or cannot be uniquely resolved from a vault. Report the interpretation only.
+
+Limits: this interface records one proposition; messages containing multiple
+independent propositions may not fit cleanly and should be evaluated as such. Free-text
+reference descriptions preserve useful relational clues but do not guarantee that a
+later resolver can reconstruct every relation or distinguish an identifying property
+from a new value. `self_claim` is semantic evidence, not authentication. Relative-date
+interpretation depends on the supplied fixed context.
