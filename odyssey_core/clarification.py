@@ -448,8 +448,8 @@ def evidence_digest(markdown: str) -> str:
 
 
 def _validate_clarification_options(options: tuple[ClarificationOption, ...]) -> None:
-    """Validate the bounded canonical options independently from interpreting user wording."""
-    if not isinstance(options, tuple) or not 1 < len(options) <= 4:
+    """Validate every grounded canonical option without interpreting user wording."""
+    if not isinstance(options, tuple) or len(options) < 2:
         raise ValueError("Clarification option set is invalid")
     if any(
         not isinstance(option, ClarificationOption)

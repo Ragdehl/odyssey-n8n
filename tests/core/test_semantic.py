@@ -51,6 +51,23 @@ class KeywordEmbedder:
         ]
 
 
+class BacklinkEmbedder:
+    """Make one synthetic backlink phrase independently searchable."""
+
+    model_name = "tests/backlink-embedder"
+    model_version = "1"
+
+    def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        return [self._embed(text) for text in texts]
+
+    def embed_queries(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        return [self._embed(text) for text in texts]
+
+    @staticmethod
+    def _embed(text: str) -> list[float]:
+        return [float("violet monocle" in text.casefold()), 1.0]
+
+
 def test_fastembed_defaults_to_local_files_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pass the offline-only default through to FastEmbed without loading a real model."""
     captured: dict[str, object] = {}
@@ -171,10 +188,10 @@ def test_rebuild_replaces_and_delete_removes_only_derived_index(
         source.chmod(source_mode)
 
 
-def test_semantic_identity_index_excludes_application_managed_notes(
+def test_semantic_index_includes_application_managed_knowledge(
     tmp_path: Path, schema: dict
 ) -> None:
-    """Index only ordinary semantic identities while managed Days remain canonical Markdown."""
+    """Calendar is indexed directly, while legacy write lookup retains its ordinary scope."""
     vault = tmp_path / "vault"
     vault.mkdir()
     write_note(vault, "people/Ada.md", valid_note("ada", "person", "Researcher."))
@@ -191,10 +208,16 @@ def test_semantic_identity_index_excludes_application_managed_notes(
     )
     index = SemanticEntityIndex(tmp_path / "semantic.sqlite3")
 
-    assert index.rebuild(VaultRepository(vault), schema, KeywordEmbedder()) == 1
-    assert {item.id for item in index.find_candidates(KeywordEmbedder(), "2026-10-01")} == {"ada"}
-    with pytest.raises(ValueError, match="Unknown canonical note type"):
-        index.find_candidates(KeywordEmbedder(), "2026-10-01", type="calendar_day")
+    assert index.rebuild(VaultRepository(vault), schema, KeywordEmbedder()) == 2
+    assert {item.id for item in index.find_candidates(KeywordEmbedder(), "2026-10-01")} == {
+        "ada", "calendar-day-2026-10-01"
+    }
+    assert [item.id for item in index.find_candidates(
+        KeywordEmbedder(), "2026-10-01", type="calendar_day"
+    )] == ["calendar-day-2026-10-01"]
+    assert [item.id for item in index.find_candidates(
+        KeywordEmbedder(), "2026-10-01", eligible_types=frozenset({"person"}), limit=1
+    )] == ["ada"]
 
 
 def test_delete_refuses_arbitrary_existing_file(tmp_path: Path) -> None:
@@ -379,6 +402,64 @@ def test_index_cannot_be_stored_inside_authoritative_vault(tmp_path: Path, schem
         index.rebuild(VaultRepository(vault), schema, KeywordEmbedder())
 
     assert not index.path.exists()
+
+
+def test_backlink_evidence_enters_semantic_candidates_before_limit_and_refreshes(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Find an empty identity through one canonical incoming fact before Top-K truncation."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(vault, "people/target.md", valid_note("target", "person", "", name="Target"))
+    write_note(
+        vault,
+        "people/distractor.md",
+        valid_note("distractor", "person", "", name="Distractor"),
+    )
+    source_path = vault / "projects/source.md"
+    write_note(
+        vault,
+        "projects/source.md",
+        valid_note("source", "project", "Uses a violet monocle with [[people/target|Target]]."),
+    )
+    repository = VaultRepository(vault)
+    index = SemanticEntityIndex(tmp_path / "semantic.sqlite3")
+    embedder = BacklinkEmbedder()
+    index.rebuild(repository, schema, embedder)
+
+    candidates = index.find_candidates(
+        embedder, "Target", context="violet monocle", type="person", limit=1
+    )
+    assert [candidate.id for candidate in candidates] == ["target"]
+
+    write_note(
+        vault,
+        "projects/source.md",
+        valid_note("source", "project", "Uses a copper compass with [[people/target|Target]]."),
+    )
+    index.rebuild(repository, schema, embedder)
+    stale_phrase = index.find_candidates(
+        embedder, "Target", context="violet monocle", type="person", limit=1
+    )
+    assert "target" not in [candidate.id for candidate in stale_phrase]
+
+    write_note(
+        vault,
+        "projects/source.md",
+        valid_note("source", "project", "Uses a violet monocle."),
+    )
+    index.rebuild(repository, schema, embedder)
+    unlinked_phrase = index.find_candidates(
+        embedder, "Target", context="violet monocle", type="person", limit=1
+    )
+    assert "target" not in [candidate.id for candidate in unlinked_phrase]
+
+    source_path.unlink()
+    index.rebuild(repository, schema, embedder)
+    deleted_source_phrase = index.find_candidates(
+        embedder, "Target", context="violet monocle", type="person", limit=1
+    )
+    assert "target" not in [candidate.id for candidate in deleted_source_phrase]
 
 
 def test_empty_vault_returns_no_candidates(tmp_path: Path, schema: dict) -> None:

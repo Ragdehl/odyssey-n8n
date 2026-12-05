@@ -190,6 +190,37 @@ def test_exact_link_occurrence_requires_one_current_path_or_basename_target(
     )
 
 
+def test_retired_path_remains_a_basename_collision_for_occurrences_and_evidence(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Never redirect a basename link to its remaining active homonym after soft deletion."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(vault, "people/ada.md", "people-ada", "Ada", "")
+    write(vault, "archive/ada.md", "archive-ada", "Archived Ada", "")
+    source = fact("[[ada]] and [[people/ada]] and [[archive/ada]].")
+    write(vault, "projects/source.md", "source", "Source", source, note_type="project")
+
+    retired = Note(
+        {"id": "people-ada", "name": "Ada", "type": "person",
+         "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-09-23T00:00:00Z",
+         "created_by": {"human": None, "app": "test"},
+         "updated_by": {"human": None, "app": "test"}, "revision": 2,
+         "schema_version": 3, "aliases": [], "tags": [], "deleted": True}, "")
+    (vault / "people/ada.md").write_text(serialize_note(retired), encoding="utf-8")
+    evidence = projector(vault, schema)
+    source_fact = evidence.facts_for_source("source")[0]
+    links = [(token, source_fact.text.index(token)) for token in
+             ("[[ada]]", "[[people/ada]]", "[[archive/ada]]")]
+    resolved = [evidence.resolve_link_occurrence("source", source_fact.locator, start,
+                 start + len(token)) for token, start in links]
+
+    assert [item.id if item else None for item in resolved] == [None, None, "archive-ada"]
+    projection = evidence.project_targets("source", source_fact.locator)
+    assert projection.status is TargetProjectionStatus.INCOMPLETE
+    assert projection.targets == ()
+
+
 def test_deleted_link_targets_are_inactive_not_unknown_or_current(
     tmp_path: Path, schema: dict
 ) -> None:

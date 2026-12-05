@@ -84,15 +84,23 @@ class ContextualReasoner(Protocol):
         """Return raw decision data and provider measurement metadata for one request."""
 
 
-_SYSTEM_INSTRUCTIONS = """You decide whether one contextual reference identifies a supplied candidate.
+_LEGACY_SYSTEM_INSTRUCTIONS = """You decide whether one contextual reference identifies a supplied candidate.
 
 RESOLVED: exactly one supplied candidate is uniquely supported by the reference and context.
-AMBIGUOUS: two to four supplied candidates are supported alternatives that the evidence cannot distinguish; return those IDs.
-UNRESOLVED: no supplied candidate is sufficiently supported to identify one. When two to four supplied candidates remain credible clarification options, return those IDs in ambiguous_ids; otherwise return an empty list.
+AMBIGUOUS: two or more supplied candidates are supported alternatives that the evidence cannot distinguish; return those IDs.
+UNRESOLVED: no supplied candidate is sufficiently supported to identify one. Return any supplied candidate IDs that remain credible clarification options in ambiguous_ids, or an empty list when there are none.
 
 A false RESOLVED is substantially worse than abstention. Do not invent facts or relationships.
 Respect explicit negative evidence. Semantic similarity and rank are not identity proof. Do not force
 the closest candidate or list mere semantic neighbours as clarification options. Return only the requested decision."""
+_VARIANT_C_ADDENDUM = (
+    "Resolve the identity of the referenced entity itself, not another entity that mentions it, "
+    "contains it, possesses it or is otherwise related to it. Related information can support "
+    "identification but does not establish identity. Distinguish information used to identify an "
+    "existing entity from new information asserted about that entity. Newly asserted information "
+    "does not need to be present in the existing note."
+)
+_SYSTEM_INSTRUCTIONS = _LEGACY_SYSTEM_INSTRUCTIONS + "\n\n" + _VARIANT_C_ADDENDUM
 
 
 def build_openai_payload(
@@ -177,7 +185,6 @@ def build_openai_payload(
                         "ambiguous_ids": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "maxItems": 4,
                         },
                     },
                     "required": ["outcome", "id", "ambiguous_ids"],
@@ -283,8 +290,8 @@ def _validate_ambiguous_contract(
 ) -> None:
     if identity is not None:
         raise ContextualResolutionError("AMBIGUOUS requires a null ID")
-    if not 1 < len(ambiguous_ids) <= 4:
-        raise ContextualResolutionError("AMBIGUOUS requires two to four candidate IDs")
+    if len(ambiguous_ids) < 2:
+        raise ContextualResolutionError("AMBIGUOUS requires at least two candidate IDs")
     if any(candidate_id not in candidate_ids for candidate_id in ambiguous_ids):
         raise ContextualResolutionError("AMBIGUOUS selected an ID outside the candidate set")
 
@@ -297,10 +304,6 @@ def _validate_unresolved_contract(
     """Permit only a bounded supplied clarification subset alongside safe abstention."""
     if identity is not None:
         raise ContextualResolutionError("UNRESOLVED requires a null ID")
-    if ambiguous_ids and not 1 < len(ambiguous_ids) <= 4:
-        raise ContextualResolutionError(
-            "UNRESOLVED clarification requires two to four candidate IDs"
-        )
     if any(candidate_id not in candidate_ids for candidate_id in ambiguous_ids):
         raise ContextualResolutionError("UNRESOLVED selected an ID outside the candidate set")
 

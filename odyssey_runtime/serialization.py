@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from odyssey_core.application import (
@@ -207,6 +208,12 @@ def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:
         },
         "operational": operational_to_response(result.operational, result.request_id),
     }
+    if result.action_results and all(action.apolo is not None for action in result.action_results):
+        response["message"] = "\n\n".join(action.apolo["answer"] for action in result.action_results)
+    elif result.no_op_message is not None:
+        response["message"] = result.no_op_message
+    elif result.clarification_message is not None:
+        response["message"] = result.clarification_message
     operational = response["operational"]
     if operational.get("decisions"):
         # Use the receipt store's actual envelope and indentation so optional observability
@@ -266,6 +273,13 @@ def _product_outcome(result: ApplicationResult) -> tuple[str, str | None]:
             result.presentation_intent != "note_set"
             and action.retrieval is not None
             and not (action.retrieval.items or action.retrieval.related_items)
+            and not (
+                isinstance(action.apolo, Mapping)
+                and action.apolo.get("source") == "atlas"
+                and action.apolo.get("status") in {"resolved", "empty"}
+                and isinstance(action.apolo.get("answer"), str)
+                and action.apolo["answer"].strip()
+            )
         ):
             return "CANNOT_ANSWER", "NO_RELEVANT_EVIDENCE"
     if result.presentation_intent != "answer":
@@ -310,6 +324,8 @@ def _serialize_action(action: ActionResult) -> dict[str, Any]:
         "candidate_note_ids": list(action.candidate_note_ids),
         "units": [_serialize_unit(unit) for unit in action.unit_results],
     }
+    if action.apolo is not None:
+        serialized["apolo"] = dict(action.apolo)
     if action.retrieval is not None:
         serialized["retrieval"] = {
             "query": action.retrieval.query,

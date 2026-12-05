@@ -6,6 +6,7 @@ import {
   ProductRequestError,
   findRecoverableSubmission,
 } from "../odyssey_web/client.js";
+import {createIcon} from "../odyssey_web/icons.js";
 
 let fixtureNumber = 0;
 
@@ -78,6 +79,10 @@ class FakeElement {
     return null;
   }
 
+  querySelectorAll(selector) {
+    return selector === ".theme-toggle" ? (this._themeButtons ?? []) : [];
+  }
+
   addEventListener(type, listener) {
     this._listeners.set(type, listener);
   }
@@ -94,6 +99,10 @@ class FakeElement {
     this[name] = value;
   }
 
+  getAttribute(name) {
+    return this[name] ?? null;
+  }
+
   focus() {}
   showModal() {}
 }
@@ -104,14 +113,23 @@ class FakeDocument {
     this._elements = new Map();
     this._listeners = new Map();
     this.events = [];
+    this._themeButtons = [];
   }
 
   createElement(tagName) {
     return new FakeElement(tagName);
   }
 
+  createElementNS(_namespace, tagName) {
+    return new FakeElement(tagName);
+  }
+
   querySelector(selector) {
     return this._elements.get(selector) ?? null;
+  }
+
+  querySelectorAll(selector) {
+    return selector === ".theme-toggle" ? this._themeButtons : [];
   }
 
   addEventListener(type, listener) {
@@ -138,6 +156,7 @@ function createPage() {
     input: new FakeElement("textarea"),
     send: new FakeElement("button"),
     conversation: new FakeElement("section"),
+    feed: new FakeElement("section"),
     sheet: new FakeElement("dialog"),
     detailTitle: new FakeElement("h2"),
     detailContent: new FakeElement("div"),
@@ -152,12 +171,15 @@ function createPage() {
     calendarNotesTab: new FakeElement("button"),
     brand: new FakeElement("div"),
     clarificationStatus: new FakeElement("p"),
+    themeButtons: [new FakeElement("button"), new FakeElement("button"), new FakeElement("button")],
   };
+  document._themeButtons = elements.themeButtons;
   for (const [selector, element] of [
     ["#odyssey-form", elements.form],
     ["#request-input", elements.input],
     ["#send-button", elements.send],
     ["#interaction", elements.conversation],
+    ["#odyssey-feed", elements.feed],
     ["#request-detail-sheet", elements.sheet],
     ["#request-detail-title", elements.detailTitle],
     ["#request-detail-content", elements.detailContent],
@@ -182,23 +204,38 @@ function createPage() {
   return {document, elements};
 }
 
-async function mountApp({turns, olderTurns = [], requestProductResult, createSubmission}) {
+async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], requestProductResult, createSubmission}) {
   const {document, elements} = createPage();
   const persisted = [];
+  const createdThreads = [];
+  let threadSequence = 0;
   let renderedWithoutRecovery = false;
   globalThis.document = document;
   globalThis.CustomEvent = class CustomEvent {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
   };
   globalThis.ODYSSEY_DEPLOYMENT = undefined;
+  const storedTheme = {value: null};
+  globalThis.localStorage = {
+    getItem: () => storedTheme.value,
+    setItem: (_key, value) => { storedTheme.value = value; },
+  };
   globalThis.__odysseyTestClient = {
     ProductRequestError,
+    createConversationId: () => `thread-created-${++threadSequence}`,
     createSubmission: createSubmission ?? (() => {
       throw new Error("submission is not exercised in this fixture");
     }),
     findRecoverableSubmission,
     requestProductResult,
     requestConversation: async ({operation, payload}) => {
+      if (operation === "list") return {conversations};
+      if (operation === "create") {
+        createdThreads.push(payload.conversation_id);
+        return {conversation_id: payload.conversation_id};
+      }
+      if (operation === "load" && payload.before) return {conversation_id: payload.conversation_id, turns: olderTurns, has_older: false, before: null};
+      if (operation === "load") return {conversation_id: payload.conversation_id, turns, has_older: olderTurns.length > 0, before: olderTurns.length > 0 ? "older-page" : null};
       if (operation === "main" && payload.before) {
         return {conversation_id: "main", turns: olderTurns, has_older: false, before: null};
       }
@@ -217,16 +254,18 @@ async function mountApp({turns, olderTurns = [], requestProductResult, createSub
   };
   globalThis.__odysseyTestNotes = {mountNotes() {}};
   globalThis.__odysseyTestCalendar = {mountCalendar() {}};
+  globalThis.__odysseyTestIcons = {createIcon};
   const source = await readFile(new URL("../odyssey_web/app.js", import.meta.url), "utf8");
   const testable = source
-    .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createSubmission, findRecoverableSubmission, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
+    .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
     .replace('import {mountNotes} from "./notes.js";', "const {mountNotes} = globalThis.__odysseyTestNotes;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
+    .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
     .replace("void (async () => {", "globalThis.__odysseyAppReady = (async () => {");
   const fixtureSource = `${testable}\n// fixture ${fixtureNumber += 1}`;
   await import(`data:text/javascript;base64,${Buffer.from(fixtureSource).toString("base64")}`);
   await globalThis.__odysseyAppReady;
-  return {document, elements, persisted, renderedWithoutRecovery: () => renderedWithoutRecovery};
+  return {document, elements, persisted, createdThreads, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
 }
 
 async function flush() {
@@ -271,6 +310,84 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
   assert.equal(page.persisted[0].request_id, "web-recover");
 });
 
+test("dark theme is default and theme toggle persists the light preference", async () => {
+  const page = await mountApp({turns: []});
+  assert.equal(page.document.documentElement.dataset.theme, "dark");
+  assert.equal(page.elements.themeButtons[0].getAttribute("aria-label"), "Cambiar a tema claro");
+  page.elements.themeButtons[0].click();
+  assert.equal(page.document.documentElement.dataset.theme, "light");
+  assert.equal(page.storedTheme.value, "light");
+  assert.equal(page.elements.themeButtons[0].getAttribute("aria-label"), "Cambiar a tema oscuro");
+});
+
+test("feed renders persisted status and response count, then opens the selected thread", async () => {
+  const page = await mountApp({
+    turns: [{request_id: "feed-1", role: "user", text: "Primer recuerdo"}],
+    conversations: [{conversation_id: "main", initial_message: "Primer recuerdo", created_at: "2026-12-05T10:00:00Z", status: "completed", summary: "Guardado en una nota", response_count: 1}],
+  });
+  const card = page.elements.feed.children[0];
+  assert.equal(card.className.includes("feed-completed"), true);
+  assert.equal(card.textContent.includes("Completada"), true);
+  assert.equal(card.textContent.includes("1 respuestas"), true);
+  card.querySelector(".feed-open").click();
+  await flush();
+  assert.equal(page.elements.conversation.children[0].textContent.includes("Primer recuerdo"), true);
+});
+
+test("diagnostic graph keeps every persisted provider attempt under its recorded stage", async () => {
+  const request_detail = {request_id: "req-graph", estimated_cost: {status: "unavailable", pricing_basis: "2026-12-05"}, operational: {total_duration_ms: 20, stages: [{
+    name: "planner", outcome: "completed", duration_ms: 20, estimated_cost_usd: null,
+    provider_calls: [
+      {name: "planner", outcome: "failed", duration_ms: 5, model: "model-a", provider_calls: []},
+      {name: "planner", outcome: "completed", duration_ms: 7, model: "model-a", provider_calls: []},
+    ],
+  }]}};
+  const page = await mountApp({turns: [], conversations: [{conversation_id: "main", initial_message: "Consulta", request_detail}]});
+  page.elements.feed.children[0].querySelector(".feed-detail").click();
+  const graph = page.elements.detailContent.querySelector(".call-graph");
+  assert.equal(graph.children.length, 1);
+  assert.equal(graph.children[0].querySelector(".call-graph-calls").children.length, 2);
+  assert.equal(page.elements.detailContent.textContent.includes("No disponible"), true);
+});
+
+test("each new message gets its own thread and later response does not block the composer", async () => {
+  const requests = [];
+  let requestSequence = 0;
+  const page = await mountApp({
+    turns: [],
+    createSubmission: (request, _crypto, conversationId) => ({
+      request, requestId: `request-${++requestSequence}`, conversationId,
+    }),
+    requestProductResult: ({submission, conversationId}) => new Promise((resolve) => {
+      requests.push({submission, conversationId, resolve});
+    }),
+  });
+  page.elements.input.value = "Primer mensaje";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  page.elements.input.value = "Segundo mensaje";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+
+  assert.equal(requests.length, 2);
+  assert.deepEqual(page.createdThreads, ["thread-created-1", "thread-created-2"]);
+  assert.notEqual(requests[0].submission.requestId, requests[0].conversationId);
+  assert.notEqual(requests[1].submission.requestId, requests[1].conversationId);
+  assert.notEqual(requests[0].conversationId, requests[1].conversationId);
+  assert.equal(page.elements.input.disabled, false);
+
+  requests[1].resolve({request_id: requests[1].submission.requestId, status: "completed", kind: "acknowledgement", message: "Respuesta 2"});
+  await flush();
+  requests[0].resolve({request_id: requests[0].submission.requestId, status: "completed", kind: "acknowledgement", message: "Respuesta 1"});
+  await flush();
+  const assistantTurns = page.persisted.filter((turn) => turn.role === "assistant");
+  assert.equal(assistantTurns.length, 2);
+  assert.deepEqual(new Set(assistantTurns.map((turn) => turn.conversation_id)), new Set(page.createdThreads));
+  assert.deepEqual(new Set(page.elements.conversation.children
+    .filter((element) => element.className === "message message-odyssey")
+    .map((element) => element.dataset.conversationId)), new Set(page.createdThreads));
+});
+
 test("retryable recovery failure restores its bounded action without a global error message", async () => {
   const page = await mountApp({
     turns: [{request_id: "web-recover", role: "user", text: "Guarda este recuerdo"}],
@@ -312,16 +429,20 @@ test("clarification renders grounded controls while leaving the composer usable"
       options: [
         {id: "cloe", label: "Cloe", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
         {id: "bruno", label: "Bruno", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
+        {id: "marc", label: "Marc", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
+        {id: "noa", label: "Noa", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
+        {id: "luis", label: "Luis", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
       ],
     },
   });
   await flush();
 
   const card = page.elements.conversation.querySelector(".message-clarification");
-  assert.equal(card.querySelector(".clarification-options").children.length, 2);
+  assert.equal(card.querySelector(".clarification-options").children.length, 5);
   assert.equal(page.elements.clarificationStatus.hidden, false);
   assert.equal(page.elements.input.disabled, false);
   card.querySelector(".clarification-option").querySelector("button").click();
+  await flush();
   assert.deepEqual(submissions, ["Guarda esto", "Cloe"]);
   const visibleChoice = page.elements.conversation.children.at(-2);
   assert.equal(visibleChoice.querySelector(".message-text").textContent, "Cloe");
@@ -330,6 +451,7 @@ test("clarification renders grounded controls while leaving the composer usable"
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "cloe");
   card.querySelector(".clarification-cancel").click();
+  await flush();
   assert.deepEqual(submissions, ["Guarda esto", "Cloe", "cancel"]);
 });
 

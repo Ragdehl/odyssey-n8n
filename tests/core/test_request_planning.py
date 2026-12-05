@@ -1721,7 +1721,7 @@ def test_deep_provider_write_shape_locates_self_loss_without_retaining_content(
         ]
     }
 
-    monkeypatch.setenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "1")
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
     assert _deep_provider_write_shape(result) == [
         {"fact_count": 1, "identity_part_count": 2, "self_identity_part_count": 1}
@@ -1732,7 +1732,7 @@ def test_deep_provider_write_shape_locates_self_loss_without_retaining_content(
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "diagnostic")
     assert _deep_provider_write_shape(result) == []
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
-    monkeypatch.delenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD")
+    monkeypatch.delenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE")
     assert _deep_provider_write_shape(result) == []
 
 

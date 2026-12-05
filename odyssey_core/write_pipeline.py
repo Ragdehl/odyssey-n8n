@@ -1,0 +1,1295 @@
+"""Sequential orchestration for the approved isolated semantic WRITE stages."""
+
+from __future__ import annotations
+
+import json
+from functools import partial
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, fields, is_dataclass
+from enum import Enum
+from threading import Lock
+from time import perf_counter
+from typing import Any, Protocol
+
+from .context import ContextFilter
+from .observability import (
+    OperationalOutcome,
+    OperationalSpan,
+    ProviderCallEvidence,
+    safe_diagnostic_value,
+    synthetic_write_trace_enabled,
+)
+from .request_planning import (
+    DirectDeleteAction,
+    DirectMoveAction,
+    DirectReplaceAction,
+    PlannerClarification,
+    RequestPlan,
+    RetrieveAction,
+    SelectionCriteria,
+)
+from .write_proposals import lower_write_proposal
+
+
+class WriteStageAdapters(Protocol):
+    """Provide frozen semantic stages and shared identity resolution at runtime."""
+
+    def luna(
+        self,
+        message: str,
+        conversation_context: Sequence[Mapping[str, str]],
+        reference_time: Mapping[str, str],
+    ) -> Mapping[str, Any]: ...
+
+    def kronos(
+        self,
+        message: str,
+        conversation_context: Sequence[Mapping[str, str]],
+        reference_time: Mapping[str, str],
+    ) -> Mapping[str, Any]: ...
+
+    def atom(
+        self, message: str, conversation_context: Sequence[Mapping[str, str]]
+    ) -> Mapping[str, Any]: ...
+
+    def orfeo(
+        self, message: str, atom: Mapping[str, Any]
+    ) -> Mapping[str, Any]: ...
+
+    def polaris(
+        self,
+        unit: Mapping[str, Any],
+        hermes: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        temporal_interpretation: Mapping[str, Any] | None,
+    ) -> Mapping[str, Any]: ...
+
+    def nova_facts_prepared(
+        self, hermes: Mapping[str, Any], unit: Mapping[str, Any],
+        temporal_interpretation: Mapping[str, Any] | None,
+        provisional_destination: Mapping[str, Any] | None,
+    ) -> Mapping[str, Any]: ...
+
+    def vesta_prepared(
+        self, hermes: Mapping[str, Any], unit: Mapping[str, Any], atenea: Mapping[str, Any] | None,
+        message: str, temporal_interpretation: Mapping[str, Any] | None, operation: str,
+    ) -> Mapping[str, Any]: ...
+
+    def atenea(self, luna: Mapping[str, Any], message: str) -> Mapping[str, Any]: ...
+
+    def atlas(self, luna: Mapping[str, Any], message: str) -> Sequence[Mapping[str, Any]]: ...
+
+    def gaia(
+        self, luna: Mapping[str, Any], bindings: Sequence[Mapping[str, Any]], message: str
+    ) -> Sequence[Mapping[str, Any]]: ...
+
+    def nova_facts(
+        self,
+        luna: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        unbound_mentions: Sequence[Mapping[str, Any]],
+        message: str,
+    ) -> Mapping[str, Any]: ...
+
+    def vesta_properties(
+        self,
+        luna: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        unbound_mentions: Sequence[Mapping[str, Any]],
+        facts: Mapping[str, Any],
+        message: str,
+    ) -> Mapping[str, Any]: ...
+
+    def nova_facts_kronos(
+        self,
+        luna: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        unbound_mentions: Sequence[Mapping[str, Any]],
+        message: str,
+        temporal_interpretation: Mapping[str, Any] | None,
+    ) -> Mapping[str, Any]: ...
+
+    def vesta_properties_kronos(
+        self,
+        luna: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        unbound_mentions: Sequence[Mapping[str, Any]],
+        facts: Mapping[str, Any],
+        message: str,
+        temporal_interpretation: Mapping[str, Any] | None,
+    ) -> Mapping[str, Any]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedWriteUnit:
+    """Semantic evidence prepared before Atlas; it contains no note bindings or IDs."""
+
+    operation: str
+    unit_index: int
+    unit: Mapping[str, Any]
+    message: str
+    hermes: Mapping[str, Any]
+    atenea: Mapping[str, Any] | None
+    temporal: Mapping[str, Any] | None
+    polaris: Mapping[str, Any] | None = None
+    nova: Mapping[str, Any] | None = None
+    vesta: Mapping[str, Any] | None = None
+
+
+class SequentialWritePlanner:
+    """Run the frozen WRITE sequence, then lower its outputs once to existing Core actions.
+
+    This class does no semantic interpretation itself. Stage adapters own their established
+    prompts, settings, provider guard and shared Atlas resolution implementation.
+    """
+
+    def __init__(
+        self,
+        adapters: WriteStageAdapters,
+        *,
+        schema: Mapping[str, Any],
+        reference_time: Mapping[str, str],
+        kronos_write_opt_in: bool = True,
+        prepared_execution: tuple[Mapping[str, Any], int] | tuple[Mapping[str, Any], int, Mapping[str, Any]] | None = None,
+    ) -> None:
+        self.adapters = adapters
+        self.schema = schema
+        self.reference_time = dict(reference_time)
+        self.kronos_write_opt_in = kronos_write_opt_in
+        self.prepared_execution = prepared_execution
+        self.model = "gpt-5.6-luna"
+        self.reasoning_effort = "low"
+        self.last_spans: tuple[OperationalSpan, ...] = ()
+        self.last_provider_calls: tuple[ProviderCallEvidence, ...] = ()
+        self.last_usage: dict[str, int] | None = None
+        self.last_diagnostic_trace: dict[str, Any] | None = None
+
+    def _begin_plan(self, user_request: str, conversation_context: Sequence[Mapping[str, str]]) -> None:
+        self.last_spans = ()
+        self.last_provider_calls = ()
+        self.last_usage = None
+        self.last_diagnostic_trace = (
+            {"format_version": 1, "stages": [], "provider_calls": []}
+            if synthetic_write_trace_enabled()
+            else None
+        )
+        self._record_trace(
+            "request",
+            "received",
+            {
+                "message": user_request,
+                "conversation_context": conversation_context,
+                "reference_time": self.reference_time,
+            },
+        )
+        self._plan_origin = perf_counter()
+        self._plan_evidence_lock = Lock()
+
+    def _invoke(self, name: str, function: Any, *args: Any) -> Any:
+        started = perf_counter()
+        stage_input = args
+        try:
+            result = function(*args)
+        except Exception as error:
+            with self._plan_evidence_lock:
+                self.last_spans += (
+                    OperationalSpan(
+                        name,
+                        OperationalOutcome.FAILED,
+                        (started - self._plan_origin) * 1000,
+                        (perf_counter() - started) * 1000,
+                        type(error).__name__,
+                    ),
+                )
+                self._capture_adapter_evidence()
+                self._record_trace(
+                    name,
+                    "failed",
+                    {"input": stage_input, "error_type": type(error).__name__, "error": str(error)},
+                )
+            self._record_skipped_after(name, "EARLIER_STAGE_FAILED")
+            raise
+        with self._plan_evidence_lock:
+            self.last_spans += (
+                OperationalSpan(
+                    name,
+                    OperationalOutcome.COMPLETED,
+                    (started - self._plan_origin) * 1000,
+                    (perf_counter() - started) * 1000,
+                ),
+            )
+            self._capture_adapter_evidence()
+            self._record_trace(name, "completed", {"input": stage_input, "output": result})
+        return result
+
+    @staticmethod
+    def _unit_request(selected_unit: Mapping[str, Any], user_request: str, use_unified: bool, operation: str | None = None) -> str:
+        unit_fact = selected_unit.get("fact")
+        unit_instructions = selected_unit.get("instructions", ())
+        if use_unified and operation == "WRITE" and unit_instructions:
+            return json.dumps({"fact": unit_fact, "instructions": unit_instructions}, ensure_ascii=False)
+        unit_message = unit_fact if isinstance(unit_fact, str) else user_request
+        if use_unified and unit_fact is None and unit_instructions:
+            unit_message = "\n".join(str(item) for item in unit_instructions)
+        elif unit_instructions:
+            unit_message += "\n" + "\n".join(str(item) for item in unit_instructions)
+        unit_request = unit_message
+        return unit_request
+
+    def _scheduled_indexes(self, operation_rows: Sequence[Mapping[str, Any]], unit_rows: Sequence[Mapping[str, Any]]) -> set[int]:
+        """Use the existing Core scheduling checks before selecting unit payloads."""
+        seen_indexes: set[int] = set()
+        for row in operation_rows:
+            index = row.get("unit_index") if isinstance(row, Mapping) else None
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(unit_rows) or index in seen_indexes:
+                self._record_skipped_after("orfeo", "INVALID_UNIT_INDEX")
+                raise ValueError("Orfeo unit_index is invalid or duplicated")
+            seen_indexes.add(index)
+            dependencies = row.get("depends_on", ())
+            if not isinstance(dependencies, Sequence) or isinstance(dependencies, (str, bytes)):
+                self._record_skipped_after("orfeo", "INVALID_DEPENDENCY")
+                raise ValueError("Orfeo dependencies are malformed")
+            if any(isinstance(dep, bool) or not isinstance(dep, int) or dep not in seen_indexes - {index} for dep in dependencies):
+                self._record_skipped_after("orfeo", "INVALID_DEPENDENCY")
+                raise ValueError("Orfeo dependencies must refer to earlier planned units")
+        if seen_indexes != set(range(len(unit_rows))):
+            raise ValueError("Core cannot execute an incomplete unit plan")
+        return seen_indexes
+
+    def prepare_request(
+        self, user_request: str, conversation_context: Sequence[Mapping[str, str]] = (),
+        *, resolve_instructions: bool = False,
+    ) -> dict[str, Any]:
+        """Prepare autonomous units before Atlas, retaining the original Orfeo decision.
+
+        The returned payload contains no resolved note IDs or knowledge retrieved from the vault.
+        Units that require a prior execution result remain deferred; no result is invented.
+        The caller owns the FIFO/physical execution boundary.
+        """
+        self._begin_plan(user_request, conversation_context)
+        if resolve_instructions:
+            # Select the explicit experimental variant without changing the frozen default.
+            from functools import partial
+            orfeo = partial(self.adapters.orfeo_unified, resolve_instructions=True)
+        else:
+            orfeo = self.adapters.orfeo_unified
+        decision = self._invoke("orfeo", orfeo, user_request, conversation_context)
+        interpretations: dict[str, Any] = {}
+        unit_rows = decision.get("units", ())
+        operation_rows = decision.get("operations", ())
+        self._scheduled_indexes(operation_rows, unit_rows)
+        for row in operation_rows:
+            if (row.get("operation") not in {"READ", "WRITE"} or row.get("requires_prior_result") is True
+                    or (resolve_instructions and row.get("resolution_requests"))):
+                continue
+            index = row["unit_index"]
+            selected_unit = decision["units"][index]
+            message = self._unit_request(selected_unit, user_request, True, row.get("operation"))
+            hermes, temporal = self._interpret_unit(message, conversation_context)
+            interpretations[str(index)] = {"hermes": hermes, "temporal": temporal}
+        return {"message": user_request, "decision": decision, "interpretations": interpretations,
+                "reference_time": dict(self.reference_time), "conversation_context": list(conversation_context)}
+
+    def _interpret_unit(self, message: str, conversation_context: Sequence[Mapping[str, str]]) -> tuple[Mapping[str, Any], Mapping[str, Any] | None]:
+        kronos_call = getattr(self.adapters, "kronos", None)
+        if self.kronos_write_opt_in and callable(kronos_call):
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="odyssey-semantic") as pool:
+                hermes_future = pool.submit(self._invoke, "luna", self.adapters.luna, message, conversation_context, self.reference_time)
+                kronos_future = pool.submit(self._invoke, "kronos", kronos_call, message, conversation_context, self.reference_time)
+                return hermes_future.result(), kronos_future.result()
+        return self._invoke("luna", self.adapters.luna, message, conversation_context, self.reference_time), None
+
+    def resolve_prepared_instructions(
+        self, preparation: Mapping[str, Any], unit_index: int,
+        prior_results: Mapping[str, Any] | None = None,
+    ) -> Mapping[str, Any] | None:
+        """Experimental internal READ → Circe seam; caller must own the Atlas FIFO boundary.
+
+        Preserve evidence and original unit. Never emit a user-facing READ action or a write.
+        Ordinary operations do not incur any additional calls. The result is a proposal only;
+        subsequent execution must use existing Core identity/schema/permission boundaries.
+        """
+        decision = preparation["decision"]
+        row = next(item for item in decision["operations"] if item["unit_index"] == unit_index)
+        requests = row.get("resolution_requests", ())
+        if not requests and not row.get("requires_prior_result"):
+            return None
+        self.reference_time = dict(preparation["reference_time"])
+        if not hasattr(self, "_plan_origin"):
+            self._begin_plan(preparation["message"], preparation["conversation_context"])
+        resolutions = []
+        for request in requests:
+            question = request["question"]
+            hermes, temporal = self._interpret_unit(question, preparation["conversation_context"])
+            result = self._invoke("atlas.internal", self.adapters.atlas_recovery, question,
+                                  {"operation": "READ", "luna": hermes, "kronos": temporal})
+            # Keep exact member IDs and status separately from candidate IDs; never infer
+            # membership from an answer string. The canonical READ materializer is unchanged.
+            knowledge = self._invoke("atlas.internal.knowledge", self.adapters.atlas_read_selected, question, result)
+            resolutions.append({"request": request, "result": result, "knowledge": asdict(knowledge),
+                                "temporal": temporal})
+        return self._invoke("circe", self.adapters.circe, decision["units"][unit_index],
+                            preparation["message"], resolutions, prior_results or {}, self.reference_time)
+
+    def plan_prepared_unit(self, preparation: Mapping[str, Any], unit_index: int) -> RequestPlan | PlannerClarification:
+        """Resolve one already prepared operation using the existing planner's Atlas/lowering path.
+
+        The caller must complete its effect and refresh indexes before calling the next unit.
+        A unit requiring a prior result is deliberately not executed until that result can be consumed.
+        """
+        self.reference_time = dict(preparation["reference_time"])
+        return self.plan(preparation["message"], preparation["conversation_context"],
+                         _preparation=preparation, _unit_index=unit_index)
+
+    def plan(
+        self,
+        user_request: str,
+        conversation_context: Sequence[Mapping[str, str]] = (),
+        *,
+        temporal_interpretation: Mapping[str, Any] | None = None,
+        _preparation: Mapping[str, Any] | None = None,
+        _unit_index: int | None = None,
+    ) -> RequestPlan | PlannerClarification:
+        """Run stages in order; a clarification/error returns before Core can persist anything."""
+        dependency_results: Mapping[str, Any] = {}
+        if _preparation is None and self.prepared_execution is not None:
+            _preparation, _unit_index = self.prepared_execution[:2]
+            if len(self.prepared_execution) == 3:
+                supplied_results = self.prepared_execution[2]
+                if not isinstance(supplied_results, Mapping):
+                    raise ValueError("queued dependency results are malformed")
+                dependency_results = supplied_results
+            self.reference_time = dict(_preparation["reference_time"])
+            user_request = _preparation["message"]
+            conversation_context = _preparation["conversation_context"]
+        elif self.prepared_execution is not None and len(self.prepared_execution) == 3:
+            supplied_results = self.prepared_execution[2]
+            if not isinstance(supplied_results, Mapping):
+                raise ValueError("queued dependency results are malformed")
+            dependency_results = supplied_results
+        if _preparation is None or not hasattr(self, "_plan_origin"):
+            self._begin_plan(user_request, conversation_context)
+        invoke = self._invoke
+
+        atom_call = getattr(self.adapters, "atom", None)
+        orfeo_call = getattr(self.adapters, "orfeo", None)
+        unified_call = getattr(self.adapters, "orfeo_unified", None)
+        use_unified = callable(unified_call) and getattr(self.adapters, "context_index", None) is not None
+        legacy_luna: Mapping[str, Any] | None = None
+        temporal_interpretation = temporal_interpretation
+        legacy_kronos = self.kronos_write_opt_in and callable(getattr(self.adapters, "kronos", None))
+        if not use_unified and (not callable(atom_call) or not callable(orfeo_call)):
+            kronos_call = getattr(self.adapters, "kronos", None)
+            if legacy_kronos:
+                with ThreadPoolExecutor(max_workers=2, thread_name_prefix="odyssey-semantic") as pool:
+                    luna_future = pool.submit(invoke, "luna", self.adapters.luna, user_request, conversation_context, self.reference_time)
+                    kronos_future = pool.submit(invoke, "kronos", kronos_call, user_request, conversation_context, self.reference_time)
+                    legacy_luna = luna_future.result()
+                    temporal_interpretation = kronos_future.result()
+            else:
+                legacy_luna = invoke("luna", self.adapters.luna, user_request, conversation_context, self.reference_time)
+        if use_unified:
+            decision = (_preparation["decision"] if _preparation is not None else
+                        invoke("orfeo", unified_call, user_request, conversation_context))
+            atom = decision
+        else:
+            atom = (
+                invoke("atom", atom_call, user_request, conversation_context)
+                if callable(atom_call)
+                else None
+            )
+            decision = None
+            if callable(orfeo_call) and callable(atom_call):
+                decision = invoke("orfeo", orfeo_call, user_request, atom or {})
+        legacy_operation = legacy_luna.get("intent") if isinstance(legacy_luna, Mapping) else None
+        unit_rows = atom.get("units", ()) if isinstance(atom, Mapping) else ()
+        if not use_unified and not callable(atom_call):
+            unit_rows = ({"fact": user_request, "instructions": []},)
+        if not unit_rows:
+            return PlannerClarification("WRITE_STAGE_NOT_WRITE")
+
+        if use_unified or (callable(orfeo_call) and callable(atom_call)):
+            operation_rows = decision.get("operations") if isinstance(decision, Mapping) else None
+            if operation_rows is None and isinstance(decision, Mapping) and "operation" in decision:
+                operation_rows = [{
+                    "operation": decision.get("operation"),
+                    "unit_index": decision.get("unit_index", 0),
+                    "depends_on": [],
+                    "requires_prior_result": False,
+                }]
+        else:
+            operation_rows = [{"operation": legacy_operation, "unit_index": 0, "depends_on": [], "requires_prior_result": False}]
+
+        seen_indexes = self._scheduled_indexes(operation_rows, unit_rows)
+        for row in operation_rows:
+            index = row["unit_index"]
+            dependencies = row.get("depends_on", ())
+            if row.get("requires_prior_result") is True and (_unit_index is None or _unit_index == index):
+                dependency_ids = tuple(str(dep) for dep in row.get("depends_on", ()))
+                if not dependency_ids or any(dep not in dependency_results for dep in dependency_ids):
+                    self._record_trace(
+                        "orfeo", "limited",
+                        {"unit_index": index, "depends_on": list(dependency_ids),
+                         "reason": "PRIOR_PHYSICAL_RESULT_UNAVAILABLE"},
+                    )
+                    return PlannerClarification("ORFEO_DEPENDENCY_REQUIRES_EXECUTION")
+
+        planned_actions = []
+        no_op_messages: list[str] = []
+        if _unit_index is not None and _unit_index not in seen_indexes:
+            raise ValueError("Core cannot execute an unknown prepared unit")
+        for operation_row in operation_rows:
+            if _unit_index is not None and operation_row["unit_index"] != _unit_index:
+                continue
+            operation = operation_row.get("operation")
+            unit_requires_prior_result = operation_row.get("requires_prior_result") is True
+            if operation not in {"WRITE", "READ"}:
+                self._record_skipped_after(
+                    "orfeo" if callable(orfeo_call) and callable(atom_call) else "luna",
+                    "OUTSIDE_READ_WRITE_SCOPE" if callable(orfeo_call) and callable(atom_call) else "LUNA_OUTSIDE_READ_WRITE_SCOPE",
+                )
+                return PlannerClarification("WRITE_STAGE_NOT_WRITE")
+            unit_index = operation_row["unit_index"]
+            selected_unit = unit_rows[unit_index]
+            if use_unified or (callable(orfeo_call) and callable(atom_call)):
+                self._record_trace(
+                    "orfeo.operation",
+                    "scheduled",
+                    {
+                        "unit_index": unit_index,
+                        "operation": operation,
+                        "depends_on": list(operation_row.get("depends_on", ())),
+                        "requires_prior_result": operation_row.get("requires_prior_result") is True,
+                    },
+                )
+            unit_request = self._unit_request(selected_unit, user_request, use_unified, operation)
+            kronos_call = getattr(self.adapters, "kronos", None)
+            use_kronos = (
+                self.kronos_write_opt_in
+                and (callable(kronos_call) or isinstance(temporal_interpretation, Mapping))
+            )
+            if _preparation is not None:
+                interpretation = _preparation["interpretations"].get(str(unit_index))
+                if interpretation is None:
+                    hermes, temporal_interpretation = self._interpret_unit(unit_request, conversation_context)
+                else:
+                    hermes = interpretation["hermes"]
+                    temporal_interpretation = interpretation["temporal"]
+            elif isinstance(legacy_luna, Mapping):
+                hermes = legacy_luna
+                use_kronos = legacy_kronos or isinstance(temporal_interpretation, Mapping)
+            elif use_unified and use_kronos and callable(kronos_call):
+                hermes, temporal_interpretation = self._interpret_unit(unit_request, conversation_context)
+            elif use_kronos:
+                # This preparation phase is deliberately before Atlas. Its adapters receive only
+                # the unit, message/context and clock; note state is unavailable at this boundary.
+                with ThreadPoolExecutor(max_workers=2, thread_name_prefix="odyssey-semantic") as pool:
+                    hermes_future = pool.submit(
+                        invoke, "luna", self.adapters.luna, unit_request, conversation_context, self.reference_time
+                    )
+                    kronos_future = pool.submit(
+                        invoke, "kronos", kronos_call, unit_request, conversation_context, self.reference_time
+                    )
+                    hermes = hermes_future.result()
+                    temporal_interpretation = kronos_future.result()
+            else:
+                hermes = invoke("luna", self.adapters.luna, unit_request, conversation_context, self.reference_time)
+            recovery = getattr(self.adapters, "atlas_recovery", None)
+            if operation == "READ" and callable(recovery) and getattr(self.adapters, "context_index", None) is not None:
+                question = unit_request if len(unit_rows) > 1 else user_request
+                read_preparation = {
+                    "operation": operation, "luna": hermes, "kronos": temporal_interpretation,
+                }
+                if dependency_results:
+                    read_preparation["prior_results"] = dependency_results
+                result = invoke("atlas", recovery, question, read_preparation)
+                knowledge = invoke("atlas.knowledge", self.adapters.atlas_read_selected, question, result)
+                planned_actions.append(RetrieveAction(
+                    SelectionCriteria(None, question, None, (), None),
+                    atlas_context=knowledge,
+                    apolo={"answer": result["answer"], "note_ids": result["member_ids"],
+                           "explanation": result["explanation"], "status": result["status"],
+                           "candidate_ids": result["candidate_ids"],
+                           "source": "atlas"},
+                ))
+                self._record_skipped_after("atlas", "READ_ATLAS_DIRECT")
+                continue
+            combined_write = operation == "WRITE" and callable(recovery) and getattr(self.adapters, "context_index", None) is not None
+            atenea_call = getattr(self.adapters, "atenea", None)
+            recovery_bindings = None
+            circe_destination = None
+            circe_properties = None
+            circe_vesta_output = None
+            circe_nova = None
+            circe_atenea = None
+            circe_prepared_outputs: dict[str, Mapping[str, Any]] = {}
+            circe_supplemental: dict[str, list[str]] = {}
+            if combined_write:
+                result = invoke("atlas", recovery, unit_request, {
+                    "operation": operation, "luna": hermes, "kronos": temporal_interpretation,
+                })
+                circe_call = getattr(self.adapters, "circe_after_atlas", None)
+                if use_unified and (selected_unit.get("instructions") or unit_requires_prior_result) and callable(circe_call):
+                    bindings_call = getattr(self.adapters, "atlas_write_bindings", None)
+                    atlas_evidence = list(getattr(self.adapters, "last_atlas_evidence", ()))
+                    completed_requests = set()
+                    cached_recovery_results: dict[tuple[Any, ...], Mapping[str, Any]] = {}
+                    recovered_results = []
+                    confirmed_note_ids = {
+                        note_id for row in result.get("reference_results", ())
+                        if row.get("status") == "resolved" for note_id in row.get("member_ids", ())
+                    }
+                    def atlas_tool(capability: str, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+                        question = arguments.get("question")
+                        note_ids = arguments.get("note_ids", ())
+                        if not isinstance(question, str) or not question.strip():
+                            raise ValueError("Atlas function requires a nonempty question")
+                        if not isinstance(note_ids, (list, tuple)) or any(not isinstance(value, str) for value in note_ids):
+                            raise ValueError("Atlas note_ids must be strings")
+                        key = (capability, question, tuple(sorted(set(note_ids))))
+                        if key in completed_requests:
+                            return cached_recovery_results.get(key, {"status": "incomplete"})
+                        completed_requests.add(key)
+                        preparation: dict[str, Any] = {
+                            "operation": "READ", "luna": None, "kronos": None,
+                            "confirmed_note_ids": tuple(confirmed_note_ids),
+                        }
+                        if capability == "read_atomic_facts":
+                            preparation["select_facts"] = True
+                            scoped_ids = tuple(dict.fromkeys(note_ids))
+                            if scoped_ids and all(note_id in confirmed_note_ids for note_id in scoped_ids):
+                                preparation["direct_atomic_note_ids"] = scoped_ids
+                        recovered = invoke("atlas.internal", recovery, question, preparation)
+                        cached_recovery_results[key] = recovered
+                        recovered_results.append(recovered)
+                        if recovered.get("status") == "resolved":
+                            confirmed_note_ids.update(recovered.get("member_ids", ()))
+                        atlas_evidence.extend(getattr(self.adapters, "last_atlas_evidence", ()))
+                        atlas_evidence.append({
+                            "tool_name": "atlas_read_result", "output": recovered,
+                            "request": {"question": question, "note_ids": list(note_ids)},
+                            "completed": True,
+                        })
+                        return recovered
+
+                    circe_function_tools = [
+                        {"type": "function", "name": "read_atlas",
+                         "description": "Read Odyssey knowledge with Atlas for one focused question. Returns Atlas's actual status, confirmed IDs, and explanation; it does not change notes.",
+                         "strict": True, "parameters": {"type": "object", "additionalProperties": False,
+                             "properties": {"question": {"type": "string"},
+                                            "note_ids": {"type": "array", "items": {"type": "string"}}},
+                             "required": ["question", "note_ids"]}},
+                        {"type": "function", "name": "read_atomic_facts",
+                         "description": "Retrieve current editable, marked fact occurrences from the confirmed notes. Returns real locators with note revision and source hash; legacy unmarked text has no locator.",
+                         "strict": True, "parameters": {"type": "object", "additionalProperties": False,
+                             "properties": {"question": {"type": "string"},
+                                            "note_ids": {"type": "array", "items": {"type": "string"}}},
+                             "required": ["question", "note_ids"]}},
+                        {"type": "function", "name": "prepare_gaia",
+                         "description": "Run Gaia's existing identity eligibility and type contract for Atlas-unresolved references. Returns Gaia's actual binding output; it does not create notes.",
+                         "strict": True, "parameters": {"type": "object", "additionalProperties": False,
+                             "properties": {"instructions": {"type": "array", "items": {"type": "string"}}},
+                             "required": ["instructions"]}},
+                        {"type": "function", "name": "prepare_polaris",
+                         "description": "Run Polaris's existing destination contract for the supplied factual unit. Returns the actual provisional destination; it does not write.",
+                         "strict": True, "parameters": {"type": "object", "additionalProperties": False,
+                             "properties": {"instructions": {"type": "array", "items": {"type": "string"}}},
+                             "required": ["instructions"]}},
+                        {"type": "function", "name": "prepare_vesta",
+                         "description": "Run Vesta's existing dynamic NoteSchema property contract for this operation. Returns Vesta's actual property/search proposal; it does not write.",
+                         "strict": True, "parameters": {"type": "object", "additionalProperties": False,
+                             "properties": {"instructions": {"type": "array", "items": {"type": "string"}}},
+                             "required": ["instructions"]}},
+                        {"type": "function", "name": "prepare_nova",
+                         "description": "Run Nova's existing factual rendering contract with actual bindings and a prepared destination when required. Returns Nova's actual factual proposal; it does not write.",
+                         "strict": True, "parameters": {"type": "object", "additionalProperties": False,
+                             "properties": {"instructions": {"type": "array", "items": {"type": "string"}}},
+                             "required": ["instructions"]}},
+                    ]
+                    typed_gaia = getattr(self.adapters, "gaia_typed", None)
+                    polaris_stage = getattr(self.adapters, "polaris", None)
+                    vesta_stage = getattr(self.adapters, "vesta_prepared", None)
+                    nova_stage = getattr(self.adapters, "nova_facts_prepared", None)
+                    reference_statuses = {row.get("status") for row in result.get("reference_results", ())}
+                    unresolved_bindings = "not_found" in reference_statuses
+                    binding_evidence_incomplete = any(status not in {
+                        "resolved", "not_required", "empty", "not_found"} for status in reference_statuses)
+                    available_tools = {"read_atlas", "read_atomic_facts"}
+                    if unresolved_bindings and callable(typed_gaia):
+                        available_tools.add("prepare_gaia")
+                    if selected_unit.get("fact") is not None and callable(polaris_stage):
+                        available_tools.add("prepare_polaris")
+                    if callable(vesta_stage):
+                        available_tools.add("prepare_vesta")
+                    if selected_unit.get("fact") is not None and callable(nova_stage):
+                        available_tools.add("prepare_nova")
+                    all_circe_function_tools = {tool["name"]: tool for tool in circe_function_tools}
+                    available_specialists = {"prepare_polaris", "prepare_vesta", "prepare_nova"}
+                    if unresolved_bindings or binding_evidence_incomplete:
+                        available_tools.difference_update(available_specialists)
+                    circe_function_tools = [tool for tool in circe_function_tools
+                                            if tool["name"] in available_tools]
+                    def supplemental_unit(arguments: Mapping[str, Any]) -> tuple[dict[str, Any], str]:
+                        instructions = arguments.get("instructions", ())
+                        if not isinstance(instructions, (list, tuple)) or any(not isinstance(row, str) for row in instructions):
+                            raise ValueError("specialist instructions must be strings")
+                        unit = dict(selected_unit)
+                        if instructions:
+                            unit["instructions"] = [*selected_unit.get("instructions", ()), *instructions]
+                        request = self._unit_request(unit, user_request, use_unified, operation)
+                        return unit, request
+
+                    def prepare_identity() -> Mapping[str, Any]:
+                        nonlocal recovery_bindings
+                        if recovery_bindings is None:
+                            recovery_bindings = invoke("atlas.bindings", bindings_call, hermes, result)
+                        if any(row.get("state") == "unresolved" for row in recovery_bindings):
+                            recovery_bindings = invoke("gaia", typed_gaia, hermes, recovery_bindings,
+                                                       unit_request, selected_unit)
+                        output = {"bindings": list(recovery_bindings)}
+                        circe_prepared_outputs["gaia"] = output
+                        return output
+
+                    def prepare_identity_bindings() -> None:
+                        nonlocal recovery_bindings
+                        if recovery_bindings is None:
+                            recovery_bindings = invoke("atlas.bindings", bindings_call, hermes, result)
+
+                    def prepare_destination(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+                        nonlocal circe_destination
+                        stage_unit, _request = supplemental_unit(arguments)
+                        prepare_identity_bindings()
+                        provisional_refs = tuple({
+                            "ref": f"r{index}", "mention": row.get("mention"),
+                            "description": row.get("description"),
+                            "candidate_types": ([binding.get("type")] if recovery_bindings
+                                                and index < len(recovery_bindings)
+                                                and isinstance(binding.get("type"), str) else []),
+                            "self_claim": row.get("self_claim"),
+                        } for index, row in enumerate(hermes.get("references", ()))
+                            for binding in ((recovery_bindings[index],) if recovery_bindings and index < len(recovery_bindings) else ({},)))
+                        circe_destination = invoke("polaris", polaris_stage, stage_unit, hermes,
+                                                   provisional_refs, temporal_interpretation)
+                        circe_prepared_outputs["polaris"] = circe_destination
+                        return circe_destination
+
+                    def prepare_properties(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+                        nonlocal circe_atenea, recovery_bindings, circe_vesta_output
+                        stage_unit, request = supplemental_unit(arguments)
+                        prepare_identity_bindings()
+                        if circe_atenea is None:
+                            raw_types = (invoke("atenea", atenea_call, hermes, unit_request)
+                                         if callable(atenea_call) and any(
+                                             row.get("state") == "unresolved" for row in recovery_bindings
+                                         ) else None)
+                            classifications = []
+                            for index, binding in enumerate(recovery_bindings):
+                                types = ([binding["type"]] if binding.get("state") in {"existing", "self", "new"}
+                                         else list(dict.fromkeys(member["type"] for member in binding.get("members", ())))
+                                         if binding.get("state") == "collection" else _proposed_types(raw_types, index))
+                                classifications.append({"reference_index": index, "types": types})
+                            circe_atenea = {"classifications": classifications}
+                        circe_vesta_output = invoke("vesta_properties", vesta_stage, hermes, stage_unit,
+                            circe_atenea, request, temporal_interpretation, operation, recovery_bindings)
+                        circe_prepared_outputs["vesta"] = circe_vesta_output
+                        return circe_vesta_output
+
+                    def prepare_facts(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+                        nonlocal circe_nova
+                        if recovery_bindings is None or any(row.get("state") == "unresolved" for row in recovery_bindings):
+                            prepare_identity()
+                        if any(row.get("state") in {"unresolved", "ambiguous", "clarify"}
+                               for row in (recovery_bindings or ())):
+                            raise ValueError("Nova requires resolved or explicitly plain Gaia bindings")
+                        if circe_destination is None:
+                            prepare_destination({"instructions": []})
+                        stage_unit, _request = supplemental_unit(arguments)
+                        circe_nova = invoke("nova_facts", nova_stage, hermes, stage_unit,
+                            temporal_interpretation, circe_destination, recovery_bindings)
+                        circe_prepared_outputs["nova"] = circe_nova
+                        return circe_nova
+
+                    function_handlers: dict[str, Callable[[Mapping[str, Any]], Mapping[str, Any]]] = {
+                        "read_atlas": lambda args: atlas_tool("read_atlas", args),
+                        "read_atomic_facts": lambda args: atlas_tool("read_atomic_facts", args),
+                    }
+                    if unresolved_bindings and callable(typed_gaia):
+                        function_handlers["prepare_gaia"] = lambda _args: prepare_identity()
+                    if "prepare_polaris" in available_tools:
+                        function_handlers["prepare_polaris"] = prepare_destination
+                    if "prepare_vesta" in available_tools:
+                        function_handlers["prepare_vesta"] = prepare_properties
+                    if "prepare_nova" in available_tools:
+                        function_handlers["prepare_nova"] = prepare_facts
+                    def dispatch_circe_tool(name: str, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+                        handler = function_handlers.get(name)
+                        if handler is None:
+                            raise ValueError("Circe requested an unavailable function")
+                        output = handler(arguments)
+                        if name == "prepare_gaia":
+                            blocked = (binding_evidence_incomplete or any(
+                                row.get("state") in {"unresolved", "ambiguous", "clarify"}
+                                for row in (recovery_bindings or ())))
+                            circe_function_tools[:] = [tool for tool in circe_function_tools
+                                if tool["name"] not in available_specialists]
+                            if not blocked:
+                                newly_available = set()
+                                if selected_unit.get("fact") is not None:
+                                    newly_available.update({"prepare_polaris", "prepare_nova"})
+                                newly_available.add("prepare_vesta")
+                                circe_function_tools.extend(all_circe_function_tools[tool_name]
+                                    for tool_name in newly_available
+                                    if tool_name in all_circe_function_tools)
+                        return output
+                    while True:
+                        circe = invoke("circe", partial(
+                            circe_call, unit=selected_unit, message=user_request, hermes=hermes,
+                            temporal_interpretation=temporal_interpretation, atlas_result=result,
+                            atlas_evidence=tuple(atlas_evidence), prior_results=dependency_results,
+                            reference_time=self.reference_time, function_tools=circe_function_tools,
+                            function_dispatch=dispatch_circe_tool,
+                        ))
+                        if circe.get("status") != "needs_evidence":
+                            break
+                        progressed = False
+                        for requested in circe.get("actions", ()):
+                            capability = requested.get("capability")
+                            if capability not in {"atlas", "atlas_atomic"}:
+                                continue
+                            instructions = requested.get("instructions", ())
+                            question = "\n".join(instructions)
+                            note_ids = requested.get("note_ids", ())
+                            key = (capability, question, tuple(sorted(set(note_ids))))
+                            if not question or key in completed_requests:
+                                continue
+                            completed_requests.add(key)
+                            preparation = {
+                                "operation": "READ", "luna": None, "kronos": None,
+                                "confirmed_note_ids": tuple(confirmed_note_ids),
+                            }
+                            if capability == "atlas_atomic":
+                                preparation["select_facts"] = True
+                                scoped_ids = tuple(dict.fromkeys(note_ids)) if isinstance(note_ids, (list, tuple)) else ()
+                                if scoped_ids and all(
+                                    isinstance(note_id, str) and note_id in confirmed_note_ids
+                                    for note_id in scoped_ids
+                                ):
+                                    preparation["direct_atomic_note_ids"] = scoped_ids
+                            recovered = invoke("atlas.internal", recovery, question, preparation)
+                            recovered_results.append(recovered)
+                            if recovered.get("status") == "resolved":
+                                confirmed_note_ids.update(recovered.get("member_ids", ()))
+                            atlas_evidence.extend(getattr(self.adapters, "last_atlas_evidence", ()))
+                            atlas_evidence.append({
+                                "tool_name": "atlas_read_result", "output": recovered,
+                                "request": {"instructions": instructions, "note_ids": note_ids},
+                                "completed": True,
+                            })
+                            progressed = True
+                        if not progressed:
+                            return PlannerClarification("CIRCE_CLARIFICATION", circe.get("explanation"))
+                    status = circe.get("status")
+                    if status == "clarify":
+                        return PlannerClarification("CIRCE_CLARIFICATION", circe.get("explanation"))
+                    if status == "unsupported":
+                        return PlannerClarification("UNREPRESENTABLE_REQUEST", circe.get("explanation"))
+                    if status == "no_op":
+                        no_op_messages.append(circe.get("explanation") or "No changes were made.")
+                        continue
+                    circe_destination = circe.get("resolved_destination") or circe_destination
+                    circe_properties = circe.get("resolved_properties") or circe_properties
+                    if status == "plan":
+                        actions = circe.get("actions", ())
+                        core_actions = [action for action in actions
+                                        if action.get("capability") in {
+                                            "core_delete_fact", "core_delete_note", "core_replace_fact", "core_move_fact"}]
+                        replacing = any(action.get("capability") == "core_replace_fact" for action in core_actions)
+                        moving = any(action.get("capability") == "core_move_fact" for action in core_actions)
+                        if core_actions:
+                            allowed_companions = {"nova"} if replacing else set()
+                            if len(core_actions) != 1 or any(
+                                action.get("capability") not in allowed_companions | {
+                                    core_actions[0].get("capability")}
+                                for action in actions
+                            ):
+                                return PlannerClarification("UNREPRESENTABLE_REQUEST", "The requested combination of Core effects is not connected yet.")
+                            # Lower only the exact, singular operation and its actual Atlas evidence.
+                            # Revision/hash for an ordinary note are technical Core inputs, not AI output.
+                            if not replacing and selected_unit.get("fact") is not None:
+                                return PlannerClarification("UNREPRESENTABLE_REQUEST", "Mixed recording and deletion in one unit are not connected yet.")
+                            deletion = core_actions[0]
+                            core_capability = deletion.get("capability")
+                            if core_capability == "core_delete_note":
+                                confirmed_ids = {
+                                    note_id for row in result.get("reference_results", ())
+                                    if row.get("status") == "resolved" for note_id in row.get("member_ids", ())
+                                }
+                                confirmed_ids.update(note_id for row in recovered_results
+                                                     if row.get("status") == "resolved"
+                                                     for note_id in row.get("member_ids", ()))
+                                note_ids = deletion.get("note_ids", ())
+                                if len(note_ids) != 1 or note_ids[0] not in confirmed_ids:
+                                    return PlannerClarification("CIRCE_CLARIFICATION", "No se ha identificado una única nota para eliminar.")
+                                planned_actions.append(DirectDeleteAction(note_ids[0]))
+                            else:
+                                targets = deletion.get("fact_targets", ())
+                                if len(targets) != 1:
+                                    return PlannerClarification("CIRCE_CLARIFICATION", "No se ha identificado una única ocurrencia para eliminar.")
+                                target = targets[0]
+                                # Only actual atomic retrieval provides a durable locator and its snapshot.
+                                matches = {
+                                    (evidence["revision"], evidence["source_hash"])
+                                    for row in recovered_results if row.get("status") == "resolved"
+                                    for evidence in row.get("fact_evidence", ())
+                                    if evidence.get("note_id") == target["note_id"]
+                                    and any(item.get("fact_locator") == target["fact_locator"] for item in evidence.get("atomic_facts", ()))
+                                    and (row.get("atomic_scope_confirmed") is True
+                                         or any(item == target for item in row.get("selected_facts", ())))
+                                }
+                                if len(matches) != 1:
+                                    return PlannerClarification("CIRCE_CLARIFICATION", "No se ha recuperado una ocurrencia editable exacta para eliminar.")
+                                revision, source_hash = next(iter(matches))
+                                if moving:
+                                    confirmed_ids = {
+                                        note_id for row in result.get("reference_results", ())
+                                        if row.get("status") == "resolved" for note_id in row.get("member_ids", ())
+                                    }
+                                    confirmed_ids.update(note_id for row in recovered_results
+                                                         if row.get("status") == "resolved"
+                                                         for note_id in row.get("member_ids", ()))
+                                    destination_ids = deletion.get("note_ids", ())
+                                    if len(destination_ids) != 1 or destination_ids[0] == target["note_id"] or destination_ids[0] not in confirmed_ids:
+                                        return PlannerClarification("CIRCE_CLARIFICATION", "No se ha identificado una única nota de destino confirmada.")
+                                    planned_actions.append(DirectMoveAction(target["note_id"], destination_ids[0],
+                                        target["fact_locator"], revision, source_hash))
+                                elif replacing:
+                                    replacement = circe.get("replacement_fact")
+                                    if circe_nova is not None and isinstance(circe_nova.get("fact"), Mapping):
+                                        replacement = circe_nova["fact"].get("text")
+                                    if not isinstance(replacement, str) or not replacement.strip():
+                                        return PlannerClarification("CIRCE_CLARIFICATION", "Falta el texto de reemplazo.")
+                                    replacement_bindings = recovery_bindings or invoke("atlas.bindings", self.adapters.atlas_write_bindings, hermes, result)
+                                    if circe_nova is None and any(action.get("capability") == "nova" for action in actions):
+                                        owner_ref = next((row["ref"] for row in replacement_bindings
+                                            if row.get("stable_id") == target["note_id"] and row.get("state") in {"existing", "self"}), None)
+                                        nova_unit = {"fact": replacement, "instructions": list(actions[0].get("instructions", ())) }
+                                        nova = invoke("nova_facts", self.adapters.nova_facts_prepared, hermes, nova_unit,
+                                            temporal_interpretation, {"destination": owner_ref, "calendar_date": None} if owner_ref else None,
+                                            replacement_bindings)
+                                        if nova.get("clarification") is not None or not isinstance(nova.get("fact"), Mapping):
+                                            return PlannerClarification("WRITE_CLARIFICATION", nova.get("clarification"))
+                                        replacement = nova["fact"]["text"]
+                                    planned_actions.append(DirectReplaceAction(target["note_id"], target["fact_locator"], revision, source_hash,
+                                        replacement, tuple({key: row[key] for key in ("ref", "state", "stable_id", "type", "mention", "name") if key in row}
+                                            for row in replacement_bindings if row.get("state") in {"existing", "self", "plain"})))
+                                else:
+                                    planned_actions.append(DirectDeleteAction(target["note_id"], target["fact_locator"], revision, source_hash))
+                            continue
+                        capabilities = {action.get("capability") for action in actions}
+                        connected_write_capabilities = {"gaia", "polaris", "vesta", "nova", "core_record"}
+                        if ("core_record" not in capabilities
+                                or not capabilities.issubset(connected_write_capabilities)):
+                            return PlannerClarification("UNREPRESENTABLE_REQUEST", "The requested capability is not connected yet.")
+                        for action in actions:
+                            capability = action.get("capability")
+                            if capability in {"gaia", "polaris", "vesta", "nova"}:
+                                circe_supplemental.setdefault(capability, []).extend(action.get("instructions", ()))
+                recovery_bindings = invoke("atlas.bindings", self.adapters.atlas_write_bindings, hermes, result)
+                if any(row["state"] in {"ambiguous", "clarify"} for row in recovery_bindings):
+                    self._record_skipped_after("atlas", "IDENTITY_CLARIFICATION")
+                    return PlannerClarification("IDENTITY_CLARIFICATION")
+            typed_gaia = getattr(self.adapters, "gaia_typed", None)
+            if recovery_bindings is None and combined_write:
+                recovery_bindings = invoke("atlas.bindings", self.adapters.atlas_write_bindings, hermes, result)
+            used_typed_gaia = combined_write and "gaia" in circe_prepared_outputs
+            used_typed_gaia = used_typed_gaia or (combined_write and callable(typed_gaia) and any(
+                row["state"] == "unresolved" for row in recovery_bindings))
+            if used_typed_gaia:
+                if "gaia" not in circe_prepared_outputs:
+                    gaia_unit = dict(selected_unit)
+                    gaia_request = unit_request
+                    if circe_supplemental.get("gaia"):
+                        gaia_unit["instructions"] = [*selected_unit.get("instructions", ()), *circe_supplemental["gaia"]]
+                        gaia_request = self._unit_request(gaia_unit, user_request, use_unified, operation)
+                    recovery_bindings = invoke("gaia", typed_gaia, hermes, recovery_bindings, gaia_request, gaia_unit)
+                if any(row["state"] in {"unresolved", "ambiguous", "clarify"} for row in recovery_bindings):
+                    self._record_skipped_after("gaia", "IDENTITY_CLARIFICATION")
+                    return PlannerClarification("IDENTITY_CLARIFICATION")
+            needs_type = not combined_write or any(row["state"] == "unresolved" for row in recovery_bindings)
+            atenea = (
+                invoke("atenea", atenea_call, hermes, unit_request) if needs_type and callable(atenea_call) else None
+            )
+            if combined_write and circe_atenea is None:
+                # Use canonical existing types and Gaia's proposed new types.
+                # Preserve the temporary type projection for Vesta/Polaris.
+                classifications = []
+                for index, binding in enumerate(recovery_bindings):
+                    if binding["state"] in {"existing", "self", "new"}:
+                        types = [binding["type"]]
+                    elif binding["state"] == "collection":
+                        types = list(dict.fromkeys(member["type"] for member in binding["members"]))
+                    else:
+                        types = _proposed_types(atenea, index)
+                    classifications.append({"reference_index": index, "types": types})
+                atenea = {"classifications": classifications}
+            elif circe_atenea is not None:
+                atenea = circe_atenea
+            provisional_refs = tuple(
+                {
+                    "ref": f"r{index}",
+                    "mention": row.get("mention"),
+                    "description": row.get("description"),
+                    "candidate_types": _proposed_types(atenea, index),
+                    "self_claim": row.get("self_claim"),
+                }
+                for index, row in enumerate(hermes.get("references", ()))
+                if isinstance(row, Mapping)
+            )
+            polaris_call = getattr(self.adapters, "polaris", None)
+            vesta_call = getattr(self.adapters, "vesta_prepared", None)
+            prepare_destination = (
+                operation == "WRITE" and selected_unit.get("fact") is not None
+                and callable(polaris_call)
+            )
+            prepared_destination = circe_destination
+            prepared_properties = ({"properties": circe_properties}
+                                   if circe_properties is not None else circe_vesta_output)
+            prepared_nova = circe_nova
+            nova_prepared_call = getattr(self.adapters, "nova_facts_prepared", None)
+            prepare_nova = (
+                operation == "WRITE" and selected_unit.get("fact") is not None
+                and callable(nova_prepared_call)
+            )
+            if prepare_destination or callable(vesta_call) or prepare_nova:
+                with ThreadPoolExecutor(max_workers=3, thread_name_prefix="odyssey-prepare") as pool:
+                    polaris_unit = dict(selected_unit)
+                    if circe_supplemental.get("polaris"):
+                        polaris_unit["instructions"] = [*selected_unit.get("instructions", ()), *circe_supplemental["polaris"]]
+                    vesta_unit = dict(selected_unit)
+                    if circe_supplemental.get("vesta"):
+                        vesta_unit["instructions"] = [*selected_unit.get("instructions", ()), *circe_supplemental["vesta"]]
+                    vesta_request = (
+                        self._unit_request(vesta_unit, user_request, use_unified, operation)
+                        if circe_supplemental.get("vesta") else unit_request
+                    )
+                    nova_unit = dict(selected_unit)
+                    if circe_supplemental.get("nova"):
+                        nova_unit["instructions"] = [*selected_unit.get("instructions", ()), *circe_supplemental["nova"]]
+                    destination_future = (
+                        pool.submit(invoke, "polaris", polaris_call, polaris_unit, hermes,
+                                    provisional_refs, temporal_interpretation)
+                        if prepare_destination and prepared_destination is None else None
+                    )
+                    properties_future = (
+                        pool.submit(invoke, "vesta_properties", vesta_call, hermes, vesta_unit,
+                                    atenea, vesta_request, temporal_interpretation, operation,
+                                    *((recovery_bindings,) if combined_write else ()))
+                        if callable(vesta_call) and prepared_properties is None else None
+                    )
+                    if destination_future is not None:
+                        prepared_destination = destination_future.result()
+                    nova_future = (
+                        pool.submit(invoke, "nova_facts", nova_prepared_call, hermes,
+                                    nova_unit, temporal_interpretation, prepared_destination,
+                                    *((recovery_bindings,) if combined_write else ()))
+                        if prepare_nova and prepared_nova is None else None
+                    )
+                    if properties_future is not None:
+                        prepared_properties = properties_future.result()
+                    if nova_future is not None:
+                        prepared_nova = nova_future.result()
+            prepared = PreparedWriteUnit(
+                operation=operation,
+                unit_index=unit_index,
+                unit=selected_unit,
+                message=unit_request,
+                hermes=hermes,
+                atenea=atenea,
+                temporal=temporal_interpretation if isinstance(temporal_interpretation, Mapping) else None,
+                polaris=prepared_destination,
+                nova=prepared_nova,
+                vesta=prepared_properties,
+            )
+            # The first vault-aware boundary is Atlas. Downstream consumers use this explicit
+            # prepared value so future queue integration has a stable phase seam.
+            atlas_prepared = getattr(self.adapters, "atlas_prepared", None)
+            search_criteria = (
+                prepared_properties.get("search_criteria", ())
+                if isinstance(prepared_properties, Mapping) else ()
+            )
+            if combined_write:
+                bindings = recovery_bindings
+            elif callable(atlas_prepared):
+                bindings = invoke(
+                    "atlas", atlas_prepared, prepared.hermes, prepared.message,
+                    prepared.atenea, search_criteria, user_request, prepared.temporal,
+                )
+            else:
+                bindings = (
+                    invoke("atlas", self.adapters.atlas, prepared.hermes, prepared.message, prepared.atenea)
+                    if callable(atenea_call)
+                    else invoke("atlas", self.adapters.atlas, prepared.hermes, prepared.message)
+                )
+            if operation == "READ":
+                atlas_read = getattr(self.adapters, "atlas_read", None)
+                apolo = getattr(self.adapters, "apolo", None)
+                if callable(atlas_read) and callable(apolo):
+                    # Atlas owns the selected IDs and their knowledge. READ does not
+                    # turn scoped identification criteria into global result filters.
+                    question = unit_request if len(unit_rows) > 1 else user_request
+                    knowledge = invoke("atlas.knowledge", atlas_read, bindings, question)
+                    answer = invoke(
+                        "apolo", apolo, question, knowledge, bindings, search_criteria,
+                        prepared.temporal,
+                    )
+                    planned_actions.append(RetrieveAction(
+                        SelectionCriteria(None, question, None, (), None),
+                        atlas_context=knowledge, apolo=answer,
+                    ))
+                    self._record_skipped_after("atlas", "READ_ATLAS_APOLO")
+                    continue
+                references = [
+                    str(item.get("name") or item.get("mention") or "")
+                    for item in bindings
+                    if item.get("state") in {"existing", "self"}
+                ]
+                query = str(prepared.hermes.get("proposition") or unit_request)
+                if search_criteria:
+                    query += "\n" + json.dumps(search_criteria, ensure_ascii=False, separators=(",", ":"))
+                filters = tuple(
+                    ContextFilter(row["field"], row["operator"], row["value"])
+                    for row in search_criteria
+                    if isinstance(row, Mapping)
+                    and isinstance(row.get("field"), str)
+                    and isinstance(row.get("operator"), str)
+                    and row.get("operator") != "identify"
+                    and row.get("value") is not None
+                )
+                expressions = (
+                    prepared.temporal.get("expressions")
+                    if isinstance(prepared.temporal, Mapping)
+                    else None
+                )
+                if isinstance(expressions, list) and expressions:
+                    query += "\n" + json.dumps(expressions, ensure_ascii=False, separators=(",", ":"))
+                if references:
+                    query = query + "\n" + "\n".join(references)
+                plan = RequestPlan(
+                    actions=(
+                        RetrieveAction(
+                            SelectionCriteria(
+                                entity=None,
+                                query=query,
+                                type=None,
+                                filters=filters,
+                                link_scope=None,
+                            )
+                        ),
+                    ),
+                    limitations=(),
+                    presentation_intent="note_set",
+                )
+                self._record_skipped_after("atlas", "READ_RETRIEVAL_PLAN")
+                planned_actions.extend(plan.actions)
+                continue
+            if operation != "WRITE":
+                self._record_skipped_after("atlas", "ORFEO_NOT_WRITE")
+                return PlannerClarification("WRITE_STAGE_NOT_WRITE")
+            if any(item.get("state") == "unresolved" for item in bindings):
+                gaia_prepared = getattr(self.adapters, "gaia_prepared", None)
+                if callable(gaia_prepared):
+                    bindings = invoke("gaia", gaia_prepared, prepared.hermes, bindings, unit_request, prepared.atenea)
+                else:
+                    bindings = invoke("gaia", self.adapters.gaia, prepared.hermes, bindings, unit_request)
+            elif not used_typed_gaia:
+                self._record_trace("gaia", "skipped", {"reason": "NO_UNRESOLVED_REFERENCES"})
+            if any(item.get("state") in {"unresolved", "ambiguous", "clarify"} for item in bindings):
+                self._record_skipped_after("gaia", "IDENTITY_CLARIFICATION")
+                return PlannerClarification("IDENTITY_CLARIFICATION")
+            unbound_mentions = tuple(
+                {key: item[key] for key in ("ref", "mention", "description", "state") if key in item}
+                for item in bindings
+                if item.get("state") == "plain"
+            )
+            bindings = tuple(item for item in bindings if item.get("state") != "plain")
+
+            polaris_call = getattr(self.adapters, "polaris", None)
+            destination: Mapping[str, Any] | None = prepared_destination
+            if destination is None and callable(polaris_call) and selected_unit.get("fact") is not None:
+                destination = invoke("polaris", polaris_call, selected_unit, prepared.hermes, bindings, prepared.temporal)
+                if not isinstance(destination, Mapping) or destination.get("destination") is None:
+                    self._record_trace("core.lowering", "skipped", {"reason": "NO_DESTINATION"})
+                    return PlannerClarification("WRITE_DESTINATION_UNRESOLVED")
+            elif destination is None and callable(polaris_call):
+                destination = {"destination": None, "calendar_date": None}
+
+            resolved_nova = getattr(self.adapters, "nova_facts_resolved", None)
+            if prepared_nova is not None:
+                facts = prepared_nova
+            elif use_unified and combined_write and "fact" in selected_unit and selected_unit["fact"] is None:
+                # Orfeo explicitly declared no assertion. There is no fact to redact;
+                # pass the empty factual component to Core, not a fabricated Nova response.
+                facts = {"fact": None, "clarification": None}
+                self._record_trace("nova_facts", "skipped", {"reason": "NO_FACT_IN_UNIT"})
+            elif callable(resolved_nova):
+                facts = invoke("nova_facts", resolved_nova, prepared.hermes, bindings, unbound_mentions, unit_request, selected_unit, prepared.temporal, destination)
+            elif use_kronos and not callable(polaris_call):
+                facts = invoke(
+                    "nova_facts",
+                    self.adapters.nova_facts_kronos,
+                    prepared.hermes,
+                    bindings,
+                    unbound_mentions,
+                    unit_request,
+                    prepared.temporal,
+                )
+            elif not callable(polaris_call):
+                facts = invoke(
+                    "nova_facts",
+                    self.adapters.nova_facts,
+                    prepared.hermes,
+                    bindings,
+                    unbound_mentions,
+                    unit_request,
+                )
+            if destination is not None and isinstance(facts.get("fact"), Mapping):
+                facts = {**facts, "destination": destination.get("destination"), "calendar_date": destination.get("calendar_date")}
+            if facts.get("clarification") is not None:
+                self._record_trace("vesta_properties", "skipped", {"reason": "FACTS_CLARIFICATION"})
+                self._record_trace("core.lowering", "skipped", {"reason": "FACTS_CLARIFICATION"})
+                return PlannerClarification("WRITE_CLARIFICATION")
+
+            # A null fact is a valid empty-note request; Properties still runs for all valid Facts.
+            if prepared_properties is not None:
+                properties = prepared_properties
+            elif use_kronos:
+                properties = invoke(
+                    "vesta_properties",
+                    self.adapters.vesta_properties_kronos,
+                    prepared.hermes,
+                    bindings,
+                    unbound_mentions,
+                    facts,
+                    unit_request,
+                    prepared.temporal,
+                )
+            else:
+                properties = invoke(
+                    "vesta_properties",
+                    self.adapters.vesta_properties,
+                    prepared.hermes,
+                    bindings,
+                    unbound_mentions,
+                    facts,
+                    unit_request,
+                )
+            try:
+                lowered = lower_write_proposal(
+                    bindings=bindings,
+                    plain_refs=frozenset(item["ref"] for item in unbound_mentions),
+                    plain_mentions={item["ref"]: item["mention"] for item in unbound_mentions},
+                    fact_result=(
+                        {**facts, "fact": {"destination": facts.get("destination"), "text": facts["fact"].get("text")}}
+                        if callable(polaris_call) and isinstance(facts.get("fact"), Mapping)
+                        else facts
+                    ),
+                    property_result=properties,
+                    schema=self.schema,
+                    calendar_date=destination.get("calendar_date") if destination is not None else None,
+                    occurrence_date=(
+                        None if destination is not None else facts.get("calendar_date")
+                        if use_kronos
+                        else (
+                            prepared.hermes.get("occurred_at")
+                            if isinstance(prepared.hermes.get("occurred_at"), str)
+                            and len(prepared.hermes["occurred_at"]) == 10
+                            else None
+                        )
+                    ),
+                )
+            except Exception as error:
+                self._record_trace(
+                    "core.lowering", "failed", {"error_type": type(error).__name__, "error": str(error)}
+                )
+                raise
+            self._record_trace("core.lowering", "completed", {"output": lowered})
+            if isinstance(lowered, PlannerClarification):
+                return lowered
+            planned_actions.extend(lowered.actions)
+
+        if not planned_actions and no_op_messages:
+            return RequestPlan((), (), no_op=True, no_op_message="\n".join(no_op_messages))
+        presentation_intent = (
+            "note_set"
+            if any(isinstance(action, RetrieveAction) and action.atlas_context is None
+                   for action in planned_actions)
+            else "answer"
+        )
+        return RequestPlan(
+            actions=tuple(planned_actions),
+            limitations=(),
+            presentation_intent=presentation_intent,
+        )
+
+    def _capture_adapter_evidence(self) -> None:
+        snapshot = getattr(self.adapters, "diagnostic_snapshot", None)
+        if callable(snapshot):
+            calls, adapter_trace = snapshot()
+        else:
+            calls = getattr(self.adapters, "provider_calls", ())
+            adapter_trace = getattr(self.adapters, "diagnostic_trace", None)
+        if isinstance(calls, (tuple, list)) and all(
+            isinstance(call, ProviderCallEvidence) for call in calls
+        ):
+            self.last_provider_calls = tuple(calls)
+        usage_rows = [call.usage for call in self.last_provider_calls if call.usage]
+        if usage_rows:
+            totals = {
+                key: sum(row.get(key, 0) for row in usage_rows)
+                for key in ("input_tokens", "output_tokens", "total_tokens")
+            }
+            self.last_usage = {key: value for key, value in totals.items() if value > 0}
+        if self.last_diagnostic_trace is not None:
+            self.last_diagnostic_trace["adapter"] = (
+                safe_diagnostic_value(adapter_trace) if isinstance(adapter_trace, Mapping) else {}
+            )
+
+    def _record_trace(self, stage: str, outcome: str, value: Any) -> None:
+        if self.last_diagnostic_trace is None:
+            return
+        events = self.last_diagnostic_trace.setdefault("stages", [])
+        events.append({"stage": stage, "outcome": outcome, "evidence": _trace_json(value)})
+
+    def _record_skipped_after(self, stage: str, reason: str) -> None:
+        """Record each downstream boundary omitted by one terminal planning decision."""
+        order = ("luna", "atlas", "gaia", "nova_facts", "vesta_properties", "core.lowering")
+        if stage not in order:
+            return
+        for downstream in order[order.index(stage) + 1 :]:
+            self._record_trace(downstream, "skipped", {"reason": reason})
+
+
+def _trace_json(value: Any) -> Any:
+    """Convert typed Core proposals into JSON-compatible diagnostic evidence."""
+    if isinstance(value, Enum):
+        return value.value
+    if is_dataclass(value) and not isinstance(value, type):
+        return {field.name: _trace_json(getattr(value, field.name)) for field in fields(value)}
+    if isinstance(value, Mapping):
+        return {str(key): _trace_json(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_trace_json(item) for item in value]
+    return safe_diagnostic_value(value)
+
+
+def _proposed_types(atenea: Mapping[str, Any] | None, reference_index: int) -> list[str]:
+    if not isinstance(atenea, Mapping):
+        return []
+    classifications = atenea.get("classifications", ())
+    for row in classifications:
+        if isinstance(row, Mapping) and row.get("reference_index") == reference_index:
+            types = row.get("types", ())
+            if isinstance(types, Sequence) and not isinstance(types, (str, bytes)):
+                return list(types)
+    return []

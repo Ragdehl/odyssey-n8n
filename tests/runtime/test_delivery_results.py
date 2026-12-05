@@ -7,6 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from odyssey_core.application import ApplicationResult, ApplicationStatus
+from odyssey_core.notes import Note, serialize_note
+from odyssey_core.observability import OperationalEvidence
+from odyssey_core.storage import VaultRepository
+from odyssey_runtime.composition import RuntimeComposition
 from odyssey_runtime.delivery_results import DeliveryResultError, LocalDeliveryResultStore
 
 
@@ -55,6 +60,86 @@ def test_correlated_decision_trace_survives_same_id_replay(tmp_path: Path) -> No
     store.save("web-delivery-1", fingerprint, response, "2026-09-21T12:00:00Z")
 
     assert store.load("web-delivery-1", fingerprint) == response
+
+
+def test_opt_in_diagnostic_trace_is_separate_private_and_immutable(tmp_path: Path) -> None:
+    """Full diagnostics do not change replay bytes and are stored with restrictive permissions."""
+    store = LocalDeliveryResultStore(tmp_path / "results")
+    request_id = "web-delivery-1"
+    fingerprint = store.fingerprint("synthetic request", "main")
+    response = _response(request_id)
+    trace = {
+        "stages": [{"stage": "luna", "outcome": "completed"}],
+        "provider_calls": [{
+            "input": {"instructions": "frozen prompt", "input": "synthetic"},
+            "raw_output": '{"explanation":"retained"}',
+        }],
+    }
+    store.save(request_id, fingerprint, response, "2026-11-29T01:00:00+01:00")
+
+    trace_path = store.save_diagnostic_trace(
+        request_id, fingerprint, trace, "2026-11-29T01:00:00+01:00"
+    )
+
+    assert store.load(request_id, fingerprint) == response
+    saved = json.loads(trace_path.read_text(encoding="utf-8"))
+    assert saved["request_id"] == request_id
+    assert saved["request_fingerprint"] == fingerprint
+    assert saved["trace"] == trace
+    assert trace_path.stat().st_mode & 0o777 == 0o600
+    assert store.save_diagnostic_trace(
+        request_id, fingerprint, trace, "2026-11-29T01:00:00+01:00"
+    ) == trace_path
+    with pytest.raises(DeliveryResultError, match="immutable"):
+        store.save_diagnostic_trace(
+            request_id, fingerprint, {"stages": []}, "2026-11-29T01:00:00+01:00"
+        )
+
+
+def test_runtime_persists_deep_trace_outside_user_response(tmp_path: Path) -> None:
+    """Runtime persists diagnostic evidence while keeping it out of the product response."""
+    request_id = "web-delivery-1"
+    request = "synthetic request"
+    store = LocalDeliveryResultStore(tmp_path / "results")
+    fingerprint = store.fingerprint(request, "main")
+    trace = {"stages": [{"stage": "luna", "output": {"explanation": "retained"}}]}
+    vault = tmp_path / "vault"
+    (vault / "people").mkdir(parents=True)
+    repository = VaultRepository(vault)
+    markdown = serialize_note(Note({
+        "id": "note-1", "name": "Synthetic note", "type": "person",
+        "created_at": "2026-11-29T01:00:00+01:00",
+        "updated_at": "2026-11-29T01:00:00+01:00",
+        "created_by": {"human": None, "app": "test"},
+        "updated_by": {"human": None, "app": "test"},
+        "revision": 1, "schema_version": 3, "aliases": [], "tags": [],
+    }, "Synthetic fact."))
+    repository.create_text("people/note-1.md", markdown)
+    result = ApplicationResult(
+        request_id,
+        ApplicationStatus.COMPLETED,
+        (),
+        ("note-1",),
+        operational=OperationalEvidence(diagnostic_trace=trace),
+    )
+    runtime = RuntimeComposition(core_execute=lambda *_args, **_kwargs: result,
+                                 refresh_indexes=lambda: None,
+                                 vault_repository=repository)
+
+    response = runtime._finish_product_result(
+        result, store, fingerprint, clarification_store=None
+    )
+
+    assert response["request_id"] == request_id
+    assert "diagnostic_trace" not in response["operational"]
+    trace_path = next((tmp_path / "results" / "diagnostics").glob("*.json"))
+    saved = json.loads(trace_path.read_text(encoding="utf-8"))
+    assert saved["request_id"] == request_id
+    assert saved["trace"]["stages"] == trace["stages"]
+    assert saved["trace"]["core_result"]["affected_stable_note_ids"] == ["note-1"]
+    persisted = saved["trace"]["core_result"]["persisted_notes"]
+    assert persisted["status"] == "captured"
+    assert persisted["notes"][0]["markdown"] == markdown
 
 
 def test_request_id_rebinding_and_corrupt_records_fail_closed(tmp_path: Path) -> None:

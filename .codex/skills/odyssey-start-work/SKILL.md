@@ -1,22 +1,22 @@
 ---
 name: odyssey-start-work
-description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 14-11-2026. Usar cuando corresponda a start work.
+description: Iniciar trabajo de Odyssey comprobando autoridad, etapa, alcance, worktree y evidencia existente.
 ---
 
-# odyssey-start-work — procedimiento actual
+# Odyssey — inicio de trabajo
 
-Excepción autorizada 26/11/2026, solo en copia aislada: [laboratorio de referencias semánticas](../../../docs/experiments/semantic-reference-lab-20261126.md). Mantener su alcance experimental separado de la secuencia de producto.
+Consultar [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md), [mapa normativo](../../../docs/architecture/instruction-map-recovery.md), contrato de dominio y protocolo experimental si aplica. ADR 0010 sigue en vigor solo en las partes no sustituidas; no asumir que el gate de holdout previo o su orden de Apps continúan activos.
 
-**Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). El paso siguiente, y SOLO él, es preparar con el usuario en el próximo mensaje 10–15 pruebas nuevas no vistas por Codex; no redactarlas por adelantado. Registrar HEAD y diff del MVP N01–N30 antes de tocar código; N31 intermitente y N19 espaciado son límites conocidos. Tras la prueba ciega, PoC separada del descompositor y ejecución secuencial por el MVP; luego Tasks, Events, Work Sessions, composición. No restaurar Router/E3.
+1. Confirmar objetivo, autorización y etapa; diferenciar implementado, experimental, congelado y propuesto.
+2. Inspeccionar `git status`, HEAD, caller, recibos/artefactos, contratos, schema de producto/test y agentes activos pertinentes. Preservar todos los cambios ajenos del worktree.
+3. Determinar el dueño de la semántica y el consumidor de cada output. No planificar integración/cambio de prompt porque una etapa aparezca en ADR.
+4. Usar Goals y permisos nativos; un escritor. Revisores read-only cuando aporten valor real.
+5. Distinguir trabajo aislado, integración y E2E. Holdouts nuevos se reservan al E2E final y no se anticipan al implementador.
 
-**Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
+## Cola de operaciones aprobada (30/11/2026)
 
-**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
+La cola es funcionalidad de producto, no supervisión de agentes. Consultar el addendum de cola en ADR 0011. Registrar el orden de entrada antes de preparar; preparación sin acceso al vault; un consumidor por espacio desde Atlas hasta efecto visible/READ. Reutilizar `RequestPlan`, `DependencyEvidence`, `PendingWorkRepository` solo para su cometido real, persistencia SQLite ya usada y la idempotencia existente. No afirmar integración runtime si la cola aún no está cableada. No añadir locks propios, brokers ni framework distribuido. Efecto incierto al reinicio queda en atención, sin retry automático.
 
-Antes de cualquier trabajo de código o auditoría, releer la **Lección de incidentes de infraestructura del 17/11/2026 en AGENTS.md**: no introducir supervisores, validadores, plantillas, wrappers ni mecanismos de reintento; no restaurar los eliminados. Un bloqueo de sandbox/fixture/host no es un fallo del producto; usar aprobación nativa puntual y comandos existentes. Verificar rama, HEAD, worktree y agentes activos. Leer contrato normativo actual; no asumir que una rama posterior a octubre es producción. No tocar archivos con cambios ajenos. El usuario autoriza autonomía mediante capacidades nativas de Codex, NO nuevos supervisores, validadores ni plantillas. Prevalece la política simplificada en `ops/agent-team/autonomous-mvp-policy.md`; no iniciar el supervisor propio anterior ni el runner R0.
+El addendum ampliado de 30/11/2026 actualiza la preparación: decisiones independientes del estado de notas van antes de Atlas y en paralelo al estar disponibles los inputs. READ comparte la barrera por espacio con WRITE. La cola aislada de sesión 454632 (85 PASS) es evidencia preservada, no integración de producto.
 
-Comprobar: `git status -sb`, `git log -1`, NoteSchema de producto/test, procesos Codex, límites de DEV/PROD. Identificar objetivo exacto y oráculo aprobado. No iniciar una auditoría completa para un simple error.
-
-**Entorno de pruebas:** antes de declarar que falta pytest, localizar el ejecutable Python del venv de esta rama o de un checkout hermano existente (p. ej. `../odyssey/.venv/bin/python -m pytest` en este dispositivo). No instalar dependencias ni ejecutar toda la suite por defecto; preferir tests offline focales y documentar el intérprete utilizado.
-
-**Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.
+No activar proveedor, DEV/PROD, despliegue, supervisor o gasto sin autorización. Si sandbox/fixture/runner falla, diagnosticarlo aparte del producto; reutilizar comandos existentes y permisos nativos puntuales. Para el laboratorio semántico aislado seguir solo su [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md).

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
 from typing import Any
 
 from odyssey_core.atomic_facts import AtomicFactError, parse_atomic_facts
-from odyssey_core.notes import NoteFormatError, NoteValidationError, parse_note, validate_note
+from odyssey_core.notes import Note, NoteFormatError, NoteValidationError, parse_note, validate_note
 from odyssey_core.storage import NoteUnavailableError, VaultRepository
 
 _TECHNICAL_METADATA = frozenset(
@@ -33,6 +33,13 @@ _TECHNICAL_METADATA = frozenset(
 
 class RelationshipEvidenceError(RuntimeError):
     """Indicate canonical evidence that cannot safely participate in resolution."""
+
+    def __init__(
+        self, message: str, *, source_path: str | None = None, duplicate_id: str | None = None
+    ) -> None:
+        super().__init__(message)
+        self.source_path = source_path
+        self.duplicate_id = duplicate_id
 
 
 class EvidenceDirection(Enum):
@@ -116,6 +123,87 @@ class EntityEvidenceCandidateProjection:
     direct: tuple[RelationshipEvidence, ...]
     incoming: tuple[RelationshipEvidence, ...]
     outgoing: tuple[RelationshipEvidence, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RelationshipRetrievalSnippet:
+    """Bind ranking text and bounded provenance text to canonical source evidence."""
+
+    evidence: RelationshipEvidence
+    retrieval_text: str
+    text: str
+
+
+def project_relationship_retrieval_evidence(
+    projection: EntityEvidenceCandidateProjection,
+    *,
+    directions: Sequence[EvidenceDirection] = (EvidenceDirection.INCOMING,),
+    max_facts: int = 32,
+    max_characters: int = 12_000,
+    authenticated_self_id: str | None = None,
+) -> tuple[RelationshipRetrievalSnippet, ...]:
+    """Project bounded one-hop canonical relationship facts with source provenance.
+
+    The rendered snippets are disposable ranking evidence. They do not move ownership of a fact
+    from its source note, and the source, locator, and direction remain explicit for consumers.
+    """
+    if (
+        not isinstance(max_facts, int)
+        or isinstance(max_facts, bool)
+        or max_facts < 1
+        or not isinstance(max_characters, int)
+        or isinstance(max_characters, bool)
+        or max_characters < 1
+    ):
+        raise ValueError("Relationship retrieval evidence bounds must be positive integers")
+    if not all(isinstance(direction, EvidenceDirection) for direction in directions):
+        raise ValueError("Relationship evidence directions must be canonical")
+    evidence = tuple(
+        item
+        for direction in dict.fromkeys(directions)
+        for item in (
+            projection.incoming
+            if direction is EvidenceDirection.INCOMING
+            else projection.outgoing
+            if direction is EvidenceDirection.OUTGOING
+            else projection.direct
+        )
+    )
+    rendered: list[RelationshipRetrievalSnippet] = []
+    total_characters = 0
+    for item in evidence:
+        source = item.fact.source
+        source_label = (
+            "authenticated self"
+            if authenticated_self_id is not None and source.id == authenticated_self_id
+            else f"{source.name} ({source.type})"
+        )
+        retrieval_text = f"[{item.direction.value}; source={source_label}] {item.fact.text}"
+        snippet = (
+            f"[{item.direction.value}; source={source_label}; path={source.path}; "
+            f"locator={item.fact.locator}] {item.fact.text}"
+        )
+        serialized_size = len(snippet) + (1 if rendered else 0)
+        if len(rendered) >= max_facts or total_characters + serialized_size > max_characters:
+            break
+        rendered.append(RelationshipRetrievalSnippet(item, retrieval_text, snippet))
+        total_characters += serialized_size
+    return tuple(rendered)
+
+
+def project_incoming_retrieval_evidence(
+    projection: EntityEvidenceCandidateProjection,
+    *,
+    max_facts: int = 32,
+    max_characters: int = 12_000,
+) -> tuple[RelationshipRetrievalSnippet, ...]:
+    """Project bounded incoming facts for candidate ranking before the Top-K cutoff."""
+    return project_relationship_retrieval_evidence(
+        projection,
+        directions=(EvidenceDirection.INCOMING,),
+        max_facts=max_facts,
+        max_characters=max_characters,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,19 +303,31 @@ def _visible_fact_texts(body: str) -> tuple[str, ...]:
 
 
 def _build_link_resolver(
-    paths: Mapping[str, _GroundedNote], basenames: Mapping[str, tuple[_GroundedNote, ...]]
-) -> Callable[[str], CanonicalIdentity | None]:
+    paths: Mapping[str, _GroundedNote], basenames: Mapping[str, tuple[_GroundedNote, ...]],
+    all_paths: Sequence[str] = (),
+) -> Callable[[str], tuple[CanonicalIdentity | None, bool]]:
     """Build the one-hop literal resolver over one validated canonical snapshot."""
 
-    def resolve(target: str) -> CanonicalIdentity | None:
+    inactive_paths = {path.removesuffix(".md").casefold() for path in all_paths
+                      if path.removesuffix(".md").casefold() not in paths}
+    all_basenames: dict[str, int] = {}
+    for path in all_paths:
+        basename = path.removesuffix(".md").rsplit("/", 1)[-1].casefold()
+        all_basenames[basename] = all_basenames.get(basename, 0) + 1
+
+    def resolve(target: str) -> tuple[CanonicalIdentity | None, bool]:
         direct = paths.get(target)
         if direct is not None:
-            return direct.identity
+            return direct.identity, False
+        if target in inactive_paths:
+            return None, True
         if "/" not in target:
             candidates = basenames.get(target, ())
-            if len(candidates) == 1:
-                return candidates[0].identity
-        return None
+            if all_basenames.get(target, 0) == 1 and len(candidates) == 1:
+                return candidates[0].identity, False
+            if all_basenames.get(target, 0) == 1 and not candidates:
+                return None, True
+        return None, False
 
     return resolve
 
@@ -246,6 +346,9 @@ class RelationshipEvidenceProjector:
         self.repository = repository
         self.schema = schema
         self._snapshot: dict[str, _GroundedNote] | None = None
+        self._snapshot_paths: tuple[str, ...] = ()
+        self._literal_resolver: Callable[[str], tuple[CanonicalIdentity | None, bool]] | None = None
+        self._incoming_by_entity: dict[str, tuple[RelationshipEvidence, ...]] | None = None
 
     @classmethod
     def from_current_markdown(
@@ -257,7 +360,17 @@ class RelationshipEvidenceProjector:
         canonical state. Callers that need a later refresh construct a new projector instead.
         """
         projector = cls(repository, schema)
+        projector._snapshot_paths = tuple(repository.list_markdown_paths())
         projector._snapshot = projector._read_notes()
+        return projector
+
+    @classmethod
+    def from_source_snapshot(cls, repository: VaultRepository, schema: dict[str, Any],
+                             notes: Sequence[tuple[str, Note, str]]) -> RelationshipEvidenceProjector:
+        """Use the same validated, version-checked source snapshot as the derived index."""
+        projector = cls(repository, schema)
+        projector._snapshot_paths = tuple(path for path, _note, _hash in notes)
+        projector._snapshot = projector._read_notes(notes)
         return projector
 
     def facts_for_source(self, source_id: str) -> tuple[CanonicalFact, ...]:
@@ -301,6 +414,8 @@ class RelationshipEvidenceProjector:
         if not requested:
             return ()
         notes = self._load_notes()
+        resolve = self._literal_resolver
+        assert resolve is not None
         resolved: list[CanonicalIdentity | None] = []
         for source_id, fact_locator, start, end in requested:
             source = notes.get(source_id)
@@ -327,24 +442,30 @@ class RelationshipEvidenceProjector:
             if target is None:
                 resolved.append(None)
                 continue
-            direct = tuple(
-                note.identity
-                for note in notes.values()
-                if note.identity.path.removesuffix(".md").casefold() == target
-            )
-            if len(direct) == 1:
-                resolved.append(direct[0])
-                continue
-            if "/" in target:
-                resolved.append(None)
-                continue
-            basenames = tuple(
-                note.identity
-                for note in notes.values()
-                if note.identity.path.removesuffix(".md").rsplit("/", 1)[-1].casefold() == target
-            )
-            resolved.append(basenames[0] if len(basenames) == 1 else None)
+            resolved.append(resolve(target)[0])
         return tuple(resolved)
+
+    def resolve_literal_target(self, target: str) -> CanonicalIdentity | None:
+        """Resolve one safe literal against the bound validated path snapshot."""
+        return self._resolve_literal_target(target)[0]
+
+    def _resolve_literal_target(self, target: str) -> tuple[CanonicalIdentity | None, bool]:
+        if not isinstance(target, str):
+            return None, False
+        target = target.strip().removesuffix(".md").casefold()
+        if (not target or "\\" in target or "\x00" in target or target.startswith("/")
+                or ".." in target.split("/")):
+            return None, False
+        notes = self._load_notes()
+        if self._literal_resolver is None:
+            paths = {item.identity.path.removesuffix(".md").casefold(): item for item in notes.values()}
+            basenames: dict[str, list[_GroundedNote]] = {}
+            for key, item in paths.items():
+                basenames.setdefault(key.rsplit("/", 1)[-1], []).append(item)
+            self._literal_resolver = _build_link_resolver(
+                paths, {key: tuple(value) for key, value in basenames.items()}, self._snapshot_paths
+            )
+        return self._literal_resolver(target)
 
     def all_visible_facts(self) -> tuple[CanonicalFact, ...]:
         """Return every active current visible fact block in canonical path/locator order.
@@ -464,32 +585,16 @@ class RelationshipEvidenceProjector:
             if item.targets
             for target in item.targets
         )
-        if discovered_backlink_source_ids is None:
-            incoming_sources = tuple(
-                note for note_id, note in notes.items() if note_id != entity_id
-            )
-        else:
+        incoming = self._project_all_incoming().get(entity_id, ())
+        if discovered_backlink_source_ids is not None:
             requested = tuple(discovered_backlink_source_ids)
             if not all(isinstance(item, str) and item for item in requested):
                 raise ValueError("Backlink discovery source IDs must be non-empty strings")
-            incoming_sources = tuple(
-                notes[note_id]
-                for note_id in dict.fromkeys(requested)
-                if note_id in notes and note_id != entity_id
+            source_ids = frozenset(requested)
+            incoming = tuple(
+                item for item in incoming if item.fact.source.id in source_ids
             )
-        incoming = tuple(
-            RelationshipEvidence(item.fact, EvidenceDirection.INCOMING, entity.identity)
-            for note in incoming_sources
-            for item in note.facts
-            if item.targets and any(target.id == entity_id for target in item.targets)
-        )
         direct = tuple(sorted(direct, key=lambda item: item.fact.locator))
-        incoming = tuple(
-            sorted(
-                incoming,
-                key=lambda item: (item.fact.source.path, item.fact.locator, item.target.id),
-            )
-        )
         outgoing = tuple(
             sorted(outgoing, key=lambda item: (item.fact.locator, item.target.path, item.target.id))
         )
@@ -501,45 +606,80 @@ class RelationshipEvidenceProjector:
             outgoing,
         )
 
+    def _project_all_incoming(self) -> dict[str, tuple[RelationshipEvidence, ...]]:
+        """Build incoming evidence once per Markdown snapshot for linear index rebuilds."""
+        if self._incoming_by_entity is None:
+            values: dict[str, list[RelationshipEvidence]] = {}
+            seen: set[tuple[str, str, str]] = set()
+            for source in self._load_notes().values():
+                for item in source.facts:
+                    for target in item.targets or ():
+                        if target.id == source.identity.id:
+                            continue
+                        key = (target.id, item.fact.source.id, item.fact.locator)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        values.setdefault(target.id, []).append(
+                            RelationshipEvidence(item.fact, EvidenceDirection.INCOMING, target)
+                        )
+            self._incoming_by_entity = {
+                entity_id: tuple(
+                    sorted(
+                        evidence,
+                        key=lambda item: (
+                            item.fact.source.path,
+                            item.fact.locator,
+                            item.target.id if item.target is not None else "",
+                        ),
+                    )
+                )
+                for entity_id, evidence in values.items()
+            }
+        return self._incoming_by_entity
+
     def _load_notes(self) -> dict[str, _GroundedNote]:
         """Read active Markdown once, validate it, then resolve literal links within that snapshot."""
         return self._snapshot if self._snapshot is not None else self._read_notes()
 
-    def _read_notes(self) -> dict[str, _GroundedNote]:
+    def _read_notes(self, source_notes: Sequence[tuple[str, Note, str]] | None = None) -> dict[str, _GroundedNote]:
         """Read and validate current Markdown, then resolve literal links within that snapshot."""
         unlinked: dict[str, tuple[CanonicalIdentity, Mapping[str, Any], tuple[str, ...]]] = {}
         paths: dict[str, tuple[CanonicalIdentity, Mapping[str, Any], tuple[str, ...]]] = {}
         basenames: dict[
             str, list[tuple[CanonicalIdentity, Mapping[str, Any], tuple[str, ...]]]
         ] = {}
-        inactive_paths: set[str] = set()
-        inactive_basenames: dict[str, int] = {}
-        for path in self.repository.list_markdown_paths():
-            try:
-                raw = self.repository.read_text(path)
-                note = parse_note(raw)
-                validate_note(note, self.schema)
-            except (NoteUnavailableError, NoteFormatError, NoteValidationError) as error:
-                raise RelationshipEvidenceError(
-                    "Canonical note is unavailable or invalid"
-                ) from error
+        all_paths: list[str] = []
+        if source_notes is None:
+            loaded = []
+            if not self._snapshot_paths:
+                self._snapshot_paths = tuple(self.repository.list_markdown_paths())
+            for path in self._snapshot_paths:
+                try:
+                    raw = self.repository.read_text(path)
+                    note = parse_note(raw)
+                    validate_note(note, self.schema)
+                except (NoteUnavailableError, NoteFormatError, NoteValidationError) as error:
+                    raise RelationshipEvidenceError(
+                        "Canonical note is unavailable or invalid", source_path=path
+                    ) from error
+                loaded.append((path, note, hashlib.sha256(raw.encode("utf-8")).hexdigest()))
+            source_notes = loaded
+        for path, note, source_hash in source_notes:
+            all_paths.append(path)
             if note.metadata.get("deleted") is True:
-                inactive_path = path.removesuffix(".md").casefold()
-                inactive_paths.add(inactive_path)
-                inactive_basename = inactive_path.rsplit("/", 1)[-1]
-                inactive_basenames[inactive_basename] = (
-                    inactive_basenames.get(inactive_basename, 0) + 1
-                )
                 continue
             note_id = str(note.metadata["id"])
             if note_id in unlinked:
-                raise RelationshipEvidenceError("Duplicate canonical note identity")
+                raise RelationshipEvidenceError(
+                    "Duplicate canonical note identity", duplicate_id=note_id
+                )
             identity = CanonicalIdentity(
                 note_id,
                 path,
                 str(note.metadata["name"]),
                 str(note.metadata["type"]),
-                hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+                source_hash,
             )
             properties = MappingProxyType(
                 {
@@ -552,7 +692,9 @@ class RelationshipEvidenceProjector:
             unlinked[note_id] = record
             path_key = path.removesuffix(".md").casefold()
             if path_key in paths:
-                raise RelationshipEvidenceError("Duplicate canonical note path")
+                raise RelationshipEvidenceError(
+                    "Duplicate canonical note path", source_path=path
+                )
             paths[path_key] = record
             basenames.setdefault(path_key.rsplit("/", 1)[-1], []).append(record)
 
@@ -565,7 +707,9 @@ class RelationshipEvidenceProjector:
             name: tuple(provisional[record[0].id] for record in records)
             for name, records in basenames.items()
         }
-        resolve = _build_link_resolver(path_notes, basename_notes)
+        self._snapshot_paths = tuple(all_paths)
+        resolve = _build_link_resolver(path_notes, basename_notes, all_paths)
+        self._literal_resolver = resolve
         grounded: dict[str, _GroundedNote] = {}
         for note_id, (identity, properties, texts) in unlinked.items():
             facts: list[_GroundedFact] = []
@@ -583,11 +727,8 @@ class RelationshipEvidenceProjector:
                     resolved: list[CanonicalIdentity] = []
                     seen: set[str] = set()
                     for target in literal_targets:
-                        target_identity = resolve(target)
+                        target_identity, inactive = resolve(target)
                         if target_identity is None:
-                            inactive = target in inactive_paths or (
-                                "/" not in target and inactive_basenames.get(target, 0) == 1
-                            )
                             if inactive:
                                 has_inactive_targets = True
                                 continue

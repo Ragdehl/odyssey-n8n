@@ -1,5 +1,6 @@
 import {CalendarRequestError, requestCalendar} from "./calendar-client.js";
 import {typeBadge, typeLabel} from "./notes.js";
+import {createIcon} from "./icons.js";
 
 const WEEKDAYS = ["L", "M", "X", "J", "V", "S", "D"];
 const MONTH_FORMAT = new Intl.DateTimeFormat("es-ES", {month: "long", year: "numeric", timeZone: "UTC"});
@@ -14,6 +15,8 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   const today = root.querySelector("#calendar-today");
   const previous = root.querySelector("#calendar-prev");
   const next = root.querySelector("#calendar-next");
+  setIconOnly(previous, "chevron-left", "Mes anterior");
+  setIconOnly(next, "chevron-right", "Mes siguiente");
   const state = {month: localMonth(), monthValue: null, dayValue: null, loading: false};
   let dayRequestGeneration = 0;
   const inFlightDays = new Map();
@@ -114,7 +117,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     dayView.hidden = false;
     const header = document.createElement("header");
     header.className = "calendar-day-header";
-    const back = button("‹ Mes", () => {
+    const back = iconButton("chevron-left", "Volver al mes", () => {
       dayRequestGeneration += 1;
       status.textContent = "";
       state.dayValue = null;
@@ -123,14 +126,12 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     });
     const navigation = document.createElement("div");
     navigation.className = "calendar-day-date-nav";
-    const previousDay = button("←", () => void openDay(shiftDate(day.date, -1)));
+    const previousDay = iconButton("chevron-left", "Día anterior", () => void openDay(shiftDate(day.date, -1)));
     previousDay.className = "calendar-day-step calendar-day-previous";
-    previousDay.setAttribute("aria-label", "Día anterior");
     const heading = document.createElement("h2");
     heading.textContent = dayLabel(day.date);
-    const nextDay = button("→", () => void openDay(shiftDate(day.date, 1)));
+    const nextDay = iconButton("chevron-right", "Día siguiente", () => void openDay(shiftDate(day.date, 1)));
     nextDay.className = "calendar-day-step calendar-day-next";
-    nextDay.setAttribute("aria-label", "Día siguiente");
     navigation.append(previousDay, heading, nextDay);
     header.append(back, navigation);
     const sections = document.createElement("div");
@@ -282,6 +283,22 @@ function button(label, action) {
   value.textContent = label;
   value.addEventListener("click", action);
   return value;
+}
+function iconButton(iconName, label, action) {
+  const value = document.createElement("button");
+  value.type = "button";
+  value.className = "calendar-icon-button";
+  value.setAttribute("aria-label", label);
+  value.title = label;
+  value.append(createIcon(iconName));
+  value.addEventListener("click", action);
+  return value;
+}
+function setIconOnly(control, iconName, label) {
+  if (!control) return;
+  control.replaceChildren(createIcon(iconName));
+  control.setAttribute("aria-label", label);
+  control.title = label;
 }
 function shiftDate(value, offset) {
   const current = new Date(`${value}T00:00:00Z`);

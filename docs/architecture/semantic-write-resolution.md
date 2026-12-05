@@ -210,22 +210,22 @@ Legacy pre-existing index-based internal fixtures may retain their historical no
 The active contextual Structured Output strictly requires `{outcome,id,ambiguous_ids}` for all three
 established outcomes. `RESOLVED` still carries exactly one supplied `id` and preserves the complete
 Core-supplied candidate set for established downstream behavior. `UNRESOLVED` may carry either no
-model IDs or a unique two-to-four-ID supplied clarification subset; those IDs remain non-authoritative
-until a human chooses one. `AMBIGUOUS` carries a unique two-to-four-ID subset of the exact supplied
-candidate set. Core rejects
-missing, fabricated, duplicate, contradictory, empty, singleton, or oversized subsets. Semantic rank
+model IDs or a unique supplied clarification subset; those IDs remain non-authoritative until a human
+chooses one. `AMBIGUOUS` carries a unique subset of at least two IDs from the exact supplied candidate
+set. Core rejects missing, fabricated, duplicate, contradictory, or singleton ambiguous subsets. Semantic rank
 never becomes presentation or identity authority.
 
 For ordinary identity ambiguity, Core re-reads the exact validated subset from current canonical
 Markdown and derives stable ID, canonical label, note type, and a short neutral evidence snippet. For
 relational ambiguity over canonical fact locators, Core re-reads and projects only the selected facts,
-deduplicates their current targets and snippets when several facts support one identity, and exposes options only when the safe final identity set contains
-two to four members. Zero, one, more than four, dangling, stale, incomplete, or type-invalid options
-remain fail closed. This is generic across canonical note types.
+deduplicates their current targets and snippets when several facts support one identity, and exposes
+options only when the safe final identity set contains at least two members. Zero, dangling, stale,
+incomplete, or type-invalid options remain fail closed. This is generic across canonical note types.
 
-The public explanation is deterministic from the requested reference and those Core-grounded fields;
+There is no arbitrary upper bound on grounded options; the established UI renders the full set. The
+public explanation is deterministic from the requested reference and those Core-grounded fields;
 model rationale, prompts, scores, rank, filesystem paths, and hidden reasoning are never retained.
-Version 3 pending clarification state preserves the bounded presentation while remaining compatible
+Version 3 pending clarification state preserves the grounded presentation while remaining compatible
 with existing v1/v2 records. Candidate selection resumes the persisted plan through the existing
 identity and source-evidence guards; it does not replan the write. Runtime, n8n, and the browser only
 validate/project this shape. The browser presents an inline card with choose, note-detail, cancel, and
@@ -243,7 +243,7 @@ live output. The gate is permanently consumed at `$0.00`; artifact SHA-256 is
 `f523a7791cc9cfe233f8cb2dacf34e74309ded2b4028648cdb3cd39b87cc093c` and usage-backed estimated
 cost is `$0.00376700`.
 
-Product review then refined the abstention contract: `UNRESOLVED` may retain two to four supplied,
+Product review then refined the abstention contract: `UNRESOLVED` may retain supplied,
 credible clarification candidates even when none is sufficiently supported for automatic identity
 selection. Those IDs remain non-authoritative until the human chooses one through the existing
 guarded continuation. Mere semantic neighbours are not valid options. A frozen six-case v2 gate uses

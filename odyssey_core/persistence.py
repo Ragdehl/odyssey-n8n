@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -167,6 +168,7 @@ def update_entity(
     path: str,
     expected_id: str,
     expected_revision: int | None = None,
+    expected_source_hash: str | None = None,
     set_metadata: Mapping[str, Any],
     remove_metadata: Sequence[str] = (),
     content: str | None = None,
@@ -195,6 +197,8 @@ def update_entity(
         raise ValueError("A metadata field cannot be both set and removed")
 
     existing_content = repository.read_text(path)
+    if expected_source_hash is not None and hashlib.sha256(existing_content.encode()).hexdigest() != expected_source_hash:
+        raise EntityRevisionMismatchError(f"Expected entity source hash at path {path!r}")
     existing = _parse_and_validate(existing_content, schema)
     if existing.metadata.get("id") != expected_id:
         raise EntityIdentityMismatchError(f"Expected entity ID at path {path!r}")

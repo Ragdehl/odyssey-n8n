@@ -954,7 +954,7 @@ def test_relational_read_projects_selected_incoming_fact_to_its_complete_source_
     assert calls[0]["allowed_note_ids"] == frozenset({"cloe"})
 
 
-def test_relational_read_rejects_dangling_or_more_than_four_selected_targets(
+def test_relational_read_rejects_dangling_and_preserves_larger_ambiguity_sets(
     tmp_path: Path, schema: dict
 ) -> None:
     """Do not turn malformed or unbounded selected target sets into a partial answer."""
@@ -989,8 +989,8 @@ def test_relational_read_rejects_dangling_or_more_than_four_selected_targets(
         selector=AllFactSelector(),
     )
     assert crowded_result.status is application.ApplicationStatus.NEEDS_ATTENTION
-    assert crowded_result.action_results[0].reason == "relational_evidence_ambiguous"
-    assert crowded_result.action_results[0].candidate_note_ids == ()
+    assert crowded_result.action_results[0].reason == "relational_singular_ambiguous"
+    assert crowded_result.action_results[0].candidate_note_ids == ("a", "b", "c", "d", "e")
 
 
 def test_relational_clarification_rechecks_source_and_target_guards(
@@ -1815,7 +1815,7 @@ def test_deep_trace_compares_normalized_fact_with_persisted_markdown(
     vault = tmp_path / "vault"
     vault.mkdir()
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
-    monkeypatch.setenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "1")
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
     knowledge = KnowledgeUnit(
         SelectionCriteria("Trace subject", "Trace subject", "person", (), None),
         "record",

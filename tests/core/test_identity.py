@@ -83,6 +83,10 @@ def test_application_managed_notes_are_not_generic_identity_candidates(
     assert find_exact_entity_candidates(repository, schema, "2026-10-01") == ()
     with pytest.raises(ValueError, match="Unknown canonical note type"):
         find_exact_entity_candidates(repository, schema, "2026-10-01", type="calendar_day")
+    assert resolve_exact_entity(repository, schema, "2026-10-01",
+                                include_managed=True).candidate.id == "calendar-day-2026-10-01"
+    assert find_exact_entity_candidates(repository, schema, "2026-10-01",
+                                        type="calendar_day", include_managed=True)[0].id == "calendar-day-2026-10-01"
 
 
 def test_find_exact_entity_candidates_finds_primary_name_with_unicode_casefold_and_whitespace(

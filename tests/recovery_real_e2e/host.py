@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2] / "odyssey_web"
 N8N = os.environ.get("ODYSSEY_E2E_N8N", "http://127.0.0.1:18878/webhook/odyssey-transport-oct1")
 RUNTIME = os.environ.get("ODYSSEY_E2E_RUNTIME", "http://172.19.0.1:28777")
 SYNTHETIC_AUTHENTICATED_ACTOR = os.environ.get("ODYSSEY_E2E_AUTHENTICATED_ACTOR")
+SYNTHETIC_SELF_BINDINGS = os.environ.get("ODYSSEY_E2E_SELF_BINDINGS")
 
 
 def _validate_cleanroom_targets() -> None:
@@ -35,15 +36,34 @@ def _validate_cleanroom_targets() -> None:
 
 _validate_cleanroom_targets()
 
-if (
-    SYNTHETIC_AUTHENTICATED_ACTOR is not None
-    and re.fullmatch(
+def _validate_synthetic_actor() -> None:
+    """Require the trusted host actor to be bound in this CLEANROOM state root."""
+    if SYNTHETIC_AUTHENTICATED_ACTOR is None or re.fullmatch(
         r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
         SYNTHETIC_AUTHENTICATED_ACTOR,
-    )
-    is None
-):
-    raise RuntimeError("synthetic E2E actor must be an Odyssey UUIDv4")
+    ) is None:
+        raise RuntimeError("synthetic E2E actor must be an Odyssey UUIDv4")
+    if SYNTHETIC_SELF_BINDINGS is None:
+        raise RuntimeError("synthetic E2E SELF bindings path is required")
+    bindings_path = Path(SYNTHETIC_SELF_BINDINGS).resolve(strict=True)
+    if bindings_path.name != "self-bindings.json" or bindings_path.parent.name != "actor-state":
+        raise RuntimeError("synthetic E2E SELF bindings must come from actor-state")
+    try:
+        payload = json.loads(bindings_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise RuntimeError("synthetic E2E SELF bindings are unavailable") from error
+    bindings = payload.get("bindings") if isinstance(payload, dict) else None
+    if not isinstance(bindings, list) or not any(
+        isinstance(binding, dict)
+        and binding.get("odyssey_user_id") == SYNTHETIC_AUTHENTICATED_ACTOR
+        and isinstance(binding.get("person_note_id"), str)
+        and binding["person_note_id"]
+        for binding in bindings
+    ):
+        raise RuntimeError("synthetic E2E actor has no SELF binding in the configured state")
+
+
+_validate_synthetic_actor()
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -100,7 +120,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 headers={"Content-Type": "application/json", "Accept": "application/json"},
                 method="POST",
             )
-            with urlopen(request, timeout=130) as response:
+            with urlopen(request, timeout=240) as response:
                 self._reply(response.status, response.read(), response.headers.get("Content-Type"))
         except HTTPError as error:
             self._reply(error.code, error.read(), error.headers.get("Content-Type"))

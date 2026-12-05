@@ -5,7 +5,7 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 
 # odyssey-ux — procedimiento actual
 
-**Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). Las mejoras de Notes/Calendar UI históricas pueden recuperarse según gates sin imponer Router. Tasks y Events vuelven como capacidades simples por separado; el descompositor futuro solo prepara instrucciones, no decide UI, estado o almacenamiento. No describir esas Apps como ya recuperadas en la rama.
+**Arquitectura vigente (29/11/2026):** [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md) describe etapas y estado; ADR 0010 conserva su veto a Router/E3 y descomposición solo de mensajes complejos. No describir Tasks/Events, Kronos, Atenea/Top100 o Gaia E como integrados si la evidencia del caller no lo muestra. La UI sigue siendo una responsabilidad de producto/app, no de las etapas semánticas.
 
 **Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
 

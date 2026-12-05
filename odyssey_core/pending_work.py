@@ -14,6 +14,8 @@ from .bulk_update import BulkUpdateResult
 from .context import ContextFilter, ContextItem, ContextPackage, RelatedContextItem
 from .request_planning import (
     DelegateAction,
+    DirectDeleteAction,
+    DirectReplaceAction,
     KnowledgeUnit,
     LinkScope,
     NoteSelector,
@@ -286,6 +288,9 @@ def _action(value: Any) -> dict[str, Any]:
         }
     if isinstance(value, WriteAction):
         return {"kind": value.kind, "units": [_unit(item) for item in value.units]}
+    if isinstance(value, (DirectDeleteAction, DirectReplaceAction)):
+        # Diagnostic pending record only; old continuation does not execute this action kind.
+        return {"kind": value.kind, "note_id": value.note_id, "fact_locator": value.fact_locator}
     if isinstance(value, DelegateAction):
         return {
             "kind": value.kind,

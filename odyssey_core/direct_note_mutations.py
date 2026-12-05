@@ -7,19 +7,20 @@ import hmac
 from dataclasses import dataclass
 from typing import Any
 
-from odyssey_core.atomic_facts import AtomicFactError, parse_atomic_facts
+from odyssey_core.atomic_facts import AtomicFactError, append_atomic_block, capture_heading_for_fact, parse_atomic_facts, remove_atomic_fact, replace_atomic_fact
 from odyssey_core.fact_selection import FactCandidate
 from odyssey_core.git_history import GitHistoryResult, HistoryRecorder, HistoryStatus
+from odyssey_core.identity_boundary import SelfBindingError, SelfBindingRepository
 from odyssey_core.materialization import (
     MaterializationError,
     materialize_delete,
     materialize_update,
 )
-from odyssey_core.note_queries import NotesQueryError, NotesQueryService
-from odyssey_core.notes import NoteFormatError, parse_note, validate_note
-from odyssey_core.persistence import ActorInput, PersistenceOperation
+from odyssey_core.note_queries import NotesQueryService
+from odyssey_core.notes import Note, NoteFormatError, parse_note, serialize_note, validate_note
+from odyssey_core.persistence import ActorInput, EntityRevisionMismatchError, PersistenceOperation, normalize_actor_provenance, update_entity
 from odyssey_core.request_planning import KnowledgeUnit, SelectionCriteria
-from odyssey_core.storage import NoteUnavailableError, VaultRepository
+from odyssey_core.storage import ConcurrentNoteUpdateError, NoteUnavailableError, VaultRepository
 from odyssey_core.write_target import WriteTargetDecision, WriteTargetOutcome
 
 
@@ -65,12 +66,15 @@ class DirectNoteMutationService:
         schema: dict[str, Any],
         notes: NotesQueryService,
         history: HistoryRecorder | None,
+        *,
+        self_binding_repository: SelfBindingRepository | None = None,
     ) -> None:
         """Configure the authoritative dependencies used by each guarded mutation."""
         self.repository = repository
         self.schema = schema
         self.notes = notes
         self.history = history
+        self.self_binding_repository = self_binding_repository
 
     def delete_fact(
         self,
@@ -125,6 +129,82 @@ class DirectNoteMutationService:
             "fact_deleted", note_id, self._record_history(request_id, history, note_id)
         )
 
+    def replace_fact(
+        self,
+        *,
+        note_id: str,
+        fact_locator: str,
+        replacement: str,
+        expected_revision: int,
+        expected_source_hash: str,
+        request_id: str,
+        actor: ActorInput,
+        now: str,
+    ) -> DirectNoteMutationResult:
+        """Apply an explicit, already prepared canonical fact replacement in place."""
+        path, note, source_hash = self._load_current(note_id, expected_revision, expected_source_hash)
+        try:
+            matches = [fact for fact in parse_atomic_facts(note.content) if fact.locator == fact_locator]
+            if len(matches) != 1:
+                raise AtomicFactError("Replacement locator is absent or ambiguous")
+            body = replace_atomic_fact(note.content, matches[0], replacement)
+        except AtomicFactError as error:
+            raise DirectNoteMutationError("FACT_UNAVAILABLE") from error
+        history = self._begin_history(request_id) if body != note.content else None
+        try:
+            result = update_entity(self.repository, self.schema, path=path, expected_id=note_id,
+                expected_revision=expected_revision, expected_source_hash=source_hash,
+                set_metadata={}, content=body, actor=actor, now=now)
+        except (EntityRevisionMismatchError, ConcurrentNoteUpdateError) as error:
+            raise DirectNoteMutationError("STALE_NOTE") from error
+        except (ValueError, NoteUnavailableError) as error:
+            raise DirectNoteMutationError("FACT_UNAVAILABLE") from error
+        if result.operation is PersistenceOperation.NO_CHANGE:
+            return DirectNoteMutationResult("no_change", note_id, GitHistoryResult.disabled())
+        return DirectNoteMutationResult("fact_replaced", note_id, self._record_history(request_id, history, note_id))
+
+    def move_fact(self, *, source_note_id: str, destination_note_id: str, fact_locator: str,
+                  expected_source_revision: int, expected_source_hash: str,
+                  expected_destination_revision: int, expected_destination_hash: str,
+                  request_id: str, actor: ActorInput, now: str) -> DirectNoteMutationResult:
+        """Move one exact marked occurrence using the repository's durable transaction intent."""
+        if source_note_id == destination_note_id:
+            raise DirectNoteMutationError("MOVE_DESTINATION_MUST_DIFFER")
+        source_path, source, _ = self._load_current(source_note_id, expected_source_revision, expected_source_hash)
+        destination_path, destination, _ = self._load_current(destination_note_id, expected_destination_revision, expected_destination_hash)
+        try:
+            matches = [fact for fact in parse_atomic_facts(source.content) if fact.locator == fact_locator]
+            if len(matches) != 1:
+                raise AtomicFactError("Move locator is absent or ambiguous")
+            selected = matches[0]
+            block = source.content[selected.start:selected.end]
+            capture_heading = capture_heading_for_fact(source.content, selected)
+            source_body = remove_atomic_fact(source.content, selected)
+            if any(fact.request_id == selected.request_id and fact.ordinal == selected.ordinal
+                   for fact in parse_atomic_facts(destination.content)):
+                raise AtomicFactError("Destination already contains this fact provenance")
+            destination_body = append_atomic_block(destination.content, block, capture_heading)
+        except AtomicFactError as error:
+            raise DirectNoteMutationError("FACT_UNAVAILABLE") from error
+        provenance = normalize_actor_provenance(actor)
+        source_metadata, destination_metadata = dict(source.metadata), dict(destination.metadata)
+        for metadata in (source_metadata, destination_metadata):
+            metadata.update({"updated_at": now, "updated_by": provenance.copy(), "revision": metadata["revision"] + 1})
+        source_after, destination_after = Note(source_metadata, source_body), Note(destination_metadata, destination_body)
+        validate_note(source_after, self.schema)
+        validate_note(destination_after, self.schema)
+        source_raw, destination_raw = self.repository.read_text(source_path), self.repository.read_text(destination_path)
+        if (not hmac.compare_digest(hashlib.sha256(source_raw.encode()).hexdigest(), expected_source_hash)
+                or not hmac.compare_digest(hashlib.sha256(destination_raw.encode()).hexdigest(), expected_destination_hash)):
+            raise DirectNoteMutationError("STALE_NOTE")
+        history = self._begin_history(request_id)
+        self.repository.replace_text_batch({
+            source_path: (source_raw, serialize_note(source_after)),
+            destination_path: (destination_raw, serialize_note(destination_after)),
+        })
+        return DirectNoteMutationResult("fact_moved", destination_note_id,
+                                        self._record_history(request_id, history, source_note_id, destination_note_id))
+
     def delete_note(
         self,
         *,
@@ -135,15 +215,17 @@ class DirectNoteMutationService:
         actor: ActorInput,
         now: str,
     ) -> DirectNoteMutationResult:
-        """Soft-delete one current note only when canonical incoming-reference evidence is empty."""
+        """Soft-delete one current note while preserving its canonical references."""
         path, note, source_hash = self._load_current(
             note_id, expected_revision, expected_source_hash
         )
-        try:
-            if self.notes.backlinks(note_id, page_size=1).total:
-                raise DirectNoteMutationError("INCOMING_REFERENCES")
-        except NotesQueryError as error:
-            raise DirectNoteMutationError("NOTE_UNAVAILABLE") from error
+        if self.self_binding_repository is not None:
+            try:
+                bound = self.self_binding_repository.is_bound_person(note_id)
+            except SelfBindingError as error:
+                raise DirectNoteMutationError("SELF_BINDING_UNAVAILABLE") from error
+            if bound:
+                raise DirectNoteMutationError("SELF_NOTE_PROTECTED")
         unit = KnowledgeUnit(
             SelectionCriteria(
                 note.metadata["name"], note.metadata["name"], note.metadata["type"], (), None
@@ -191,6 +273,20 @@ class DirectNoteMutationService:
             or any(character not in "0123456789abcdef" for character in expected_source_hash)
         ):
             raise DirectNoteMutationError("STALE_NOTE")
+        path, note, source_hash = self._read_current(note_id)
+        if note.metadata.get("revision") != expected_revision or not hmac.compare_digest(
+            source_hash, expected_source_hash
+        ):
+            raise DirectNoteMutationError("STALE_NOTE")
+        return path, note, source_hash
+
+    def current_tokens(self, note_id: str) -> tuple[int, str, str]:
+        """Read revision, hash and canonical type of an already selected active note."""
+        _, note, source_hash = self._read_current(note_id)
+        return note.metadata["revision"], source_hash, note.metadata["type"]
+
+    def _read_current(self, note_id: str) -> tuple[str, Any, str]:
+        """Ground a selected identity in one unique active canonical note."""
         matches: list[tuple[str, Any, str]] = []
         for path in self.repository.list_markdown_paths():
             try:
@@ -206,10 +302,6 @@ class DirectNoteMutationService:
         path, note, source_hash = matches[0]
         if note.metadata.get("deleted") is True:
             raise DirectNoteMutationError("NOTE_UNAVAILABLE")
-        if note.metadata.get("revision") != expected_revision or not hmac.compare_digest(
-            source_hash, expected_source_hash
-        ):
-            raise DirectNoteMutationError("STALE_NOTE")
         return path, note, source_hash
 
     def _begin_history(self, request_id: str) -> object | None:
@@ -222,7 +314,7 @@ class DirectNoteMutationService:
             return None
 
     def _record_history(
-        self, request_id: str, snapshot: object | None, note_id: str
+        self, request_id: str, snapshot: object | None, *note_ids: str
     ) -> GitHistoryResult:
         """Record the same affected-note Git evidence used by normal Core writes."""
         if self.history is None:
@@ -233,7 +325,7 @@ class DirectNoteMutationService:
             return self.history.record(
                 request_id=request_id,
                 snapshot=snapshot,
-                affected_stable_note_ids=(note_id,),
+                affected_stable_note_ids=note_ids,
                 repository=self.repository,
                 schema=self.schema,
             )

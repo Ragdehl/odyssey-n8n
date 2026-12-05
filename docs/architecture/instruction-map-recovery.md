@@ -1,60 +1,63 @@
-# Mapa normativo Odyssey — versión de recuperación 14-11-2026
+# Mapa normativo Odyssey — responsabilidades de etapas y autoridad
 
-**Actualización normativa 23/11/2026:** [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md) fija el próximo gate (10–15 holdouts inéditos, aún no definidos) y el orden posterior: descompositor EXTERNO → ejecución secuencial por el núcleo SIMPLE intacto → Tasks simples → Events simples → Work Sessions → composición. No usar un Router/E3 histórico como alternativa. El motor actual tiene certificación N01–N30 sobre HEAD `11e48f25` + diff `e442afcf`, con N31 SELF intermitente aceptado y N19 defecto menor de espacios. **No mezclar una certificación pasada con otra huella.**
-
-**Regla de generalidad transversal:** [ejecución semántica genérica](generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
+**Vigente desde 29/11/2026.** La fuente de arquitectura/metodología es [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md). ADR 0010 conserva decisiones no sustituidas: no restaurar Router/E3, y descomponer solo mensajes complejos en peticiones simples ejecutadas secuencialmente. ADR 0011 reemplaza el gate único de 10–15 holdouts previo a cualquier avance y el orden fijo de Apps; los holdouts nuevos pertenecen a E2E final. Los estados/certificaciones históricos se consultan en sus informes y no se trasladan a esta huella.
 
 ## Orden de autoridad
 
-1. Decisión explícita más reciente del usuario y límites de seguridad.
-2. `AGENTS.md` raíz, [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md) (decisión y orden pos-MVP), [roadmap activo](functional-roadmap.md) y [contrato de MVP simple](odyssey-core-note-mvp-contract.md), cada cual en su ámbito.
-3. `config/note-schema.json` (tipos de producto) **o** `tests/fixtures/odyssey-test-note-schema.json` (casos sintéticos): no mezclarlos.
-4. `docs/testing/odyssey-note-test-matrix-v2.md` (aprobaciones C históricas de 16/11), más certificación física N01–N30 del 23/11 en la ruta citada por ADR 0010; N31 excluido. Los 10–15 futuros holdouts se diseñarán **en la próxima conversación** y no se exponen anticipadamente; `docs/testing/odyssey-note-contract-review.md` es evidencia histórica.
-5. `.agents/skills/odyssey-domain-contract/SKILL.md` y AGENTS locales por carpeta.
-6. Skills de proceso, roles de subagentes y auditores: instrumentos, no nuevas reglas de producto.
+1. Última decisión explícita del usuario y límites de seguridad.
+2. [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md) para arquitectura de etapas/método; ADR 0010 para las partes no sustituidas; roadmap como índice del estado.
+3. Contrato de dominio activo para la operación, [NoteSchema de producto](../../config/note-schema.json) o esquema de tests inyectado —no mezclarlos— y evidencia de la huella relevante.
+4. [Contrato MVP](odyssey-core-note-mvp-contract.md) dentro de su alcance funcional. Esta ADR no reescribe comportamiento de producto que no aborda.
+5. `AGENTS.md` raíz y local; `.agents/skills/odyssey-domain-contract/SKILL.md` interpreta contratos sin agregar política de producto.
+6. Skills, perfiles de agentes y política operativa son procedimientos subordinados, no nuevas reglas de producto.
 
-## Skills de Codex actuales (15)
+## Mapa de etapas y evidencia
 
-| Cuándo usarla | Skill |
-|---|---|
-| Antes de trabajar | `odyssey-start-work` |
-| Error o bloqueo funcional | `odyssey-diagnose-first` |
-| Implementación | `odyssey-implement-change` |
-| Arquitectura y reutilización | `odyssey-generality` |
-| Tests y evidencia | `odyssey-verify-change` |
-| Gastos OpenAI autorizados | `odyssey-live-provider` |
-| Cualquier creación, edición, revisión o simplificación de prompts | `odyssey-prompt-design` |
-| Cambio de modelo o etapa IA (complementaria a prompt-design si cambia el prompt) | `odyssey-llm-stage` |
-| Informar resultados | `odyssey-results` |
-| Corregir skills/contradicciones | `odyssey-skill-steward` |
-| Debate de arquitectura | `odyssey-architecture-challenge` |
-| Interfaz | `odyssey-ux` |
-| DEV con autorización expresa | `odyssey-dev-e2e` |
-| PR existente | `odyssey-pr-feedback` |
-| Después de merge confirmado | `odyssey-post-merge` |
+ADR 0011 contiene el mapa canónico de responsabilidad, inputs, outputs, consumidor, schema/contexto, límites y estado para Hermes (antes Luna), Polaris, Atom, Orfeo, Nova Facts, Atenea, Atlas/Core resolver, Gaia, Vesta Properties, Kronos, Core/Writer, READ y Apolo. No duplicar ese mapa completo en las skills. La etapa global Hermes/Polaris/Nova/Atom/Orfeo está aprobada para implementación mínima sobre adapters y composición existentes; esto no afirma que Atom/Orfeo tengan caller integrado hasta verificarlo en código.
 
-Todas están bajo `.codex/skills/<name>/SKILL.md`, recuperadas del ref `agent/r0-g01-reviewed-path-finish-20261106` y editadas para no reintroducir Router/R0/E5, tipos eliminados o exigencias de proveedor antiguas.
+| Etapa | Instrucción/práctica principal | Skill/rol |
+|---|---|---|
+| Diseño/cambio de prompt de cualquier IA | Revisar cadena y prompt efectivo; confirmar productor, significado, null/abstención, consumidor; no retocar prompts congelados sin autorización específica. | [`odyssey-prompt-design`](../../.codex/skills/odyssey-prompt-design/SKILL.md) |
+| Cambio de modelo o responsabilidad de etapa | Contrato de entrada/salida, settings y dependencias; cambio de prompt también requiere prompt-design. | [`odyssey-llm-stage`](../../.codex/skills/odyssey-llm-stage/SKILL.md) |
+| Trabajo nuevo | Consultar autoridad, mapa, estado del worktree y alcance; verificar si etapa/caller está implementado o solo propuesto. | [`odyssey-start-work`](../../.codex/skills/odyssey-start-work/SKILL.md) |
+| Implementación | Un escritor; dueño mínimo; validar contrato sin lógica semántica por frase/caso. | [`odyssey-implement-change`](../../.codex/skills/odyssey-implement-change/SKILL.md) y rol [builder](../../ops/agent-team/builder.md) |
+| Fallo | Recibos/trazas existentes primero; localizar primer límite divergente y separar producto, etapa, fixture, validador y entorno. | [`odyssey-diagnose-first`](../../.codex/skills/odyssey-diagnose-first/SKILL.md) |
+| Arquitectura y reutilización | Comparar capacidades existentes, separar dirección oficial de estado implementado y remover contradicciones antiguas. | [`odyssey-architecture-challenge`](../../.codex/skills/odyssey-architecture-challenge/SKILL.md) |
+| Generalidad/seguridad/calidad/tests/rendimiento | Revisiones read-only independientes según riesgos/hito; no cuatro gates por microcambio. | [`odyssey-generality`](../../.codex/skills/odyssey-generality/SKILL.md), [`ops/agent-team`](../../ops/agent-team/README.md) |
+| Cambios de output IA | Trazar efectos downstream directos/indirectos y reportar compatibilidad/adaptación en lenguaje natural. IA→IA no añade validadores de output; Core comprueba solo argumentos de la operación concreta. | [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md), [`odyssey-prompt-design`](../../.codex/skills/odyssey-prompt-design/SKILL.md), [`odyssey-llm-stage`](../../.codex/skills/odyssey-llm-stage/SKILL.md) |
+| Verificación e informe | Reutilizar contratos/casos disponibles; nuevos holdouts en E2E final; diferenciar evidencia aislada, física, auditoría y certificación. | [`odyssey-verify-change`](../../.codex/skills/odyssey-verify-change/SKILL.md), [`odyssey-results`](../../.codex/skills/odyssey-results/SKILL.md) |
+| Coste real de proveedor | Solo con autorización y guard vigente. Esta metodología no amplía presupuesto ni cambia credenciales. | [`odyssey-live-provider`](../../.codex/skills/odyssey-live-provider/SKILL.md) |
 
-**Skill de escritura de prompts (21/11/2026):** `odyssey-prompt-design` es obligatoria antes de crear o modificar cualquier prompt, renderizador o ejemplos IA, aunque no cambie de modelo. `odyssey-llm-stage` es complementaria cuando también cambia modelo/etapa. El revisor independiente existente es `generality` en modo solo lectura.
+## Contratos globales aprobados — 30/11/2026
 
-## Agentes y auditoría
+- Hermes entrega proposición fiel, referencias y explanation, sin `intent`. Cada referencia corresponde a una identidad; `self_claim` solo identifica la referencia que ES SELF. Una entidad relacionada con SELF y SELF permanecen como referencias separadas.
+- Atom produce `units[]` con `fact` nullable e `instructions[]`, más explanation. Explicita contexto recuperable, no fecha normalizada, intención ni entidades. Las instrucciones generales se aplican donde corresponda; consultas/órdenes sin fact conservan `fact: null`.
+- Orfeo elige operación y dependencias por unidad. Usa solo capacidades y composiciones de alto nivel existentes, evita llamadas innecesarias y paraleliza solo cuando sea seguro. `intent` actual debe migrarse antes de retirarse.
+- Polaris decide destino factual. Afirmación ordinaria: primera entidad mencionada, contando SELF como sujeto implícito. Calendar solo con día exacto de ocurrencia sustentado por Kronos; pasado impreciso y fecha descriptiva de entidad no son Calendar. Destino explícito puede omitir Polaris sin omitir controles de Core.
+- Nova redacta fact y enlaces fieles para el destino recibido; no elige destino, no crea entidades ni propiedades. Explanation se conserva en las etapas que la producen. Vesta puede conservar el estado actual mientras Nova mantiene su historial factual.
+- READ usa retrieval existente. Apolo/answerer sigue pendiente; no ampliar herramientas, permisos ni modificar n8n. H15 es fronterizo y no es objetivo de ajuste por caso.
+- Estado de código inspeccionado: `SequentialWritePlanner` todavía bifurca por `luna.intent`, y Nova Facts todavía devuelve destino junto al texto; no se encontró caller de Atom/Orfeo. Estos son los límites concretos para la implementación, no evidencia de que los contratos ya estén integrados.
 
-`.codex/agents/builder.toml` es el **único escritor**; `generality.toml`, `quality.toml`, `testing.toml`, `performance.toml` definen subagentes para revisar sobre SHA estable en solo lectura. Sus instrucciones y contrato común están en `ops/agent-team/`. No se activa supervisor por restaurar archivos.
+Otras skills vigentes: `odyssey-ux`, `odyssey-dev-e2e` (solo autorización expresa), `odyssey-pr-feedback` y `odyssey-post-merge` (solo evento real correspondiente), `odyssey-skill-steward` (contradicciones). Son procedimientos; consultar su ámbito, no importar sus referencias legacy como normativa.
 
-## Conflictos reconocidos y tratamiento
+## Metodología operativa resumida
 
-- **Decisión más reciente 23/11:** mensajes multifactuales están fuera del **MVP simple actual**, PERO la solución futura aprobada es descomponer con IA en peticiones simples autónomas, y ejecutarlas en orden por el MVP, con persistencia/índice verificados entre pasos. El descompositor no traslada IDs/estado en un bus Router/E3; las Apps se recuperan por separado. No presentar ni crear todavía los 10–15 holdouts.
-- **Roadmap antiguo:** la sección histórica de `functional-roadmap.md` describe hitos de la rama anterior (incluidos fallback Sol y DEV/PROD). No puede revocar la nueva sección de recuperación ni ADR 0010.
+- Una responsabilidad por etapa. IA interpreta; código ejecuta y comprueba integridad técnica/seguridad.
+- Experimentos aislados, una variable por ciclo, entradas/configuración congeladas y repetición de los mismos casos para medir estabilidad. No inventar tests intermedios por recibir una adjudicación.
+- Antes de integración, estabilizar etapas y consumidor. Al final: E2E regresión conocida, E2E ciego y rendimiento; inspeccionar trazas y efectos Markdown/Git/backlinks/reload/replay.
+- Holdouts se congelan antes de que los conozca quien implementa y no se incluyen como ejemplos de prompt. No comparar salidas por igualdad de frase ni hacer de un auditor un supervisor obligatorio.
+- Entre IAs, parsing/transporte técnico es lo único necesario: no añadir validadores de outputs ni duplicar restricciones que ya controla el proveedor; una salida incompleta utilizable puede pasar a la siguiente IA con su mensaje/contexto. En fronteras Core se conservan solo los argumentos técnicos necesarios para la operación concreta (IDs/referencias, permisos, NoteSchema dinámico, formato ejecutable, atomicidad/replay y aislamiento). Un posible falso rechazo se reporta antes de retirar un guard existente.
 
-- `concept`/`journal_entry` ya no son tipos actuales. Los 2 esquemas se validan independientemente. Textos y pruebas del pasado pueden mencionarlos como **historia**, no como nuevos destinos de escritura.
-- **Un fact de usuario NO implica una sola nota física.** Calendar Day es propietario de un acontecimiento y una mención singular de `person` nueva puede producir otra nota vacía enlazada. Lo antiguo que prohíbe todo segundo archivo queda obsoleto.
-- `Hola` y mensajes 2+ facts fuera de aceptación; READ devuelve contenido, no respuesta generativa natural por otra IA ahora.
-- `odyssey_core/calendar_queries.py` contiene ramas legacy de `journal_entry`; no llamarlas código muerto sin evaluar compatibilidad de notas antiguas y tests.
-- Cambios sin commit de un answerer en `workflows/odyssey-online.ts` **son anteriores y quedan pendientes, fuera de este contrato**; no desplegar.
-- Los documentos de Router/R0/E5 de ramas históricas son evidencia, no instrucciones activas. No traer intacto un runbook que active gasto/DEV/PR.
+## Estado que no debe confundirse
 
-Resolver contradicciones leyendo las instrucciones vigentes, sin herramientas propias que exijan frases o formatos fijos.
+- Luna V5 tiene resultados de la batería de 45 entradas; eso no certifica otras etapas.
+- Atenea: 113/113 orientaciones de primera ronda aceptadas por el usuario, fallback global decidido; no significa integración ni estabilidad de repeticiones.
+- Gaia E está congelada con hashes en su decisión; el runtime auditado sigue llamando V2-log.
+- Atlas/Core conserva hallazgo Top-5 de recuperación y la shortlist aún requiere evaluación; no presentar Top100/fallback como cableado.
+- Kronos tiene diseño/prompt/schema propuestos y una primera ronda compacta aislada de 18 casos ejecutada con proveedor; véase `docs/experiments/results/kronos-compact-20261129/`. No existe caller de producto, runtime ni integración; la separación Kronos/Luna sigue siendo propuesta.
+- READ E2E y los E2E integrados de la nueva cadena siguen pendientes. La certificación MVP de noviembre pertenece a su propia huella histórica.
+- Diez fallos Core históricos carecen de un baseline completo equiparable; no se imputan a las etapas nuevas ni se ocultan. Mantener esa limitación junto con la deuda READ/E2E al evaluar avance.
 
-## Procedimientos históricos conservados
+## Documentos históricos
 
-Cada skill restaurada contiene ahora `references/legacy-20261106.md` con el texto completo recuperado del 06/11, **expresamente archivado y no normativo**. También se conservaron `docs/archive/legacy-agent-team-README-20261106.md` y `docs/archive/legacy-recovery-AGENTS-20261114.md`. Permiten rescatar técnicas útiles en el futuro sin reactivar instrucciones antiguas.
+[ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md) conserva texto/evidencia del 23/11 con nota de supersesión parcial. La parte inferior histórica de [functional-roadmap.md](functional-roadmap.md), matrices antiguas, resultados previos y `.codex/skills/*/references/legacy-20261106.md` se conservan como evidencia, no instrucciones activas. Las contradicciones se resuelven en el dueño de la norma; no se añade una nueva capa de excepciones.

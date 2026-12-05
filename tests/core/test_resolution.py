@@ -43,12 +43,14 @@ class FakeIndex:
     def __init__(self, candidates: tuple[SemanticEntityCandidate, ...] = ()) -> None:
         self.candidates = candidates
         self.calls = 0
+        self.last_kwargs: dict[str, object] = {}
 
     def find_candidates(
         self, embedder: object, reference: str, **kwargs: object
     ) -> tuple[SemanticEntityCandidate, ...]:
         """Return configured candidates and record one local retrieval invocation."""
         self.calls += 1
+        self.last_kwargs = dict(kwargs)
         return self.candidates[: int(kwargs["limit"])]
 
 
@@ -113,6 +115,7 @@ def run_resolution(
     context: str = "",
     type: str | None = "person",
     semantic_limit: int,
+    expand_relationship_context: bool = False,
 ) -> object:
     """Invoke the production boundary with the fixture dependencies."""
     return resolve_existing_entity(
@@ -125,6 +128,7 @@ def run_resolution(
         embedder=FakeEmbedder(),  # type: ignore[arg-type]
         contextual_reasoner=reasoner,  # type: ignore[arg-type]
         semantic_limit=semantic_limit,
+        expand_relationship_context=expand_relationship_context,
     )
 
 
@@ -146,6 +150,63 @@ def test_semantic_limit_is_an_explicit_required_orchestration_choice() -> None:
     """Prevent a retrieval-count default from becoming an implicit production policy."""
     parameter = inspect.signature(resolve_existing_entity).parameters["semantic_limit"]
     assert parameter.default is inspect.Parameter.empty
+
+
+def test_broad_pool_keeps_exact_homonyms_beyond_provisional_shortlist(
+    tmp_path: Path, schema: dict[str, Any]
+) -> None:
+    """Atlas gets a bounded ranked shortlist plus every exact homonym outside that shortlist."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repository = VaultRepository(vault)
+    ranked = []
+    for index in range(15):
+        note_id = f"person-{index:02d}"
+        aliases = ["Ada Alias"] if index >= 12 else []
+        write_note(
+            vault,
+            f"people/{note_id}.md",
+            valid_note(
+                note_id,
+                "person",
+                f"Evidence for person {index}",
+                name=f"Person {index:02d}",
+                aliases=aliases,
+            ),
+        )
+        ranked.append(candidate(note_id, f"people/{note_id}.md", f"Person {index:02d}"))
+    index = FakeIndex(tuple(ranked))
+
+    class CapturingReasoner:
+        request = None
+
+        def resolve(self, request):
+            self.request = request
+            return {"outcome": "UNRESOLVED", "id": None, "ambiguous_ids": []}, {}
+
+    reasoner = CapturingReasoner()
+    resolve_existing_entity(
+        "Ada Alias",
+        "",
+        repository=repository,
+        schema=schema,
+        semantic_index=index,
+        embedder=FakeEmbedder(),
+        contextual_reasoner=reasoner,
+        semantic_limit=100,
+        shortlist_limit=12,
+    )
+
+    assert index.calls == 1
+    assert index.last_kwargs["limit"] == 100
+    assert index.last_kwargs["type"] is None
+    assert len(reasoner.request.candidates) == 15
+    assert {item.id for item in reasoner.request.candidates} == {
+        *(f"person-{number:02d}" for number in range(12)),
+        "person-12",
+        "person-13",
+        "person-14",
+    }
 
 
 def test_exact_absent_uses_one_contextual_call(tmp_path: Path, schema: dict[str, Any]) -> None:
@@ -183,6 +244,12 @@ def test_ambiguous_exact_candidates_are_never_dropped_by_semantic_top_n(
     assert result.outcome is ExistingEntityOutcome.AMBIGUOUS
     assert result.candidate_ids == ("ada-one", "ada-two")
     assert [item.id for item in request.candidates] == ["ada-one", "ada-two"]
+
+    # Incomplete diagnostics/ambiguity lists do not invalidate a safe abstention.
+    reasoner.output = {"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": ["ada-one"]}
+    result = run_resolution(tmp_path, schema, "Ada", index, reasoner, semantic_limit=5)
+    assert result.outcome is ExistingEntityOutcome.AMBIGUOUS
+    assert result.id is None
 
 
 def test_generic_ambiguity_uses_canonical_type_and_first_meaningful_body_line(
@@ -273,6 +340,44 @@ def test_relationship_context_expands_semantic_candidates_without_selecting_iden
     assert "Mis hijos son Cloe y Bruno" in cloe_evidence
 
 
+def test_contextual_relationship_evidence_has_shared_fact_and_character_bounds(
+    tmp_path: Path, schema: dict[str, Any]
+) -> None:
+    """Keep provider evidence source-grounded and bounded with many backlinks to one target."""
+    write_note(tmp_path, "people/Target.md", valid_note("target", "person", "", name="Target"))
+    for index in range(40):
+        write_note(
+            tmp_path,
+            f"people/source-{index:02d}.md",
+            valid_note(
+                f"source-{index:02d}",
+                "person",
+                f"Uses a workshop tool with [[people/Target|Target]] ({index}).",
+                name=f"Source {index:02d}",
+            ),
+        )
+    reasoner = FakeReasoner({"outcome": "RESOLVED", "id": "target", "ambiguous_ids": []})
+    run_resolution(
+        tmp_path,
+        schema,
+        "the target",
+        FakeIndex((candidate("target", "people/Target.md", "Target"),)),
+        reasoner,
+        context="target described by a workshop tool",
+        semantic_limit=1,
+        expand_relationship_context=True,
+    )
+    target_evidence = next(
+        item.evidence for item in reasoner.requests[0].candidates if item.id == "target"
+    )
+    relationship_section = target_evidence.split("Related canonical evidence:\n", 1)[1]
+    assert relationship_section.count("[incoming;") == 32
+    assert "path=people/source-00.md" in relationship_section
+    assert "locator=" in relationship_section
+    assert len(relationship_section) <= 12_000
+    assert "workshop tool" not in VaultRepository(tmp_path).read_text("people/Target.md")
+
+
 def test_non_person_ambiguity_exposes_only_validated_subset_with_canonical_evidence(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
@@ -318,29 +423,47 @@ def test_non_person_ambiguity_exposes_only_validated_subset_with_canonical_evide
 def test_unresolved_with_plausible_ids_exposes_grounded_clarification_options(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
-    """Keep safe abstention while surfacing only the model's supplied grounded subset."""
+    """Keep safe abstention while surfacing all supplied grounded options."""
     for note_id, name, body in (
         ("cloe", "Cloe", "Es la hija mayor."),
         ("bruno", "Bruno", "Es hijo del usuario."),
         ("marc", "Marc", "Es un vecino."),
+        ("noa", "Noa", "Es otra persona sintética."),
+        ("luis", "Luis", "Es otra persona sintética."),
     ):
         write_note(tmp_path, f"people/{note_id}.md", valid_note(note_id, "person", body, name=name))
     index = FakeIndex(
         tuple(
             candidate(note_id, f"people/{note_id}.md", name)
-            for note_id, name in (("cloe", "Cloe"), ("bruno", "Bruno"), ("marc", "Marc"))
+            for note_id, name in (
+                ("cloe", "Cloe"),
+                ("bruno", "Bruno"),
+                ("marc", "Marc"),
+                ("noa", "Noa"),
+                ("luis", "Luis"),
+            )
         )
     )
     reasoner = FakeReasoner(
-        {"outcome": "UNRESOLVED", "id": None, "ambiguous_ids": ["cloe", "bruno"]}
+        {
+            "outcome": "AMBIGUOUS",
+            "id": None,
+            "ambiguous_ids": ["cloe", "bruno", "marc", "noa", "luis"],
+        }
     )
 
     result = run_resolution(tmp_path, schema, "mi hijo mayor", index, reasoner, semantic_limit=5)
 
-    assert result.outcome is ExistingEntityOutcome.UNRESOLVED
-    assert result.candidate_ids == ("cloe", "bruno")
+    assert result.outcome is ExistingEntityOutcome.AMBIGUOUS
+    assert result.candidate_ids == ("cloe", "bruno", "marc", "noa", "luis")
     assert result.clarification is not None
-    assert [item.label for item in result.clarification.candidates] == ["Cloe", "Bruno"]
+    assert [item.label for item in result.clarification.candidates] == [
+        "Cloe",
+        "Bruno",
+        "Marc",
+        "Noa",
+        "Luis",
+    ]
 
 
 def test_no_semantic_candidates_is_local_unresolved(tmp_path: Path, schema: dict[str, Any]) -> None:

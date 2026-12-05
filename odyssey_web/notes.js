@@ -1,8 +1,10 @@
 /** In-memory presentation/state controller for the dependency-free Notes application view. */
 import {NotesRequestError, requestNotes} from "./notes-client.js";
+import {createIcon} from "./icons.js";
 
 const TYPE_PRESENTATION = Object.freeze({
   project: {label: "Proyecto", paths: ["m12 3 8 4.5-8 4.5L4 7.5 12 3Z", "m4 12.5 8 4.5 8-4.5", "m4 17 8 4.5 8-4.5"]},
+  event: {label: "Evento", paths: ["M5 5h14v15H5z", "M8 3v4m8-4v4M5 9h14", "m9 14 2 2 4-4"]},
   task: {label: "Tarea", paths: ["M5 4h14v16H5z", "m8 12 2.5 2.5L16 9"]},
   store: {label: "Tienda", paths: ["M4 10h16v10H4z", "M3 6h18l-1 4H4L3 6Z", "M8 20v-6h5v6"]},
   product: {label: "Producto", paths: ["m4 7 8-4 8 4v10l-8 4-8-4V7Z", "m4 7 8 4 8-4", "M12 11v10"]},
@@ -101,9 +103,7 @@ export function mountNotes(root, {
       return;
     }
     status.replaceChildren(document.createTextNode(`Resultado histórico · ${count} notas`));
-    const rerun = button("Actualizar búsqueda", () => void rerunHistorical());
-    rerun.className = "notes-rerun";
-    status.append(document.createTextNode(" · "), rerun, document.createTextNode(" · "));
+    status.append(document.createTextNode(" · "));
     appendSnapshotExit();
   }
 
@@ -160,12 +160,13 @@ export function mountNotes(root, {
         chip.textContent = `${filterLabel(filter.field)}: ${value}`;
         return chip;
       }
-      const chip = button(`${filterLabel(filter.field)}: ${value} ×`, () => {
+      const chip = button("", () => {
         state.filters.splice(index, 1);
         void refreshCurrentList();
       });
       chip.className = "notes-filter-chip";
       chip.setAttribute("aria-label", `Eliminar filtro ${filterLabel(filter.field)}: ${value}`);
+      chip.append(document.createTextNode(`${filterLabel(filter.field)}: ${value}`), createIcon("close"));
       return chip;
     }));
   }
@@ -174,100 +175,6 @@ export function mountNotes(root, {
     state.current = null;
     showList();
     await load({reset: true, mode: state.query.trim() ? "local" : "feed"});
-  }
-
-  async function runIntelligentSearch({throwOnError = false} = {}) {
-    if (state.loading) return;
-    state.loading = true;
-    status.textContent = "Buscando…";
-    const query = state.query;
-    const explicitFilters = uniqueFilters(state.filters);
-    try {
-      const page = await requestNotes({endpoint, operation: "intelligent", payload: {
-        query, filters: explicitFilters,
-      }});
-      if (!filtersAreRepresentable(page.applied_filters)) {
-        throw new NotesRequestError("Odyssey devolvió filtros que no se pueden editar con seguridad.");
-      }
-      state.filters = uniqueFilters(page.applied_filters);
-      state.items = page.items;
-      state.cursor = page.next_cursor;
-      state.current = null;
-      state.historical = false;
-      state.snapshot = null;
-      state.mode = page.mode;
-      state.sort = page.sort;
-      sort.value = page.sort;
-      showList();
-      renderList();
-      renderStatus(page.total);
-    } catch (error) {
-      state.items = [];
-      state.cursor = null;
-      state.current = null;
-      showList();
-      renderList();
-      status.textContent = error instanceof NotesRequestError && error.message.includes("filtros")
-        ? "No se pueden mostrar filtros de esta búsqueda con seguridad."
-        : "No se ha podido completar la búsqueda inteligente.";
-      if (throwOnError) throw error;
-    } finally {
-      state.loading = false;
-    }
-  }
-
-  function filtersAreRepresentable(filters) {
-    const selectedType = filters.find((filter) => filter.field === "type" && filter.op === "eq")?.value;
-    return filters.every((filter) => {
-      if (filter.field === "type") return filter.op === "eq" && state.capabilities.types.some((type) => type.id === filter.value);
-      if (filter.field === "tags") return filter.op === "contains" && typeof filter.value === "string";
-      if (["created_at", "updated_at"].includes(filter.field)) return ["gte", "lt", "lte"].includes(filter.op) && typeof filter.value === "string";
-      const field = state.capabilities.fields.find((candidate) => candidate.id === filter.field);
-      if (!field || !field.operators.includes(filter.op) || !field.applies_to.includes(selectedType)) return false;
-      if (field.value_type === "date") return ["gte", "lt", "lte"].includes(filter.op) && typeof filter.value === "string";
-      if (field.value_type === "integer") return ["gte", "lte"].includes(filter.op) && Number.isInteger(filter.value);
-      if (field.value_type === "array[string]") return filter.op === "contains" && typeof filter.value === "string";
-      return field.value_type === "string" && filter.op === "eq" && typeof filter.value === "string";
-    });
-  }
-
-  async function rerunHistorical() {
-    if (!state.snapshot || state.snapshot.kind === "affected_notes") return;
-    const saved = state.snapshot;
-    const historicalState = {
-      items: state.items,
-      cursor: state.cursor,
-      current: state.current,
-      back: state.back,
-      forward: state.forward,
-      feedScroll: state.feedScroll,
-      mode: state.mode,
-      sort: state.sort,
-    };
-    state.query = saved.query;
-    state.filters = saved.filters;
-    state.historical = false;
-    state.snapshot = null;
-    search.value = state.query;
-    try {
-      await runIntelligentSearch({throwOnError: true});
-    } catch {
-      state.items = historicalState.items;
-      state.cursor = historicalState.cursor;
-      state.current = historicalState.current;
-      state.back = historicalState.back;
-      state.forward = historicalState.forward;
-      state.feedScroll = historicalState.feedScroll;
-      state.mode = historicalState.mode;
-      state.sort = historicalState.sort;
-      state.historical = true;
-      state.snapshot = saved;
-      search.value = saved.query;
-      sort.value = saved.sort;
-      showList();
-      renderList();
-      status.textContent = "No se pueden reutilizar estos filtros históricos.";
-    }
   }
 
   async function open(id, {history = true} = {}) {
@@ -302,7 +209,7 @@ export function mountNotes(root, {
     searchDock.hidden = true;
     const header = document.createElement("header");
     header.className = "note-view-header";
-    const back = button("‹ Notas", () => {
+    const back = button("Notas", () => {
       state.current = null;
       state.back = [];
       state.forward = [];
@@ -310,6 +217,7 @@ export function mountNotes(root, {
       renderList();
       renderStatus();
     });
+    back.prepend(createIcon("chevron-left"));
     back.setAttribute("aria-label", "Volver a resultados de notas");
     const title = document.createElement("h2");
     title.append(typeBadge(value.note.type), document.createTextNode(value.note.name));
@@ -331,7 +239,7 @@ export function mountNotes(root, {
     controls.className = "note-history";
     if (state.back.length || state.forward.length) {
       if (state.back.length) {
-        controls.append(button("←", () => {
+        controls.append(iconButton("chevron-left", "Nota anterior", () => {
           const id = state.back.pop();
           if (id) {
             state.forward.push(value.note.id);
@@ -340,7 +248,7 @@ export function mountNotes(root, {
         }));
       }
       if (state.forward.length) {
-        controls.append(button("→", () => {
+        controls.append(iconButton("chevron-right", "Nota siguiente", () => {
           const id = state.forward.pop();
           if (id) {
             state.back.push(value.note.id);
@@ -415,7 +323,6 @@ export function mountNotes(root, {
   }
 
   function mutationErrorMessage(error) {
-    if (error instanceof NotesRequestError && error.code === "INCOMING_REFERENCES") return "No se puede eliminar esta nota porque otras notas la enlazan.";
     if (error instanceof NotesRequestError && ["STALE_NOTE", "FACT_UNAVAILABLE", "NOTE_UNAVAILABLE"].includes(error.code)) return "La nota ha cambiado. Ábrela de nuevo antes de modificarla.";
     return "No se ha podido actualizar la nota.";
   }
@@ -610,8 +517,7 @@ export function mountNotes(root, {
   search.addEventListener("input", searchLocal);
   searchForm?.addEventListener("submit", (event) => {
     event.preventDefault();
-    state.query = search.value;
-    void runIntelligentSearch();
+    searchLocal();
   });
   sort.addEventListener("change", () => {
     state.sort = sort.value;
@@ -781,6 +687,16 @@ function button(label, action) {
   const value = document.createElement("button");
   value.type = "button";
   value.textContent = label;
+  value.addEventListener("click", action);
+  return value;
+}
+function iconButton(iconName, label, action) {
+  const value = document.createElement("button");
+  value.type = "button";
+  value.className = "icon-action";
+  value.setAttribute("aria-label", label);
+  value.title = label;
+  value.append(createIcon(iconName));
   value.addEventListener("click", action);
   return value;
 }

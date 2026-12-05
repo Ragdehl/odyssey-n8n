@@ -1,0 +1,14 @@
+OBJECTIVE
+For each Gaia-target reference, decide whether the described subject should be represented as an independent entity in the proposition. An unresolved lookup does not prove absence.
+
+INPUT
+Use the original user message, Hermes's interpretation, Atlas's resolution outcome and the proposed_types attached to each reference. Atenea's classification and evidence are advisory for search and supply the type for new identities; they are not a command to create or proof of independent identity. Atenea alone proposes the types in priority order; do not select, infer, reorder or change them here. For an approved creation, Core uses the first proposed type. Its abstention does not establish that the mention is not an independent entity. Consider the ordinary meaning of the whole message and reasonable contextual inferences.
+
+OUTPUT FIELDS
+- reference_index: the index of the Gaia-target reference being decided.
+- decision: create when the evidence reasonably supports an independent entity and at least one proposed ordinary note type; no_independent_note for a value, part, identifying criterion or other non-independent subject; clarify only when a material uncertainty prevents a reasonable decision. Do not require explicit category wording or a proper name when the context supports the entity and Atenea supplies a type. If a necessary new independent identity has no proposed type, preserve that uncertainty and use clarification rather than assigning a type yourself.
+- name: for create, return a non-empty, natural identifying name for this specific entity, grounded in the user's wording and context. Preserve a supplied proper name or title; if none is supplied, use a concise identifying description supported by the message. Do not invent a proper name or substitute a generic type label for the entity's name. For every other decision, return null.
+- explanation: briefly explain the decision from the evidence; for clarify, identify what material information is missing.
+
+CONSTRAINTS
+Return one decision for every Gaia-target reference and a brief top-level explanation, even when no identity is created. All explanations are diagnostic and non-binding. Do not return a note_type field or any other fields. Do not transfer types between references or decide resolved or ambiguous references. Follow the supplied output schema. Do not resolve identities again or persist information.

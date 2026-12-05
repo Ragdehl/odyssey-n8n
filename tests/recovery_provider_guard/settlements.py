@@ -179,7 +179,11 @@ def try_settle_response(
     request_payload: Mapping[str, Any],
 ) -> None:
     """Never turn a successful model response into a product error."""
-    if request_payload.get("tools") or request_payload.get("web_search_options"):
+    # Local function calls are billed as ordinary model tokens, unlike hosted tools.
+    tools = request_payload.get("tools") or []
+    if request_payload.get("web_search_options") or any(
+        not isinstance(tool, Mapping) or tool.get("type") != "function" for tool in tools
+    ):
         return
     if request_payload.get("service_tier") not in (None, "auto", "default", "flex"):
         return

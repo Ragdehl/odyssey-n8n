@@ -49,6 +49,27 @@ def test_openai_payload_is_blind_and_uses_required_api_controls() -> None:
     assert "label_disputed" not in serialized.casefold()
 
 
+def test_contextual_prompt_uses_approved_variant_c_addendum_only() -> None:
+    """Keep the historical system text intact and append the approved general clarification."""
+    from odyssey_core.contextual import (
+        _LEGACY_SYSTEM_INSTRUCTIONS,
+        _VARIANT_C_ADDENDUM,
+    )
+
+    payload = build_openai_payload(request(), "gpt-5.6-luna")
+    system = payload["input"][0]["content"]
+
+    assert system.startswith(_LEGACY_SYSTEM_INSTRUCTIONS)
+    assert system == _LEGACY_SYSTEM_INSTRUCTIONS + "\n\n" + _VARIANT_C_ADDENDUM
+    assert payload["model"] == "gpt-5.6-luna"
+    assert payload["reasoning"] == {"effort": "medium"}
+    assert payload["text"]["format"]["schema"]["required"] == [
+        "outcome",
+        "id",
+        "ambiguous_ids",
+    ]
+
+
 def test_expected_labels_cannot_enter_payload_through_request_contract() -> None:
     """Keep benchmark truth outside the request type accepted by the provider builder."""
     assert set(ContextualResolutionRequest.__dataclass_fields__) == {
@@ -174,8 +195,8 @@ def test_cache_configuration_does_not_change_semantic_prompt_or_contract() -> No
         ({"outcome": "MAYBE", "id": None, "ambiguous_ids": []}, "invalid outcome"),
         ({"outcome": "RESOLVED", "id": None, "ambiguous_ids": []}, "non-null"),
         ({"outcome": "AMBIGUOUS", "id": "a", "ambiguous_ids": ["a", "b"]}, "null ID"),
-        ({"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": []}, "two to four"),
-        ({"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": ["a"]}, "two to four"),
+        ({"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": []}, "at least two"),
+        ({"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": ["a"]}, "at least two"),
         (
             {"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": ["a", "a"]},
             "unique",
@@ -184,20 +205,7 @@ def test_cache_configuration_does_not_change_semantic_prompt_or_contract() -> No
             {"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": ["a", "outside"]},
             "outside",
         ),
-        (
-            {
-                "outcome": "AMBIGUOUS",
-                "id": None,
-                "ambiguous_ids": ["a", "b", "c", "d", "e"],
-            },
-            "two to four",
-        ),
-        (
-            {"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": ["a", "b", "c", "d", "e"]},
-            "two to four",
-        ),
         ({"outcome": "UNRESOLVED", "id": "a", "ambiguous_ids": []}, "null ID"),
-        ({"outcome": "UNRESOLVED", "id": None, "ambiguous_ids": ["a"]}, "two to four"),
         (
             {"outcome": "UNRESOLVED", "id": None, "ambiguous_ids": ["a", "outside"]},
             "outside",
@@ -214,7 +222,31 @@ def test_invalid_model_output_fails_closed(output: object, message: str) -> None
         validate_contextual_decision(output, {"a", "b"})
 
 
-def test_unresolved_can_keep_bounded_supplied_clarification_candidates() -> None:
+def test_contextual_decisions_preserve_all_supplied_candidates_without_a_cardinality_cap() -> None:
+    candidates = tuple(
+        ContextualCandidate(f"candidate-{index}", f"Evidence {index}")
+        for index in range(5)
+    )
+    request_with_five = ContextualResolutionRequest(
+        reference="the described person", context="synthetic evidence", entity_type="person",
+        candidates=candidates,
+    )
+    payload = build_openai_payload(request_with_five, "gpt-5.6-luna")
+    schema = payload["text"]["format"]["schema"]["properties"]["ambiguous_ids"]
+    assert "maxItems" not in schema
+    candidate_ids = {candidate.id for candidate in candidates}
+    ids = [candidate.id for candidate in candidates]
+    decision = validate_contextual_decision(
+        {"outcome": "AMBIGUOUS", "id": None, "ambiguous_ids": ids}, candidate_ids
+    )
+    assert decision.ambiguous_ids == tuple(ids)
+    unresolved = validate_contextual_decision(
+        {"outcome": "UNRESOLVED", "id": None, "ambiguous_ids": [ids[0]]}, candidate_ids
+    )
+    assert unresolved.ambiguous_ids == (ids[0],)
+
+
+def test_unresolved_can_keep_supplied_clarification_candidates() -> None:
     """Abstention may still expose safe supplied alternatives for a human choice."""
     decision = validate_contextual_decision(
         {"outcome": "UNRESOLVED", "id": None, "ambiguous_ids": ["a", "b"]},

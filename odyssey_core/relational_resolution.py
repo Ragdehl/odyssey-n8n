@@ -278,7 +278,7 @@ def resolve_relational_reference(
                     grounded.append(target)
                 evidence_by_id.setdefault(target.id, []).append(_bounded_fact_evidence(fact))
         options = tuple(target.id for target in grounded)
-        if relation.members == "one" and 1 < len(options) <= 4:
+        if relation.members == "one" and len(options) > 1:
             raise RelationalResolutionError(
                 "relational_evidence_ambiguous",
                 options,
@@ -352,14 +352,14 @@ def resolve_relational_reference(
         fact_evidence = _bounded_fact_evidence(selected_fact)
         raise RelationalResolutionError(
             "relational_singular_ambiguous",
-            options if allow_identity_clarification and 1 < len(options) <= 4 else (),
+            options if allow_identity_clarification and len(options) > 1 else (),
             evidence_guard,
             _identity_presentation(
                 relation.reference,
                 identities,
                 {target.id: fact_evidence for target in identities},
             )
-            if allow_identity_clarification and 1 < len(options) <= 4
+            if allow_identity_clarification and len(options) > 1
             else None,
         )
     source = incoming_projection.entity if incoming_projection is not None else projection.source
@@ -584,7 +584,7 @@ def _resolve_qualified_singular_write(
                 (selected_target,),
                 evidence_guard,
             )
-        has_clarification_options = 1 < len(options) <= 4
+        has_clarification_options = len(options) > 1
         reason = "relational_evidence_ambiguous"
         if decision.outcome == "UNRESOLVED" and not has_clarification_options:
             reason = "relational_qualified_target_unresolved"
@@ -853,14 +853,14 @@ def _resolve_selected_read_facts(
     if relation.members == "one" and len(unique_targets) != 1:
         options = tuple(target.id for target in unique_targets)
         if chosen_identity_id is not None:
-            if not (1 < len(options) <= 4 and chosen_identity_id in options):
+            if not (len(options) > 1 and chosen_identity_id in options):
                 raise RelationalResolutionError(
                     "clarification_scope_changed", evidence_guard=evidence_guard
                 )
             unique_targets = [
                 target for target in unique_targets if target.id == chosen_identity_id
             ]
-        elif 1 < len(options) <= 4:
+        elif len(options) > 1:
             reason = (
                 "relational_singular_ambiguous"
                 if len(selected_candidates) == 1

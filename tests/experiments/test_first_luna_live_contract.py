@@ -80,3 +80,45 @@ def test_cases_loader_accepts_synthetic_json_and_csv(tmp_path):
     csv_file = tmp_path / "cases.csv"
     csv_file.write_text("case_id,text\ny,another synthetic\n", encoding="utf-8")
     assert live.load_cases(csv_file) == [{"case_id": "y", "text": "another synthetic"}]
+
+
+def test_alternate_frozen_prompt_changes_only_instructions_and_hash(tmp_path):
+    p = tmp_path / 'alternate.txt'
+    p.write_text('Different frozen instructions.', encoding='utf-8')
+    a, b = FakeClient(), FakeClient()
+    r1 = live.interpret('synthetic', client=a)
+    r2 = live.interpret('synthetic', client=b, prompt_path=p)
+    original, alternate = a.responses.calls[0], b.responses.calls[0]
+    assert alternate['instructions'] == p.read_text(encoding='utf-8')
+    assert r1['prompt_sha256'] != r2['prompt_sha256']
+    assert r1['schema_sha256'] == r2['schema_sha256']
+    assert {k:v for k,v in original.items() if k != 'instructions'} == {k:v for k,v in alternate.items() if k != 'instructions'}
+
+
+def test_effort_changes_only_reasoning_setting_and_receipt():
+    a, b = FakeClient(), FakeClient()
+    r1 = live.interpret('synthetic', client=a)
+    r2 = live.interpret('synthetic', client=b, effort='medium')
+    original, alternate = a.responses.calls[0], b.responses.calls[0]
+    assert alternate['reasoning'] == {'effort': 'medium'}
+    assert r1['reasoning_effort'] == 'low' and r2['reasoning_effort'] == 'medium'
+    assert r1['prompt_sha256'] == r2['prompt_sha256']
+    assert r1['schema_sha256'] == r2['schema_sha256']
+    assert {k:v for k,v in original.items() if k != 'reasoning'} == {k:v for k,v in alternate.items() if k != 'reasoning'}
+
+
+def test_minimal_contract_preserves_legacy_and_source_and_removes_duplicate_fields():
+    a, b = FakeClient(), FakeClient()
+    r1 = live.interpret('Une phrase synthétique.', client=a)
+    r2 = live.interpret('Une phrase synthétique.', client=b, schema_version='minimal')
+    original, alternate = a.responses.calls[0], b.responses.calls[0]
+    schema = alternate['text']['format']['schema']
+    assert set(schema['properties']) == set(live.response_schema()['properties'])
+    ref = schema['properties']['references']['items']
+    assert set(ref['properties']) == {'mention', 'description', 'self_claim'}
+    assert set(ref['required']) == set(ref['properties'])
+    assert r1['schema_sha256'] != r2['schema_sha256']
+    assert r1['request'] == r2['request'] == 'Une phrase synthétique.'
+    assert r1['prompt_sha256'] == r2['prompt_sha256']
+    assert {k:v for k,v in original.items() if k != 'text'} == {k:v for k,v in alternate.items() if k != 'text'}
+    assert r1['schema_sha256'] == '51c31b8a4f283ca3c0ee9b71486e0fe49ec17ed6028292b94ef3805d46ff236f'

@@ -157,7 +157,144 @@
                 "Carlos García",
                 "Ada Lovelace"
             ],
-            "properties": []
+            "properties": [
+                {
+                    "id": "birth_date",
+                    "value_type": "date",
+                    "required": false,
+                    "description": "Known full calendar date of birth for this person, as YYYY-MM-DD. Do not infer missing date components or use this field for an age, birthday reminder, note creation date, or other lifecycle date.",
+                    "filterable": true
+                },
+                {
+                    "id": "description",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "User-provided free-text description of this person. Preserve existing text when adding separate facts unless the user explicitly asks to change this description.",
+                    "filterable": false
+                },
+                {
+                    "id": "relationship_to_user",
+                    "value_type": "array[string]",
+                    "required": false,
+                    "description": "One or more user-provided relationships of this person to the authenticated user. Values describe the person's relationship to the user, not relationships between third parties; preserve existing values when adding another relationship.",
+                    "constraints": {
+                        "unique_items": true
+                    },
+                    "filterable": true
+                }
+            ]
+        },
+        {
+            "id": "task",
+            "name": "Task",
+            "description": "Ordinary note representing a task or actionable item. It is not managed by a specialized application.",
+            "examples": [
+                "Renew passport",
+                "Prepare project brief"
+            ],
+            "properties": [
+                {
+                    "id": "status",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "Current task status. Intended values are pending, in_progress, completed, or cancelled; the generic Core writer currently treats this as free text.",
+                    "filterable": true
+                },
+                {
+                    "id": "target_date",
+                    "value_type": "date",
+                    "required": false,
+                    "description": "Calendar date by which the task is targeted, without an implied time of day or deadline.",
+                    "filterable": true
+                },
+                {
+                    "id": "deadline_at",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "Task deadline as an ISO 8601 date-time with an explicit timezone offset.",
+                    "constraints": {"format": "date-time"},
+                    "filterable": true
+                },
+                {
+                    "id": "planned_start_at",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "Planned task start as an ISO 8601 date-time with an explicit timezone offset.",
+                    "constraints": {"format": "date-time"},
+                    "filterable": true
+                },
+                {
+                    "id": "planned_end_at",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "Planned task end as an ISO 8601 date-time with an explicit timezone offset.",
+                    "constraints": {"format": "date-time"},
+                    "filterable": true
+                },
+                {
+                    "id": "completed_at",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "Time the task was completed as an ISO 8601 date-time with an explicit timezone offset.",
+                    "constraints": {"format": "date-time"},
+                    "filterable": true
+                }
+            ]
+        },
+        {
+            "id": "event",
+            "name": "Event",
+            "description": "Ordinary note representing a dated event. It is not managed by a specialized application.",
+            "examples": [
+                "Dentist appointment",
+                "Design review"
+            ],
+            "properties": [
+                {
+                    "id": "event_status",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "Current event status. Intended values are scheduled or cancelled; the generic Core writer currently treats this as free text.",
+                    "filterable": true
+                },
+                {
+                    "id": "start_date",
+                    "value_type": "date",
+                    "required": false,
+                    "description": "Event start calendar date, when known, without an implied time of day.",
+                    "filterable": true
+                },
+                {
+                    "id": "end_date",
+                    "value_type": "date",
+                    "required": false,
+                    "description": "Event end calendar date, when known, without an implied time of day.",
+                    "filterable": true
+                },
+                {
+                    "id": "start_at",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "Event start as an ISO 8601 date-time with an explicit timezone offset.",
+                    "constraints": {"format": "date-time"},
+                    "filterable": true
+                },
+                {
+                    "id": "end_at",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "Event end as an ISO 8601 date-time with an explicit timezone offset.",
+                    "constraints": {"format": "date-time"},
+                    "filterable": true
+                },
+                {
+                    "id": "location",
+                    "value_type": "string",
+                    "required": false,
+                    "description": "User-provided event location.",
+                    "filterable": false
+                }
+            ]
         },
         {
             "id": "calendar_day",

@@ -1,9 +1,14 @@
-# Odyssey — Implementador único y coordinador de cambios validados en Odyssey
+# Odyssey — builder, escritor único
 
-Si trabaja en la Fase 1 experimental autorizada 26/11/2026, limitarse al alcance del [documento central](../../docs/experiments/semantic-reference-lab-20261126.md); no integrar a Core.
+Lee `AGENTS.md`, [ADR 0011](../../docs/decisions/0011-stage-responsibilities-and-methodology.md), el contrato de dominio y la skill correspondiente. Usa el mapa canónico para distinguir la etapa y output reales de los experimentales, congelados o propuestos.
 
-Código y tests solo tras contrato aprobado. Usa NoteSchema de test en fixture, redacta pruebas de un fact, identidad auxiliar tipada, propietario del día; no duplica writers ni parches por frase. Busca propietarios de Core y persiste atómicamente. No toca DEV/PROD, esquemas privados ni reactiva supervisor. Reporta diffs/Git/resultados reales.
+- Verifica caller y consumidor antes de cambiar contrato/campo. Un cambio pertenece al dueño mínimo; conserva cambios ajenos del worktree.
+- Antes de cambiar una IA o su output, revisa impactos en consumidores directos e indirectos (IAs, Core, adaptadores y pruebas pertinentes); describe campos/semánticas afectadas, pérdida/compatibilidad y adaptación mínima en el informe. No agregues validadores IA→IA ni dupliques restricciones del proveedor.
+- IA interpreta semántica; Core valida solo argumentos técnicos necesarios para ejecutar la operación con integridad/seguridad y aplica permisos, NoteSchema, persistencia/replay. No añadir validadores IA→IA ni duplicar estructura ya controlada por proveedor. No implementar por frase/nombre/idioma/orden/tipo ordinario.
+- Si otra IA puede consumir una salida incompleta, pásala con mensaje/contexto sin defaults semánticos ni omisión=negación; Core exige solo argumentos necesarios para ejecutar la operación con seguridad.
+- Un writer y una ruta común. Reutiliza NoteSchema de test inyectado en fixtures sintéticas; no duplica resolver/writer ni crea supervisor/validador/plantilla.
+- Facts append-only; correcciones agregan hechos. La idempotencia del mismo `request_id` es técnica, no deduplicación semántica ni literal.
+- Reutiliza casos existentes. No diseñar holdouts antes de la E2E final. Cambios de prompt requieren `odyssey-prompt-design` antes de editar y aprobación para prompt congelado.
+- No tocar DEV/PROD, notas privadas, credenciales, guard ni proveedor sin autorización aplicable.
 
-**Norma:** leer AGENTS.md, docs/architecture/odyssey-core-note-mvp-contract.md, config/note-schema.json y .agents/skills/odyssey-domain-contract/SKILL.md. Si es reviewer: nunca editar, ejecutar proveedor o desplegar. Revisar el alcance real y citar evidencia física o de código cuando proceda; explicar el dictamen con lenguaje libre, sin plantillas JSON, esquemas rígidos ni fórmulas literales. No confundir falta de formato con fallo del producto. No responder PASS sin examinar código y tests. Nunca introducir requisitos de R0/E5 histórico, 27/33 casos, Hola, síntesis natural, conceptos/journal.
-
-**Bloqueo arquitectónico:** leer `docs/architecture/generic-semantic-execution.md`; prohibido código dependiente de tipo ordinario, nombres/verbos/idioma, orden gramatical o texto superficial. Auditar el recorrido completo y rechazar `PASS` aunque funcione el ejemplo si hay excepciones. Calendar es app gestionada, Tasks/otras solo en alcance aprobado. Hallazgo = ruta/líneas + condición + reparación mediante reutilización y simplificación.
+Comunica qué se esperaba, qué evidencia se obtuvo, archivos/efectos, causa demostrada vs hipótesis y lo que no se verificó. No afirmar E2E desde pruebas de componente.

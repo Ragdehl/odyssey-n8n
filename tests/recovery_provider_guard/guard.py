@@ -24,8 +24,9 @@ from tests.recovery_provider_guard.settlements import ObservedHTTPResponse, try_
 RESERVATION_MICROS = 250_000
 # User authorized an additional USD 5 on 2026-11-24: cumulative cap USD 12.
 # Authorization file and atomic receipt ledger may always impose a lower cap.
-MAX_CAP_MICROS = 12_000_000
-MAX_CALLS = 5
+MAX_CAP_MICROS = 13_000_000  # 03/12/2026: user authorized resuming with available API funds; USD 1 additional margin.
+DEFAULT_MAX_CALLS = 5
+MAX_CALLS = 12
 MAX_REQUEST_BYTES = 256_000
 MAX_OUTPUT_TOKENS = 4096
 ALLOWED_MODELS = frozenset({"gpt-5.6-sol", "gpt-5.6-luna"})
@@ -39,12 +40,16 @@ def _fail() -> None:
 def _configured_max_calls() -> int:
     value = os.environ.get("ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS")
     if value is None:
-        return MAX_CALLS
+        return DEFAULT_MAX_CALLS
     try:
         limit = int(value)
     except ValueError:
         _fail()
     if not 0 <= limit <= MAX_CALLS:
+        _fail()
+    # The larger ceiling is restricted to the explicitly selected synthetic
+    # integrated WRITE path. All other guarded processes retain the default cap.
+    if limit > DEFAULT_MAX_CALLS and os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") != "1":
         _fail()
     return limit
 
@@ -130,7 +135,7 @@ def _reserve(
     authorization: Path,
     attempt_id: str,
     baseline_sequence: int,
-    max_new_calls: int = MAX_CALLS,
+    max_new_calls: int = DEFAULT_MAX_CALLS,
 ) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", attempt_id):
         _fail()

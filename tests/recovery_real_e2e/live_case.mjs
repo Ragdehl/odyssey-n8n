@@ -1,13 +1,29 @@
 import puppeteer from "puppeteer-core";
+import { readFile } from "node:fs/promises";
 
-const phrase = process.env.ODYSSEY_E2E_PHRASE;
+const manifestPath = process.env.ODYSSEY_E2E_MANIFEST;
+const manifestCaseId = process.env.ODYSSEY_E2E_CASE_ID;
+let phrase = process.env.ODYSSEY_E2E_PHRASE;
+if (manifestPath || manifestCaseId) {
+  if (!manifestPath || !manifestCaseId || phrase !== undefined) {
+    throw new Error("Set both manifest variables and omit ODYSSEY_E2E_PHRASE");
+  }
+  const manifestValue = JSON.parse(await readFile(manifestPath, "utf8"));
+  const manifest = Array.isArray(manifestValue) ? manifestValue : manifestValue?.cases;
+  const matches = Array.isArray(manifest) ? manifest.filter((row) => row?.case_id === manifestCaseId) : [];
+  if (matches.length !== 1 || typeof matches[0].text !== "string") {
+    throw new Error("Manifest must contain exactly one matching case with literal text");
+  }
+  phrase = matches[0].text;
+}
 const expectedStatus = process.env.ODYSSEY_E2E_EXPECT_STATUS;
 const expectedKind = process.env.ODYSSEY_E2E_EXPECT_KIND;
 if (typeof phrase !== "string" || !phrase.trim()) {
-  throw new Error("Set ODYSSEY_E2E_PHRASE to the literal synthetic case text");
+  throw new Error("Set the literal synthetic case through the manifest or phrase variable");
 }
-if (!expectedStatus || !expectedKind) {
-  throw new Error("Set ODYSSEY_E2E_EXPECT_STATUS and ODYSSEY_E2E_EXPECT_KIND per case");
+const acceptAnyOutcome = expectedStatus === "any" && expectedKind === "any";
+if ((!expectedStatus || !expectedKind) && !acceptAnyOutcome) {
+  throw new Error("Set expected status and kind, or set both to any for diagnostics");
 }
 const uiOrigin = process.env.ODYSSEY_E2E_UI || "http://127.0.0.1:18790/";
 const origin = new URL(uiOrigin);
@@ -39,7 +55,7 @@ try {
     const body = await event.json();
     if (event.status() !== 200 || body?.kind !== "page" || body?.mode !== "feed" ||
         !Array.isArray(body.items) || !Number.isInteger(body.total)) {
-      throw new Error("Notes feed response did not include its page and total");
+      throw new Error(`Notes feed preflight failed: HTTP ${event.status()}, error=${body?.error ?? "none"}, keys=${Object.keys(body ?? {}).sort().join(",")}`);
     }
     return {total: body.total, loaded: body.items.length};
   };
@@ -60,6 +76,12 @@ try {
   });
   page.on("response", async (event) => {
     if (new URL(event.url()).pathname !== "/api/request" || event.request().method() !== "POST") return;
+    let responseRequestId = null;
+    try { responseRequestId = JSON.parse(event.request().postData() || "{}").request_id; }
+    catch { return; }
+    // The UI may still have older conversation traffic in flight. Attribute a response only
+    // to the request ID currently under test so a stale response cannot mask a guard failure.
+    if (!request?.request_id || responseRequestId !== request.request_id) return;
     const text = await event.text();
     try { response = {http: event.status(), body: JSON.parse(text)}; }
     catch { response = {http: event.status(), body: text}; }
@@ -80,7 +102,6 @@ try {
   await initialConversationResponse;
   await page.locator("#notes-tab").click();
   const notesBefore = await notesBeforeResponse;
-  await page.locator("#chat-tab").click();
   const originalUi = await page.evaluate(() => ({
     title: document.title,
     composer: Boolean(document.querySelector("#odyssey-form")),
@@ -89,6 +110,13 @@ try {
   if (originalUi.title !== "Odyssey" || !originalUi.composer || !originalUi.appModule) {
     throw new Error(`Not the original Odyssey UI: ${JSON.stringify(originalUi)}`);
   }
+  if (process.env.ODYSSEY_E2E_PREFLIGHT_ONLY === "1") {
+    console.log(JSON.stringify({originalUi, notesBefore, preflight: "passed"}, null, 2));
+    process.exitCode = 0;
+    await browser.close();
+    process.exit();
+  }
+  await page.locator("#chat-tab").click();
 
   const before = await page.$$eval("#interaction > article", (items) => items.length);
   await page.locator("#request-input").fill(phrase);
@@ -96,7 +124,7 @@ try {
   await page.waitForFunction((count) => {
     const messages = [...document.querySelectorAll("#interaction > article")];
     return messages.length > count && !document.querySelector("#interaction .message-loading");
-  }, {timeout: 150000}, before);
+  }, {timeout: 300000}, before);
   await page.waitForFunction(() => Boolean(document.querySelector("#interaction .message-odyssey .message-text")), {timeout: 5000});
   await requestResponse;
 
@@ -127,7 +155,12 @@ try {
     : [];
   const firstResponse = response;
   const replayResponseEvent = page.waitForResponse((event) =>
-    new URL(event.url()).pathname === "/api/request" && event.request().method() === "POST",
+    new URL(event.url()).pathname === "/api/request" && event.request().method() === "POST" &&
+      (() => {
+        try {
+          return JSON.parse(event.request().postData() || "{}").request_id === request?.request_id;
+        } catch { return false; }
+      })(),
     {timeout: 60000},
   );
   await page.locator("#request-input").fill(phrase);
@@ -146,7 +179,7 @@ try {
     replayExchange, replayExchangeCount: replayExchange.length}, null, 2));
   if (!request?.request || request.request !== phrase || !request.request_id ||
       firstResponse?.http !== 200 || firstResponse?.body?.request_id !== request.request_id ||
-      firstResponse.body.status !== expectedStatus || firstResponse.body.kind !== expectedKind ||
+      (!acceptAnyOutcome && (firstResponse.body.status !== expectedStatus || firstResponse.body.kind !== expectedKind)) ||
       !firstResponse.body.message || !chatBeforeReload.trim() ||
       latestExchange.length !== 2 ||
       !latestExchange[0].class.includes("message-user") || latestExchange[0].text !== phrase ||

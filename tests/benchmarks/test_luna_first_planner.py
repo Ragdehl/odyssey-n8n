@@ -813,36 +813,8 @@ def test_prompt_uses_general_contracts_without_case_few_shots(
 ) -> None:
     """Keep planner guidance independent of examples drawn from acceptance cases."""
     prompt = render_luna_experimental_prompt(schema, CONTEXT)
-    assert "Return PLAN for a supported interpretation" in prompt
-    assert "CLARIFY with AMBIGUOUS_REFERENCE" in prompt
-    assert "Use UNRECOGNIZED_REQUEST only when intent is not actionable" in prompt
-    assert "Return ESCALATE when requested meaning is unsupported" in prompt
-    assert "Keep a relation in `query` when it only constrains facts about the directly identified note" in prompt
-    assert "Use `relational_reference` only when existing canonical links establish the described relationship" in prompt
-    assert "select that fact-owning identity through the relationship and preserve the anchor only as evidence" in prompt
-    assert "Core resolves candidates and may return a terminal clarification if matches are ambiguous" in prompt
-    assert "The planner has no repository index" in prompt
-    assert "If a target is identified or narrowed by a declared NoteSchema property, use the matching `filters` field" in prompt
-    assert "Omit a relation used only as identifying context for a different new assertion" in prompt
-    assert "A single date-keyed resource is `single`" in prompt
-    assert "presentation never changes selection" in prompt
-    assert "select matching notes by their schema type or properties" in prompt
-    assert "Represent each fact as one string in `facts`" in prompt
-    assert "Each marker occurs once and no literal text repeats its `mention`" in prompt
-    assert "Include only newly asserted knowledge in the payload" in prompt
-    assert "for a correction, represent removal of the superseded assertion and amendment with the corrected assertion" in prompt
-    assert "leave safe persistence order to Core" in prompt
-    assert "Never retain the superseded assertion in the correction payload" in prompt
-    assert "the assertion's primary semantic focus" in prompt.lower()
-    assert "rather than mention order" in prompt.lower()
-    assert "represent the owner once as the target and represent each distinct identity participant once" in prompt.lower()
-    assert "if a target is identified or narrowed by a declared noteschema property, use the matching `filters`" in prompt.lower()
-    assert "include the authenticated user as a participant whenever the user is established as an actor or experiencer" in prompt.lower()
-    assert "a calendar-managed target changes storage location, not semantic ownership or participation" in prompt.lower()
-    assert "core searches for each referenced identity before creating it" in prompt.lower()
-    assert "may create the missing participant as an empty note and link it from the fact" in prompt.lower()
-    assert "let Core provide one-hop evidence" in prompt
-    assert "selecting source notes by references to an identity" in prompt
+    # Executable planner and Core tests below validate the semantic contracts by effect;
+    # this rendering test checks only that frozen case requests are not copied into prompts.
     cases_payload, _ = load_frozen_registry()
     assert all(item["request"] not in prompt for item in cases_payload["cases"])
     assert all(item["request"] not in prompt for item in load_teaching_examples())
@@ -925,8 +897,6 @@ def test_complete_set_relational_teaching_example_preserves_one_source_write(
     prompt = render_luna_experimental_prompt(schema, CONTEXT)
     assert example["request"] not in prompt
     assert "existing Atlas project note" in example["request"]
-    assert "use `complete_set` only when one shared fact applies to that full set" in prompt
-    assert "relational_reference.members=one` when selecting one identity" in prompt
 
 
 def test_source_relationship_teaching_example_compiles_participant_identities(

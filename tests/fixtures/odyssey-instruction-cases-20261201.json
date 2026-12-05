@@ -1,0 +1,614 @@
+[
+  {
+    "case_id": "T01",
+    "message": "En el documento Manual Búho deja anotado: la versión final se entregará en papel.",
+    "fixture_case": "H14"
+  },
+  {
+    "case_id": "T02",
+    "message": "Iris trabaja en Nébula. Anótalo en la nota de mi hermana.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "Mi hermana es [[people/ada|Ada]].",
+        "properties": []
+      },
+      {
+        "path": "people/ada.md",
+        "note_id": "ada",
+        "name": "Ada",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/iris.md",
+        "note_id": "iris",
+        "name": "Iris",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "projects/nebula.md",
+        "note_id": "nebula",
+        "name": "Nébula",
+        "note_type": "project",
+        "content": "",
+        "properties": []
+      }
+    ]
+  },
+  {
+    "case_id": "T03",
+    "message": "Añade a la nota de la persona que conocí ayer que habla italiano.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/mara.md",
+        "note_id": "mara",
+        "name": "Mara",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/leire.md",
+        "note_id": "leire",
+        "name": "Leire",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "calendar/days/2026-11-13.md",
+        "note_id": "date:2026-11-13",
+        "name": "2026-11-13",
+        "note_type": "calendar_day",
+        "content": "[[people/alex-test|Yo]] conocí a [[people/mara|Mara]].",
+        "properties": [
+          [
+            "date",
+            "2026-11-13"
+          ]
+        ]
+      },
+      {
+        "path": "calendar/days/2026-11-12.md",
+        "note_id": "date:2026-11-12",
+        "name": "2026-11-12",
+        "note_type": "calendar_day",
+        "content": "[[people/alex-test|Yo]] conocí a [[people/leire|Leire]].",
+        "properties": [
+          [
+            "date",
+            "2026-11-12"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "T04",
+    "message": "Añade este hecho a la nota de la persona que conocí el otro día: le gusta el jazz.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/mara.md",
+        "note_id": "mara",
+        "name": "Mara",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/leire.md",
+        "note_id": "leire",
+        "name": "Leire",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "calendar/days/2026-11-13.md",
+        "note_id": "date:2026-11-13",
+        "name": "2026-11-13",
+        "note_type": "calendar_day",
+        "content": "[[people/alex-test|Yo]] conocí a [[people/mara|Mara]].",
+        "properties": [
+          [
+            "date",
+            "2026-11-13"
+          ]
+        ]
+      },
+      {
+        "path": "calendar/days/2026-11-12.md",
+        "note_id": "date:2026-11-12",
+        "name": "2026-11-12",
+        "note_type": "calendar_day",
+        "content": "[[people/alex-test|Yo]] conocí a [[people/leire|Leire]].",
+        "properties": [
+          [
+            "date",
+            "2026-11-12"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "T05",
+    "message": "Iris tiene un abrigo nuevo. Anótalo en la nota de ayer.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/iris.md",
+        "note_id": "iris",
+        "name": "Iris",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "calendar/days/2026-11-13.md",
+        "note_id": "date:2026-11-13",
+        "name": "2026-11-13",
+        "note_type": "calendar_day",
+        "content": "",
+        "properties": [
+          [
+            "date",
+            "2026-11-13"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "T06",
+    "message": "Ayer Iris entregó el Acuerdo Lirio. Anótalo en la nota de Iris.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/iris.md",
+        "note_id": "iris",
+        "name": "Iris",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "documents/acuerdo-lirio.md",
+        "note_id": "acuerdo-lirio",
+        "name": "Acuerdo Lirio",
+        "note_type": "document",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "calendar/days/2026-11-13.md",
+        "note_id": "date:2026-11-13",
+        "name": "2026-11-13",
+        "note_type": "calendar_day",
+        "content": "",
+        "properties": [
+          [
+            "date",
+            "2026-11-13"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "T07",
+    "message": "El jueves Nadia presentó el informe Bruma. Anótalo en la nota del lunes pasado.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/nadia.md",
+        "note_id": "nadia",
+        "name": "Nadia",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "documents/informe-bruma.md",
+        "note_id": "informe-bruma",
+        "name": "informe Bruma",
+        "note_type": "document",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "calendar/days/2026-11-09.md",
+        "note_id": "date:2026-11-09",
+        "name": "2026-11-09",
+        "note_type": "calendar_day",
+        "content": "",
+        "properties": [
+          [
+            "date",
+            "2026-11-09"
+          ]
+        ]
+      },
+      {
+        "path": "calendar/days/2026-11-12.md",
+        "note_id": "date:2026-11-12",
+        "name": "2026-11-12",
+        "note_type": "calendar_day",
+        "content": "",
+        "properties": [
+          [
+            "date",
+            "2026-11-12"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "T08",
+    "message": "Cambia la nota titulada Guía de viaje al tipo documento.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "books/guia-viaje.md",
+        "note_id": "guia-viaje",
+        "name": "Guía de viaje",
+        "note_type": "book",
+        "content": "Guía para recorrer los senderos.",
+        "properties": []
+      }
+    ]
+  },
+  {
+    "case_id": "T09",
+    "message": "Pon en estado archivado el documento que firmé ayer.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "documents/acuerdo-lirio.md",
+        "note_id": "acuerdo-lirio",
+        "name": "Acuerdo Lirio",
+        "note_type": "document",
+        "content": "",
+        "properties": [
+          [
+            "estado",
+            "borrador"
+          ],
+          [
+            "fecha_firma",
+            "2026-11-13"
+          ]
+        ]
+      },
+      {
+        "path": "documents/acta-cedro.md",
+        "note_id": "acta-cedro",
+        "name": "Acta Cedro",
+        "note_type": "document",
+        "content": "",
+        "properties": [
+          [
+            "estado",
+            "borrador"
+          ],
+          [
+            "fecha_firma",
+            "2026-11-12"
+          ]
+        ]
+      },
+      {
+        "path": "calendar/days/2026-11-13.md",
+        "note_id": "date:2026-11-13",
+        "name": "2026-11-13",
+        "note_type": "calendar_day",
+        "content": "[[people/alex-test|Yo]] firmé el [[documents/acuerdo-lirio|Acuerdo Lirio]].",
+        "properties": [
+          [
+            "date",
+            "2026-11-13"
+          ]
+        ]
+      },
+      {
+        "path": "calendar/days/2026-11-12.md",
+        "note_id": "date:2026-11-12",
+        "name": "2026-11-12",
+        "note_type": "calendar_day",
+        "content": "[[people/alex-test|Yo]] firmé el [[documents/acta-cedro|Acta Cedro]].",
+        "properties": [
+          [
+            "date",
+            "2026-11-12"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "T10",
+    "message": "Busca todas las notas escritas el martes pasado y de tipo documento.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "documents/informe-bruma.md",
+        "note_id": "informe-bruma",
+        "name": "Informe Bruma",
+        "note_type": "document",
+        "content": "",
+        "properties": [
+          [
+            "created_at",
+            "2026-11-10T10:00:00+01:00"
+          ],
+          [
+            "updated_at",
+            "2026-11-10T11:00:00+01:00"
+          ]
+        ]
+      },
+      {
+        "path": "documents/acta-cedro.md",
+        "note_id": "acta-cedro",
+        "name": "Acta Cedro",
+        "note_type": "document",
+        "content": "",
+        "properties": [
+          [
+            "created_at",
+            "2026-11-10T10:00:00+01:00"
+          ],
+          [
+            "updated_at",
+            "2026-11-10T11:00:00+01:00"
+          ]
+        ]
+      },
+      {
+        "path": "documents/acuerdo-lirio.md",
+        "note_id": "acuerdo-lirio",
+        "name": "Acuerdo Lirio",
+        "note_type": "document",
+        "content": "",
+        "properties": [
+          [
+            "created_at",
+            "2026-11-11T10:00:00+01:00"
+          ],
+          [
+            "updated_at",
+            "2026-11-11T11:00:00+01:00"
+          ]
+        ]
+      },
+      {
+        "path": "projects/nebula.md",
+        "note_id": "nebula",
+        "name": "Nébula",
+        "note_type": "project",
+        "content": "",
+        "properties": [
+          [
+            "created_at",
+            "2026-11-10T10:00:00+01:00"
+          ],
+          [
+            "updated_at",
+            "2026-11-10T11:00:00+01:00"
+          ]
+        ]
+      },
+      {
+        "path": "documents/manual-buho.md",
+        "note_id": "manual-buho",
+        "name": "Manual Búho",
+        "note_type": "document",
+        "content": "",
+        "properties": [
+          [
+            "created_at",
+            "2026-11-09T10:00:00+01:00"
+          ],
+          [
+            "updated_at",
+            "2026-11-10T11:00:00+01:00"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "T11",
+    "message": "Busca los documentos que firmé el martes pasado.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "documents/acuerdo-lirio.md",
+        "note_id": "acuerdo-lirio",
+        "name": "Acuerdo Lirio",
+        "note_type": "document",
+        "content": "",
+        "properties": [
+          [
+            "fecha_firma",
+            "2026-11-10"
+          ],
+          [
+            "created_at",
+            "2026-11-09T10:00:00+01:00"
+          ],
+          [
+            "updated_at",
+            "2026-11-10T11:00:00+01:00"
+          ]
+        ]
+      },
+      {
+        "path": "documents/acta-cedro.md",
+        "note_id": "acta-cedro",
+        "name": "Acta Cedro",
+        "note_type": "document",
+        "content": "",
+        "properties": [
+          [
+            "fecha_firma",
+            "2026-11-11"
+          ],
+          [
+            "created_at",
+            "2026-11-10T10:00:00+01:00"
+          ],
+          [
+            "updated_at",
+            "2026-11-11T11:00:00+01:00"
+          ]
+        ]
+      },
+      {
+        "path": "calendar/days/2026-11-10.md",
+        "note_id": "date:2026-11-10",
+        "name": "2026-11-10",
+        "note_type": "calendar_day",
+        "content": "[[people/alex-test|Yo]] firmé el [[documents/acuerdo-lirio|Acuerdo Lirio]].",
+        "properties": [
+          [
+            "date",
+            "2026-11-10"
+          ]
+        ]
+      },
+      {
+        "path": "calendar/days/2026-11-11.md",
+        "note_id": "date:2026-11-11",
+        "name": "2026-11-11",
+        "note_type": "calendar_day",
+        "content": "[[people/alex-test|Yo]] firmé el [[documents/acta-cedro|Acta Cedro]].",
+        "properties": [
+          [
+            "date",
+            "2026-11-11"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "T12",
+    "message": "¿Qué notas de tipo libro mencionan a Nadia? Responde en francés.",
+    "notes": [
+      {
+        "path": "people/alex-test.md",
+        "note_id": "alex-test",
+        "name": "Alex Test",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "people/nadia.md",
+        "note_id": "nadia",
+        "name": "Nadia",
+        "note_type": "person",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "books/cuaderno-ambar.md",
+        "note_id": "cuaderno-ambar",
+        "name": "Cuaderno Ámbar",
+        "note_type": "book",
+        "content": "La autora es [[people/nadia|Nadia]].",
+        "properties": []
+      },
+      {
+        "path": "books/atlas-verde.md",
+        "note_id": "atlas-verde",
+        "name": "Atlas Verde",
+        "note_type": "book",
+        "content": "",
+        "properties": []
+      },
+      {
+        "path": "projects/nebula.md",
+        "note_id": "nebula",
+        "name": "Nébula",
+        "note_type": "project",
+        "content": "[[people/nadia|Nadia]] dirige el proyecto.",
+        "properties": []
+      }
+    ]
+  }
+]

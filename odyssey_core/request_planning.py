@@ -13,7 +13,7 @@ from functools import wraps
 from time import perf_counter
 from typing import Any, Protocol
 
-from odyssey_core.context import ContextFilter, validate_context_filters
+from odyssey_core.context import ContextFilter, ContextPackage, validate_context_filters
 from odyssey_core.notes.validation import NoteValidationError, validate_field_value
 from odyssey_core.observability import (
     OperationalOutcome,
@@ -266,6 +266,8 @@ class RetrieveAction:
     plan: SelectionCriteria
     kind: str = "retrieve"
     result_shape: str = "single"
+    atlas_context: ContextPackage | None = None
+    apolo: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,6 +319,41 @@ class WriteAction:
 
     units: tuple[KnowledgeUnit, ...]
     kind: str = "write"
+    # Runtime-only Atlas bindings. Model decoding always leaves this empty; the WRITE
+    # coordinator may attach stable identities already resolved by the shared resolver.
+    atlas_bindings: tuple[tuple[int, str], ...] = ()
+    # Gaia-authorized CREATE identities. Core rechecks exact collision state but does not
+    # run Atlas semantic resolution a second time.
+    authorized_new_targets: tuple[tuple[int, str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        """Keep runtime bindings closed, unique, and aligned to action units."""
+        seen: set[int] = set()
+        for row in self.atlas_bindings:
+            if not isinstance(row, tuple) or len(row) != 2:
+                raise ValueError("Validated reference target binding is malformed")
+            index, stable_id = row
+            if (
+                isinstance(index, bool)
+                or not isinstance(index, int)
+                or not 0 <= index < len(self.units)
+                or index in seen
+                or not isinstance(stable_id, str)
+                or not stable_id.strip()
+            ):
+                raise ValueError("Atlas binding is invalid")
+            seen.add(index)
+        new_seen: set[int] = set()
+        for row in self.authorized_new_targets:
+            if not isinstance(row, tuple) or len(row) != 3:
+                raise ValueError("Authorized CREATE binding is malformed")
+            index, name, note_type = row
+            if (isinstance(index, bool) or not isinstance(index, int)
+                    or not 0 <= index < len(self.units) or index in new_seen
+                    or index in seen or not isinstance(name, str) or not name.strip()
+                    or not isinstance(note_type, str) or not note_type.strip()):
+                raise ValueError("Authorized CREATE binding is invalid")
+            new_seen.add(index)
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,7 +365,43 @@ class DelegateAction:
     kind: str = "delegate"
 
 
-RequestAction = RetrieveAction | WriteAction | DelegateAction
+@dataclass(frozen=True, slots=True)
+class DirectDeleteAction:
+    """Runtime-only exact deletion; never decoded from an ordinary planner response."""
+
+    note_id: str
+    fact_locator: str | None = None
+    expected_revision: int | None = None
+    expected_source_hash: str | None = None
+    kind: str = "direct_delete"
+
+
+@dataclass(frozen=True, slots=True)
+class DirectReplaceAction:
+    """One exact fact mutation, with the prepared sentence and confirmed reference table."""
+
+    note_id: str
+    fact_locator: str
+    expected_revision: int
+    expected_source_hash: str
+    replacement_fact: str
+    bindings: tuple[Mapping[str, Any], ...]
+    kind: str = "direct_replace"
+
+
+@dataclass(frozen=True, slots=True)
+class DirectMoveAction:
+    """One exact fact relocation between two confirmed ordinary note identities."""
+
+    source_note_id: str
+    destination_note_id: str
+    fact_locator: str
+    expected_source_revision: int
+    expected_source_hash: str
+    kind: str = "direct_move"
+
+
+RequestAction = RetrieveAction | WriteAction | DelegateAction | DirectDeleteAction | DirectReplaceAction | DirectMoveAction
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,6 +411,8 @@ class RequestPlan:
     actions: tuple[RequestAction, ...]
     limitations: tuple[str, ...]
     presentation_intent: str = "answer"
+    no_op: bool = False
+    no_op_message: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,6 +420,7 @@ class PlannerClarification:
     """Represent a closed non-executing request for user clarification."""
 
     code: str
+    message: str | None = None
 
 
 PlannerResult = RequestPlan | PlannerClarification

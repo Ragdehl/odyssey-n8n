@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -10,12 +11,17 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from threading import Lock, RLock
+from threading import Condition, Lock, RLock
 from time import perf_counter
-from typing import cast
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-from odyssey_core.application import ApplicationResult, allocate_request_id, execute_request
+from odyssey_core.application import (
+    ApplicationResult,
+    ApplicationStatus,
+    allocate_request_id,
+    execute_request,
+)
 from odyssey_core.calendar_queries import (
     CalendarDayView,
     CalendarMonth,
@@ -32,6 +38,7 @@ from odyssey_core.clarification import (
 from odyssey_core.context import (
     ContextFilter,
     ContextIndex,
+    ContextIndexError,
     ContextItem,
     ContextPackage,
     RelatedContextItem,
@@ -68,6 +75,13 @@ from odyssey_core.observability import (
     OperationalOutcome,
     OperationalStage,
     ProviderCallEvidence,
+    synthetic_write_trace_enabled,
+)
+from odyssey_core.operation_queue import (
+    OperationQueue,
+    OperationQueueError,
+    QueuedOperation,
+    QueueStatus,
 )
 from odyssey_core.pending_work import PendingWorkError, PendingWorkRepository
 from odyssey_core.persistence import ActorInput
@@ -80,10 +94,11 @@ from odyssey_core.request_planning import (
     WriteAction,
     validate_request_plan,
 )
-from odyssey_core.semantic import FastEmbedTextEmbedder, SemanticEntityIndex
+from odyssey_core.semantic import FastEmbedTextEmbedder, SemanticEntityIndex, SemanticIndexError
 from odyssey_core.semantic_sets import OpenAILunaSemanticSetSelector
 from odyssey_core.storage import VaultRepository
 from odyssey_core.temporal import CalendarDayRepository, calendar_day_id, calendar_day_path
+from odyssey_core.write_pipeline import SequentialWritePlanner
 
 from .delivery_results import LocalDeliveryResultStore
 from .serialization import application_result_to_response, operational_to_response
@@ -131,7 +146,9 @@ def _ambiguous_write_candidates(
             or unit.get("references") != []
         ):
             return None
-    if len(ambiguous) != 1 or not 1 < len(ambiguous[0][1]) <= 4:
+    if len(ambiguous) != 1 or len(ambiguous[0][1]) < 2:
+        return None
+    if len(set(ambiguous[0][1])) != len(ambiguous[0][1]):
         return None
     return ambiguous[0]
 
@@ -155,7 +172,11 @@ def _ambiguous_reference_candidates(
             if result.get("status") != "deferred" or not isinstance(candidates, list):
                 return None
             candidate_ids = tuple(item for item in candidates if isinstance(item, str))
-            if len(candidate_ids) != len(candidates) or not 1 < len(candidate_ids) <= 4:
+            if (
+                len(candidate_ids) != len(candidates)
+                or len(candidate_ids) < 2
+                or len(set(candidate_ids)) != len(candidate_ids)
+            ):
                 return None
             ambiguous.append((index, candidate_ids))
             continue
@@ -223,6 +244,14 @@ class RuntimeComposition:
         Callable[[AuthenticatedActorContext | None, ExternalPrincipal | None], object] | None
     ) = None
     monotonic: Callable[[], float] = perf_counter
+    refresh_affected_indexes: Callable[[Sequence[str]], None] | None = None
+    operation_queue: OperationQueue | None = None
+    prepare_queued: Callable[[Mapping[str, Any]], tuple[Mapping[str, Any] | None, Mapping[str, Any]]] | None = None
+    preparation_parallelism: int = 2
+    queue_workspace: str = "vault"
+    _queue_failure: str | None = field(default=None, init=False, repr=False)
+    _queue_condition: Condition = field(default_factory=Condition, init=False, repr=False)
+    _queue_index_dirty: bool = field(default=False, init=False, repr=False)
     _execute_lock: Lock = field(default_factory=Lock, init=False, repr=False)
     _conversation_lock: RLock = field(default_factory=RLock, init=False, repr=False)
 
@@ -243,6 +272,11 @@ class RuntimeComposition:
         another planner or mutation pass.
         """
         actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.operation_queue is not None:
+            if self.prepare_queued is None or self.clarification_continuation_enabled:
+                raise ValueError("queued runtime configuration is incomplete")
+            return self._execute_queued_product(user_request, request_id or allocate_request_id(), conversation_id,
+                                                actor, authenticated_actor is not None or external_principal is not None)
         store: LocalDeliveryResultStore | None = None
         fingerprint: str | None = None
         if request_id is not None:
@@ -345,6 +379,218 @@ class RuntimeComposition:
             )
             return self._finish_product_result(result, store, fingerprint, clarification_store)
 
+    def _execute_queued_product(self, message: str, request_id: str, conversation_id: str | None,
+                                actor: str, authenticated: bool) -> dict[str, Any]:
+        """Use request threads to prepare and consume durable FIFO work; no separate broker."""
+        queue = self.operation_queue
+        assert queue is not None and self.prepare_queued is not None
+        if self.conversation_root_resolver is None:
+            raise ValueError("queued delivery requires a valid conversation root")
+        workspace = self.queue_workspace  # one physical notes space, including different authenticated actors
+        store = LocalDeliveryResultStore(self.conversation_root_resolver.resolve(actor) / "delivery-results")
+        fingerprint = store.fingerprint(message, conversation_id or MAIN_CONVERSATION_ID)
+        queue_id = hashlib.sha256(json.dumps([actor, request_id], ensure_ascii=False).encode()).hexdigest()
+        condition = self._queue_condition
+        with condition:
+            replay = store.load(request_id, fingerprint)
+            if replay is not None:
+                return {**replay, "delivery_replayed": True}
+            if self._queue_failure is not None:
+                raise OperationQueueError(self._queue_failure)
+            # Capture only the conversation evidence available at receipt, not future turns.
+            with self._conversation_lock:
+                conversation = self._conversation_store(actor, conversation_id) if conversation_id is not None else None
+                context = conversation.recent_context(exclude_request_id=request_id) if conversation else []
+                clock = _current_time()
+                queue.receive(workspace, queue_id, message, fingerprint, receipt={
+                    "request_id": request_id, "actor": actor, "authenticated": authenticated,
+                    "conversation_id": conversation_id, "conversation_context": context, "clock": clock,
+                })
+                receipt = queue.receipt(workspace, queue_id)
+                if receipt["conversation_id"] is not None:
+                    self._conversation_store(actor, conversation_id).append_turn(request_id=request_id, role="user", text=message,
+                                             created_at=receipt["clock"]["timestamp"])
+            condition.notify_all()
+        terminal = {QueueStatus.COMPLETED, QueueStatus.ERROR, QueueStatus.CLARIFICATION}
+        while True:
+            with condition:
+                replay = store.load(request_id, fingerprint)
+                if replay is not None:
+                    return {**replay, "delivery_replayed": True}
+                if self._queue_failure is not None:
+                    raise OperationQueueError(self._queue_failure)
+                state = queue.status(workspace, queue_id)
+                if state["status"] in terminal:
+                    response = self._queued_response(request_id, state)
+                    store.save(request_id, fingerprint, response, _current_time()["timestamp"])
+                    condition.notify_all()
+                    return response
+                # Prefer runnable effects; while one is executing, other threads can prepare.
+                try:
+                    operation = queue.claim_next(workspace)
+                    preparation_id = (queue.claim_preparation(workspace, parallelism=self.preparation_parallelism)
+                                      if operation is None else None)
+                except Exception:
+                    self._queue_failure = "Durable queue state is unavailable; restart required"
+                    condition.notify_all()
+                    raise
+                if operation is None:
+                    if preparation_id is None:
+                        if queue.status(workspace, queue_id)["status"] in terminal:
+                            continue
+                        condition.wait()
+                        continue
+                else:
+                    preparation_id = None
+            try:
+                if preparation_id is not None:
+                    try:
+                        receipt = queue.receipt(workspace, preparation_id)
+                        # Recovered receipts may have been committed immediately before a crash
+                        # in the conversation append. The existing append is idempotent.
+                        if receipt["conversation_id"] is not None:
+                            with self._conversation_lock:
+                                self._conversation_store(receipt["actor"], receipt["conversation_id"]).append_turn(
+                                    request_id=receipt["request_id"], role="user", text=receipt["message"],
+                                    created_at=receipt["clock"]["timestamp"])
+                        prepared, evidence = self.prepare_queued(receipt)
+                        if prepared is None:
+                            queue.fail_preparation(workspace, preparation_id, "PLANNER_PREPARATION_FAILED", evidence=evidence)
+                            continue
+                        decision = prepared["decision"]
+                        operations = [QueuedOperation(
+                            preparation_id, str(row["unit_index"]), row["operation"], prepared,
+                            tuple(str(dep) for dep in row.get("depends_on", ())),
+                            row.get("requires_prior_result") is True,
+                        ) for row in decision.get("operations", ())]
+                        queue.prepare(workspace, preparation_id, operations,
+                                      explanation=decision.get("explanation") or "", evidence=evidence)
+                    except Exception as error:
+                        queue.fail_preparation(workspace, preparation_id, type(error).__name__)
+                elif operation is not None:
+                    self._execute_queued_operation(queue, workspace, operation)
+            except Exception:
+                with condition:
+                    self._queue_failure = "Durable queue state is unavailable; restart required"
+                raise
+            finally:
+                with condition:
+                    condition.notify_all()
+
+    def _execute_queued_operation(self, queue: OperationQueue, workspace: str, operation: QueuedOperation) -> None:
+        """Hold the existing physical mutation lock from Atlas through index visibility."""
+        with self._execute_lock:
+            response = None
+            try:
+                if self._queue_index_dirty or queue.index_reconciliation_required(workspace):
+                    self.refresh_indexes()
+                    queue.mark_indexes_reconciled(workspace)
+                    self._queue_index_dirty = False
+                receipt = queue.receipt(workspace, operation.request_id)
+                actor = AuthenticatedActorContext(receipt["actor"]) if receipt["authenticated"] else None
+                # Stable unique per-unit provenance; never reuse an action ordinal across units.
+                unit_request_id = "unit-" + hashlib.sha256(
+                    json.dumps([operation.request_id, operation.unit_id]).encode()).hexdigest()
+                started = self.monotonic()
+                result = self.core_execute(receipt["message"], unit_request_id, actor, None,
+                                           prepared_execution=(operation.payload, int(operation.unit_id),
+                                                               dict(operation.dependency_results or {})))
+                result = self._complete_execution(result, started, started)
+                response = application_result_to_response(result)
+                dirty = any(stage.name == "index_refresh" and stage.outcome is OperationalOutcome.FAILED
+                            for stage in result.operational.stages)
+                if dirty:
+                    self._queue_index_dirty = True
+                    response.update(status="failed", product_outcome="CANNOT_ANSWER", product_reason="INDEX_REFRESH_FAILED")
+                elif response["product_outcome"] == "CLARIFY":
+                    response["clarification"] = self._clarification_view(result)
+                if self.conversation_root_resolver is not None:
+                    trace_store = LocalDeliveryResultStore(self.conversation_root_resolver.resolve(receipt["actor"]) / "delivery-results")
+                    self._persist_product_diagnostic(result, response, trace_store,
+                                                      trace_store.fingerprint(receipt["message"], receipt["conversation_id"] or MAIN_CONVERSATION_ID))
+                if dirty:
+                    queue.fail_operation(workspace, operation.request_id, operation.unit_id, "INDEX_REFRESH_FAILED", result=response, index_uncertain=True)
+                elif response["product_outcome"] == "CLARIFY":
+                    queue.clarify_operation(workspace, operation.request_id, operation.unit_id,
+                                            response.get("product_reason") or "clarification", result=response)
+                elif result.status is not ApplicationStatus.COMPLETED:
+                    queue.fail_operation(workspace, operation.request_id, operation.unit_id,
+                                         response.get("product_reason") or "operation_failed", result=response)
+                else:
+                    queue.finish(workspace, operation.request_id, operation.unit_id, response)
+            except Exception as error:
+                # A Core/refresh exception can leave a physical effect uncertain. Reconcile
+                # indexes before subsequent Atlas work; never automatically repeat the unit.
+                self._queue_index_dirty = True
+                queue.fail_operation(workspace, operation.request_id, operation.unit_id,
+                                     type(error).__name__, result=response, index_uncertain=True)
+
+    def _queued_response(self, request_id: str, state: Mapping[str, Any]) -> dict[str, Any]:
+        """Project durable per-unit results onto the existing product response envelope."""
+        operations = state["operations"]
+        results = [(op, op["result"]) for op in operations if op["result"] is not None]
+        if len(operations) == 1 and len(results) == 1:
+            response = dict(results[0][1])
+        else:
+            response = application_result_to_response(ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ()))
+            actions = []
+            affected = []
+            for op, result in results:
+                for action in result["actions"]:
+                    actions.append({**action, "action_index": len(actions)})
+                affected.extend(result["affected_stable_note_ids"])
+            response["actions"] = actions
+            response["affected_stable_note_ids"] = list(dict.fromkeys(affected))
+            if affected:
+                try:
+                    response["note_result_snapshot"] = affected_notes_snapshot(tuple(dict.fromkeys(affected)), _current_time()["timestamp"]).to_payload()
+                except ValueError:
+                    pass
+            messages = [result["message"] for _, result in results if result.get("message")]
+            if messages:
+                response["message"] = "\n\n".join(messages)
+            if any(result.get("product_outcome") == "CANNOT_ANSWER" for _, result in results):
+                response.update(product_outcome="CANNOT_ANSWER", product_reason="INCOMPLETE_EVIDENCE")
+            if results:
+                response["pending_work"] = next((r["pending_work"] for _, r in results if r["pending_work"]["required"]), results[-1][1]["pending_work"])
+                clarification = next((r["clarification"] for _, r in results if "clarification" in r), None)
+                if clarification is not None:
+                    response["clarification"] = clarification
+        response["request_id"] = request_id
+        if isinstance(response.get("clarification"), dict):
+            response["clarification"] = {**response["clarification"], "request_id": request_id}
+        # Preserve provider calls in the standard response envelope. Offsets are unit-local;
+        # no fabricated parent elapsed time or global coverage is reported across restart.
+        operational: dict[str, Any] = {"request_id": request_id, "total_duration_ms": None, "stages": []}
+        sources = [(None, state.get("preparation_evidence"))] + [(op["unit_id"], r["operational"]) for op, r in results]
+        for unit_id, evidence in sources:
+            if not evidence:
+                continue
+            for stage in evidence.get("stages", ()):
+                entry = {**stage, "request_id": request_id, "execution_request_id": evidence.get("request_id"), "unit_id": unit_id}
+                entry.pop("start_offset_ms", None)
+                entry["provider_calls"] = [{**call, "request_id": request_id} for call in stage.get("provider_calls", ())]
+                operational["stages"].append(entry)
+            for decision in evidence.get("decisions", ()):
+                operational.setdefault("decisions", []).append({**decision, "request_id": request_id, "unit_id": unit_id})
+        response["operational"] = operational
+        if state["status"] == QueueStatus.ERROR:
+            response.update(status="partial" if any(op["status"] == "completed" for op in operations) or response["affected_stable_note_ids"] else "failed",
+                            product_outcome="CANNOT_ANSWER", product_reason=state.get("error") or "OPERATIONAL_FAILURE")
+        elif state["status"] == QueueStatus.CLARIFICATION:
+            response.update(status="partial" if any(op["status"] == "completed" for op in operations) else "needs_attention",
+                            product_outcome="CLARIFY", product_reason=next((op["error"] for op in operations if op["status"] == "clarification"), None) or "WRITE_STAGE_NOT_WRITE")
+        response["queue_operations"] = [
+            {"unit_id": op["unit_id"], "operation": op["operation"], "status": op["status"], "error": op["error"],
+             **({"request_id": op["result"]["request_id"], "history": op["result"]["history"], "pending_work": op["result"]["pending_work"],
+                 "product_outcome": op["result"]["product_outcome"]} if op["result"] else {})}
+            for op in operations
+        ]
+        response["queue_preparation"] = {"explanation": state.get("explanation")}
+        if not LocalDeliveryResultStore.response_fits_record(request_id, response):
+            operational.pop("decisions", None)
+        return response
+
     def _finish_product_result(
         self,
         result: ApplicationResult,
@@ -378,7 +624,62 @@ class RuntimeComposition:
             )
         ):
             store.save(result.request_id, fingerprint, response, _current_time()["timestamp"])
+        self._persist_product_diagnostic(result, response, store, fingerprint)
         return response
+
+    def _persist_product_diagnostic(self, result: ApplicationResult, response: Mapping[str, Any],
+                                    store: LocalDeliveryResultStore | None, fingerprint: str | None) -> None:
+        trace = result.operational.diagnostic_trace
+        if store is not None and fingerprint is not None and isinstance(trace, Mapping):
+            diagnostic_record = {
+                **dict(trace),
+                "core_result": {
+                    "status": response.get("status"),
+                    "product_outcome": response.get("product_outcome"),
+                    "product_reason": response.get("product_reason"),
+                    "affected_stable_note_ids": response.get("affected_stable_note_ids"),
+                    "actions": response.get("actions"),
+                    "history": response.get("history"),
+                    "persisted_notes": self._diagnostic_persisted_notes(
+                        response.get("affected_stable_note_ids", ())
+                    ),
+                },
+            }
+            try:
+                store.save_diagnostic_trace(
+                    result.request_id,
+                    fingerprint,
+                    diagnostic_record,
+                    _current_time()["timestamp"],
+                )
+            except Exception:
+                # Deep telemetry is best-effort and must never alter the product response.
+                pass
+
+    def _diagnostic_persisted_notes(self, stable_note_ids: object) -> dict[str, object]:
+        """Read back only notes affected by an explicitly enabled synthetic deep trace."""
+        if self.vault_repository is None or not isinstance(stable_note_ids, (list, tuple)):
+            return {"status": "unavailable", "reason": "repository_or_ids_unavailable"}
+        wanted = {value for value in stable_note_ids if isinstance(value, str)}
+        rows = []
+        try:
+            for path in self.vault_repository.list_markdown_paths():
+                markdown = self.vault_repository.read_text(path)
+                note = parse_note(markdown)
+                stable_id = note.metadata.get("id")
+                if stable_id not in wanted:
+                    continue
+                rows.append({
+                    "path": path,
+                    "stable_id": stable_id,
+                    "type": note.metadata.get("type"),
+                    "name": note.metadata.get("name"),
+                    "markdown": markdown,
+                    "sha256": hashlib.sha256(markdown.encode("utf-8")).hexdigest(),
+                })
+        except Exception as error:
+            return {"status": "unavailable", "error_type": type(error).__name__}
+        return {"status": "captured", "notes": rows}
 
     def _pending_decision(
         self, result: ApplicationResult, view: dict[str, object]
@@ -393,7 +694,7 @@ class RuntimeComposition:
             or result.affected_stable_note_ids
             or len(result.action_results) != 1
             or not isinstance(view["options"], list)
-            or not 1 < len(view["options"]) <= 4
+            or len(view["options"]) < 2
         ):
             return None
         try:
@@ -574,7 +875,7 @@ class RuntimeComposition:
         """Retain the visible reply even when no Core execution is needed."""
         if conversation_id is not None:
             with self._conversation_lock:
-                self._conversation_store(actor).append_turn(
+                self._conversation_store(actor, conversation_id).append_turn(
                     request_id=request_id or allocate_request_id(),
                     role="user",
                     text=text,
@@ -673,7 +974,7 @@ class RuntimeComposition:
                 }
                 for candidate in presentation.candidates
             ]
-        elif self.notes_service is not None and 1 < len(candidates) <= 4:
+        elif self.notes_service is not None and len(candidates) > 1:
             try:
                 for note_id in candidates:
                     note = self.notes_service.detail(note_id).note
@@ -787,7 +1088,14 @@ class RuntimeComposition:
                         result = self.direct_notes_mutations.delete_note(**common)
                 except DirectNoteMutationError:
                     raise
-                self.refresh_indexes()
+                try:
+                    if self.refresh_affected_indexes is None:
+                        self.refresh_indexes()
+                    else:
+                        self.refresh_affected_indexes((result.note_id,))
+                except Exception:
+                    self._queue_index_dirty = True
+                    raise
             return {
                 "kind": "mutation",
                 "operation": result.operation,
@@ -874,10 +1182,8 @@ class RuntimeComposition:
                 else "odyssey-runtime"
             )
             request_id = request_id or allocate_request_id()
-            if conversation_id != MAIN_CONVERSATION_ID:
-                raise ValueError("only the main conversation is available")
             with self._conversation_lock:
-                self._conversation_store(resolved_actor).append_turn(
+                self._conversation_store(resolved_actor, conversation_id).append_turn(
                     request_id=request_id,
                     role="user",
                     text=user_request,
@@ -907,6 +1213,10 @@ class RuntimeComposition:
             result = self.core_execute(
                 user_request, request_id, authenticated_actor, conversation_id
             )
+        return self._complete_execution(result, started, core_started)
+
+    def _complete_execution(self, result: ApplicationResult, started: float, core_started: float) -> ApplicationResult:
+        """Finish Core effect and index refresh before publishing its result."""
         core_offset_ms = max(0.0, (core_started - started) * 1000)
         stages = [
             replace(
@@ -922,7 +1232,10 @@ class RuntimeComposition:
         if result.affected_stable_note_ids:
             refresh_started = self.monotonic()
             try:
-                self.refresh_indexes()
+                if self.refresh_affected_indexes is None:
+                    self.refresh_indexes()
+                else:
+                    self.refresh_affected_indexes(result.affected_stable_note_ids)
             except Exception as error:
                 stages.append(
                     OperationalStage(
@@ -1046,23 +1359,31 @@ class RuntimeComposition:
         self,
         authenticated_actor: AuthenticatedActorContext | None = None,
         external_principal: ExternalPrincipal | None = None,
+        conversation_id: str | None = None,
     ) -> dict[str, object]:
         """Create one durable conversation for the trusted actor at this boundary."""
-        del authenticated_actor, external_principal
-        raise ValueError("only the main conversation is available")
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        with self._conversation_lock:
+            return LocalConversationStore.create_conversation(
+                self.conversation_root_resolver.resolve(actor), now=_current_time()["timestamp"],
+                conversation_id=conversation_id,
+            )
 
     def main_conversation(
         self,
         authenticated_actor: AuthenticatedActorContext | None = None,
         external_principal: ExternalPrincipal | None = None,
         *,
+        conversation_id: str = MAIN_CONVERSATION_ID,
         limit: int | None = None,
         before: str | None = None,
     ) -> dict[str, object]:
-        """Return the one durable main conversation for the trusted actor."""
+        """Return one durable actor-owned conversation page."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
         with self._conversation_lock:
-            store = self._conversation_store(actor)
+            store = self._conversation_store(actor, conversation_id)
             store.load_or_create_main(now=_current_time()["timestamp"])
             return store.load_main_page(limit=40 if limit is None else limit, before=before)
 
@@ -1072,21 +1393,29 @@ class RuntimeComposition:
         external_principal: ExternalPrincipal | None = None,
     ) -> list[dict[str, object]]:
         """List bounded durable conversations owned by the trusted actor."""
-        del authenticated_actor, external_principal
-        raise ValueError("conversation lists are unavailable")
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        with self._conversation_lock:
+            return LocalConversationStore.list_conversations(
+                self.conversation_root_resolver.resolve(actor)
+            )
 
     def load_conversation(
         self,
         conversation_id: str,
         authenticated_actor: AuthenticatedActorContext | None = None,
         external_principal: ExternalPrincipal | None = None,
+        *,
+        limit: int = 40,
+        before: str | None = None,
     ) -> dict[str, object]:
         """Load one actor-owned durable conversation for browser resume."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
-        if conversation_id != MAIN_CONVERSATION_ID:
-            raise ValueError("only the main conversation is available")
         with self._conversation_lock:
-            return self._conversation_store(actor).load_main_page()
+            return self._conversation_store(actor, conversation_id).load_main_page(
+                limit=limit, before=before
+            )
 
     def append_conversation_turn(
         self,
@@ -1102,10 +1431,8 @@ class RuntimeComposition:
     ) -> dict[str, object]:
         """Persist one visible turn idempotently for the trusted actor."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
-        if conversation_id != MAIN_CONVERSATION_ID:
-            raise ValueError("only the main conversation is available")
         with self._conversation_lock:
-            return self._conversation_store(actor).append_turn(
+            return self._conversation_store(actor, conversation_id).append_turn(
                 request_id=request_id,
                 role=role,
                 text=text,
@@ -1124,16 +1451,16 @@ class RuntimeComposition:
     ) -> list[dict[str, str]]:
         """Return the bounded recent main-conversation window for one planner pass."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
-        if conversation_id != MAIN_CONVERSATION_ID:
-            raise ValueError("only the main conversation is available")
         with self._conversation_lock:
-            return self._conversation_store(actor).recent_context(exclude_request_id=request_id)
+            return self._conversation_store(actor, conversation_id).recent_context(exclude_request_id=request_id)
 
-    def _conversation_store(self, actor: str) -> LocalConversationStore:
+    def _conversation_store(
+        self, actor: str, conversation_id: str = MAIN_CONVERSATION_ID
+    ) -> LocalConversationStore:
         """Resolve a trusted actor before constructing its root-bound local store."""
         if self.conversation_root_resolver is None:
             raise ValueError("conversation root resolver is unavailable")
-        return LocalConversationStore(self.conversation_root_resolver.resolve(actor))
+        return LocalConversationStore(self.conversation_root_resolver.resolve(actor), conversation_id)
 
     def _resolve_actor(
         self,
@@ -1201,6 +1528,69 @@ def build_runtime_from_environment() -> RuntimeComposition:
     context_limit = _positive_int_env("ODYSSEY_CONTEXT_LIMIT", 10)
     managed_resource_reader: Callable[[str, str], ContextPackage] | None = None
 
+    def sequential_planner(user_request, request_id, authenticated_actor, conversation_id, clock, prepared_execution=None):
+        from .write_stages import GuardedWriteStageAdapters
+
+        adapters = GuardedWriteStageAdapters(
+            schema=schema,
+            repository=repository,
+            semantic_index=semantic_index,
+            embedder=embedder,
+            actor=authenticated_actor,
+            self_binding_repository=self_binding_repository,
+            context_limit=context_limit,
+            context_index=context_index,
+            persist_diagnostic_trace=(
+                lambda trace: LocalDeliveryResultStore(
+                    conversation_root_resolver.resolve(
+                        authenticated_actor.stable_user_id
+                        if authenticated_actor is not None
+                        else actor
+                    ) / "delivery-results"
+                ).save_incremental_diagnostic_trace(
+                    request_id,
+                    LocalDeliveryResultStore.fingerprint(
+                        user_request, conversation_id or MAIN_CONVERSATION_ID
+                    ),
+                    {"adapter": dict(trace)},
+                )
+                if request_id is not None and synthetic_write_trace_enabled()
+                else None
+            ),
+        )
+        return SequentialWritePlanner(
+            adapters,
+            schema=schema,
+            reference_time={**clock, "timestamp": clock["timestamp"]},
+            prepared_execution=prepared_execution,
+        )
+
+    def prepare_queued(receipt: Mapping[str, Any]) -> tuple[Mapping[str, Any] | None, Mapping[str, Any]]:
+        authenticated_actor = AuthenticatedActorContext(receipt["actor"]) if receipt["authenticated"] else None
+        started = perf_counter()
+        planner = sequential_planner(receipt["message"], receipt["request_id"], authenticated_actor,
+                                     receipt["conversation_id"], receipt["clock"])
+        error_category = None
+        try:
+            prepared = planner.prepare_request(receipt["message"], receipt["conversation_context"])
+        except Exception as error:
+            prepared = None
+            error_category = type(error).__name__
+        elapsed = (perf_counter() - started) * 1000
+        evidence = operational_to_response(OperationalEvidence(elapsed, (OperationalStage(
+            "planner.preparation", OperationalOutcome.COMPLETED if prepared is not None else OperationalOutcome.FAILED, elapsed,
+            error_category=error_category, provider_calls=planner.last_provider_calls,
+            substeps=planner.last_spans, start_offset_ms=0.0,
+        ),)), receipt["request_id"])
+        if planner.last_diagnostic_trace is not None:
+            try:
+                trace_store = LocalDeliveryResultStore(conversation_root_resolver.resolve(receipt["actor"]) / "delivery-results")
+                trace_store.save_incremental_diagnostic_trace(receipt["request_id"], trace_store.fingerprint(
+                    receipt["message"], receipt["conversation_id"] or MAIN_CONVERSATION_ID), planner.last_diagnostic_trace)
+            except Exception:
+                pass  # the existing diagnostic store is best-effort
+        return prepared, evidence
+
     def core_execute(
         user_request: str,
         request_id: str | None = None,
@@ -1208,15 +1598,18 @@ def build_runtime_from_environment() -> RuntimeComposition:
         conversation_id: str | None = None,
         resume_plan: RequestPlan | None = None,
         clarification_choice: ClarificationChoice | None = None,
+        *, prepared_execution: tuple[Mapping[str, Any], int] | tuple[Mapping[str, Any], int, Mapping[str, Any]] | None = None,
     ) -> ApplicationResult:
         """Execute one request with fresh Luna-first planning and persistence clock context."""
         clock = _current_time()
         planner_context = {key: clock[key] for key in ("date", "time", "timezone")}
-        planner = (
-            _FixedRequestPlanner(resume_plan)
-            if resume_plan is not None
-            else OpenAIRequestPlanner.from_environment(schema, planner_context)
-        )
+        synthetic_write = os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1"
+        if resume_plan is not None:
+            planner = _FixedRequestPlanner(resume_plan)
+        elif synthetic_write:
+            planner = sequential_planner(user_request, request_id, authenticated_actor, conversation_id, clock, prepared_execution)
+        else:
+            planner = OpenAIRequestPlanner.from_environment(schema, planner_context)
         request_id_factory = (lambda: request_id) if request_id is not None else allocate_request_id
         if authenticated_actor is not None and not isinstance(
             authenticated_actor, AuthenticatedActorContext
@@ -1249,7 +1642,8 @@ def build_runtime_from_environment() -> RuntimeComposition:
                         authenticated_actor.stable_user_id
                         if authenticated_actor is not None
                         else actor
-                    )
+                    ),
+                    conversation_id or MAIN_CONVERSATION_ID,
                 ).recent_context(exclude_request_id=request_id)
                 if conversation_id is not None and request_id is not None
                 else ()
@@ -1258,13 +1652,23 @@ def build_runtime_from_environment() -> RuntimeComposition:
             managed_resource_reader=managed_resource_reader,
         )
         calls = getattr(planner, "last_provider_calls", ())
-        return _replace_planner_provider_calls(result, calls)
+        return _replace_planner_provider_calls(
+            result, calls, getattr(planner, "last_diagnostic_trace", None)
+        )
 
     def refresh_indexes() -> None:
         """Rebuild both derived indexes from authoritative Markdown after a mutation."""
         runtime_root.mkdir(parents=True, exist_ok=True)
         context_index.rebuild(repository, schema, embedder)
         semantic_index.rebuild(repository, schema, embedder)
+
+    def refresh_affected_indexes(note_ids: Sequence[str]) -> None:
+        """Refresh both derived indexes before the next request can search."""
+        try:
+            context_index.refresh_notes(repository, schema, embedder, note_ids=note_ids)
+            semantic_index.refresh_notes(repository, schema, embedder, note_ids=note_ids)
+        except (ContextIndexError, SemanticIndexError):
+            refresh_indexes()
 
     def intelligent_notes(
         query: str, explicit_filters: Sequence[object]
@@ -1361,7 +1765,15 @@ def build_runtime_from_environment() -> RuntimeComposition:
             stages=(planner_stage, query_stage),
         )
 
-    refresh_indexes()
+    from .index_startup import indexes_reusable
+
+    queue_workspace = hashlib.sha256(str(vault_root.resolve()).encode()).hexdigest()
+    queue = OperationQueue(state_root / "operation-queue.sqlite3") if os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1" else None
+    interrupted_effect = queue is not None and queue.index_reconciliation_required(queue_workspace)
+    if interrupted_effect or not indexes_reusable(repository, schema, embedder, context_index, semantic_index):
+        refresh_indexes()
+        if queue is not None:
+            queue.mark_indexes_reconciled(queue_workspace)
 
     def notes_mutation_actor(
         authenticated_actor: AuthenticatedActorContext | None,
@@ -1437,7 +1849,12 @@ def build_runtime_from_environment() -> RuntimeComposition:
     managed_resource_reader = read_managed_resource
     return RuntimeComposition(
         core_execute=core_execute,
+        operation_queue=queue,
+        prepare_queued=prepare_queued if os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1" else None,
+        preparation_parallelism=_positive_int_env("ODYSSEY_PREPARATION_PARALLELISM", 2),
+        queue_workspace=queue_workspace,
         refresh_indexes=refresh_indexes,
+        refresh_affected_indexes=refresh_affected_indexes,
         identity_mapping_repository=identity_mapping_repository,
         conversation_root_resolver=conversation_root_resolver,
         notes_service=notes_service,
@@ -1449,7 +1866,8 @@ def build_runtime_from_environment() -> RuntimeComposition:
         clarification_continuation_enabled=False,
         intelligent_notes_execute=intelligent_notes,
         direct_notes_mutations=DirectNoteMutationService(
-            repository, schema, notes_service, history_recorder
+            repository, schema, notes_service, history_recorder,
+            self_binding_repository=self_binding_repository,
         ),
         notes_mutation_actor=notes_mutation_actor,
     )
@@ -1671,17 +2089,33 @@ def _persistence_actor(
 
 
 def _replace_planner_provider_calls(
-    result: ApplicationResult, calls: tuple[ProviderCallEvidence, ...]
+    result: ApplicationResult,
+    calls: tuple[ProviderCallEvidence, ...],
+    diagnostic_trace: Mapping[str, object] | None = None,
 ) -> ApplicationResult:
-    """Replace the synthetic wrapper call with exact Luna/Sol planner-call evidence."""
-    if not calls:
+    """Attach actual planner-call evidence and optional synthetic diagnostic trace."""
+    if not calls and diagnostic_trace is None:
         return result
-    stages = tuple(
-        replace(stage, provider_calls=calls) if stage.name == "planner" else stage
-        for stage in result.operational.stages
+    stages = (
+        tuple(
+            replace(stage, provider_calls=calls) if stage.name == "planner" else stage
+            for stage in result.operational.stages
+        )
+        if calls
+        else result.operational.stages
     )
     return cast(
-        ApplicationResult, replace(result, operational=replace(result.operational, stages=stages))
+        ApplicationResult,
+        replace(
+            result,
+            operational=replace(
+                result.operational,
+                stages=stages,
+                diagnostic_trace=(
+                    dict(diagnostic_trace) if diagnostic_trace is not None else None
+                ),
+            ),
+        ),
     )
 
 
@@ -1727,8 +2161,8 @@ def _current_time() -> dict[str, str]:
         raise ValueError("TZ must name a valid IANA timezone") from error
     simulated_now = os.environ.get("ODYSSEY_TEST_CLOCK_NOW")
     if simulated_now is not None:
-        if os.environ.get("ODYSSEY_SYNTHETIC_PROVIDER_GUARD") != "1":
-            raise ValueError("ODYSSEY_TEST_CLOCK_NOW requires the synthetic provider guard")
+        if os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") != "1":
+            raise ValueError("ODYSSEY_TEST_CLOCK_NOW requires explicit synthetic mode")
         try:
             supplied = datetime.fromisoformat(simulated_now)
         except ValueError as error:

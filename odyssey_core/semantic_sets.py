@@ -542,9 +542,15 @@ def resolve_semantic_set(
                 return SemanticSetResolution(
                     SemanticSetOutcome.INCOMPLETE_EVIDENCE, reason="member_bound"
                 )
+    # Re-open the source inventory after selector calls. The original projector keeps the
+    # path list captured for its first scan; reusing it here would miss additions and would
+    # report a missing file as an operational scan failure instead of identifying stale
+    # evidence. Selector batches may take long enough for Markdown to change, so completion
+    # is valid only when a fresh canonical snapshot matches the one we supplied.
     try:
+        current_projector = RelationshipEvidenceProjector.from_current_markdown(repository, schema)
         current = _eligible_facts(
-            projector,
+            current_projector,
             collection_subject=collection_subject,
             authenticated_actor=authenticated_actor,
             self_binding_repository=self_binding_repository,

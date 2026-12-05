@@ -119,6 +119,18 @@ class SettlementTests(unittest.TestCase):
         self.assertEqual(e[1]["attempt_id"], e[0]["attempt_id"])
         self.assertEqual(e[1]["response_id"], "resp_fixture_luna")
 
+    def test_local_function_usage_settles_but_hosted_tool_usage_stays_held(self):
+        receipts = self.configure()
+        response = {"model": "gpt-5.6-luna", "id": "resp_fixture", "usage": sample_usage()}
+        sdk = fake_sdk(response, [])
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "noop"))
+        create = sdk.resources.responses.Responses().create
+        req = dict(model="gpt-5.6-luna", input="synthetic", max_output_tokens=128)
+        create(**req, tools=[{"type": "function", "name": "execute_sql"}])
+        create(**req, tools=[{"type": "web_search"}])
+        self.assertEqual([e["kind"] for e in events(receipts)], ["reserved", "settled", "reserved"])
+        self.assertEqual(events(receipts)[1]["micros"], 2405)
+
     def test_sdk_failure_retains_full_reservation(self):
         receipts = self.configure()
         sdk = fake_sdk(ConnectionError("test error"), [])

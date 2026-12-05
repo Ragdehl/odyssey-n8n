@@ -129,6 +129,30 @@ def test_scope_ambiguity_clarifies_but_missing_evidence_cannot_answer() -> None:
     )
 
 
+def test_resolved_atlas_answer_can_report_an_empty_exact_collection() -> None:
+    """An exact empty set can answer a READ even when it has no notes to display."""
+    response = _result(
+        ActionResult(
+            0,
+            "retrieve",
+            ActionStatus.COMPLETED,
+            retrieval=ContextPackage("no matching notes", ()),
+            apolo={
+                "answer": "No hay instrumentos que cumplan el criterio.",
+                "note_ids": [],
+                "explanation": "La selección exacta no devolvió miembros.",
+                "status": "resolved",
+                "candidate_ids": [],
+                "source": "atlas",
+            },
+        ),
+        ApplicationStatus.COMPLETED,
+    )
+
+    assert response["product_outcome"] == "ANSWER"
+    assert response["message"] == "No hay instrumentos que cumplan el criterio."
+
+
 def test_ambiguous_write_target_asks_for_clarification_without_writing() -> None:
     """An ambiguous mutation target is exposed as a clarification before execution."""
     response = _result(

@@ -83,6 +83,7 @@ from .observability import (
     OperationalStage,
     ProviderCallEvidence,
 )
+from .operation_queue import OperationQueue, OperationQueueError, QueuedOperation, QueueStatus
 from .pending_work import PendingWorkError, PendingWorkRepository, project_pending_work
 from .persistence import (
     ActorInput,
@@ -259,6 +260,10 @@ __all__ = [
     "PendingWorkError",
     "PendingWorkRepository",
     "project_pending_work",
+    "OperationQueue",
+    "OperationQueueError",
+    "QueueStatus",
+    "QueuedOperation",
     "OperationalEvidence",
     "OperationalOutcome",
     "OperationalStage",

@@ -124,6 +124,45 @@ def capture_heading_date(line: str) -> str | None:
     return None if match is None else _capture_heading_date(match)
 
 
+def capture_heading_for_fact(body: str, target: AtomicFact) -> str | None:
+    """Return the exact capture heading governing one marked fact, when present."""
+    if target not in parse_atomic_facts(body):
+        raise AtomicFactError("Capture heading target is not from this authoritative body")
+    heading = None
+    for match in _CAPTURE_HEADING.finditer(body):
+        if match.end() <= target.start:
+            heading = match
+        else:
+            break
+    if heading is None:
+        return None
+    next_heading = _LEVEL_ONE_HEADING.search(body, heading.end())
+    section_end = next_heading.start() if next_heading is not None else len(body)
+    if target.start >= section_end:
+        return None
+    return heading.group(0).strip()
+
+
+def append_atomic_block(body: str, block: str, capture_heading: str | None) -> str:
+    """Append one unchanged marked block, reusing an existing matching capture section."""
+    if not isinstance(block, str) or not block.strip():
+        raise AtomicFactError("Atomic fact block must be non-empty text")
+    if capture_heading is None:
+        return body + ("" if not body or body.endswith("\n") else "\n") + ("" if not body else "\n") + block
+    matches = tuple(re.finditer(rf"(?m)^[ \t]*{re.escape(capture_heading)}[ \t]*$", body))
+    if not matches:
+        return body + ("" if not body or body.endswith("\n") else "\n") + ("" if not body else "\n") + capture_heading + "\n" + block
+    selected = matches[-1]
+    rest = body[selected.end():]
+    next_heading = _LEVEL_ONE_HEADING.search(rest)
+    section, suffix = (rest, "") if next_heading is None else (rest[:next_heading.start()], rest[next_heading.start():])
+    core = section.rstrip("\n")
+    trailing = section[len(core):]
+    addition = block
+    updated = (core + "\n" if core else "\n") + addition + trailing
+    return body[:selected.end()] + updated + suffix
+
+
 def _fact_blocks(
     facts: tuple[str, ...], request_id: str, ordinals: tuple[int, ...]
 ) -> tuple[str, ...]:
@@ -242,6 +281,23 @@ def remove_atomic_fact(body: str, target: AtomicFact) -> str:
     if prefix and suffix:
         return prefix + "\n\n" + suffix
     return prefix or suffix
+
+
+def replace_atomic_fact(body: str, target: AtomicFact, text: str) -> str:
+    """Replace one marked occurrence, preserving its original marker and capture section."""
+    matches = [fact for fact in parse_atomic_facts(body) if fact.locator == target.locator]
+    if matches != [target]:
+        raise AtomicFactError("Atomic fact replacement requires one authoritative locator")
+    replacement = _fact_blocks((text,), target.request_id, (target.ordinal,))[0].split("\n", 1)[0]
+    if replacement[2:] == target.text:
+        return body
+    old_line = body[target.start:target.end].splitlines(keepends=True)[0]
+    newline = old_line[len(old_line.rstrip("\r\n")):]
+    updated = body[:target.start] + replacement + newline + body[target.start + len(old_line):]
+    # The marker grammar must still describe the same single occurrence after rendering.
+    if [fact.text for fact in parse_atomic_facts(updated) if fact.locator == target.locator] != [replacement[2:]]:
+        raise AtomicFactError("Atomic fact replacement is not a single canonical fact")
+    return updated
 
 
 def find_unique_atomic_fact(body: str, description: str) -> AtomicFact | None:

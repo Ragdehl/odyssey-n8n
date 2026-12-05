@@ -18,7 +18,8 @@ from odyssey_core.contextual import (
     ContextualCandidate,
     ContextualReasoner,
     ContextualResolutionRequest,
-    validate_contextual_decision,
+    ContextualResolutionDecision,
+    ContextualResolutionError,
 )
 from odyssey_core.identity import (
     ExactEntityCandidate,
@@ -28,9 +29,11 @@ from odyssey_core.identity import (
 )
 from odyssey_core.notes import Note, NoteFormatError, NoteValidationError, parse_note, validate_note
 from odyssey_core.relationship_evidence import (
+    EvidenceDirection,
     RelationshipEvidence,
     RelationshipEvidenceProjector,
     TargetProjectionStatus,
+    project_relationship_retrieval_evidence,
 )
 from odyssey_core.schema_types import ordinary_type_ids
 from odyssey_core.semantic import (
@@ -181,9 +184,11 @@ def resolve_existing_entity(
     embedder: TextEmbedder,
     contextual_reasoner: ContextualReasoner,
     semantic_limit: int,
+    shortlist_limit: int | None = None,
     allowed_candidate_ids: frozenset[str] | None = None,
     expand_relationship_context: bool = False,
     self_note_id: str | None = None,
+    include_managed: bool = False,
 ) -> ExistingEntityResolution:
     """Resolve one extracted entity reference against existing validated notes.
 
@@ -205,6 +210,8 @@ def resolve_existing_entity(
         semantic_limit: Explicit maximum semantic candidates before exact-collision union. No
             production default is chosen because Phase 11B.1c showed that Top-5 recall is not a
             safe large-vault assumption; callers must make this retrieval decision explicitly.
+        shortlist_limit: Optional bounded Atlas presentation size after local retrieval. Every
+            exact-name/alias collision is retained even when it exceeds this provisional limit.
         allowed_candidate_ids: Optional authoritative deterministic restriction of eligible note
             IDs. It narrows exact and semantic evidence before any candidate is selected.
         expand_relationship_context: Whether to enrich semantic identity candidates with bounded
@@ -226,8 +233,10 @@ def resolve_existing_entity(
         raise ValueError("Allowed candidate IDs must be non-empty strings")
     if self_note_id is not None and (not isinstance(self_note_id, str) or not self_note_id):
         raise ValueError("Self note ID must be a non-empty string")
+    eligible_types = None if include_managed else ordinary_type_ids(schema)
     exact = _restrict_exact_resolution(
-        resolve_exact_entity(repository, schema, reference, type=type), allowed_candidate_ids
+        resolve_exact_entity(repository, schema, reference, type=type, include_managed=include_managed),
+        allowed_candidate_ids,
     )
     if exact.outcome is ExactResolutionOutcome.EXACT_MATCH:
         candidate = exact.candidate
@@ -246,6 +255,7 @@ def resolve_existing_entity(
         context=context,
         type=type,
         limit=semantic_limit,
+        eligible_types=eligible_types,
     )
     if allowed_candidate_ids is not None:
         semantic_candidates = tuple(
@@ -254,9 +264,22 @@ def resolve_existing_entity(
     semantic_candidates = tuple(
         candidate
         for candidate in semantic_candidates
-        if _is_current_active_candidate(repository, schema, candidate.path, candidate.id)
+        if _is_current_active_candidate(repository, schema, candidate.path, candidate.id, eligible_types=eligible_types)
     )
     candidates = _merge_candidates(semantic_candidates, exact.candidates)
+    if shortlist_limit is not None:
+        if (
+            not isinstance(shortlist_limit, int)
+            or isinstance(shortlist_limit, bool)
+            or shortlist_limit < 1
+        ):
+            raise ValueError("Contextual shortlist limit must be a positive integer")
+        exact_ids = {candidate.id for candidate in exact.candidates}
+        candidates = tuple(
+            candidate
+            for candidate in candidates
+            if candidate.id in exact_ids or candidate in candidates[:shortlist_limit]
+        )
     if expand_relationship_context and self_note_id is not None and not candidates:
         # When ordinary retrieval found no candidates, the trusted SELF is
         # still available as bounded evidence. Do not pollute an already-grounded
@@ -280,9 +303,10 @@ def resolve_existing_entity(
             schema,
             candidates,
             note_type=type,
-            expansion_limit=semantic_limit,
+            expansion_limit=min(shortlist_limit or semantic_limit, semantic_limit),
             allowed_candidate_ids=allowed_candidate_ids,
             self_note_id=self_note_id,
+            eligible_types=eligible_types,
         )
     if not candidates:
         return ExistingEntityResolution(
@@ -312,8 +336,18 @@ def resolve_existing_entity(
         candidates=contextual_candidates,
     )
     raw_decision, usage = contextual_reasoner.resolve(request)
-    decision = validate_contextual_decision(
-        raw_decision, {candidate.id for candidate in candidates}
+    # Consume the model decision directly; only check arguments needed to access real notes.
+    outcome = raw_decision["outcome"]
+    identity = raw_decision.get("id")
+    candidate_set = {candidate.id for candidate in candidates}
+    if outcome not in {item.value for item in ExistingEntityOutcome}:
+        raise ContextualResolutionError("Unknown resolution operation")
+    if outcome == "RESOLVED" and identity not in candidate_set:
+        raise ContextualResolutionError("Resolved identity is not a supplied candidate")
+    if outcome != "RESOLVED" and identity is not None:
+        raise ContextualResolutionError("No identity can be used without a resolved outcome")
+    decision = ContextualResolutionDecision(
+        outcome=outcome, id=identity, ambiguous_ids=tuple(raw_decision.get("ambiguous_ids") or ()),
     )
     candidate_ids = _decision_candidate_ids(decision, candidates, exact)
     clarification = _decision_clarification(
@@ -352,8 +386,8 @@ def _decision_clarification(
     repository: VaultRepository,
     schema: dict[str, Any],
 ) -> ClarificationPresentation | None:
-    """Create public ambiguity evidence only for the bounded safe option count."""
-    if not 1 < len(candidate_ids) <= 4:
+    """Create public ambiguity evidence for every unique grounded option supplied."""
+    if len(candidate_ids) < 2:
         return None
     return _build_note_clarification_presentation(
         reference, candidate_ids, candidates, repository, schema
@@ -446,6 +480,7 @@ def _expand_relationship_candidates(
     expansion_limit: int,
     allowed_candidate_ids: frozenset[str] | None,
     self_note_id: str | None,
+    eligible_types: frozenset[str] | None,
 ) -> tuple[
     tuple[SemanticEntityCandidate | ExactEntityCandidate, ...],
     dict[str, tuple[str, ...]],
@@ -460,14 +495,11 @@ def _expand_relationship_candidates(
     projector = RelationshipEvidenceProjector.from_current_markdown(repository, schema)
     ordered: list[SemanticEntityCandidate | ExactEntityCandidate] = list(candidates)
     seen = {candidate.id for candidate in ordered}
-    evidence_by_id: dict[str, list[str]] = {candidate.id: [] for candidate in ordered}
     added = 0
-
-    ordinary_types = ordinary_type_ids(schema)
 
     def eligible(identity: Any) -> bool:
         return (
-            identity.type in ordinary_types
+            (eligible_types is None or identity.type in eligible_types)
             and (note_type is None or identity.type == note_type)
             and (allowed_candidate_ids is None or identity.id in allowed_candidate_ids)
         )
@@ -480,7 +512,6 @@ def _expand_relationship_candidates(
             SemanticEntityCandidate(identity.id, identity.path, identity.type, identity.name, 0.0)
         )
         seen.add(identity.id)
-        evidence_by_id.setdefault(identity.id, [])
         added += 1
 
     for candidate in candidates:
@@ -488,25 +519,30 @@ def _expand_relationship_candidates(
         if projection is None:
             continue
         for item in (*projection.incoming, *projection.outgoing):
-            rendered = _render_relationship_evidence(item, self_note_id=self_note_id)
-            if rendered not in evidence_by_id[candidate.id]:
-                evidence_by_id[candidate.id].append(rendered)
             target_projection = projector.project_targets(item.fact.source.id, item.fact.locator)
             if target_projection.status is not TargetProjectionStatus.COMPLETE:
                 continue
             if target_projection.source is not None and target_projection.source.id != self_note_id:
                 add_identity(target_projection.source)
-                if target_projection.source.id in evidence_by_id:
-                    if rendered not in evidence_by_id[target_projection.source.id]:
-                        evidence_by_id[target_projection.source.id].append(rendered)
             for target in target_projection.targets:
                 add_identity(target)
-                if target.id in evidence_by_id and rendered not in evidence_by_id[target.id]:
-                    evidence_by_id[target.id].append(rendered)
 
-    return tuple(ordered), {
-        note_id: tuple(values) for note_id, values in evidence_by_id.items() if values
-    }
+    evidence_by_id: dict[str, tuple[str, ...]] = {}
+    for candidate in ordered:
+        projection = projector.project_entity_evidence_candidates(candidate.id)
+        if projection is None:
+            continue
+        bounded = project_relationship_retrieval_evidence(
+            projection,
+            directions=(EvidenceDirection.INCOMING, EvidenceDirection.OUTGOING),
+            authenticated_self_id=self_note_id,
+        )
+        if bounded:
+            evidence_by_id[candidate.id] = tuple(
+                _render_relationship_evidence(item.evidence, self_note_id=self_note_id)
+                for item in bounded
+            )
+    return tuple(ordered), evidence_by_id
 
 
 def _render_relationship_evidence(
@@ -521,7 +557,10 @@ def _render_relationship_evidence(
     )
     visible = _WIKILINK_PATTERN.sub(_humanize_wikilink, evidence.fact.text).strip()
     direction = evidence.direction.value
-    return f"[{direction}; source={source_label}] {visible}"
+    return (
+        f"[{direction}; source={source_label}; path={source.path}; "
+        f"locator={evidence.fact.locator}] {visible}"
+    )
 
 
 def _authenticated_self_candidate(
@@ -596,7 +635,8 @@ def _load_provider_evidence(
 
 
 def _is_current_active_candidate(
-    repository: VaultRepository, schema: dict[str, Any], path: str, expected_id: str
+    repository: VaultRepository, schema: dict[str, Any], path: str, expected_id: str,
+    *, eligible_types: frozenset[str] | None,
 ) -> bool:
     """Return whether derived evidence still names the current active source note."""
     try:
@@ -608,7 +648,7 @@ def _is_current_active_candidate(
         ) from error
     return (
         note.metadata.get("id") == expected_id
-        and note.metadata.get("type") in ordinary_type_ids(schema)
+        and (eligible_types is None or note.metadata.get("type") in eligible_types)
         and note.metadata.get("deleted") is not True
     )
 

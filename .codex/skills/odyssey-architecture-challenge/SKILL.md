@@ -1,20 +1,19 @@
 ---
 name: odyssey-architecture-challenge
-description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 14-11-2026. Usar cuando corresponda a architecture challenge.
+description: Comparar alternativas de arquitectura Odyssey con interfaces, capacidades existentes, evidencia y decisiones aprobadas.
 ---
 
-# odyssey-architecture-challenge — procedimiento actual
+# Odyssey — architecture challenge
 
-La alternativa experimental autorizada 26/11/2026 y sus límites se registran únicamente en [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md); no implica decisión de integrar ni contradice ADR 0010.
+La dirección aprobada de etapas está en [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md); consultar su mapa antes de proponer etapas o interfaces. Distinguir hecho, dirección aprobada, estado implementado/experimental y decisión aún abierta.
 
-**Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). La alternativa elegida frente al Router histórico es un descompositor de IA separado, que entregue mensajes simples autónomos al MVP en orden y confirme cada efecto antes del siguiente. Auditar el límite entre interpretación y persistencia; no proponer bus E3, reconstrucción de planes transversales ni cambios en Core al integrar Tasks/Events. El siguiente gate es holdout inédito, no implementar la arquitectura hoy.
+- Identificar responsabilidad y valor de cada separación; mapear inputs, outputs, consumidor, contexto/schema y dependencias reales.
+- Reusar búsqueda, NoteSchema dinámico, Calendar, Core/Writer, backlinks, observabilidad e idempotencia existentes. No duplicar intérpretes, writers o recuperadores.
+- IA interpreta semántica; código ejecuta y valida integridad/seguridad. No ramas lingüísticas, Router/E3, supervisor obligatorio, buses con IDs hipotéticos ni workflow DAG general sin autorización.
+- Una solicitud simple no incurre en etapa IA extra por defecto. Atenea/Top100/Gaia E/Kronos tienen estado específico en ADR 0011; no presentar experimentos o diseños como integración.
+- Preservar decisiones de producto no cubiertas por ADR 0011. ADR 0010 mantiene las partes no sustituidas, especialmente el rechazo del Router histórico.
+- La orquestación futura de instrucciones, descomposición multifactual y operaciones secuenciales es una dirección aprobada, aún sin diseño cerrado o implementación. Debe preferir herramientas y contratos compartidos reutilizables, puede omitir etapas IA cuando los argumentos sean inequívocos y conserva siempre resolución de identidad, permisos, NoteSchema y controles técnicos de persistencia. No resucitar Router/E3 ni supervisores; MCP es una analogía posible, no una elección.
+- Para el diseño ampliado de preparación anterior a Atlas, aplicar el addendum vigente de ADR 0011: separar lo independiente del vault antes de Atlas, paralelizar dependencias listas, preservar refs provisionales y explicación superior; un consumidor por espacio serializa Atlas→efecto visible/fin READ. La cola SQLite de sesión 454632 (85 PASS) es evidencia aislada conservada, no prueba de caller integrado.
+- Comparar coste, latencia, errores, compatibilidad y qué evidencia falta. No consumir proveedor, migrar bóvedas, cambiar prompts congelados ni integrar sin autorización específica.
 
-**Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
-
-**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
-
-Ante cambios importantes, separar hecho observable, opción de producto y propuesta de implementación. Buscar decisiones posteriores al 01-10 en ramas de Git, pero subordinarlas al contrato 14-11.
-
-Revisar costes de alternativas, reutilización de Notes/Calendar/Core y compatibilidad de bóvedas. **No proponer el Router antiguo ni migración DEV/PROD** por una pregunta sobre una nota; **sí está aprobado como diseño FUTURO el descompositor externo de ADR 0010**, sin implementarlo antes del gate.
-
-**Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.
+El laboratorio de referencias conserva su alcance en [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md). Para cambios del prompt efectivo, leer antes `odyssey-prompt-design`.

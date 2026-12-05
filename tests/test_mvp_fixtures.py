@@ -84,3 +84,54 @@ def test_r01_baseline_contains_a_real_incoming_book_link(tmp_path: Path) -> None
     assert "[[books/libro-azul|Libro azul]]" in source.content
     assert book.content == "El libro tiene 200 páginas.\n"
     assert not (vault / "people/guille.md").exists()
+
+
+def test_all_frozen_write_integration_cases_have_clean_synthetic_baselines(
+    tmp_path: Path,
+) -> None:
+    """Prepare all paired 41 WRITE baselines through the existing fixture command."""
+    from experiments.semantic_reference_lab.nova_v34_sequential_properties import CASE_IDS
+
+    vault = _test_vault(tmp_path)
+    archives = tmp_path / "archives"
+    schema = json.loads(fixtures.SCHEMA_PATH.read_text(encoding="utf-8"))
+    assert len(CASE_IDS) == 41
+    for case_id in CASE_IDS:
+        receipt = fixtures.prepare(case_id, vault, archives)
+        assert receipt["case"] == case_id
+        assert receipt["note_count"] == len(receipt["note_paths"])
+        for relative_path in receipt["note_paths"]:
+            note = parse_note((vault / relative_path).read_text(encoding="utf-8"))
+            validate_note(note, schema)
+        status = subprocess.run(
+            ["git", "-C", str(vault), "status", "--porcelain"],
+            capture_output=True, text=True, check=True,
+        )
+        assert status.stdout == ""
+        if case_id in fixtures.HOLDOUT_CASE_IDS:
+            source = fixtures.HOLDOUT_FIXTURE_ROOT / case_id / "initial-vault"
+            for relative_path in receipt["note_paths"]:
+                assert (vault / relative_path).read_bytes() == (
+                    source / relative_path
+                ).read_bytes()
+
+
+@pytest.mark.parametrize("case_id", ["H07", "H13"])
+def test_original45_read_holdouts_have_clean_synthetic_baselines(
+    tmp_path: Path, case_id: str,
+) -> None:
+    vault = _test_vault(tmp_path)
+    receipt = fixtures.prepare(case_id, vault, tmp_path / "archives")
+    schema = json.loads(fixtures.SCHEMA_PATH.read_text(encoding="utf-8"))
+    source = fixtures.HOLDOUT_FIXTURE_ROOT / case_id / "initial-vault"
+    assert receipt["case"] == case_id
+    assert receipt["note_count"] == len(receipt["note_paths"])
+    for relative_path in receipt["note_paths"]:
+        raw = (vault / relative_path).read_bytes()
+        assert raw == (source / relative_path).read_bytes()
+        validate_note(parse_note(raw.decode("utf-8")), schema)
+    status = subprocess.run(
+        ["git", "-C", str(vault), "status", "--porcelain"],
+        capture_output=True, text=True, check=True,
+    )
+    assert status.stdout == ""

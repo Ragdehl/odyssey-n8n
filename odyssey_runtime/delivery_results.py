@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 _MAX_RECORD_BYTES = 2 * 1024 * 1024
+_MAX_DIAGNOSTIC_BYTES = 8 * 1024 * 1024
 _REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
 
 
@@ -101,6 +102,90 @@ class LocalDeliveryResultStore:
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
+
+    def save_diagnostic_trace(
+        self,
+        request_id: str,
+        fingerprint: str,
+        trace: Mapping[str, Any],
+        completed_at: str,
+    ) -> Path:
+        """Persist one opt-in synthetic trace beside replay state, without changing replay data."""
+        self._validate_request_id(request_id)
+        if not isinstance(fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None:
+            raise DeliveryResultError("diagnostic request fingerprint is invalid")
+        if not isinstance(trace, Mapping) or not isinstance(completed_at, str) or not completed_at:
+            raise DeliveryResultError("diagnostic trace is invalid")
+        record = {
+            "version": 1,
+            "request_id": request_id,
+            "request_fingerprint": fingerprint,
+            "completed_at": completed_at,
+            "trace": dict(trace),
+        }
+        try:
+            encoded = json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+        except (TypeError, ValueError) as error:
+            raise DeliveryResultError("diagnostic trace is not JSON-compatible") from error
+        if len(encoded) > _MAX_DIAGNOSTIC_BYTES:
+            raise DeliveryResultError("diagnostic trace is too large")
+        request_digest = hashlib.sha256(request_id.encode("utf-8")).hexdigest()
+        path = self._root / "diagnostics" / f"{request_digest}.json"
+        if path.exists():
+            try:
+                if path.read_bytes() == encoded:
+                    return path
+            except OSError as error:
+                raise DeliveryResultError("diagnostic trace is unavailable") from error
+            raise DeliveryResultError("diagnostic trace is immutable")
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if path.exists():
+                raise DeliveryResultError("diagnostic trace already exists")
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return path
+
+    def save_incremental_diagnostic_trace(
+        self, request_id: str, fingerprint: str, trace: Mapping[str, Any]
+    ) -> Path:
+        """Atomically refresh opt-in partial synthetic evidence while a request is running."""
+        self._validate_request_id(request_id)
+        if not isinstance(fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None:
+            raise DeliveryResultError("diagnostic request fingerprint is invalid")
+        if not isinstance(trace, Mapping):
+            raise DeliveryResultError("diagnostic trace is invalid")
+        record = {"version": 1, "request_id": request_id,
+                  "request_fingerprint": fingerprint, "trace": dict(trace)}
+        try:
+            encoded = json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+        except (TypeError, ValueError) as error:
+            raise DeliveryResultError("diagnostic trace is not JSON-compatible") from error
+        if len(encoded) > _MAX_DIAGNOSTIC_BYTES:
+            raise DeliveryResultError("diagnostic trace is too large")
+        digest = hashlib.sha256(request_id.encode("utf-8")).hexdigest()
+        path = self._root / "diagnostics" / f"{digest}.partial.json"
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return path
 
     def _read(self, path: Path) -> dict[str, Any]:
         try:

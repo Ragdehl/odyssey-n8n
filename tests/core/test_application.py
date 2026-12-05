@@ -57,10 +57,16 @@ class FakePlanner:
         return self.value
 
 
-def unit(name: str, *, references: tuple[KnowledgeReference, ...] = ()) -> KnowledgeUnit:
+def unit(
+    name: str,
+    *,
+    references: tuple[KnowledgeReference, ...] = (),
+    reference_lookup_only: bool = False,
+) -> KnowledgeUnit:
     """Build a small validated-shaped record unit for application tests."""
     return KnowledgeUnit(
-        SelectionCriteria(name, name, "person", (), None), "record", (), (), (), references
+        SelectionCriteria(name, name, "person", (), None), "record", (), (), (), references,
+        reference_lookup_only=reference_lookup_only,
     )
 
 
@@ -732,10 +738,10 @@ def test_pending_reference_defers_all_units_without_writing(
     assert writes == []
 
 
-def test_failed_create_defers_dependent_but_runs_independent(
+def test_failed_create_defers_all_units_in_atomic_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Preserve target failure while independent and dependency-safe writes continue."""
+    """A failed unit prevents partial persistence of independent units in the same fact."""
     target, source, independent = (
         unit("Airbus"),
         unit("Laura", references=(KnowledgeReference(0, "employer", "Airbus"),)),
@@ -768,14 +774,131 @@ def test_failed_create_defers_dependent_but_runs_independent(
     assert target_result.status is UnitStatus.FAILED
     assert source_result.status is UnitStatus.DEFERRED
     assert source_result.dependencies
-    assert independent_result.status is UnitStatus.SUCCEEDED
-    assert result.status is ApplicationStatus.PARTIAL
+    assert independent_result.status is UnitStatus.DEFERRED
+    assert result.status is ApplicationStatus.NEEDS_ATTENTION
 
 
-def test_failed_fact_write_keeps_created_reference_identity(
+def test_multi_unit_materialization_failure_rolls_back_physical_notes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A later CREATE failure removes an earlier note from the same atomic fact write."""
+    from odyssey_core.storage import VaultRepository
+
+    repository = VaultRepository(tmp_path)
+    action = WriteAction((unit("A"), unit("B")))
+    preflight = (
+        UnitTargetPreflight(0, WriteTargetOutcome.CREATE, "a-id", "A", "A.md"),
+        UnitTargetPreflight(1, WriteTargetOutcome.CREATE, "b-id", "B", "B.md"),
+    )
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda *args: ReferenceRenderingResult(((), ()), ()),
+    )
+
+    def create(*args: Any, unit_index: int, repository: VaultRepository, **kwargs: Any):
+        item = preflight[unit_index]
+        repository.create_text(item.path or "", f"{item.stable_id}\n")
+        if unit_index == 1:
+            raise RuntimeError("later unit failed")
+        return EntityPersistenceResult(
+            PersistenceOperation.CREATED, item.stable_id or "", item.path or "", 1
+        )
+
+    monkeypatch.setattr(application, "materialize_create", create)
+    result = run(RequestPlan((action,), ()), monkeypatch, repository=repository)
+
+    assert repository.list_markdown_paths() == []
+    units = result.action_results[0].unit_results
+    assert all(item.status is UnitStatus.FAILED for item in units)
+    assert all(item.stable_note_id is None and not item.materially_affected for item in units)
+
+
+def test_atomic_write_failure_restores_owner_and_removes_new_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A later create failure rolls back an earlier owner append and identity creation."""
+    from odyssey_core.storage import VaultRepository
+
+    repository = VaultRepository(tmp_path)
+    repository.create_text("Owner.md", "old fact\n")
+    owner = unit("Owner")
+    identity = unit("New identity")
+    action = WriteAction((owner, identity))
+    preflight = (
+        UnitTargetPreflight(0, WriteTargetOutcome.UPDATE, "owner-id", "Owner", "Owner.md"),
+        UnitTargetPreflight(1, WriteTargetOutcome.CREATE, "new-id", "New identity", "New identity.md"),
+    )
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    monkeypatch.setattr(
+        application, "render_reference_facts",
+        lambda *args: ReferenceRenderingResult(((), ()), ()),
+    )
+
+    def update(*args: Any, repository: VaultRepository, **kwargs: Any) -> EntityPersistenceResult:
+        repository.replace_text("Owner.md", "old fact\nnew append-only fact\n")
+        return EntityPersistenceResult(PersistenceOperation.UPDATED, "owner-id", "Owner.md", 2)
+
+    def create(*args: Any, repository: VaultRepository, **kwargs: Any) -> EntityPersistenceResult:
+        repository.create_text("New identity.md", "new identity\n")
+        raise RuntimeError("post-create failure")
+
+    monkeypatch.setattr(application, "materialize_update", update)
+    monkeypatch.setattr(application, "materialize_create", create)
+    result = run(RequestPlan((action,), ()), monkeypatch, repository=repository)
+
+    assert repository.read_text("Owner.md") == "old fact\n"
+    assert repository.list_markdown_paths() == ["Owner.md"]
+    units = result.action_results[0].unit_results
+    assert all(item.status is UnitStatus.FAILED for item in units)
+    assert all(item.stable_note_id is None and not item.materially_affected for item in units)
+
+
+def test_atlas_bindings_are_forwarded_to_core_preflight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Do not delete a newly created identity when its consuming fact later fails."""
+    """Carry trusted stable reference IDs from the planner boundary to preflight once."""
+    action = WriteAction(
+        (unit("Marta"),),
+        atlas_bindings=((0, "marta-stable-id"),),
+    )
+    preflight = (
+        UnitTargetPreflight(
+            0, WriteTargetOutcome.UPDATE, "marta-stable-id", "Marta", "Marta.md",
+        ),
+    )
+    observed: dict[str, Any] = {}
+
+    def capture(*args: Any, **kwargs: Any):
+        observed.update(kwargs)
+        return preflight
+
+    monkeypatch.setattr(application, "preflight_write_action", capture)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda *args: ReferenceRenderingResult(((),), ()),
+    )
+    monkeypatch.setattr(
+        application,
+        "materialize_update",
+        lambda *args, **kwargs: EntityPersistenceResult(
+            PersistenceOperation.UPDATED, "marta-stable-id", "Marta.md", 2
+        ),
+    )
+    run(RequestPlan((action,), ()), monkeypatch)
+
+    assert observed["atlas_bindings"] == {0: "marta-stable-id"}
+
+
+def test_failed_fact_write_rolls_back_created_reference_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A newly created identity is rolled back when its consuming fact cannot be persisted."""
+    from odyssey_core.storage import VaultRepository
+
+    repository = VaultRepository(tmp_path)
     source = KnowledgeUnit(
         SelectionCriteria("Laura", "Laura", "person", (), None),
         "record",
@@ -815,24 +938,28 @@ def test_failed_fact_write_keeps_created_reference_identity(
     )
     writes: list[int] = []
 
-    def create(*args: Any, unit_index: int, **kwargs: Any) -> EntityPersistenceResult:
+    def create(
+        *args: Any, unit_index: int, repository: VaultRepository, **kwargs: Any
+    ) -> EntityPersistenceResult:
         writes.append(unit_index)
         if unit_index == 0:
             raise RuntimeError("owner persistence failed")
         target = preflight[unit_index]
+        repository.create_text(target.path or "", f"{target.stable_id}\n")
         return EntityPersistenceResult(
             PersistenceOperation.CREATED, target.stable_id or "", target.path or "", 1
         )
 
     monkeypatch.setattr(application, "materialize_create", create)
-    result = run(RequestPlan((action,), ()), monkeypatch)
+    result = run(RequestPlan((action,), ()), monkeypatch, repository=repository)
 
     source_result, reference_result = result.action_results[0].unit_results
     assert writes == [1, 0]
     assert source_result.status is UnitStatus.FAILED
-    assert reference_result.status is UnitStatus.SUCCEEDED
-    assert reference_result.stable_note_id == "airbus-id"
-    assert result.status is ApplicationStatus.PARTIAL
+    assert reference_result.status is UnitStatus.FAILED
+    assert reference_result.stable_note_id is None
+    assert repository.list_markdown_paths() == []
+    assert result.status is ApplicationStatus.FAILED
 
 
 def test_execute_request_create_does_not_forward_fact_selector(
@@ -1126,10 +1253,10 @@ def test_bulk_and_cyclic_create_are_explicit_and_provider_free(
     }
 
 
-def test_cycle_descendant_gets_dependency_failure_and_independent_unit_succeeds(
+def test_cycle_blocks_the_complete_atomic_write_action(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Return complete results when a downstream unit depends on a CREATE cycle."""
+    """A CREATE cycle prevents independent units in the same atomic write from persisting."""
     first = unit("A", references=(KnowledgeReference(1, "peer", "B"),))
     second = unit("B", references=(KnowledgeReference(0, "peer", "A"),))
     descendant = unit("C", references=(KnowledgeReference(0, "peer", "A"),))
@@ -1161,8 +1288,8 @@ def test_cycle_descendant_gets_dependency_failure_and_independent_unit_succeeds(
     assert len(units) == 4
     assert units[0].reason == units[1].reason == "CYCLIC_CREATE_DEPENDENCY"
     assert units[2].reason == "DEPENDENCY_FAILED"
-    assert units[3].status is UnitStatus.SUCCEEDED
-    assert writes == [3]
+    assert units[3].status is UnitStatus.DEFERRED
+    assert writes == []
 
 
 def test_multiple_unresolved_references_block_source_write_atomically(
@@ -1418,3 +1545,28 @@ def test_semantic_lookup_without_one_existing_identity_blocks_source_write(
     assert source_result.reason == "DEPENDENCY_FAILED"
     assert lookup_result.status is UnitStatus.DEFERRED
     assert lookup_result.reason == lookup_reason
+
+
+def test_integrated_atlas_apolo_result_is_delivered_without_another_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from odyssey_core.context import ContextPackage
+    from odyssey_runtime.serialization import application_result_to_response
+
+    def unexpected_search(*args, **kwargs):
+        raise AssertionError("Atlas already recovered the evidence")
+
+    monkeypatch.setattr(application, "get_context", unexpected_search)
+    package = ContextPackage("Where is Ada?", ())
+    apolo = {"answer": "No hay datos suficientes.", "note_ids": [], "explanation": "No evidence."}
+    action = RetrieveAction(
+        SelectionCriteria(None, package.query, None, (), None),
+        atlas_context=package, apolo=apolo,
+    )
+    result = run(RequestPlan((action,), (), presentation_intent="answer"), monkeypatch)
+    assert result.action_results[0].retrieval is package
+    assert result.action_results[0].apolo == apolo
+    assert result.affected_stable_note_ids == ()
+    response = application_result_to_response(result)
+    assert response["message"] == apolo["answer"]
+    assert response["actions"][0]["apolo"] == apolo

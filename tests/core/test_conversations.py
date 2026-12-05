@@ -9,6 +9,7 @@ import pytest
 
 import odyssey_core.conversations as conversations
 from odyssey_core.conversations import ConversationError, ConversationRepository
+from odyssey_core.local_conversations import LocalConversationStore
 
 
 def test_conversation_round_trip_is_actor_scoped_and_idempotent(tmp_path: Path) -> None:
@@ -235,6 +236,56 @@ def test_main_conversation_is_stable_per_actor(tmp_path: Path) -> None:
     second = repository.load_or_create_main("actor", now="2026-09-16T10:01:00Z")
     assert first["conversation_id"] == "main"
     assert second["conversation_id"] == "main"
+
+
+def test_local_conversations_keep_thread_context_and_pagination_isolated(tmp_path: Path) -> None:
+    root = tmp_path / "actor-state"
+    first = LocalConversationStore.create_conversation(
+        root, now="2026-09-16T10:00:00Z", conversation_id="thread-first"
+    )
+    second = LocalConversationStore.create_conversation(
+        root, now="2026-09-16T10:00:01Z", conversation_id="thread-second"
+    )
+    first_store = LocalConversationStore(root, first["conversation_id"])
+    second_store = LocalConversationStore(root, second["conversation_id"])
+    first_store.append_turn(
+        request_id="req-first", role="user", text="contexto del primer hilo",
+        created_at="2026-09-16T10:00:02Z",
+    )
+    first_store.append_turn(
+        request_id="req-first-answer", role="assistant", text="respuesta del primer hilo",
+        created_at="2026-09-16T10:00:03Z", status="completed",
+    )
+    second_store.append_turn(
+        request_id="req-second", role="user", text="contexto del segundo hilo",
+        created_at="2026-09-16T10:00:03Z",
+    )
+
+    assert first_store.recent_context(max_turns=1) == [
+        {"role": "assistant", "text": "respuesta del primer hilo"}
+    ]
+    assert second_store.recent_context() == [
+        {"role": "user", "text": "contexto del segundo hilo"}
+    ]
+    summaries = LocalConversationStore.list_conversations(root)
+    assert {item["conversation_id"] for item in summaries} == {
+        "thread-first", "thread-second",
+    }
+    assert next(item for item in summaries if item["conversation_id"] == "thread-first")["initial_message"] == "contexto del primer hilo"
+    first_summary = next(item for item in summaries if item["conversation_id"] == "thread-first")
+    assert first_summary["response_count"] == 1
+    assert first_summary["status"] == "completed"
+    assert first_summary["summary"] == "respuesta del primer hilo"
+    reopened = LocalConversationStore(root, "thread-first")
+    assert len(reopened.load_main_page()["turns"]) == 2
+    reopened.append_turn(
+        request_id="req-first", role="user", text="contexto del primer hilo",
+        created_at="2026-09-16T10:00:04Z",
+    )
+    assert len(reopened.load_main_page()["turns"]) == 2
+    cursor = first_store.load_main_page(limit=1)["before"]
+    with pytest.raises(ConversationError, match="cursor is invalid"):
+        second_store.load_main_page(limit=1, before=cursor)
 
 
 def test_conversation_turn_and_record_size_limits_fail_closed(

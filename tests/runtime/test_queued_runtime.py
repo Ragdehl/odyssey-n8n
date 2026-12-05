@@ -1,0 +1,814 @@
+"""Exercise the durable product queue through the real runtime boundary in process."""
+from __future__ import annotations
+
+import hashlib
+import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+import pytest
+
+from odyssey_core.application import ApplicationResult, ApplicationStatus
+from odyssey_core.context import ContextIndex, ContextItem, ContextPackage
+from odyssey_core.identity_boundary import AuthenticatedActorContext
+from odyssey_core.local_conversations import ConversationRootResolver, LocalConversationStore
+from odyssey_core.operation_queue import OperationQueue, QueuedOperation
+from odyssey_runtime.composition import RuntimeComposition, _current_time
+from odyssey_runtime.delivery_results import LocalDeliveryResultStore
+from tests.core.test_context import KeywordEmbedder, note, write_note
+from tests.core.test_write_pipeline import Stages
+from tests.runtime.test_runtime_process_safety import USER_A, USER_B
+
+
+def _decision(message, *operations):
+    return {"message": message, "decision": {"units": [{"fact": None, "instructions": [message]} for _ in operations],
+            "operations": [{"unit_index": i, "operation": op, "depends_on": [], "requires_prior_result": False}
+                           for i, op in enumerate(operations)], "explanation": "test preparation"}}
+
+
+def _qid(actor, request_id):
+    return hashlib.sha256(json.dumps([actor, request_id], ensure_ascii=False).encode()).hexdigest()
+
+
+def test_runtime_concurrent_preparation_fifo_and_duplicate_delivery(tmp_path):
+    first_preparing, second_prepared, refresh_started, release_refresh = (Event() for _ in range(4))
+
+    class ObservedQueue(OperationQueue):
+        def prepare(self, workspace, request_id, operations, **kwargs):
+            super().prepare(workspace, request_id, operations, **kwargs)
+            if request_id == _qid(USER_B, "same-id"):
+                second_prepared.set()
+
+    queue = ObservedQueue(tmp_path / "queue.sqlite3")
+    resolver = ConversationRootResolver(tmp_path / "state")
+    ordered = []
+    contexts = {}
+
+    def prepare(receipt):
+        message = receipt["message"]
+        contexts[message] = receipt["conversation_context"]
+        if message == "first":
+            first_preparing.set()
+            assert second_prepared.wait(5)
+        elif message == "second":
+            assert first_preparing.wait(5)
+        return _decision(message, "WRITE" if message == "first" else "READ"), {"message": message}
+
+    def execute(message, request_id, actor, conversation_id, *, prepared_execution):
+        ordered.append((message, actor.stable_user_id, request_id))
+        assert prepared_execution[0]["message"] == message
+        return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ("n1",) if message == "first" else ())
+
+    def refresh(ids):
+        assert ids == ("n1",)
+        refresh_started.set()
+        assert release_refresh.wait(5)
+
+    runtime = RuntimeComposition(core_execute=execute, refresh_indexes=lambda: None,
+                                 refresh_affected_indexes=refresh, conversation_root_resolver=resolver,
+                                 operation_queue=queue, prepare_queued=prepare)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f1 = pool.submit(runtime.execute_product, "first", "same-id", "main", AuthenticatedActorContext(USER_A))
+        assert first_preparing.wait(5)
+        f2 = pool.submit(runtime.execute_product, "second", "same-id", "main", AuthenticatedActorContext(USER_B))
+        assert refresh_started.wait(5)
+        retry = pool.submit(runtime.execute_product, "first", "same-id", "main", AuthenticatedActorContext(USER_A))
+        assert [(a, b) for a, b, _ in ordered] == [("first", USER_A)]
+        assert queue.status("vault", _qid(USER_B, "same-id"))["status"] == "prepared"
+        release_refresh.set()
+        r1, r2, rr = f1.result(10), f2.result(10), retry.result(10)
+    assert [(a,b) for a,b,_ in ordered] == [("first", USER_A), ("second", USER_B)]
+    assert len({c for _,_,c in ordered}) == 2
+    assert contexts == {"first": [], "second": []}
+    assert r1["request_id"] == rr["request_id"] == r2["request_id"] == "same-id"
+    assert sum(r.get("delivery_replayed") is True for r in (r1, rr)) == 1
+    assert r2["queue_operations"][0]["status"] == "completed"
+    for actor, message in [(USER_A, "first"), (USER_B, "second")]:
+        turns = LocalConversationStore(resolver.resolve(actor)).load_main_page()["turns"]
+        assert [turn["text"] for turn in turns] == [message]
+
+
+def test_queued_no_op_finishes_without_physical_effects(tmp_path):
+    queue = OperationQueue(tmp_path / "queue.sqlite3")
+    runtime = RuntimeComposition(
+        core_execute=lambda message, request_id, *_args, **_kwargs: ApplicationResult(
+            request_id, ApplicationStatus.COMPLETED, (), (), no_op_message="Condition false; no changes made."
+        ),
+        refresh_indexes=lambda: (_ for _ in ()).throw(AssertionError("no-op must not refresh indexes")),
+        conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+        operation_queue=queue,
+        prepare_queued=lambda receipt: (_decision(receipt["message"], "WRITE"), {}),
+    )
+
+    result = runtime.execute_product("conditional request", "conditional-id", "main", AuthenticatedActorContext(USER_A))
+
+    assert result["status"] == "completed"
+    assert result["message"] == "Condition false; no changes made."
+    assert result["affected_stable_note_ids"] == []
+    assert result["queue_operations"][0]["status"] == "completed"
+
+
+def test_restart_recovers_received_prepared_and_never_reexecutes_uncertain_units(tmp_path):
+    path = tmp_path / "queue.sqlite3"
+    resolver = ConversationRootResolver(tmp_path / "state")
+    queue = OperationQueue(path)
+    clock = _current_time()
+    for request_id in ("uncertain", "prepared", "received"):
+        queue_id = _qid(USER_A, request_id)
+        queue.receive("vault", queue_id, request_id, LocalDeliveryResultStore.fingerprint(request_id, "main"), receipt={
+            "request_id": request_id, "actor": USER_A, "authenticated": True, "conversation_id": None,
+            "conversation_context": [], "clock": clock})
+        queue.start_preparation("vault", queue_id)
+        if request_id != "received":
+            queue.prepare("vault", queue_id, [QueuedOperation(queue_id, "0", "READ", _decision(request_id, "READ"))])
+    assert queue.claim_next("vault").request_id == _qid(USER_A, "uncertain")
+    seen = []
+    prepared_again = []
+
+    def prepare(receipt):
+        prepared_again.append(receipt["message"])
+        return _decision(receipt["message"], "READ"), {}
+
+    def execute(message, request_id, actor, conversation_id, **kwargs):
+        seen.append(message)
+        return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
+
+    restarted = OperationQueue(path)
+    assert restarted.index_reconciliation_required("vault")
+    runtime = RuntimeComposition(core_execute=execute, refresh_indexes=lambda: seen.append("rebuild"), conversation_root_resolver=resolver,
+                                 operation_queue=restarted, prepare_queued=prepare)
+    response = runtime.execute_product("new", "new", None, AuthenticatedActorContext(USER_A))
+    assert response["status"] == "completed"
+    assert seen == ["rebuild", "prepared", "received", "new"]
+    assert not restarted.index_reconciliation_required("vault")
+    assert prepared_again == ["received", "new"]
+    uncertain = runtime.execute_product("uncertain", "uncertain", None, AuthenticatedActorContext(USER_A))
+    assert uncertain["status"] == "failed" and uncertain["queue_operations"][0]["error"] == "effect_uncertain_after_restart"
+    assert "uncertain" not in seen
+    replay = runtime.execute_product("prepared", "prepared", None, AuthenticatedActorContext(USER_A))
+    assert replay["status"] == "completed" and seen.count("prepared") == 1
+
+
+def test_failed_index_refresh_recovers_before_next_atlas_and_reports_partial_effect(tmp_path):
+    seen = []
+    fail_rebuild = True
+
+    def execute(message, request_id, actor, conversation_id, *, prepared_execution):
+        seen.append(message)
+        return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ("n1",) if message == "write" else ())
+
+    def rebuild():
+        seen.append("rebuild")
+        if fail_rebuild:
+            raise RuntimeError("rebuild failed")
+
+    def refresh(ids):
+        raise RuntimeError("index refresh failed")
+
+    runtime = RuntimeComposition(core_execute=execute, refresh_indexes=rebuild, refresh_affected_indexes=refresh,
+                                 operation_queue=OperationQueue(tmp_path / "queue.sqlite3"),
+                                 conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+                                 prepare_queued=lambda receipt: (_decision(receipt["message"], "READ"), {}))
+    write = runtime.execute_product("write", "write")
+    assert write["status"] == "partial" and write["product_reason"] == "INDEX_REFRESH_FAILED"
+    assert write["affected_stable_note_ids"] == ["n1"]
+    assert runtime.operation_queue.index_reconciliation_required("vault")
+    denied = runtime.execute_product("read", "read")
+    assert denied["status"] == "failed" and seen == ["write", "rebuild"]
+    assert runtime.operation_queue.index_reconciliation_required("vault")
+    fail_rebuild = False
+    assert runtime.execute_product("read again", "read-again")["status"] == "completed"
+    assert seen == ["write", "rebuild", "rebuild", "read again"]
+    assert not runtime.operation_queue.index_reconciliation_required("vault")
+
+
+def test_factory_queued_write_then_read_observes_actual_markdown_and_sql(tmp_path, monkeypatch):
+    from odyssey_core.notes import Note, parse_note, serialize_note
+    from odyssey_runtime import composition, write_stages
+    schema_path = tmp_path / "schema.json"
+    from pathlib import Path
+    schema_path.write_bytes((Path(__file__).resolve().parents[2] / "tests/fixtures/odyssey-test-note-schema.json").read_bytes())
+    root = tmp_path / "vault"
+    root.mkdir()
+    write_note(root, "people/ada.md", note("ada-id", "person", "Earlier fact.", name="Ada"))
+    for name, value in {"ODYSSEY_VAULT_ROOT": root, "ODYSSEY_RUNTIME_ROOT": tmp_path / "runtime",
+                        "ODYSSEY_STATE_ROOT": tmp_path / "state", "ODYSSEY_PENDING_ROOT": tmp_path / "state/pending",
+                        "ODYSSEY_SCHEMA_PATH": schema_path, "ODYSSEY_EMBEDDING_CACHE": tmp_path / "unused"}.items():
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "metadata")
+    calls = []
+
+    class Adapters(Stages):
+        def __init__(self, *, context_index, repository, **kwargs):
+            super().__init__()
+            self.context_index = context_index
+            self.repository = repository
+            self.provider_calls = ()
+
+        def orfeo_unified(self, message, context):
+            calls.append("orfeo")
+            return {"units": [{"fact": "Ada knows Noa.", "instructions": []},
+                              {"fact": None, "instructions": ["Find Noa."]}],
+                    "operations": [{"unit_index": 0, "operation": "WRITE", "depends_on": [], "requires_prior_result": False},
+                                   {"unit_index": 1, "operation": "READ", "depends_on": [0], "requires_prior_result": False}],
+                    "explanation": "Write then read."}
+
+        def luna(self, *args):
+            calls.append("hermes")
+            return super().luna(*args)
+
+        def kronos(self, *args):
+            calls.append("kronos")
+            return {"expressions": []}
+
+        def atlas_recovery(self, question, context):
+            calls.append("atlas-" + context["operation"])
+            rows = self.context_index.query_sql("SELECT id,path FROM notes WHERE primary_name='Noa'")["rows"]
+            if context["operation"] == "WRITE":
+                assert not rows
+                return {"member_ids": ["ada-id"], "candidate_ids": [], "status": "resolved", "answer": "Ada", "explanation": "Ada."}
+            assert len(rows) == 1, "the following read must see the write in the real SQLite index"
+            return {"member_ids": [rows[0][0]], "candidate_ids": [], "status": "resolved", "answer": "Found Noa", "explanation": "SQL found Noa."}
+
+        def atlas_write_bindings(self, hermes, result):
+            return [{"ref": "r0", "state": "existing", "type": "person", "name": "Ada", "mention": "Ada", "stable_id": "ada-id"},
+                    {"ref": "r1", "state": "new", "type": "person", "name": "Noa", "mention": "Noa"}]
+
+        def polaris(self, *args):
+            return {"destination": "r0", "calendar_date": None}
+
+        def nova_facts_prepared(self, *args):
+            return {"fact": {"text": "Ada knows {r1|Noa}."}, "clarification": None}
+
+        def vesta_prepared(self, *args):
+            return {"properties": [{"target_ref": "r1", "field": "profesion", "op": "set", "value": "diseñadora"}]}
+
+        def atlas_read_selected(self, question, result):
+            rows = self.context_index.query_sql("SELECT id,path FROM notes WHERE primary_name='Noa'")["rows"]
+            identifier, path = rows[0]
+            item = parse_note(self.repository.read_text(path))
+            assert item.metadata["profesion"] == "diseñadora"
+            return ContextPackage(question, (ContextItem(identifier, path, "Noa", "person", (), item.metadata, item.content, 1.0),))
+
+    class Writer:
+        def write(self, request):
+            return {"operations": [{"op": "APPEND", "text": fact, "old": None, "new": None} for fact in request.facts]}
+
+    monkeypatch.setattr(write_stages, "GuardedWriteStageAdapters", Adapters)
+    monkeypatch.setattr(composition, "FastEmbedTextEmbedder", lambda **kw: KeywordEmbedder())
+    monkeypatch.setattr(composition, "_build_contextual_reasoner", object)
+    monkeypatch.setattr(composition, "OpenAILunaWriter", Writer)
+    monkeypatch.setattr(composition, "OpenAILunaFactSelector", object)
+    monkeypatch.setattr(composition, "OpenAILunaSemanticSetSelector", object)
+    monkeypatch.setattr(composition, "GitHistoryRecorder", lambda root: None)
+    runtime = composition.build_runtime_from_environment()
+    response = runtime.execute_product("Ada knows Noa. Find Noa.", "parent", "main")
+    assert response["status"] == "completed", response
+    assert [action["kind"] for action in response["actions"]] == ["write", "retrieve"]
+    assert response["actions"][1]["apolo"]["answer"] == "Found Noa"
+    assert calls.count("orfeo") == 1 and calls.count("hermes") == calls.count("kronos") == 2
+    assert calls.index("atlas-WRITE") < calls.index("atlas-READ")
+    assert "Ada knows" in parse_note((root / "people/ada.md").read_text()).content
+    assert ContextIndex(tmp_path / "runtime/context.sqlite3").query_sql("SELECT value FROM properties WHERE field='profesion'")["rows"] == [["diseñadora"]]
+    replay = runtime.execute_product("Ada knows Noa. Find Noa.", "parent", "main")
+    assert replay["delivery_replayed"] is True and calls.count("orfeo") == 1
+    # Simulate a crash after a physical edit but before marking its queued effect visible.
+    queue = runtime.operation_queue
+    workspace = runtime.queue_workspace
+    interrupted = _qid("odyssey-runtime", "crashed")
+    queue.receive(workspace, interrupted, "crashed", LocalDeliveryResultStore.fingerprint("crashed", "main"), receipt={
+        "request_id": "crashed", "actor": "odyssey-runtime", "authenticated": False,
+        "conversation_id": None, "conversation_context": [], "clock": _current_time()})
+    queue.start_preparation(workspace, interrupted)
+    queue.prepare(workspace, interrupted, [QueuedOperation(interrupted, "0", "WRITE", _decision("crashed", "WRITE"))])
+    assert queue.claim_next(workspace).request_id == interrupted
+    index = ContextIndex(tmp_path / "runtime/context.sqlite3")
+    _, path = index.query_sql("SELECT id,path FROM notes WHERE primary_name='Noa'")["rows"][0]
+    source = parse_note((root / path).read_text())
+    updated = {**source.metadata, "profesion": "ingeniera", "revision": source.metadata["revision"] + 1}
+    (root / path).write_text(serialize_note(Note(updated, source.content)))
+    assert index.query_sql("SELECT value FROM properties WHERE field='profesion'")["rows"] == [["diseñadora"]]
+    restarted = composition.build_runtime_from_environment()
+    assert not restarted.operation_queue.index_reconciliation_required(workspace)
+    assert index.query_sql("SELECT value FROM properties WHERE field='profesion'")["rows"] == [["ingeniera"]]
+    uncertain = restarted.execute_product("crashed", "crashed")
+    assert uncertain["status"] == "failed" and uncertain["queue_operations"][0]["error"] == "effect_uncertain_after_restart"
+    assert calls.count("orfeo") == 1  # neither interrupted write nor completed parent repeated
+
+
+def test_composed_runtime_move_crash_recovers_markdown_indexes_and_quarantines_replay(tmp_path):
+    """Exercise the real queue→planner→Core move across a process crash and runtime restart."""
+    import multiprocessing
+    import os
+
+    from odyssey_core.atomic_facts import append_atomic_facts, capture_heading_for_fact, parse_atomic_facts
+    from odyssey_core.application import execute_request
+    from odyssey_core.context import ContextIndex
+    from odyssey_core.note_queries import NotesQueryService
+    from odyssey_core.notes import Note, parse_note, serialize_note
+    from odyssey_core.semantic import SemanticEntityIndex
+    from odyssey_core.write_pipeline import SequentialWritePlanner
+    from tests.core.test_direct_note_mutations import Embedder, build, mutation_tokens, write
+    from tests.core.test_write_pipeline import Stages
+
+    repository, _notes, _mutations, schema = build(tmp_path)
+    write(repository.root, "people/grace.md", "grace", "Grace", "Grace's prior prose.")
+    write(repository.root, "people/noa.md", "noa", "Noa", "Noa lives in Lyon.")
+    capture = "2026-09-26T10:00:00Z"
+    source_body = append_atomic_facts(
+        "Legacy source prose.",
+        ("Ada knows [[people/noa|Noa]].", "Ada plays piano."),
+        "capture-original", (0, 1), capture,
+    )
+    repository.replace_text("people/ada.md", serialize_note(
+        Note({**parse_note(repository.read_text("people/ada.md")).metadata, "revision": 2}, source_body)
+    ))
+    context_index = ContextIndex(tmp_path / "runtime/context.sqlite3")
+    semantic_index = SemanticEntityIndex(tmp_path / "runtime/semantic.sqlite3")
+    embedder = Embedder()
+    context_index.rebuild(repository, schema, embedder)
+    semantic_index.rebuild(repository, schema, embedder)
+    source_fact = parse_atomic_facts(source_body)[0]
+    source_block = source_body[source_fact.start:source_fact.end]
+    class MoveStages(Stages):
+        provider_calls = ()
+
+        def orfeo_unified(self, message, context):
+            return {"units": [{"fact": None, "instructions": [message]}],
+                    "operations": [{"unit_index": 0, "operation": "WRITE", "depends_on": [],
+                                   "requires_prior_result": False}], "explanation": "A single move."}
+
+        def luna(self, *args, **kwargs):
+            return {"proposition": "Move the selected fact from Ada to Grace.", "references": [
+                {"mention": "Ada", "description": "source person", "self_claim": None},
+                {"mention": "Grace", "description": "destination person", "self_claim": None}],
+                "explanation": "Both named identities are explicit."}
+
+        def kronos(self, *args, **kwargs):
+            return {"expressions": [], "explanation": "No temporal interpretation is needed."}
+
+        def atlas_recovery(self, question, preparation):
+            if preparation.get("select_facts"):
+                revision, source_hash = mutation_tokens(repository, "people/ada.md")
+                note = parse_note(repository.read_text("people/ada.md"))
+                facts = parse_atomic_facts(note.content)
+                return {"status": "resolved", "member_ids": ["ada"], "candidate_ids": [],
+                        "selected_facts": [{"note_id": "ada", "fact_locator": source_fact.locator}],
+                        "fact_evidence": [{"note_id": "ada", "revision": revision,
+                            "source_hash": source_hash, "atomic_facts": [
+                                {"fact_locator": item.locator, "text": item.text} for item in facts]}],
+                        "answer": "Exact fact selected", "explanation": "Current Markdown locator."}
+            return {"status": "resolved", "reference_results": [
+                {"ref": "r0", "status": "resolved", "member_ids": ["ada"]},
+                {"ref": "r1", "status": "resolved", "member_ids": ["grace"]}],
+                "member_ids": ["ada", "grace"], "candidate_ids": [], "answer": "", "explanation": "Exact IDs."}
+
+        def atlas_write_bindings(self, hermes, result):
+            return [{"ref": "r0", "state": "existing", "type": "person", "name": "Ada",
+                     "mention": "Ada", "stable_id": "ada"},
+                    {"ref": "r1", "state": "existing", "type": "person", "name": "Grace",
+                     "mention": "Grace", "stable_id": "grace"}]
+
+        def circe_after_atlas(self, **kwargs):
+            if not any(row.get("tool_name") == "atlas_read_result" for row in kwargs["atlas_evidence"]):
+                return {"status": "needs_evidence", "actions": [{"capability": "atlas_atomic",
+                    "note_ids": ["ada"], "instructions": ["Select the exact fact from Ada."]}],
+                    "explanation": "The move needs a current atomic fact locator."}
+            return {"status": "plan", "actions": [{"capability": "core_move_fact",
+                "note_ids": ["grace"], "fact_targets": [{"note_id": "ada",
+                "fact_locator": source_fact.locator}], "instructions": []}],
+                "explanation": "Move the selected fact unchanged."}
+
+    def make_planner(prepared_execution=None):
+        adapters = MoveStages()
+        adapters.context_index = context_index
+        return SequentialWritePlanner(adapters, schema=schema,
+            reference_time={"date": "2026-09-26", "time": "10:00:00", "timezone": "UTC"},
+            prepared_execution=prepared_execution)
+
+    def prepare(receipt):
+        planner = make_planner()
+        prepared = planner.prepare_request(receipt["message"], receipt["conversation_context"])
+        return prepared, {}
+
+    def core_execute(message, request_id, actor, conversation_id, *, prepared_execution):
+        result = execute_request(message, planner=make_planner(prepared_execution), repository=repository,
+            schema=schema, context_index=context_index, semantic_index=semantic_index, embedder=embedder,
+            contextual_reasoner=object(), actor="odyssey-runtime", now=capture,
+            context_limit=10, request_id_factory=lambda: request_id)
+        return result
+
+    queue_path = tmp_path / "runtime/queue.sqlite3"
+    state = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(core_execute=core_execute, refresh_indexes=lambda: (
+            context_index.rebuild(repository, schema, embedder), semantic_index.rebuild(repository, schema, embedder)),
+        refresh_affected_indexes=lambda ids: (context_index.refresh_notes(repository, schema, embedder, note_ids=ids),
+            semantic_index.refresh_notes(repository, schema, embedder, note_ids=ids)),
+        conversation_root_resolver=state, operation_queue=OperationQueue(queue_path), prepare_queued=prepare)
+
+    def crash_between_note_writes():
+        original = repository.replace_text_if_unchanged
+        count = 0
+        def stop_after_first(*args, **kwargs):
+            nonlocal count
+            result = original(*args, **kwargs)
+            count += 1
+            if count == 1:
+                os._exit(79)
+            return result
+        repository.replace_text_if_unchanged = stop_after_first
+        runtime.execute_product("Move Ada's fact to Grace.", "move-restart", "main")
+
+    child = multiprocessing.get_context("fork").Process(target=crash_between_note_writes)
+    child.start()
+    child.join(20)
+    if child.is_alive():
+        child.kill()
+        child.join()
+        pytest.fail("composed move child did not terminate")
+    assert child.exitcode == 79
+
+    # Reconstruct the normal runtime dependencies: repository construction recovers the
+    # durable Markdown intent, then the existing startup path rebuilds both search indexes.
+    from odyssey_core.storage import VaultRepository
+    recovered_repository = VaultRepository(repository.root)
+    assert not list((repository.root / ".odyssey-transactions").glob("*.json"))
+    recovered_context = ContextIndex(context_index.path)
+    recovered_semantic = SemanticEntityIndex(semantic_index.path)
+    recovered_context.rebuild(recovered_repository, schema, embedder)
+    recovered_semantic.rebuild(recovered_repository, schema, embedder)
+
+    def recovered_core(message, request_id, actor, conversation_id, *, prepared_execution):
+        return execute_request(message, planner=make_planner(prepared_execution), repository=recovered_repository,
+            schema=schema, context_index=recovered_context, semantic_index=recovered_semantic, embedder=embedder,
+            contextual_reasoner=object(), actor="odyssey-runtime", now=capture,
+            context_limit=10, request_id_factory=lambda: request_id)
+
+    restarted_queue = OperationQueue(queue_path)
+    restarted = RuntimeComposition(core_execute=recovered_core, refresh_indexes=lambda: (
+            recovered_context.rebuild(recovered_repository, schema, embedder),
+            recovered_semantic.rebuild(recovered_repository, schema, embedder)),
+        refresh_affected_indexes=lambda ids: (recovered_context.refresh_notes(recovered_repository, schema, embedder, note_ids=ids),
+            recovered_semantic.refresh_notes(recovered_repository, schema, embedder, note_ids=ids)),
+        conversation_root_resolver=state, operation_queue=restarted_queue, prepare_queued=prepare)
+    quarantined = restarted.execute_product("Move Ada's fact to Grace.", "move-restart", "main")
+    assert quarantined["status"] == "failed"
+    assert quarantined["queue_operations"][0]["error"] == "effect_uncertain_after_restart"
+
+    source_after = parse_note(recovered_repository.read_text("people/ada.md"))
+    destination_after = parse_note(recovered_repository.read_text("people/grace.md"))
+    source_facts = parse_atomic_facts(source_after.content)
+    destination_facts = parse_atomic_facts(destination_after.content)
+    assert [fact.text for fact in source_facts] == ["Ada plays piano."]
+    moved = [fact for fact in destination_facts if fact.text == "Ada knows [[people/noa|Noa]]."]
+    assert len(moved) == 1 and moved[0].request_id == "capture-original" and moved[0].ordinal == 0
+    assert capture_heading_for_fact(destination_after.content, moved[0]) == "# Added 26-09-2026"
+    assert source_block.strip() in destination_after.content
+    assert "Legacy source prose." in source_after.content and "Grace's prior prose." in destination_after.content
+    assert recovered_context.query_sql("SELECT source_id,target_id FROM note_links WHERE target_id='noa'")["rows"] == [["grace", "noa"]]
+    backlinks = NotesQueryService(recovered_repository, schema, recovered_context).backlinks("noa")
+    assert any(item.source.id == "grace" for item in backlinks.items)
+    assert recovered_context.query_sql("SELECT primary_name FROM notes WHERE id IN ('ada','grace','noa')")["rows"] == [["Ada"], ["Grace"], ["Noa"]]
+    semantic_visible = {item.id for item in recovered_semantic.find_candidates(embedder, "Ada", limit=20)}
+    assert {"ada", "grace", "noa"}.issubset(semantic_visible)
+    import sqlite3
+    with sqlite3.connect(semantic_index.path) as db:
+        assert db.execute("SELECT source_id,target_id FROM incoming_evidence WHERE source_id='grace' AND target_id='noa'").fetchall() == [("grace", "noa")]
+
+    replay = restarted.execute_product("Move Ada's fact to Grace.", "move-restart", "main")
+    assert replay["delivery_replayed"] is True
+    assert replay["queue_operations"][0]["error"] == "effect_uncertain_after_restart"
+    assert len([fact for fact in parse_atomic_facts(parse_note(recovered_repository.read_text("people/grace.md")).content)
+                if fact.text == moved[0].text]) == 1
+    # A subsequent runtime restart is idempotent and keeps current physical/index state.
+    second_repository = VaultRepository(repository.root)
+    second_context = ContextIndex(recovered_context.path)
+    second_context.rebuild(second_repository, schema, embedder)
+    assert len([fact for fact in parse_atomic_facts(parse_note(second_repository.read_text("people/grace.md")).content)
+                if fact.text == moved[0].text]) == 1
+    assert second_context.query_sql("SELECT source_id,target_id FROM note_links WHERE target_id='noa'")["rows"] == [["grace", "noa"]]
+    second_semantic = SemanticEntityIndex(semantic_index.path)
+    assert {item.id for item in second_semantic.find_candidates(embedder, "Ada", limit=20)} >= {"ada", "grace", "noa"}
+
+
+
+def test_read_then_write_order_and_independent_units_survive_attention(tmp_path):
+    seen = []
+
+    def prepare(receipt):
+        prepared = _decision(receipt["message"], "READ", "WRITE", "READ", "WRITE")
+        prepared["decision"]["operations"][2]["depends_on"] = [1]
+        return prepared, {}
+
+    def execute(message, request_id, actor, conversation_id, *, prepared_execution):
+        index = prepared_execution[1]
+        seen.append(index)
+        if index == 1:
+            return ApplicationResult(request_id, ApplicationStatus.NEEDS_ATTENTION, (), (), clarification_code="IDENTITY_CLARIFICATION")
+        return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
+
+    runtime = RuntimeComposition(core_execute=execute, refresh_indexes=lambda: None,
+                                 operation_queue=OperationQueue(tmp_path / "queue.sqlite3"),
+                                 conversation_root_resolver=ConversationRootResolver(tmp_path / "state"), prepare_queued=prepare)
+    response = runtime.execute_product("mixed operations", "mixed")
+    assert seen == [0, 1, 3]
+    assert response["status"] == "partial" and response["product_outcome"] == "CLARIFY"
+    assert [op["status"] for op in response["queue_operations"]] == ["completed", "clarification", "clarification", "completed"]
+    assert response["clarification"]["request_id"] == "mixed"
+
+
+def test_runtime_supplies_actual_completed_dependency_result_to_next_unit(tmp_path):
+    received = []
+
+    def prepare(receipt):
+        prepared = _decision(receipt["message"], "WRITE", "WRITE")
+        prepared["decision"]["operations"][1]["depends_on"] = [0]
+        prepared["decision"]["operations"][1]["requires_prior_result"] = True
+        return prepared, {}
+
+    def execute(message, request_id, actor, conversation_id, *, prepared_execution):
+        index = prepared_execution[1]
+        received.append(prepared_execution)
+        return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (),
+                                 ("project-1",) if index == 0 else ())
+
+    runtime = RuntimeComposition(core_execute=execute, refresh_indexes=lambda: None,
+                                 operation_queue=OperationQueue(tmp_path / "queue.sqlite3"),
+                                 conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+                                 prepare_queued=prepare)
+    response = runtime.execute_product("Create a project, then use it.", "dependent")
+
+    assert response["status"] == "completed"
+    assert received[0][2] == {}
+    assert received[1][2]["0"]["affected_stable_note_ids"] == ["project-1"]
+
+
+def test_failed_preparation_does_not_block_independent_request(tmp_path):
+    seen = []
+
+    def prepare(receipt):
+        if receipt["message"] == "failure":
+            return None, {"stages": [{"name": "planner.preparation", "outcome": "failed", "provider_calls": []}]}
+        return _decision(receipt["message"], "READ"), {}
+
+    def execute(message, request_id, actor, conversation_id, **kwargs):
+        seen.append(message)
+        return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
+
+    runtime = RuntimeComposition(core_execute=execute, refresh_indexes=lambda: None,
+                                 operation_queue=OperationQueue(tmp_path / "queue.sqlite3"),
+                                 conversation_root_resolver=ConversationRootResolver(tmp_path / "state"), prepare_queued=prepare)
+    result = runtime.execute_product("failure", "failure")
+    assert result["status"] == "failed" and result["operational"]["stages"][0]["outcome"] == "failed"
+    assert runtime.execute_product("success", "success")["status"] == "completed"
+    assert seen == ["success"]
+
+
+def test_same_conversation_preparation_uses_only_receipt_time_context(tmp_path):
+    entered, later_entered = Event(), Event()
+    contexts = {}
+
+    def prepare(receipt):
+        message = receipt["message"]
+        if message == "first":
+            entered.set()
+            assert later_entered.wait(5)
+        contexts[message] = receipt["conversation_context"]
+        if message == "second":
+            later_entered.set()
+        return _decision(message, "READ"), {}
+
+    def execute(message, request_id, actor, conversation_id, **kwargs):
+        return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
+
+    runtime = RuntimeComposition(core_execute=execute, refresh_indexes=lambda: None,
+                                 operation_queue=OperationQueue(tmp_path / "queue.sqlite3"),
+                                 conversation_root_resolver=ConversationRootResolver(tmp_path / "state"), prepare_queued=prepare)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(runtime.execute_product, "first", "first", "main")
+        assert entered.wait(5)
+        f2 = pool.submit(runtime.execute_product, "second", "second", "main")
+        assert f1.result(10)["status"] == f2.result(10)["status"] == "completed"
+    assert contexts == {"first": [], "second": [{"role": "user", "text": "first"}]}
+
+
+@pytest.mark.parametrize("authenticated", [False, True])
+def test_factory_queued_circe_deletions_fifo_stale_and_replay(tmp_path, monkeypatch, authenticated):
+    """Existing deletion contracts through the real factory, queue, Core and both indexes."""
+    import sqlite3
+    from pathlib import Path
+    from odyssey_core.atomic_facts import append_atomic_facts, parse_atomic_facts
+    from odyssey_core.notes import parse_note
+    from odyssey_runtime import composition, write_stages
+
+    schema_path = tmp_path / 'schema.json'
+    schema_path.write_bytes((Path(__file__).resolve().parents[2] / 'tests/fixtures/odyssey-test-note-schema.json').read_bytes())
+    root = tmp_path / 'vault'
+    root.mkdir()
+    body = append_atomic_facts('', ('Trabajo en [[projects/nebula|Nébula]].', 'Cumple años el 14 de marzo.'), 'historical-fixture', (0, 1), '2026-11-14T12:00:00+01:00')
+    write_note(root, 'people/iris.md', note('iris', 'person', body, name='Iris'))
+    write_note(root, 'projects/nebula.md', note('nebula', 'project', '', name='Nébula'))
+    write_note(root, 'people/nadia.md', note('nadia', 'person', 'Nadia trabaja en [[projects/nebula|Nébula]].', name='Nadia'))
+    iris_path = root / 'people/iris.md'
+    nebula_path = root / 'projects/nebula.md'
+    source_path = root / 'people/nadia.md'
+    original_iris = iris_path.read_bytes()
+    original_nebula = nebula_path.read_bytes()
+    original_source = source_path.read_bytes()
+    original_hash = hashlib.sha256(original_iris).hexdigest()
+    target = {'note_id': 'iris', 'fact_locator': 'historical-fixture:0'}
+    fact_message = 'Borra lo que anoté sobre el trabajo de Iris.'
+    note_message = 'Elimina la nota del proyecto Nébula.'
+    protected_message = 'Elimina la nota de Nadia.'
+    for key, value in {'ODYSSEY_VAULT_ROOT': root, 'ODYSSEY_RUNTIME_ROOT': tmp_path / 'runtime', 'ODYSSEY_STATE_ROOT': tmp_path / 'state', 'ODYSSEY_PENDING_ROOT': tmp_path / 'state/pending', 'ODYSSEY_SCHEMA_PATH': schema_path, 'ODYSSEY_EMBEDDING_CACHE': tmp_path / 'unused', 'ODYSSEY_SYNTHETIC_WRITE_PIPELINE': '1', 'ODYSSEY_OBSERVABILITY_MODE': 'metadata'}.items():
+        monkeypatch.setenv(key, str(value))
+    first_preparing, second_prepared, refresh_started, release_refresh = (Event() for _ in range(4))
+    events = []
+
+    class Adapters(Stages):
+        def __init__(self, *, context_index, repository, **kwargs):
+            super().__init__()
+            self.context_index = context_index
+            self.repository = repository
+            self.provider_calls = ()
+            self.last_atlas_evidence = []
+
+        def orfeo_unified(self, message, context):
+            events.append(('orfeo', message))
+            if message == fact_message and not first_preparing.is_set():
+                first_preparing.set()
+                assert second_prepared.wait(8)
+            return {'units': [{'fact': None, 'instructions': [message]}], 'operations': [{'unit_index': 0, 'operation': 'WRITE', 'depends_on': [], 'requires_prior_result': False}], 'explanation': 'WRITE'}
+
+        def luna(self, *args):
+            return {'proposition': 'Deletion request', 'references': [{'mention': 'target', 'description': 'existing note', 'self_claim': None}]}
+
+        def kronos(self, *args):
+            return {'expressions': []}
+
+        def atlas_recovery(self, question, preparation):
+            if preparation['operation'] == 'WRITE':
+                unit = json.loads(question)
+                self.message = unit['instructions'][0]
+                link_rows = self.context_index.query_sql("SELECT source_id FROM note_links WHERE source_id='iris' AND target_id='nebula'")['rows']
+                events.append(('atlas-write', self.message, len(link_rows)))
+                selected = 'iris' if self.message == fact_message else 'nadia' if self.message == protected_message else 'nebula'
+                return {'status': 'resolved', 'reference_results': [{'ref': 'r0', 'status': 'resolved', 'member_ids': [selected]}]}
+            assert preparation['select_facts'] is True
+            events.append(('atlas-atomic', self.message))
+            # Deliberately replay the original selection on the second delivery with a NEW ID,
+            # to exercise the Core stale guard, not to simulate a fresh semantic Atlas result.
+            result = {'status': 'resolved', 'selected_facts': [target], 'fact_evidence': [{'note_id': 'iris', 'revision': 1, 'source_hash': original_hash, 'atomic_facts': [{'fact_locator': target['fact_locator'], 'text': 'Trabajo en [[projects/nebula|Nébula]].'}]}]}
+            self.last_atlas_evidence = [{'tool_name': 'read_atomic_facts', 'output': {'notes': result['fact_evidence']}}]
+            return result
+
+        def circe_after_atlas(self, **kw):
+            events.append(('circe', kw['message']))
+            if kw['message'] in {note_message, protected_message}:
+                selected = 'nadia' if kw['message'] == protected_message else 'nebula'
+                return {'status': 'plan', 'actions': [{'capability': 'core_delete_note', 'note_ids': [selected], 'fact_targets': []}], 'explanation': 'Confirmed note.'}
+            if not any(row.get('tool_name') == 'atlas_read_result' for row in kw['atlas_evidence']):
+                return {'status': 'needs_evidence', 'actions': [{'capability': 'atlas_atomic', 'instructions': ['Find exact occurrence'], 'note_ids': ['iris']}], 'explanation': 'Need exact occurrence.'}
+            return {'status': 'plan', 'actions': [{'capability': 'core_delete_fact', 'note_ids': ['iris'], 'fact_targets': [target]}], 'explanation': 'Confirmed occurrence.'}
+
+        def atlas_write_bindings(self, *args):
+            raise AssertionError('Deletion must not enter ordinary recording')
+
+    monkeypatch.setattr(write_stages, 'GuardedWriteStageAdapters', Adapters)
+    monkeypatch.setattr(composition, 'FastEmbedTextEmbedder', lambda **kw: KeywordEmbedder())
+    monkeypatch.setattr(composition, '_build_contextual_reasoner', object)
+    monkeypatch.setattr(composition, 'OpenAILunaWriter', object)
+    monkeypatch.setattr(composition, 'OpenAILunaFactSelector', object)
+    monkeypatch.setattr(composition, 'OpenAILunaSemanticSetSelector', object)
+    monkeypatch.setattr(composition, 'GitHistoryRecorder', lambda root: None)
+    from odyssey_core.identity_boundary import SelfBindingRepository
+    from odyssey_core.storage import VaultRepository
+    actor = AuthenticatedActorContext(USER_A) if authenticated else None
+    if actor is not None:
+        (tmp_path / "state").mkdir()
+        binding = SelfBindingRepository(tmp_path / "state", VaultRepository(root), json.loads(schema_path.read_text()))
+        binding.bind(actor.stable_user_id, "nadia")
+    runtime = composition.build_runtime_from_environment()
+    queue = runtime.operation_queue
+    index = ContextIndex(tmp_path / 'runtime/context.sqlite3')
+    original_prepare = queue.prepare
+    second_id = _qid(USER_A if authenticated else 'odyssey-runtime', 'stale-delete')
+    def prepare(workspace, request_id, operations, **kwargs):
+        original_prepare(workspace, request_id, operations, **kwargs)
+        if request_id == second_id:
+            events.append(('prepared', 'stale-delete'))
+            second_prepared.set()
+    monkeypatch.setattr(queue, 'prepare', prepare)
+    original_refresh = runtime.refresh_affected_indexes
+    def refresh(ids):
+        events.append(('refresh-start', ids))
+        if ids == ('iris',):
+            refresh_started.set()
+            assert release_refresh.wait(8)
+        original_refresh(ids)
+        events.append(('refresh-end', ids))
+    monkeypatch.setattr(runtime, 'refresh_affected_indexes', refresh)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(runtime.execute_product, fact_message, 'delete-fact', 'main', actor)
+        assert first_preparing.wait(5)
+        f2 = pool.submit(runtime.execute_product, fact_message, 'stale-delete', 'main', actor)
+        try:
+            assert refresh_started.wait(8), f1.result(1) if f1.done() else events
+            assert second_prepared.is_set()
+            assert len(parse_atomic_facts(parse_note(iris_path.read_text()).content)) == 1
+            assert index.query_sql("SELECT source_id FROM note_links WHERE source_id='iris' AND target_id='nebula'")['rows'] == [['iris']]
+            assert [e for e in events if e[0] == 'atlas-write'] == [('atlas-write', fact_message, 1)]
+            assert queue.status(runtime.queue_workspace, second_id)['status'] == 'prepared'
+        finally:
+            release_refresh.set()
+        first, stale = f1.result(10), f2.result(10)
+    assert first['status'] == 'completed', first
+    assert first['actions'][0]['units'][0]['operation'] == 'fact_deleted'
+    assert first['affected_stable_note_ids'] == ['iris']
+    assert stale['status'] == 'failed', stale
+    assert stale['actions'][0]['units'][0]['reason'] == 'STALE_NOTE'
+    assert not stale['affected_stable_note_ids'] and stale['pending_work']['persisted']
+    assert events.index(('refresh-end', ('iris',))) < events.index(('atlas-write', fact_message, 0))
+    assert [e for e in events if e[0] == 'refresh-start'] == [('refresh-start', ('iris',))]
+    after_fact = iris_path.read_bytes()
+    assert [f.locator for f in parse_atomic_facts(parse_note(iris_path.read_text()).content)] == ['historical-fixture:1']
+    assert nebula_path.read_bytes() == original_nebula and source_path.read_bytes() == original_source
+    removed = runtime.execute_product(note_message, 'delete-note', 'main', actor)
+    assert removed['status'] == 'completed', removed
+    assert removed['actions'][0]['units'][0]['operation'] == 'note_deleted'
+    assert removed['affected_stable_note_ids'] == ['nebula']
+    retired = parse_note(nebula_path.read_text())
+    assert retired.metadata['updated_by']['human'] == (USER_A if authenticated else None)
+    assert parse_note(iris_path.read_text()).metadata['updated_by']['human'] == (USER_A if authenticated else None)
+    if actor is not None: assert binding.resolve(actor.stable_user_id).person_note_id == 'nadia'
+    assert retired.metadata['deleted'] is True and retired.content == parse_note(original_nebula.decode()).content
+    assert iris_path.read_bytes() == after_fact and source_path.read_bytes() == original_source
+    assert index.query_sql("SELECT id FROM notes WHERE id='nebula'")['rows'] == []
+    assert index.query_sql("SELECT source_id FROM note_links WHERE target_id='nebula'")['rows'] == []
+    with sqlite3.connect(tmp_path / 'runtime/semantic.sqlite3') as conn:
+        assert conn.execute("SELECT id FROM notes WHERE id='nebula'").fetchall() == []
+        assert conn.execute("SELECT source_id FROM incoming_evidence WHERE target_id='nebula'").fetchall() == []
+    assert [e for e in events if e[0] == 'refresh-start'] == [('refresh-start', ('iris',)), ('refresh-start', ('nebula',))]
+    assert not queue.index_reconciliation_required(runtime.queue_workspace)
+    count = len(events)
+    final = {p: p.read_bytes() for p in (iris_path, nebula_path, source_path)}
+    for message, request_id, original in [(fact_message, 'delete-fact', first), (fact_message, 'stale-delete', stale), (note_message, 'delete-note', removed)]:
+        replay = runtime.execute_product(message, request_id, 'main', actor)
+        assert replay['delivery_replayed'] is True and replay['status'] == original['status']
+    assert len(events) == count and all(p.read_bytes() == data for p, data in final.items())
+
+    if authenticated:
+        from odyssey_core.direct_note_mutations import DirectNoteMutationError
+        protected = runtime.execute_product(protected_message, 'protected-self', 'main', actor)
+        assert protected['status'] == 'failed' and protected['actions'][0]['units'][0]['reason'] == 'SELF_NOTE_PROTECTED'
+        assert not protected['affected_stable_note_ids']
+        with pytest.raises(DirectNoteMutationError, match='SELF_NOTE_PROTECTED'):
+            runtime.notes('delete_note', {'note_id': 'nadia', 'expected_revision': 1, 'expected_source_hash': hashlib.sha256(original_source).hexdigest(), 'request_id': 'direct-self'}, actor)
+        assert binding.resolve(actor.stable_user_id).person_note_id == 'nadia'
+        assert [e for e in events if e[0] == 'refresh-start'] == [('refresh-start', ('iris',)), ('refresh-start', ('nebula',))]
+        assert source_path.read_bytes() == original_source
+
+
+def test_queued_fact_move_refreshes_both_note_ids_before_completion(tmp_path):
+    from tests.core.test_direct_note_mutations import build, write, mutation_tokens, NOW
+    from odyssey_core.atomic_facts import parse_atomic_facts
+    from odyssey_core.application import execute_request
+    from odyssey_core.notes import parse_note
+    from odyssey_core.request_planning import DirectMoveAction, RequestPlan
+    repository, notes, _, schema = build(tmp_path)
+    write(repository.root, "people/grace.md", "grace", "Grace", "Destination prose.")
+    source_revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    plan = RequestPlan((DirectMoveAction("ada", "grace", "first:0", source_revision, source_hash),), ())
+
+    class Prepared:
+        def plan(self, *_args):
+            return plan
+
+    def execute(message, request_id, actor, _conversation_id, *, prepared_execution):
+        return execute_request(message, planner=Prepared(), repository=repository, schema=schema,
+            context_index=notes.context_index, semantic_index=object(), embedder=KeywordEmbedder(),
+            contextual_reasoner=object(), actor="test", now=NOW, context_limit=10,
+            request_id_factory=lambda: request_id)
+
+    refreshed = []
+
+    def refresh(ids):
+        refreshed.append(tuple(ids))
+        try:
+            notes.context_index.refresh_notes(repository, schema, KeywordEmbedder(), note_ids=ids)
+        except Exception:
+            notes.context_index.rebuild(repository, schema, KeywordEmbedder())
+
+    queue = OperationQueue(tmp_path / "queue.sqlite3")
+    runtime = RuntimeComposition(core_execute=execute, refresh_indexes=lambda: None,
+        refresh_affected_indexes=refresh, conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+        operation_queue=queue, prepare_queued=lambda receipt: (_decision(receipt["message"], "WRITE"), {}))
+    result = runtime.execute_product("move exact fact", "move-queue", "main", AuthenticatedActorContext(USER_A))
+    assert result["status"] == "completed", result
+    assert result["affected_stable_note_ids"] == ["ada", "grace"]
+    assert refreshed == [("ada", "grace")]
+    assert result["queue_operations"][0]["status"] == "completed"
+    assert not queue.index_reconciliation_required(runtime.queue_workspace)
+    assert notes.context_index.query_sql("SELECT id FROM notes WHERE id IN ('ada','grace') ORDER BY id")["rows"] == [["ada"], ["grace"]]
+    assert len(parse_atomic_facts(parse_note(repository.read_text("people/grace.md")).content)) == 1

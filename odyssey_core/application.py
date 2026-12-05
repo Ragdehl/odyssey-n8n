@@ -19,6 +19,8 @@ from .bulk_update import BulkUpdateResult, execute_bulk_update
 from .clarification import ClarificationChoice
 from .clarification_presentation import ClarificationPresentation
 from .context import ContextPackage, get_context
+from .direct_note_mutations import DirectNoteMutationError, DirectNoteMutationService
+from .note_queries import NotesQueryService
 from .fact_selection import AtomicFactSelector
 from .git_history import GitHistoryResult, GitHistorySnapshot, HistoryRecorder, HistoryStatus
 from .identity_boundary import AuthenticatedActorContext, SelfBindingError, SelfBindingRepository
@@ -44,9 +46,11 @@ from .observability import (
 from .persistence import ActorInput
 from .reference_binding import (
     PendingReference,
+    ReferenceBindingError,
     render_reference_facts,
 )
 from .reference_preflight import (
+    ReferencePreflightError,
     RelationshipWritePreflightError,
     UnitTargetPreflight,
     current_identity_guard,
@@ -60,6 +64,9 @@ from .relationship_evidence import RelationshipEvidenceProjector
 from .request_context import request_context
 from .request_planning import (
     DelegateAction,
+    DirectDeleteAction,
+    DirectMoveAction,
+    DirectReplaceAction,
     KnowledgeUnit,
     PlannerClarification,
     PlannerResult,
@@ -70,7 +77,7 @@ from .request_planning import (
     WriteAction,
 )
 from .resolution import ExistingEntityOutcome, resolve_existing_entity
-from .schema_types import approved_application_type_definitions
+from .schema_types import approved_application_type_definitions, is_application_managed_type
 from .semantic_sets import (
     SemanticSetOutcome,
     SemanticSetResolution,
@@ -78,6 +85,7 @@ from .semantic_sets import (
 )
 from .storage import VaultRepository
 from .write_target import WriteTargetDecision, WriteTargetOutcome
+from .write_proposals import WriteProposalError, lower_write_proposal
 
 
 class RequestPlanner(Protocol):
@@ -186,6 +194,8 @@ class ActionResult:
     candidate_note_ids: tuple[str, ...] = ()
     relational_evidence_guard: str | None = None
     clarification: ClarificationPresentation | None = None
+    apolo: Mapping[str, Any] | None = None
+    affected_note_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,6 +214,8 @@ class ApplicationResult:
     presentation_intent: str = "answer"
     note_set_selection: SelectionCriteria | None = None
     note_result_snapshot: Mapping[str, Any] | None = None
+    no_op_message: str | None = None
+    clarification_message: str | None = None
 
 
 def allocate_request_id() -> str:
@@ -373,6 +385,7 @@ def execute_request(
                 (),
                 (),
                 clarification_code=plan.code,
+                clarification_message=plan.message,
                 history=(
                     GitHistoryResult(HistoryStatus.NOT_ATTEMPTED, reason="clarification requested")
                     if history_recorder is not None
@@ -386,6 +399,26 @@ def execute_request(
         )
     if not isinstance(plan, RequestPlan):
         raise TypeError("planner must return a PlannerResult")
+    if plan.no_op:
+        _record_plan_decisions(decisions, plan)
+        stages.append(OperationalStage(
+            "planner", OperationalOutcome.COMPLETED, planner_duration_ms,
+            model=getattr(planner, "model", None),
+            reasoning_effort=getattr(planner, "reasoning_effort", None),
+            usage=normalize_provider_usage(getattr(planner, "last_usage", None)),
+            provider_calls=_planner_attempts(planner, provider_recorder.calls),
+            start_offset_ms=_elapsed_ms(started, planner_started),
+            substeps=getattr(planner, "last_spans", ()),
+        ))
+        return _with_operational(
+            ApplicationResult(
+                request_id, ApplicationStatus.COMPLETED, (), (),
+                history=(GitHistoryResult(HistoryStatus.NOT_ATTEMPTED, reason="no-op")
+                         if history_recorder is not None else GitHistoryResult.disabled()),
+                no_op_message=plan.no_op_message or "No changes were made.",
+            ),
+            stages, started, monotonic, decisions,
+        )
     _record_plan_decisions(decisions, plan)
     planner_calls = _planner_attempts(planner, provider_recorder.calls)
 
@@ -480,6 +513,112 @@ def execute_request(
                 clarification_choice,
                 decisions,
             )
+        elif isinstance(action, DirectReplaceAction):
+            mutations = DirectNoteMutationService(repository, schema, NotesQueryService(repository, schema, context_index), None,
+                self_binding_repository=self_binding_repository)
+            try:
+                _, owner, _ = mutations._load_current(action.note_id, action.expected_revision, action.expected_source_hash)
+                original = next((fact for fact in parse_atomic_facts(owner.content) if fact.locator == action.fact_locator), None)
+                if original is None:
+                    raise DirectNoteMutationError("FACT_UNAVAILABLE")
+                # New links are rendered from confirmed local bindings. Only literal links
+                # already present in the selected occurrence may survive unchanged.
+                link_pattern = r"\[\[[^\[\]\r\n]+\]\]"
+                literal_links = re.findall(link_pattern, action.replacement_fact)
+                residue = re.sub(link_pattern, "", action.replacement_fact)
+                if "[[" in residue or "]]" in residue or any(link not in original.text for link in literal_links):
+                    raise DirectNoteMutationError("UNBOUND_REPLACEMENT_REFERENCE")
+                used_refs = set(re.findall(r"\{(r\d+)[|}]", action.replacement_fact))
+                bindings = [row for row in action.bindings if row["ref"] in used_refs and row["state"] in {"existing", "self"}]
+                plain = {row["ref"]: row["mention"] for row in action.bindings if row["state"] == "plain" and row["ref"] in used_refs}
+                owner_ref = next((row["ref"] for row in bindings if row["stable_id"] == action.note_id), None)
+                if owner_ref is None:
+                    # The occurrence's owner need not be a participant mentioned in the replacement.
+                    owner_ref = "r" + str(1 + max((int(ref[1:]) for ref in used_refs), default=-1))
+                    is_self = False
+                    if authenticated_actor is not None and self_binding_repository is not None:
+                        is_self = self_binding_repository.resolve(authenticated_actor.stable_user_id).person_note_id == action.note_id
+                    bindings.append({"ref": owner_ref, "state": "self" if is_self else "existing", "stable_id": action.note_id,
+                                     "name": owner.metadata["name"], "mention": owner.metadata["name"], "type": owner.metadata["type"]})
+                prepared = lower_write_proposal(bindings=bindings, plain_refs=frozenset(plain), plain_mentions=plain,
+                    fact_result={"fact": {"destination": owner_ref, "text": action.replacement_fact}},
+                    property_result={"properties": []}, schema=schema, occurrence_date=None)
+                if not isinstance(prepared, RequestPlan):
+                    raise DirectNoteMutationError("UNBOUND_REPLACEMENT_REFERENCE")
+                write = prepared.actions[0]
+                # This WRITE-shaped value is used solely for existing reference preflight and rendering;
+                # it is never passed to ordinary recording or to the Writer.
+                preflight = action_spans.invoke("preflight", preflight_write_action, write,
+                    repository=repository, schema=schema, semantic_index=semantic_index,
+                    embedder=measured_embedder, contextual_reasoner=measured_contextual_reasoner,
+                    semantic_limit=semantic_limit, authenticated_actor=authenticated_actor,
+                    self_binding_repository=self_binding_repository, span_recorder=action_spans)
+                rendering = action_spans.invoke("reference_render", render_reference_facts, write, preflight)
+                if rendering.pending_references or any(row.outcome != WriteTargetOutcome.UPDATE for row in preflight):
+                    raise DirectNoteMutationError("UNBOUND_REPLACEMENT_REFERENCE")
+                replacements = [text for index, texts in enumerate(rendering.rendered_facts)
+                    for text in texts if preflight[index].stable_id == action.note_id]
+                if len(replacements) != 1:
+                    raise DirectNoteMutationError("FACT_UNAVAILABLE")
+                replaced = mutations.replace_fact(note_id=action.note_id, fact_locator=action.fact_locator,
+                    replacement=replacements[0], expected_revision=action.expected_revision,
+                    expected_source_hash=action.expected_source_hash, request_id=request_id, actor=actor, now=now)
+            except DirectNoteMutationError as error:
+                result = ActionResult(action_index, action.kind, ActionStatus.FAILED,
+                    unit_results=(UnitResult(0, UnitStatus.FAILED, reason=error.code, materially_affected=False),), reason=error.code)
+            except (WriteProposalError, ReferencePreflightError, ReferenceBindingError, SelfBindingError, ValueError):
+                result = ActionResult(action_index, action.kind, ActionStatus.FAILED,
+                    unit_results=(UnitResult(0, UnitStatus.FAILED, reason="UNBOUND_REPLACEMENT_REFERENCE", materially_affected=False),), reason="UNBOUND_REPLACEMENT_REFERENCE")
+            else:
+                result = ActionResult(action_index, action.kind, ActionStatus.COMPLETED,
+                    unit_results=(UnitResult(0, UnitStatus.SUCCEEDED, replaced.operation, replaced.note_id,
+                        materially_affected=replaced.operation != "no_change"),))
+        elif isinstance(action, DirectMoveAction):
+            mutations = DirectNoteMutationService(repository, schema, NotesQueryService(repository, schema, context_index), None,
+                self_binding_repository=self_binding_repository)
+            try:
+                destination_revision, destination_hash, destination_type = mutations.current_tokens(action.destination_note_id)
+                _, _, source_type = mutations.current_tokens(action.source_note_id)
+                if (is_application_managed_type(schema, destination_type)
+                        or is_application_managed_type(schema, source_type)):
+                    raise DirectNoteMutationError("MANAGED_RESOURCE")
+                moved = mutations.move_fact(
+                    source_note_id=action.source_note_id, destination_note_id=action.destination_note_id,
+                    fact_locator=action.fact_locator, expected_source_revision=action.expected_source_revision,
+                    expected_source_hash=action.expected_source_hash,
+                    expected_destination_revision=destination_revision, expected_destination_hash=destination_hash,
+                    request_id=request_id, actor=actor, now=now,
+                )
+            except DirectNoteMutationError as error:
+                result = ActionResult(action_index, action.kind, ActionStatus.FAILED,
+                    unit_results=(UnitResult(0, UnitStatus.FAILED, reason=error.code, materially_affected=False),), reason=error.code)
+            else:
+                result = ActionResult(action_index, action.kind, ActionStatus.COMPLETED,
+                    unit_results=(UnitResult(0, UnitStatus.SUCCEEDED, moved.operation, moved.note_id),),
+                    affected_note_ids=(action.source_note_id, action.destination_note_id))
+        elif isinstance(action, DirectDeleteAction):
+            # The enclosing request already owns history and index refresh. No separate writer or history.
+            mutations = DirectNoteMutationService(
+                repository, schema, NotesQueryService(repository, schema, context_index), None,
+                self_binding_repository=self_binding_repository,
+            )
+            try:
+                if action.fact_locator is None:
+                    revision, source_hash, note_type = mutations.current_tokens(action.note_id)
+                    if is_application_managed_type(schema, note_type):
+                        raise DirectNoteMutationError("MANAGED_RESOURCE")
+                    deleted = mutations.delete_note(note_id=action.note_id, expected_revision=revision,
+                        expected_source_hash=source_hash, request_id=request_id, actor=actor, now=now)
+                else:
+                    deleted = mutations.delete_fact(note_id=action.note_id, fact_locator=action.fact_locator,
+                        expected_revision=action.expected_revision, expected_source_hash=action.expected_source_hash,
+                        request_id=request_id, actor=actor, now=now)
+            except DirectNoteMutationError as error:
+                result = ActionResult(action_index, action.kind, ActionStatus.FAILED,
+                    unit_results=(UnitResult(0, UnitStatus.FAILED, reason=error.code, materially_affected=False),), reason=error.code)
+            else:
+                result = ActionResult(action_index, action.kind, ActionStatus.COMPLETED,
+                    unit_results=(UnitResult(0, UnitStatus.SUCCEEDED, deleted.operation, deleted.note_id),))
         elif isinstance(action, DelegateAction):
             result = ActionResult(
                 action_index,
@@ -719,6 +858,13 @@ def _execute_retrieve(
     decisions: list[OperationalDecision] | None = None,
 ) -> ActionResult:
     """Execute retrieval, restricting relational intent to its exact current member identities."""
+    if action.atlas_context is not None:
+        # The integrated READ chain already produced its authoritative evidence
+        # and answer. Do not reopen identity selection or run a second search.
+        return ActionResult(
+            action_index, action.kind, ActionStatus.COMPLETED,
+            retrieval=action.atlas_context, apolo=action.apolo,
+        )
     if action.plan.link_scope is not None:
         return ActionResult(
             action_index,
@@ -1114,6 +1260,13 @@ def _execute_write(
             kwargs["id_allocator"] = id_allocator
         if clarification_choice is not None:
             kwargs["clarification_choice"] = clarification_choice
+        if action.atlas_bindings:
+            kwargs["atlas_bindings"] = dict(action.atlas_bindings)
+        if action.authorized_new_targets:
+            kwargs["authorized_new_targets"] = {
+                index: (name, note_type)
+                for index, name, note_type in action.authorized_new_targets
+            }
         preflight = spans.invoke(
             "preflight",
             preflight_write_action,
@@ -1460,6 +1613,66 @@ def _execute_single_units(
     *,
     action_index: int = 0,
 ) -> list[UnitResult]:
+    """Execute a multi-unit write as one failure-atomic repository batch."""
+    batch_factory = getattr(repository, "atomic_write_batch", None)
+    if not callable(batch_factory):
+        return _execute_single_units_inner(
+            action, preflight, pending, rendered_facts, repository, schema, actor, now,
+            writer, request_id, unit_ordinals, fact_selector, spans, decisions,
+            action_index=action_index,
+        )
+    try:
+        with batch_factory():
+            results = _execute_single_units_inner(
+                action, preflight, pending, rendered_facts, repository, schema, actor, now,
+                writer, request_id, unit_ordinals, fact_selector, spans, decisions,
+                action_index=action_index,
+            )
+            if any(result.status is UnitStatus.FAILED for result in results):
+                raise _AtomicWriteAbort(results)
+            return results
+    except _AtomicWriteAbort as abort:
+        return [
+            replace(
+                result,
+                status=UnitStatus.FAILED,
+                stable_note_id=None,
+                reason="ATOMIC_WRITE_ROLLED_BACK",
+                materially_affected=False,
+            )
+            if result.status is UnitStatus.SUCCEEDED and result.materially_affected
+            else replace(result, stable_note_id=None, materially_affected=False)
+            if result.status is UnitStatus.FAILED
+            else result
+            for result in abort.results
+        ]
+
+
+class _AtomicWriteAbort(Exception):
+    """Carry unit outcomes out of a repository batch to request rollback."""
+
+    def __init__(self, results: list[UnitResult]) -> None:
+        self.results = results
+
+
+def _execute_single_units_inner(
+    action: WriteAction,
+    preflight: tuple[UnitTargetPreflight, ...],
+    pending: tuple[PendingReference, ...],
+    rendered_facts: tuple[tuple[str, ...], ...],
+    repository: VaultRepository,
+    schema: dict[str, Any],
+    actor: ActorInput,
+    now: str,
+    writer: BoundedNoteWriter | None,
+    request_id: str,
+    unit_ordinals: tuple[tuple[int, ...], ...],
+    fact_selector: AtomicFactSelector | None,
+    spans: SpanRecorder,
+    decisions: list[OperationalDecision] | None = None,
+    *,
+    action_index: int = 0,
+) -> list[UnitResult]:
     """Run safe units in deterministic dependency order while preserving independent outcomes."""
     dependencies = _create_dependencies(action, preflight)
     results: dict[int, UnitResult] = {}
@@ -1515,6 +1728,17 @@ def _execute_single_units(
                 reason="CYCLIC_CREATE_DEPENDENCY",
                 dependencies=(DependencyEvidence(cycle_index, None, "CYCLIC_CREATE_DEPENDENCY"),),
             )
+    if results:
+        blocker = min(results)
+        for index in range(len(action.units)):
+            if index not in results:
+                results[index] = UnitResult(
+                    index,
+                    UnitStatus.DEFERRED,
+                    reason="DEPENDENCY_FAILED",
+                    dependencies=(DependencyEvidence(index, blocker, "DEPENDENCY_FAILED"),),
+                )
+        return [results[index] for index in range(len(action.units))]
     for index in _topological_order(dependencies):
         if index in results:
             continue
@@ -1631,6 +1855,7 @@ def _execute_single_units(
                     attributes={"intent": unit.intent, "target_type": unit.target.type or "unspecified"},
                 ),
             )
+            break
         else:
             results[index] = UnitResult(
                 index,
@@ -1679,6 +1904,19 @@ def _execute_single_units(
                     },
                 ),
             )
+    if len(results) < len(action.units):
+        blocker = next(
+            (index for index, result in results.items() if result.status is UnitStatus.FAILED),
+            None,
+        )
+        for index in range(len(action.units)):
+            if index not in results:
+                results[index] = UnitResult(
+                    index,
+                    UnitStatus.DEFERRED,
+                    reason="DEPENDENCY_FAILED",
+                    dependencies=(DependencyEvidence(index, blocker, "DEPENDENCY_FAILED"),),
+                )
     return [results[index] for index in range(len(action.units))]
 
 
@@ -1733,6 +1971,8 @@ def _create_dependencies(
                 dependencies[index].update(destructive)
     for source, unit in enumerate(action.units):
         for reference in unit.references:
+            if reference.target_index == source:
+                continue
             target = preflight[reference.target_index]
             if target.outcome is WriteTargetOutcome.CREATE or (
                 target.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION and target.reference_only
@@ -1809,14 +2049,14 @@ def _overall_status(actions: list[ActionResult]) -> ApplicationStatus:
 
 def _affected_ids(result: ActionResult) -> tuple[str, ...]:
     """Extract successful note identities from one action result in deterministic order."""
-    ids = [
+    ids = list(result.affected_note_ids) + [
         item.stable_note_id
         for item in result.unit_results
         if item.status is UnitStatus.SUCCEEDED and item.materially_affected and item.stable_note_id
     ]
     if result.bulk_result is not None:
         ids.extend(item.stable_id for item in result.bulk_result.succeeded)
-    return tuple(ids)
+    return tuple(dict.fromkeys(ids))
 
 
 def _safe_reason(error: Exception) -> str:

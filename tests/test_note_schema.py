@@ -48,6 +48,8 @@ class NoteSchemaValidationTests(unittest.TestCase):
                 "project",
                 "document",
                 "person",
+                "task",
+                "event",
                 "calendar_day",
             ],
         )
@@ -134,8 +136,19 @@ class NoteSchemaValidationTests(unittest.TestCase):
         self.assertEqual(date["value_type"], "date")
         self.assertIs(date["required"], True)
 
-    def test_person_has_no_active_core_properties(self) -> None:
-        self.assertEqual(self.type_definition("person")["properties"], [])
+    def test_person_exposes_only_optional_schema_properties(self) -> None:
+        person = self.type_definition("person")
+        self.assertEqual(
+            [item["id"] for item in person["properties"]],
+            ["birth_date", "description", "relationship_to_user"],
+        )
+        self.assertTrue(all(item["required"] is False for item in person["properties"]))
+
+    def test_task_and_event_are_ordinary_schema_types(self) -> None:
+        for type_id in ("task", "event"):
+            note_type = self.type_definition(type_id)
+            self.assertNotIn("managed_by", note_type)
+            self.assertTrue(all(item["required"] is False for item in note_type["properties"]))
 
     def test_subtype_registry_hook_remains_empty_but_active_field_is_absent(self) -> None:
         self.skipTest("Deferred subtype contract")

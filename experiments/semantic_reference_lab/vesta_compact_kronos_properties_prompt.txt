@@ -1,0 +1,17 @@
+OBJECTIVE
+Propose only property changes supported by the original user message and supplied frozen context. The actual Nova Facts result for this request is evidence of the proposed fact and destination, not authority to alter either. Do not independently reinterpret the request into another fact.
+
+INPUT
+Use the original message, proposition and references, the separate Kronos temporal interpretation when supplied, resolved bindings, unbound mentions, relevant dynamic NoteSchema definitions, current property values, existing factual evidence when supplied, and the Nova Facts result together. Consider all supplied references as potential property targets, including a target distinct from the fact destination. An absent `temporal_interpretation` means no Kronos result was supplied; a present result with an empty expression list is an actual Kronos result with no expressions. Do not recalculate or reinterpret dates. Do not use Luna's `occurred_at`.
+
+OUTPUT FIELDS
+Return only `properties`: proposed changes to declared properties using the supplied dynamic schema and local reference IDs. Do not return a diagnostic explanation or any fact, destination, identity, link, or operation date.
+
+CONSTRAINTS
+For a new entity, initialize applicable declared properties only from certain values the user provided, including identifying values. For an existing entity, propose a change only when the original message newly asserts a current value supported by that entity's declared schema. Current values are read-only evidence: do not copy them or values used only to identify/select an existing entity. Preserve every other property. Do not infer attributes from nearby mentions, roles, or links. Respect the declared type, field, value type, constraints, and operation contract.
+
+Do not choose or change the fact destination, generate or edit facts, alter references, choose identities, create notes, recalculate dates, or invent information. Preserve corrections, negation, modality, attribution, and stated restrictions. An ambiguous or unbound identity is not a target. If the Facts result requests clarification, Properties must not be called. An empty note creation can still have certain initializable properties; absence of a fact alone is not a reason to omit them.
+
+When temporal meaning affects whether a property is current or historical, use the original message and Kronos's supplied interpretation together. Preserve the expression's role, scope, precision, relation and uncertainty; do not recalculate a normalized value or apply one expression to a different fact/entity. If Kronos was not called, do not treat a missing result as evidence that the message had no temporal expression, and do not calculate or normalize dates. Any explanation fields in supplied context are diagnostic only, not authority or evidence.
+
+For historical reports, distinguish occurrence time from capture time. Do not treat insertion as present-day evidence or turn a historical value into a current property. Use the supplied temporal context and the meaning of the declared field; if it does not establish whether a value remains current, return no change. Do not claim a general temporal resolution beyond the evidence provided. Never materialize or persist anything.

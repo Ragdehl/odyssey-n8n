@@ -1,35 +1,37 @@
 ---
 name: odyssey-implement-change
-description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 14-11-2026. Usar cuando corresponda a implement change.
+description: Implementar un cambio Odyssey en el dueño real de la responsabilidad, respetando interfaces de etapa, contratos y alcance autorizado.
 ---
 
-# odyssey-implement-change — procedimiento actual
+# Odyssey — implementación de cambios
 
-Para cambios de la Fase 1 offline autorizada 26/11/2026, seguir [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md) y mantener el código exclusivamente bajo `experiments/semantic_reference_lab/`.
+Leer [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md), el contrato de producto relevante, el NoteSchema que realmente se inyecta y [odyssey-domain-contract](../../../.agents/skills/odyssey-domain-contract/SKILL.md). Para el laboratorio aislado, el único alcance es su [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md).
 
-**Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). No modificar ahora Core, prompts o Apps para probar casos inéditos. Tras aprobar el gate, mantener dos límites separados: la IA descompone petición compleja a subpeticiones completas; un ejecutor mínimo confirma Git/índice, usa request IDs por paso y llama secuencialmente al MVP existente. Las Apps se añaden después, cada una para solicitudes simples, reutilizando Core. No importar Router ni E3 antiguos.
+## Antes de editar
 
-**Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
+- Para API, Codex, SDK, evals, trazas, límites, costes, permisos o infraestructura, consultar primero documentación oficial vigente de OpenAI y sus ejemplos antes de diseñar código. Reutilizar solución nativa/estándar adecuada, registrar fuente y decisión; no añadir dependencias ni capas por comodidad. Si no hay solución adecuada y hace falta una nueva capa, justificarla y obtener autorización explícita.
 
-**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
+- Verificar qué está implementado, qué es experimental/propuesto/congelado, quién produce el dato y qué consumidor lo usa. No implementar Kronos, Atenea, Atlas Top100 o Gaia E por figurar en la dirección.
+- Si cambia una IA o su output, seguir el flujo real por consumidores directos e indirectos (otras IAs, Core, adaptadores y pruebas pertinentes); identificar campos/semánticas afectadas, pérdida, compatibilidad y adaptación mínima, sin tratar una dirección prevista como integración real.
+- Identificar el primer límite de fallo desde recibos/trazas, distinguir error semántico, contrato técnico, fixture/harness, infraestructura y efecto físico.
+- Un escritor. Mantener cambios acotados al alcance autorizado y preservar cambios ajenos del worktree.
+- Cambio de prompt/schema que altera prompt efectivo: leer primero `odyssey-prompt-design`; no editar prompt congelado sin aprobación específica.
 
-**Si se cambia un prompt, instrucciones de sistema, ejemplos, few-shot o renderizadores:** leer obligatoriamente `.codex/skills/odyssey-prompt-design/SKILL.md` ANTES de editar. Seguir su análisis del prompt efectivo, simplificación y auditoría independiente; un test verde no autoriza instrucciones por caso.
+## Implementación
 
-## Observabilidad desde el diseño (obligatoria para funciones nuevas y cambios)
+- Cambiar el dueño compartido mínimo y reusar Core/Writer, recuperación/backlinks, NoteSchema dinámico, validación de Calendar, idempotencia y observabilidad ya existentes.
+- IA interpreta significado; código ejecuta y valida integridad/seguridad. Sin branches por ejemplos, frases, nombres, verbos, idiomas, orden sintáctico, tipo ordinario o resultado literal del test.
+- No agregar validadores de outputs IA→IA ni duplicar campos/estructura que controla el proveedor. Pasar outputs incompletos a la siguiente IA cuando sean útiles, con mensaje/contexto, sin defaults semánticos ni omisión=negación; validar en Core solo argumentos indispensables para la operación concreta y reutilizar el contrato técnico existente.
+- Fact append-only: una corrección agrega fact. Replay del mismo `request_id` es idempotencia técnica, no deduplicación semántica. No aplicar supresión literal general.
+- Conservar permisos, separación DEV/PROD, schema autorizado, autenticación SELF, control de gasto nativo y persistencia segura. No añadir supervisor, coordinador, wrapper, gate textual ni validador semántico.
+- La especialización legítima es por contrato de aplicación (`managed_by`); no usarla para introducir capacidades no aprobadas.
 
-**Regla de desarrollo permanente:** toda función o flujo nuevo que interprete, seleccione, transforme, valide, decida, escriba o rechace información debe ser diagnosticable antes de darse por terminado. No significa registrar cada línea ni crear un logger/supervisor por función. Reutilizar primero `odyssey_core/observability.py`, sus `OperationalStage`/`SpanRecorder` y los recibos correlacionados existentes; instrumentar solo fronteras de decisión compartidas cuando falte evidencia.
+## Cola de operaciones aprobada (30/11/2026)
 
-- **Antes de implementar:** identificar entradas/salidas del límite, decisiones con posible ambigüedad, invariantes (roles, identidades, hechos, fechas, permisos, no pérdida), errores seguros y el `request_id` que permitirá reconstruir el flujo. Diseñar la evidencia mínima para explicar por qué se eligió una rama, no solo el tiempo o el HTTP final.
-- **Durante el desarrollo:** conservar una correlación de extremo a extremo entre interpretación/plan estructurado → compilación/validación → búsqueda, filtros tipados y resolución de referencias → Core → Writer/materialización → Markdown/Git, readback y replay, según las etapas realmente afectadas. En cada frontera registrar etapa, operación/decisión, resultado, código de motivo, conteo de candidatos y latencia; registrar el primer límite donde se perdió un selector, sujeto, rol, precisión temporal, referencia o hecho. Para depuración sintética autorizada, permitir comparar de forma acotada la propuesta semántica y el texto/escritura final.
-- **Producción por defecto (ligera):** solo metadatos estructurados, `request_id`, códigos, contadores y duraciones; bajo volumen, sin contenido de notas ni payloads del proveedor. **Diagnóstico activado temporalmente:** selectores, etapas, razones de descarte y transformaciones, con datos minimizados/redactados. **Profundo:** únicamente en CLEANROOM con bóvedas sintéticas y habilitación explícita, incluir valores de fixtures y entradas/salidas relevantes acotadas para localizar el primer desvío. Nunca registrar credenciales, tokens, cabeceras, prompts completos ni notas personales reales.
-- **Coste y fiabilidad:** establecer límite por evento y solicitud, retención/rotación, cuotas de disco y métricas de overhead. La Raspberry Pi tiene almacenamiento limitado. Evitar I/O bloqueante en el camino crítico y llamadas IA adicionales causadas por logging; una falla de trazas no debe cambiar la operación de negocio, crear escrituras, saltarse guardas ni ampliar presupuestos.
-- **Tests de aceptación:** probar trazabilidad en éxito, aclaración segura, rechazo, escritura diferida y excepción; verificar correlación entre etapas, redacción de datos sensibles, límites/rotación y que con observabilidad activada/desactivada los efectos Markdown/Git y el resultado funcional son idénticos. Añadir tests de regresión generales del límite nuevo y comparar tiempos razonablemente.
+Es funcionalidad de producto Odyssey, no un supervisor. Antes de editar, trazar los callers reales de planner, aplicación y Writer. Conservar recepción FIFO durable previa a Atom/Orfeo; permitir preparación concurrente sin acceso directo ni indirecto al vault; serializar por espacio desde Atlas hasta visibilidad en índice/recuperación. Orfeo declara orden/dependencias; Core proporciona el resultado físico real a dependientes. Aclaración/error no retiene unidades independientes. Reusar las interfaces y SQLite estándar existentes; sin broker, framework distribuido, locks artesanales, ni afirmaciones de exactly-once. Nunca reintentar automáticamente un efecto incierto tras reinicio. Registrar explícitamente el límite entre módulo probado e integración real.
 
-**Depuración posterior:** seguir también `.codex/skills/odyssey-diagnose-first/SKILL.md`. Reproducir con fixture aislada, inspeccionar los recibos ya existentes, localizar el **primer** paso divergente, y *si falta un dato indispensable, añadir instrumentación genérica antes de modificar la lógica*. Informar causa comprobada frente a hipótesis, corregir mecanismos comunes y comprobar regresiones en una huella estable. Nunca resolver un incidente con ramas por caso, nombres, idioma o frases literales ni mezclar instrumentación con el desarrollo de respuestas conversacionales de errores.
+Aplicar también el addendum ampliado vigente de ADR 0011: toda decisión independiente del estado de notas se prepara antes de Atlas; ejecutar llamadas paralelas cuando los inputs estén listos. Vesta/Nova/Polaris reciben solo refs provisionales y evidencia semántica permitida, sin bindings o snapshots reales; Atenea es dueña única del tipo propuesto. Mantener el tramo dependiente de estado tras Atlas y justificarlo. La cola aislada de sesión 454632 (85 PASS) se reutiliza, no se duplica.
 
+## Evidencia
 
-Definir primero un test que describa input, notas previas, propietario y entidades auxiliares, delta físico y replay. Usar componentes separados de búsqueda/escritura, reutilizar puerta común, mantener un solo escritor.
-
-Cambiar el dueño real mínimo; eliminar redundancias probadas, sin ramas por frases, idiomas, casos ni tipos ordinarios. Revisar code path real antes de introducir helpers. No tocar proveedor/DEV/PROD por defecto.
-
-**Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.
+Reutilizar pruebas y casos existentes pertinentes; no diseñar nuevos holdouts antes de la fase E2E final. Para trabajo autorizado de implementación, validar el cambio en etapa aislada antes de integrar y después inspeccionar efectos reales según alcance. Diferenciar salida del modelo, lowering, persistencia Markdown/Git, backlinks, reload, replay, revisión y certificación de una misma huella. No invocar proveedor ni DEV/PROD sin autorización aplicable.

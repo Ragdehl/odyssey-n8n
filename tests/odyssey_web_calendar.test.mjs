@@ -8,6 +8,7 @@ import {
   validateCalendarResponse,
 } from "../odyssey_web/calendar-client.js";
 import {typeBadge, typeLabel} from "../odyssey_web/notes.js";
+import {createIcon} from "../odyssey_web/icons.js";
 
 let fixtureNumber = 0;
 
@@ -135,6 +136,7 @@ async function mountCalendar(requestCalendar) {
   };
   globalThis.__odysseyTestCalendarClient = {CalendarRequestError, requestCalendar};
   globalThis.__odysseyTestNotePresentation = {typeBadge, typeLabel};
+  globalThis.__odysseyTestIcons = {createIcon};
   const source = await readFile(new URL("../odyssey_web/calendar.js", import.meta.url), "utf8");
   const testable = source
     .replace(
@@ -144,6 +146,10 @@ async function mountCalendar(requestCalendar) {
     .replace(
       'import {typeBadge, typeLabel} from "./notes.js";',
       "const {typeBadge, typeLabel} = globalThis.__odysseyTestNotePresentation;",
+    )
+    .replace(
+      'import {createIcon} from "./icons.js";',
+      "const {createIcon} = globalThis.__odysseyTestIcons;",
     );
   const {mountCalendar: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,

@@ -20,6 +20,7 @@ from odyssey_core.context import (
     _filter_definitions,
     _metadata_matches_filters,
     _normalize_filters,
+    _INDEX_MARKERS as CONTEXT_INDEX_MARKERS,
 )
 from odyssey_core.filtering import supported_filter_operators
 from odyssey_core.notes import NoteFormatError, NoteValidationError, parse_note, validate_note
@@ -163,6 +164,7 @@ class _GroundedNote:
     source_hash: str
     body: str
     aliases: tuple[str, ...]
+    retrieval_text: str = ""
 
 
 def _normalized(value: str) -> str:
@@ -202,9 +204,14 @@ def _decode_cursor(cursor: str) -> Mapping[str, Any]:
 
 
 def _link_resolver(
-    path_map: Mapping[str, _GroundedNote], basenames: Mapping[str, Sequence[_GroundedNote]]
+    path_map: Mapping[str, _GroundedNote], basenames: Mapping[str, Sequence[_GroundedNote]],
+    all_paths: Sequence[str] = (),
 ) -> Callable[[str], _GroundedNote | None]:
     """Return the current Core-owned resolver for safe literal wikilink targets."""
+    all_basename_counts: dict[str, int] = {}
+    for path in all_paths:
+        basename = path.removesuffix(".md").rsplit("/", 1)[-1].casefold()
+        all_basename_counts[basename] = all_basename_counts.get(basename, 0) + 1
 
     def resolve(target: str) -> _GroundedNote | None:
         target = target.strip()
@@ -220,7 +227,11 @@ def _link_resolver(
         resolved = path_map.get(target_key)
         if resolved is None and "/" not in target:
             candidates = basenames.get(target_key, ())
-            resolved = candidates[0] if len(candidates) == 1 else None
+            resolved = (
+                candidates[0]
+                if all_basename_counts.get(target_key, 0) == 1 and len(candidates) == 1
+                else None
+            )
         return resolved
 
     return resolve
@@ -656,7 +667,7 @@ class NotesQueryService:
             basenames.setdefault(
                 note.path.removesuffix(".md").rsplit("/", 1)[-1].casefold(), []
             ).append(note)
-        resolve = _link_resolver(path_map, basenames)
+        resolve = _link_resolver(path_map, basenames, self.repository.list_markdown_paths())
         results: dict[str, NoteDetail] = {}
         for note_id in unique_ids:
             current = notes[note_id]
@@ -741,6 +752,7 @@ class NotesQueryService:
         page_size: int,
     ) -> BacklinkPage:
         """Project backlinks from a single already validated vault snapshot."""
+        fingerprint = hashlib.sha256(f"backlinks:{target_id}".encode()).hexdigest()
         if target_id not in {note.summary.id for note in all_notes}:
             raise NotesQueryError("Note is unavailable")
         source_ids: set[str] = set()
@@ -760,7 +772,7 @@ class NotesQueryService:
             basenames.setdefault(
                 note.path.removesuffix(".md").rsplit("/", 1)[-1].casefold(), []
             ).append(note)
-        resolve = _link_resolver(path_map, basenames)
+        resolve = _link_resolver(path_map, basenames, self.repository.list_markdown_paths())
         evidence = []
         for source_id in source_ids:
             source = by_id.get(source_id)
@@ -808,18 +820,20 @@ class NotesQueryService:
         try:
             with sqlite3.connect(f"file:{self.context_index.path}?mode=ro", uri=True) as connection:
                 markers = dict(connection.execute("SELECT key, value FROM metadata"))
-                if markers.get("format_version") != "4":
+                if any(markers.get(key) != value for key, value in CONTEXT_INDEX_MARKERS.items()):
                     raise NotesQueryError("Notes index requires rebuild")
                 rows = list(
                     connection.execute(
-                        "SELECT id, path, type, primary_name, source_hash, tags FROM notes ORDER BY id"
+                        "SELECT n.id, n.path, n.type, n.primary_name, n.source_hash, n.tags, "
+                        "p.lexical_text FROM notes n JOIN note_projection p ON p.note_id = n.id "
+                        "ORDER BY n.id"
                     )
                 )
         except sqlite3.Error as error:
             raise NotesQueryError("Notes index is unavailable") from error
         notes: list[_GroundedNote] = []
         digester = hashlib.sha256(_RANKING_VERSION.encode())
-        for note_id, path, note_type, name, source_hash, encoded_tags in rows:
+        for note_id, path, note_type, name, source_hash, encoded_tags, retrieval_text in rows:
             try:
                 raw = self.repository.read_text(path)
                 note = parse_note(raw)
@@ -874,6 +888,7 @@ class NotesQueryService:
                     source_hash,
                     note.content,
                     tuple(note.metadata.get("aliases", [])),
+                    retrieval_text,
                 )
             )
             digester.update(note_id.encode())
@@ -997,7 +1012,15 @@ class NotesQueryService:
             tier = 0
             evidence = 0
             text = _normalized(
-                " ".join((note.summary.name, *note.aliases, *note.summary.tags, property_text))
+                " ".join(
+                    (
+                        note.summary.name,
+                        *note.aliases,
+                        *note.summary.tags,
+                        property_text,
+                        note.retrieval_text,
+                    )
+                )
             )
             if name == needle:
                 tier, evidence = 5, 1

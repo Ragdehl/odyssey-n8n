@@ -609,6 +609,7 @@ def _validate_detail_stage(value: Any, *, allow_calls: bool) -> None:
         "model",
         "reasoning_effort",
         "error_category",
+        "estimated_cost_usd",
         "usage",
         "provider_calls",
         "start_offset_ms",
@@ -621,6 +622,7 @@ def _validate_detail_stage(value: Any, *, allow_calls: bool) -> None:
         "incomplete_reason",
         "parse_status",
         "result_kind",
+        "response_id",
         "ordinal",
         "attempt_count",
         "output_text_chars",
@@ -641,6 +643,8 @@ def _validate_detail_stage(value: Any, *, allow_calls: bool) -> None:
         ):
             raise ConversationError("request detail is invalid")
     if value.get("duration_ms") is not None and not _safe_number(value["duration_ms"]):
+        raise ConversationError("request detail is invalid")
+    if value.get("estimated_cost_usd") is not None and not _safe_number(value["estimated_cost_usd"]):
         raise ConversationError("request detail is invalid")
     if value.get("start_offset_ms") is not None and not _safe_number(value["start_offset_ms"]):
         raise ConversationError("request detail is invalid")
@@ -676,9 +680,10 @@ def _validate_detail_stage(value: Any, *, allow_calls: bool) -> None:
         "incomplete_reason",
         "parse_status",
         "result_kind",
+        "response_id",
     ):
         if value.get(key) is not None and (
-            not isinstance(value[key], str) or len(value[key]) > 120
+            not isinstance(value[key], str) or len(value[key]) > (160 if key == "response_id" else 120)
         ):
             raise ConversationError("request detail is invalid")
     for key in ("ordinal", "attempt_count", "output_text_chars", "output_text_bytes"):

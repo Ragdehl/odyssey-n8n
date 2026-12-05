@@ -21,7 +21,7 @@ MAX_OUTPUT_TOKENS = 4096
 FIXED_TIME = datetime(2026, 11, 14, 12, 0, tzinfo=ZoneInfo("Europe/Paris"))
 
 
-def response_schema() -> dict[str, Any]:
+def response_schema(version: str = "legacy") -> dict[str, Any]:
     nullable_string = {"type": ["string", "null"]}
     reference = {
         "type": "object",
@@ -37,11 +37,19 @@ def response_schema() -> dict[str, Any]:
         },
         "required": ["mention", "description", "type_hint", "type_hint_source", "selection_context", "self_claim", "self_subject"],
     }
+    intent = {"type": "string"}
+    if version == "minimal":
+        reference["properties"] = {
+            key: reference["properties"][key]
+            for key in ("mention", "description", "self_claim")
+        }
+        reference["required"] = list(reference["properties"])
+        intent = {"type": "string", "enum": ["WRITE", "READ", "DELEGATE", "CLARIFY", "UNRECOGNIZED_REQUEST", "ESCALATE"]}
     return {
         "type": "object",
         "additionalProperties": False,
         "properties": {
-            "intent": {"type": "string"},
+            "intent": intent,
             "proposition": {"type": "string"},
             "references": {"type": "array", "items": reference},
             "owner": nullable_string,
@@ -56,21 +64,17 @@ def _json_hash(value: Any) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _guarded_client() -> Any:
-    required = (
-        "OPENAI_API_KEY",
-        "ODYSSEY_SYNTHETIC_PROVIDER_GUARD",
-        "ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION",
-        "ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS",
-    )
-    if any(not os.environ.get(key) for key in required) or os.environ.get("ODYSSEY_SYNTHETIC_PROVIDER_GUARD") != "1":
-        raise RuntimeError("synthetic_provider_guard_not_configured")
-    from tests.recovery_provider_guard import guard
-
-    guard.install()
+def _provider_client() -> Any:
+    """Use native OpenAI billing and limits in the explicitly selected synthetic lab."""
+    if os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") != "1":
+        raise RuntimeError("synthetic_lab_mode_required")
     from openai import OpenAI
 
-    return OpenAI()
+    return OpenAI(max_retries=0)
+
+
+# Compatibility name for immutable historical experiment scripts; no guard is installed.
+_guarded_client = _provider_client
 
 
 def _response_text(response: Any) -> str:
@@ -86,16 +90,16 @@ def _response_text(response: Any) -> str:
     return ""
 
 
-def interpret(message: str, *, client: Any, request_id: str | None = None) -> dict[str, Any]:
-    prompt = PROMPT_PATH.read_text(encoding="utf-8")
-    schema = response_schema()
+def interpret(message: str, *, client: Any, request_id: str | None = None, prompt_path: Path = PROMPT_PATH, effort: str = EFFORT, schema_version: str = "legacy") -> dict[str, Any]:
+    prompt = prompt_path.read_text(encoding="utf-8")
+    schema = response_schema(schema_version)
     context = f"Fixed reference time: {FIXED_TIME.isoformat()} (Europe/Paris).\nUser message:\n{message}"
     started = time.monotonic()
     row: dict[str, Any] = {
         "request_id": request_id,
         "request": message,
         "model": MODEL,
-        "reasoning_effort": EFFORT,
+        "reasoning_effort": effort,
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
         "schema_sha256": _json_hash(schema),
         "context_time": FIXED_TIME.isoformat(),
@@ -110,7 +114,7 @@ def interpret(message: str, *, client: Any, request_id: str | None = None) -> di
     try:
         response = client.responses.create(
             model=MODEL,
-            reasoning={"effort": EFFORT},
+            reasoning={"effort": effort},
             store=False,
             max_output_tokens=MAX_OUTPUT_TOKENS,
             instructions=prompt,
@@ -169,16 +173,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", required=True, type=Path, help="Synthetic CSV/JSON array with case_id and text")
     parser.add_argument("--output", type=Path, default=ROOT / "docs/experiments/results/first_luna_live.jsonl")
+    parser.add_argument("--prompt", type=Path, default=PROMPT_PATH, help="Frozen prompt file; defaults to V1")
+    parser.add_argument("--effort", choices=("low", "medium", "high"), default=EFFORT)
+    parser.add_argument("--schema", choices=("legacy", "minimal"), default="legacy")
     parser.add_argument("--max-calls", type=int, default=5)
     args = parser.parse_args(argv)
-    if not 1 <= args.max_calls <= 5:
-        parser.error("--max-calls must be between 1 and 5 (provider guard ceiling)")
+    if args.max_calls < 1:
+        parser.error("--max-calls must be positive")
     cases = load_cases(args.cases)
     if len(cases) > args.max_calls:
         parser.error("case count exceeds this invocation's call limit")
-    client = _guarded_client()
+    client = _provider_client()
     for case in cases:
-        append_jsonl(args.output, interpret(case["text"], client=client, request_id=case["case_id"]))
+        append_jsonl(args.output, interpret(case["text"], client=client, request_id=case["case_id"], prompt_path=args.prompt, effort=args.effort, schema_version=args.schema))
     return 0
 
 

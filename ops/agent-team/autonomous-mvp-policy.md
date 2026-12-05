@@ -1,6 +1,6 @@
 # Odyssey MVP — autonomía con herramientas existentes
 
-**Actualización de producto 23/11/2026:** [ADR 0010](../../docs/decisions/0010-post-mvp-sequential-decomposition.md) es la decisión vigente. El núcleo simple N01–N30 está certificado en la huella de 23/11; N31 SELF implícito variable y N19 espaciado son limitaciones conocidas. El siguiente paso es diseñar con el usuario **10–15 casos inéditos en el siguiente mensaje**, sin inventarlos ahora ni anticiparlos a Codex; después PoC de descomposición a solicitudes simples autosuficientes y ejecución secuencial por el mismo MVP, seguida por recuperación Tasks → Events → Work Sessions. No reintroducir Router/E3 antiguo.
+**Dirección y metodología vigentes 29/11/2026:** seguir [ADR 0011](../../docs/decisions/0011-stage-responsibilities-and-methodology.md) y el [mapa de etapas](../../docs/architecture/instruction-map-recovery.md). Los holdouts nuevos se reservan a la fase E2E final; no son el gate inmediato único. ADR 0010 conserva el rechazo de Router/E3 y la descomposición de mensajes complejos; su orden fijo de Apps quedó sustituido. Los estados/certificaciones de etapas deben corresponder a evidencia y huella concreta.
 
 **Decisión de autonomía del 17/11/2026 (se conserva su política de herramientas, NO el objetivo de 16 casos):** se avanza autónomamente con las
 capacidades nativas de Codex, sin pedir «sigue» por cada ciclo. La autorización de
@@ -37,7 +37,7 @@ pero aceptar diferencias de expresión semánticamente equivalentes.
 
 **Límites que siguen vigentes:** un solo escritor; sin ramas ni agentes
 escritores paralelos; no tocar DEV/PROD, notas personales ni credenciales;
-solo Luna para el planificador, sin fallback a Sol; no ampliar el límite
+no usar Sol como fallback de Luna; las otras etapas tienen responsabilidades y autorizaciones separadas; no ampliar el límite
 autorizado de **7 USD** de API ni omitir el guard antes de llamadas facturables;
 no implementar nuevos comportamientos no aprobados, ni alterar los tests para
 simular resultados. Las decisiones más recientes del usuario prevalecen sobre

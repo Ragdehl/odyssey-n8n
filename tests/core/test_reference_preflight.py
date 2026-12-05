@@ -323,21 +323,82 @@ def test_semantic_reference_lookup_reuses_one_exact_existing_note(
     assert result[0].reference_only is True
 
 
-def test_ordinary_preflight_exposes_no_exact_id_override(
+def test_atlas_bound_reference_reuses_stable_id_without_resolving_again(
+    tmp_path: Path, schema: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Revalidate Atlas's stable identity and skip a second semantic resolution."""
+    write_existing(tmp_path, "people/Marta.md")
+    monkeypatch.setattr(
+        reference_preflight,
+        "decide_write_target",
+        lambda *args, **kwargs: pytest.fail("Atlas identity was resolved a second time"),
+    )
+    lookup = unit("Marta", entity="Marta", facts=("Marta added a fact." ,))
+    result = preflight_write_action(
+        action(lookup),
+        repository=VaultRepository(tmp_path),
+        schema=schema,
+        semantic_index=EmptyIndex(),
+        embedder=EmptyEmbedder(),
+        contextual_reasoner=NoReasoner(),
+        semantic_limit=5,
+        atlas_bindings={0: "existing-marta"},
+    )
+    assert result[0].outcome is WriteTargetOutcome.UPDATE
+    assert result[0].stable_id == "existing-marta"
+    assert result[0].reference_only is False
+
+
+def test_atlas_binding_revalidates_explicit_type_before_material_target_use(
     tmp_path: Path, schema: dict[str, Any]
 ) -> None:
-    """Keep raw exact stable-ID injection out of the ordinary public preflight contract."""
+    """A stale or inconsistent Atlas target cannot bypass the declared type contract."""
     write_existing(tmp_path, "people/Marta.md")
-    with pytest.raises(TypeError, match="pre_resolved_reference_targets"):
+    wrong_type = unit("Marta", entity="Marta", note_type="document", type_explicit=True)
+    with pytest.raises(ReferencePreflightError, match="type changed"):
         preflight_write_action(
-            action(unit("Marta", entity="Marta", facts=("must not be retargeted",))),
+            action(wrong_type),
             repository=VaultRepository(tmp_path),
             schema=schema,
             semantic_index=EmptyIndex(),
             embedder=EmptyEmbedder(),
             contextual_reasoner=NoReasoner(),
             semantic_limit=5,
-            pre_resolved_reference_targets={0: "existing-marta"},  # type: ignore[call-arg]
+            atlas_bindings={0: "existing-marta"},
+        )
+
+
+def test_gaia_authorized_new_binding_skips_second_semantic_resolution(
+    tmp_path: Path, schema: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        reference_preflight, "decide_write_target",
+        lambda *args, **kwargs: pytest.fail("Atlas identity was resolved a second time"),
+    )
+    create = unit("New person", entity="New person", facts=(), type_explicit=True)
+    result = preflight_write_action(
+        WriteAction((create,), authorized_new_targets=((0, "New person", "person"),)),
+        repository=VaultRepository(tmp_path), schema=schema,
+        semantic_index=EmptyIndex(), embedder=EmptyEmbedder(),
+        contextual_reasoner=NoReasoner(), semantic_limit=5,
+        id_allocator=lambda: "new-person-id",
+    )
+    assert result[0].outcome is WriteTargetOutcome.CREATE
+    assert result[0].stable_id == "new-person-id"
+
+
+def test_gaia_authorized_new_binding_stops_if_exact_identity_appears(
+    tmp_path: Path, schema: dict[str, Any]
+) -> None:
+    write_existing(tmp_path, "people/Marta.md")
+    # A cross-type exact collision must still block Gaia's proposed identity.
+    create = unit("Marta", entity="Marta", note_type="document", facts=(), type_explicit=True)
+    with pytest.raises(ReferencePreflightError, match="state changed"):
+        preflight_write_action(
+            WriteAction((create,), authorized_new_targets=((0, "Marta", "document"),)),
+            repository=VaultRepository(tmp_path), schema=schema,
+            semantic_index=EmptyIndex(), embedder=EmptyEmbedder(),
+            contextual_reasoner=NoReasoner(), semantic_limit=5,
         )
 
 

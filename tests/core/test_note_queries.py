@@ -124,6 +124,51 @@ def test_capabilities_and_local_search_are_schema_grounded_and_zero_provider(
     assert [item.id for item in page.items] == ["ada"]
 
 
+def test_local_notes_search_uses_shared_incoming_fact_projection(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Make a target searchable by a source-owned fact without copying it to target Markdown."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(
+        vault,
+        "people/target.md",
+        "target",
+        "Target",
+        "",
+        updated="2026-09-18T00:00:00Z",
+        note_type="person",
+    )
+    write(
+        vault,
+        "projects/source.md",
+        "source",
+        "Source",
+        "Uses a violet monocle with [[people/target|Target]].",
+        updated="2026-09-18T00:00:00Z",
+    )
+    context_index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
+    repository = VaultRepository(vault)
+    context_index.rebuild(repository, schema, Embedder())
+    notes = NotesQueryService(repository, schema, context_index)
+
+    page = notes.query(mode="local", query="violet monocle")
+    assert "target" in {item.id for item in page.items}
+    assert "violet monocle" not in repository.read_text("people/target.md")
+
+    write(
+        vault,
+        "projects/source.md",
+        "source",
+        "Source",
+        "Uses a copper compass with [[people/target|Target]].",
+        updated="2026-09-19T00:00:00Z",
+    )
+    context_index.rebuild(repository, schema, Embedder())
+    refreshed = notes.query(mode="local", query="violet monocle")
+    assert "target" not in {item.id for item in refreshed.items}
+
+
 def test_calendar_managed_type_is_hidden_from_default_notes_feed(
     tmp_path: Path, schema: dict
 ) -> None:
@@ -193,6 +238,36 @@ def test_detail_links_backlinks_and_stale_projection_fail_closed(
         notes.query()
 
 
+def test_backlinks_page_through_three_sources_without_repeats(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Generate valid cursors and return each exact current source once."""
+    notes = service(tmp_path, schema)
+    vault = tmp_path / "vault"
+    write(vault, "people/target.md", "target", "Target", "", updated="2026-09-19T00:00:00Z")
+    for index in range(3):
+        write(
+            vault,
+            f"projects/source-{index}.md",
+            f"source-{index}",
+            f"Source {index}",
+            "References [[people/target|Target]].",
+            updated=f"2026-09-{20 + index:02d}T00:00:00Z",
+        )
+    notes.context_index.rebuild(notes.repository, schema, Embedder())
+
+    observed: list[str] = []
+    cursor = None
+    while True:
+        page = notes.backlinks("target", page_size=1, cursor=cursor)
+        observed.extend(item.source.id for item in page.items)
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+
+    assert observed == ["source-2", "source-1", "source-0"]
+
+
 def test_empty_alias_implicit_participant_projects_canonical_backlink(
     tmp_path: Path, schema: dict
 ) -> None:
@@ -204,7 +279,7 @@ def test_empty_alias_implicit_participant_projects_canonical_backlink(
         "calendar/days/2026-09-19.md",
         "calendar-day-2026-09-19",
         "2026-09-19",
-        "- Completed the repair.[[people/ada|]]\n<!-- odyssey:fact request=implicit-participant -->",
+        "- Completed the repair.[[people/ada|]]\n<!-- odyssey:fact request=implicit-participant ordinal=0 -->",
         updated="2026-09-19T00:00:00Z",
         note_type="calendar_day",
         properties={"date": "2026-09-19"},
@@ -231,7 +306,7 @@ def test_detail_projects_empty_and_markdown_bodies_without_exposing_storage_synt
         "projects/visit.md",
         "visit",
         "Visit",
-        "# Added 21-09-2026\n\n- Visité a [[people/ada|Ada]].\n<!-- odyssey:fact request=x -->",
+        "# Added 21-09-2026\n\n- Visité a [[people/ada|Ada]].\n<!-- odyssey:fact request=x ordinal=0 -->",
         updated="2026-09-19T00:00:00Z",
     )
     write(vault, "people/empty.md", "empty", "Empty", "", updated="2026-09-19T00:00:00Z")
@@ -309,6 +384,31 @@ def test_unresolved_or_unsafe_wikilinks_degrade_to_visible_plain_text(
     segments = detail.body_blocks[0].segments
     assert "".join(item.text for item in segments) == "Visible y Sin resolver."
     assert all(item.target_id is None for item in segments)
+
+
+def test_detail_and_backlinks_do_not_reassign_basename_after_soft_delete(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Keep a retired route reserved in both inline presentation and backlink projection."""
+    notes = service(tmp_path, schema)
+    vault = tmp_path / "vault"
+    write(vault, "archive/ada.md", "archive-ada", "Archived Ada", "",
+          updated="2026-09-19T00:00:00Z", note_type="person")
+    write(vault, "projects/source.md", "source", "Source",
+          "[[ada|Ada]] [[archive/ada|Exact]] [[people/ada|Retired]].",
+          updated="2026-09-19T00:00:00Z")
+    # Turn the pre-existing people/ada note into a tombstone without removing its route.
+    write(vault, "people/ada.md", "ada", "Ada", "",
+          updated="2026-09-19T00:00:00Z", note_type="person", properties={"deleted": True})
+    notes.context_index.rebuild(notes.repository, schema, Embedder())
+
+    detail = notes.detail("source")
+    linked_ids = [segment.target_id for block in detail.body_blocks for segment in block.segments
+                  if segment.target_id is not None]
+    assert linked_ids == ["archive-ada"]
+    backlinks = notes.backlinks("archive-ada")
+    source_backlink = next(item for item in backlinks.items if item.source.id == "source")
+    assert source_backlink.occurrences == 1
 
 
 def test_backlinks_project_only_current_occurrence_blocks_with_resolved_inline_links(

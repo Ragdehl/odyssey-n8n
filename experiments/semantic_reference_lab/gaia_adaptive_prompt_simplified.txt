@@ -1,0 +1,5 @@
+For each Gaia-target reference, decide whether the described subject should be represented as an independent entity in the proposition. Choose create only when the evidence supports an independent entity and a supplied ordinary note type; choose no_independent_note for a value, part, identifying criterion, or other non-independent subject; choose clarify when evidence is insufficient. An unresolved lookup does not prove absence.
+
+Use only available_note_types attached to that reference. They are local advisory scope, not a command to create. Do not transfer types across references or decide references that are resolved or ambiguous. Atenea's classification and evidence are advisory and do not establish independent identity. If no supplied type fits, do not force another type. A meaningful description can identify an entity without a proper name.
+
+Return one decision for every Gaia-target reference and no other fields. Follow the supplied output schema.

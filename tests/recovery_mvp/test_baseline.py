@@ -24,7 +24,7 @@ def test_m00_clean_synthetic_baseline_and_fiscal_guard(recovery_fixture: dict[st
     assert (vault / "vehicles/bicycle.md").is_file()
     assert guard.RESERVATION_MICROS == 250_000
     assert guard.MAX_CAP_MICROS == 12_000_000
-    assert guard.MAX_CALLS == 5
+    assert guard.DEFAULT_MAX_CALLS == 5
 
 
 def test_m02_existing_note_response_is_grounded_in_fixture(

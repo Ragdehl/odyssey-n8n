@@ -1,18 +1,16 @@
 ---
 name: odyssey-diagnose-first
-description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 14-11-2026. Usar cuando corresponda a diagnose first.
+description: Diagnosticar fallos Odyssey desde evidencia existente y localizar el primer límite divergente antes de editar.
 ---
 
-# odyssey-diagnose-first — procedimiento actual
+# Odyssey — diagnóstico primero
 
-**Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
+Usar [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md) para ubicar roles/contratos de etapa y el mapa de evidencia. Antes de reproducir, leer recibos y trazas correlacionadas por `request_id`.
 
-**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
+1. Identificar mensaje, estado inicial, schema inyectado, versión/prompt/config y resultado esperado aprobado.
+2. Ubicar primer límite distinto: interpretación Luna; orientación Atenea; candidatos/resolución Atlas; unresolved Gaia; fact/destino Nova; properties Vesta; Kronos si se autoriza; Core/Writer; READ/UI; Markdown/Git/reload/replay; fixture/harness o infraestructura.
+3. Separar salida semántica válida de rechazo técnico, omisión de recuperación, candidato no observado, fixture defectuosa, fallo del proveedor y efecto físico.
+4. Inspeccionar el mecanismo vigente y su consumidor. No crear explicación alternativa en prompt, wrapper, supervisor o validador semántico para un fallo de otra capa.
+5. Proponer corrección compartida mínima con evidencia, no por frase, nombre, idioma, orden o tipo ordinario.
 
-**Antes de reproducir**, leer los resultados y trazas existentes por request_id y encontrar el primer fallo real. Las notas sintéticas de CLEANROOM se pueden inspeccionar directamente; no inventar campos de error, wrappers, validadores ni instrucciones adicionales.
-
-Reproducir error con frase literal, estado inicial y esquema inyectado; identificar capa exacta: interpretación, Temporal, resolver identidad, Calendar/Notes, Core, Markdown/Git, n8n o presentación. Buscar ya-existente antes de proponer otro mecanismo.
-
-No confundir 1 fact con 1 fichero; una referencia tipada ausente puede requerir crear nota vacía. No atribuir a Core una fixture inválida ni llamar error a no-creación legítima.
-
-**Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.
+Los datos sintéticos CLEANROOM pueden inspeccionarse según autorizaciones. No exponer secretos ni credenciales; no acceder a DEV/PROD por defecto. Un bloqueo del sandbox/script/fixture no prueba un fallo del producto. Usar mecanismos nativos de permisos y reutilizar trazas existentes; instrumentar solo fronteras compartidas indispensables y autorizadas.

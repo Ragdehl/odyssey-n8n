@@ -78,7 +78,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:  # noqa: N802
             """Validate and dispatch one runtime request."""
             parsed = urlsplit(self.path)
-            if parsed.path == "/conversation/main":
+            if parsed.path in {"/conversation/main", "/conversation/load"}:
                 try:
                     payload = self._read_payload()
                     actor = self._identity_from_payload(payload)
@@ -86,13 +86,56 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "operation",
                         "limit",
                         "before",
+                        "conversation_id",
                         "authenticated_actor",
                         "external_principal",
                     }
                     if set(payload) - allowed:
                         raise ValueError("main payload is invalid")
-                    response = runtime.main_conversation(
-                        *actor, limit=payload.get("limit"), before=payload.get("before")
+                    conversation_id = payload.get("conversation_id", "main")
+                    if parsed.path == "/conversation/load":
+                        if "conversation_id" not in payload:
+                            raise ValueError("conversation id is required")
+                        response = runtime.load_conversation(
+                            conversation_id,
+                            *actor,
+                            limit=payload.get("limit", 40),
+                            before=payload.get("before"),
+                        )
+                    else:
+                        if conversation_id != "main":
+                            response = runtime.load_conversation(
+                                conversation_id,
+                                *actor,
+                                limit=payload.get("limit", 40),
+                                before=payload.get("before"),
+                            )
+                        else:
+                            response = runtime.main_conversation(
+                                *actor, conversation_id=conversation_id,
+                                limit=payload.get("limit"), before=payload.get("before")
+                            )
+                    self._write_json(HTTPStatus.OK, response)
+                except (ConversationError, IdentityBoundaryError, TypeError, ValueError):
+                    self._write_json(
+                        HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}
+                    )
+                return
+            if parsed.path in {"/conversation/create", "/conversation/list"}:
+                try:
+                    payload = self._read_payload()
+                    actor = self._identity_from_payload(payload)
+                    allowed = {"operation", "authenticated_actor", "external_principal"}
+                    if parsed.path == "/conversation/create":
+                        allowed.add("conversation_id")
+                    if set(payload) - allowed:
+                        raise ValueError("conversation payload is invalid")
+                    response = (
+                        runtime.create_conversation(
+                            *actor, conversation_id=payload.get("conversation_id")
+                        )
+                        if parsed.path == "/conversation/create"
+                        else {"conversations": runtime.list_conversations(*actor)}
                     )
                     self._write_json(HTTPStatus.OK, response)
                 except (ConversationError, IdentityBoundaryError, TypeError, ValueError):

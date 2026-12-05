@@ -8,9 +8,15 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from .context import find_filtered_note_ids
 from .clarification import ClarificationChoice, evidence_digest
 from .clarification_presentation import ClarificationPresentation
-from .identity_boundary import AuthenticatedActorContext, SelfBindingRepository
+from .identity_boundary import (
+    AuthenticatedActorContext,
+    SelfBindingError,
+    SelfBindingRepository,
+)
+from .identity import ExactResolutionOutcome, resolve_exact_entity
 from .notes import NoteFormatError, NoteValidationError, parse_note, validate_note
 from .observability import SpanRecorder
 from .relational_resolution import (
@@ -84,6 +90,86 @@ class RelationshipWriteBinding:
     additional_fact_locators: tuple[str, ...] = ()
 
 
+def _preflight_atlas_bound_target(
+    unit_index: int,
+    unit: KnowledgeUnit,
+    stable_id: str,
+    *,
+    repository: VaultRepository,
+    schema: dict[str, Any],
+    authenticated_actor: AuthenticatedActorContext | None,
+    self_binding_repository: SelfBindingRepository | None,
+) -> UnitTargetPreflight:
+    """Recheck an Atlas decision against current canonical state without resolving it again."""
+    target = unit.target
+    if target.link_scope is not None or target.relational_reference is not None:
+        raise ReferencePreflightError("Atlas binding cannot replace graph selection")
+    if target.self_target is not None:
+        if target.self_target != "self" or authenticated_actor is None or self_binding_repository is None:
+            raise ReferencePreflightError("Atlas SELF binding is not authenticated")
+        try:
+            self_id = self_binding_repository.resolve(
+                authenticated_actor.stable_user_id
+            ).person_note_id
+        except SelfBindingError as error:
+            raise ReferencePreflightError("Atlas SELF binding is unavailable") from error
+        if stable_id != self_id:
+            raise ReferencePreflightError("Atlas SELF binding changed")
+
+    definition = next(
+        (row for row in schema.get("types", ())
+         if isinstance(row, dict) and row.get("id") == target.type),
+        None,
+    )
+    if isinstance(definition, dict) and definition.get("managed_by") == "calendar":
+        try:
+            day = CalendarDayRepository(repository, schema).resolve(target.query)
+        except (CalendarDayCollisionError, TypeError, ValueError) as error:
+            raise ReferencePreflightError("Atlas Calendar binding changed") from error
+        if not day.materialized or day.id != stable_id:
+            raise ReferencePreflightError("Atlas Calendar binding changed")
+
+    path, name = _find_existing_identity(repository, schema, stable_id)
+    try:
+        note = parse_note(repository.read_text(path))
+        validate_note(note, schema)
+    except (NoteFormatError, NoteValidationError) as error:
+        raise ReferencePreflightError("Atlas binding no longer identifies a valid note") from error
+    note_type = note.metadata.get("type")
+    if note.metadata.get("deleted") is True:
+        raise ReferencePreflightError("Atlas binding identifies an inactive note")
+    if authenticated_actor is not None and self_binding_repository is not None and note_type == "person":
+        try:
+            authenticated_self_id = self_binding_repository.resolve(
+                authenticated_actor.stable_user_id
+            ).person_note_id
+        except SelfBindingError as error:
+            if target.self_target == "self":
+                raise ReferencePreflightError("Atlas SELF binding is unavailable") from error
+        else:
+            if stable_id == authenticated_self_id and target.self_target != "self":
+                raise ReferencePreflightError("Atlas binding cannot target SELF as a described identity")
+    if target.type is not None and note_type != target.type:
+        raise ReferencePreflightError("Atlas binding type changed")
+    if target.filters:
+        allowed = find_filtered_note_ids(
+            repository,
+            schema,
+            target.filters,
+            note_type=target.type,
+        )
+        if stable_id not in allowed:
+            raise ReferencePreflightError("Atlas binding no longer satisfies its filters")
+    return UnitTargetPreflight(
+        unit_index,
+        WriteTargetOutcome.UPDATE,
+        stable_id,
+        name,
+        path,
+        reference_only=unit.reference_lookup_only,
+    )
+
+
 def allocate_stable_id() -> str:
     """Return a full random UUID for a newly authorized canonical note."""
     return str(uuid4())
@@ -104,6 +190,8 @@ def preflight_write_action(
     span_recorder: SpanRecorder | None = None,
     clarification_choice: ClarificationChoice | None = None,
     semantic_set_selector: Any | None = None,
+    atlas_bindings: Mapping[int, str] | None = None,
+    authorized_new_targets: Mapping[int, tuple[str, str]] | None = None,
 ) -> tuple[UnitTargetPreflight, ...]:
     """Decide every ordered unit once and preallocate safe CREATE identities without writing.
 
@@ -129,6 +217,13 @@ def preflight_write_action(
         ValueError: If the action or allocator contract is malformed.
         ReferencePreflightError: If an allocated ID/path is unsafe or collides.
     """
+    if atlas_bindings is None:
+        atlas_bindings = dict(action.atlas_bindings)
+    if authorized_new_targets is None:
+        authorized_new_targets = {
+            index: (name, note_type)
+            for index, name, note_type in action.authorized_new_targets
+        }
     return _preflight_write_action(
         action,
         repository=repository,
@@ -143,6 +238,8 @@ def preflight_write_action(
         span_recorder=span_recorder,
         clarification_choice=clarification_choice,
         semantic_set_selector=semantic_set_selector,
+        _validated_atlas_bindings=atlas_bindings,
+        _authorized_new_targets=authorized_new_targets,
     )
 
 
@@ -163,6 +260,8 @@ def _preflight_write_action(
     semantic_set_selector: Any | None = None,
     _validated_reference_targets: Mapping[int, str] | None = None,
     _validated_relationship_targets: Mapping[int, str] | None = None,
+    _validated_atlas_bindings: Mapping[int, str] | None = None,
+    _authorized_new_targets: Mapping[int, tuple[str, str]] | None = None,
 ) -> tuple[UnitTargetPreflight, ...]:
     """Implement preflight with private, relationship-validated target bindings."""
     if not isinstance(action, WriteAction):
@@ -183,6 +282,8 @@ def _preflight_write_action(
     existing_paths = set(repository.list_markdown_paths())
     resolved_targets = dict(_validated_reference_targets or {})
     relationship_targets = dict(_validated_relationship_targets or {})
+    atlas_targets = dict(_validated_atlas_bindings or {})
+    new_targets = dict(_authorized_new_targets or {})
     if any(
         not isinstance(index, int)
         or isinstance(index, bool)
@@ -201,17 +302,78 @@ def _preflight_write_action(
         for index, stable_id in relationship_targets.items()
     ) or set(relationship_targets).intersection(resolved_targets):
         raise ReferencePreflightError("Validated relationship write targets are invalid")
+    if any(
+        not isinstance(index, int)
+        or isinstance(index, bool)
+        or not 0 <= index < len(action.units)
+        or not isinstance(stable_id, str)
+        or not stable_id.strip()
+        for index, stable_id in atlas_targets.items()
+    ) or set(atlas_targets).intersection(resolved_targets) or set(atlas_targets).intersection(relationship_targets):
+        raise ReferencePreflightError("Atlas bindings are invalid")
+    if (any(not isinstance(index, int) or isinstance(index, bool)
+            or not 0 <= index < len(action.units)
+            or not isinstance(value, tuple) or len(value) != 2
+            or not all(isinstance(part, str) and part.strip() for part in value)
+            for index, value in new_targets.items())
+            or set(new_targets).intersection(atlas_targets)
+            or set(new_targets).intersection(resolved_targets)
+            or set(new_targets).intersection(relationship_targets)):
+        raise ReferencePreflightError("Authorized CREATE bindings are invalid")
     for unit_index, unit in enumerate(action.units):
         if unit.cardinality == "all_matching":
             raise ReferencePreflightError(
                 "all_matching units cannot use single-identity reference preflight"
             )
+        if unit_index in atlas_targets:
+            results.append(
+                _preflight_atlas_bound_target(
+                    unit_index,
+                    unit,
+                    atlas_targets[unit_index],
+                    repository=repository,
+                    schema=schema,
+                    authenticated_actor=authenticated_actor,
+                    self_binding_repository=self_binding_repository,
+                )
+            )
+            continue
+        if unit_index in new_targets:
+            name, note_type = new_targets[unit_index]
+            if (unit.target.type != note_type or unit.target.entity != name
+                    or unit.target.self_target is not None
+                    or unit.intent not in {"record", "amend"}
+                    or unit.reference_lookup_only):
+                raise ReferencePreflightError("Gaia CREATE binding does not match its write unit")
+            definition = next((row for row in schema.get("types", ())
+                               if isinstance(row, dict) and row.get("id") == note_type), None)
+            if not isinstance(definition, dict) or definition.get("managed_by") is not None:
+                raise ReferencePreflightError("Gaia CREATE requires a declared ordinary type")
+            # Collision detection must include a same-name identity of any type: Gaia's
+            # CREATE authorization cannot override an identity that appeared after Atlas.
+            exact = resolve_exact_entity(repository, schema, name)
+            if exact.outcome is not ExactResolutionOutcome.NO_EXACT_MATCH:
+                raise ReferencePreflightError("Identity state changed after Gaia CREATE authorization")
+            decision = WriteTargetDecision(WriteTargetOutcome.CREATE)
+            results.append(_materialize_decision(
+                unit_index, unit, decision, repository=repository, schema=schema,
+                existing_paths=existing_paths, allocated_paths=allocated_paths,
+                id_allocator=id_allocator,
+            ))
+            continue
         if unit_index in resolved_targets:
             if not is_reference_only_unit(unit):
                 raise ReferencePreflightError(
                     "Validated relationship target must be a structurally reference-only unit"
                 )
             path, name = _find_existing_identity(repository, schema, resolved_targets[unit_index])
+            if unit.target.type is not None:
+                try:
+                    bound_note = parse_note(repository.read_text(path))
+                except (NoteFormatError, NoteValidationError) as error:
+                    raise ReferencePreflightError("Validated reference target changed") from error
+                if bound_note.metadata.get("type") != unit.target.type:
+                    raise ReferencePreflightError("Validated reference type changed")
             results.append(
                 UnitTargetPreflight(
                     unit_index,

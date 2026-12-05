@@ -8,7 +8,7 @@ from enum import Enum
 from typing import Any, cast
 
 from odyssey_core.notes import NoteFormatError, NoteValidationError, parse_note, validate_note
-from odyssey_core.schema_types import ordinary_type_ids
+from odyssey_core.schema_types import canonical_type_definitions, ordinary_type_ids
 from odyssey_core.storage import VaultRepository
 
 
@@ -96,10 +96,11 @@ def _normalize_reference(value: str) -> str:
     return " ".join(unicodedata.normalize("NFC", value).casefold().split())
 
 
-def _canonical_types(schema: dict[str, Any]) -> set[str]:
-    """Return ordinary semantic type IDs available to generic identity resolution."""
+def _canonical_types(schema: dict[str, Any], *, include_managed: bool = False) -> set[str]:
+    """Return note types available to the requested lookup scope."""
     try:
-        type_ids = set(ordinary_type_ids(schema))
+        type_ids = ({row["id"] for row in canonical_type_definitions(schema)}
+                    if include_managed else set(ordinary_type_ids(schema)))
     except ValueError:
         raise ValueError("Supplied schema is not a usable canonical schema") from None
     if not type_ids:
@@ -114,6 +115,7 @@ def find_exact_entity_candidates(
     *,
     type: str | None = None,
     include_deleted: bool = False,
+    include_managed: bool = False,
 ) -> tuple[ExactEntityCandidate, ...]:
     """Find deterministic exact-name and exact-alias candidates in a Markdown vault.
 
@@ -144,7 +146,7 @@ def find_exact_entity_candidates(
     normalized_query = _normalize_reference(query)
     if not normalized_query:
         raise ValueError("Entity reference must not be empty")
-    canonical_types = _canonical_types(schema)
+    canonical_types = _canonical_types(schema, include_managed=include_managed)
     if type is not None and (not isinstance(type, str) or type not in canonical_types):
         raise ValueError(f"Unknown canonical note type: {type!r}")
 
@@ -207,6 +209,7 @@ def resolve_exact_entity(
     query: str,
     *,
     type: str | None = None,
+    include_managed: bool = False,
 ) -> ExactEntityResolution:
     """Resolve an already-extracted entity reference using exact identity evidence.
 
@@ -227,7 +230,9 @@ def resolve_exact_entity(
         VaultRepository exceptions: If listing or raw note access fails.
     """
     normalized_query = query.strip() if isinstance(query, str) else query
-    candidates = find_exact_entity_candidates(repository, schema, query, type=type)
+    candidates = find_exact_entity_candidates(
+        repository, schema, query, type=type, include_managed=include_managed
+    )
     if not candidates:
         outcome = ExactResolutionOutcome.NO_EXACT_MATCH
     elif len(candidates) == 1:

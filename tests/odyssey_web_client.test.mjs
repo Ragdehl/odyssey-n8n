@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   ProductRequestError,
   PRODUCT_REQUEST_TIMEOUT_MS,
+  createConversationId,
   createRequestId,
   createSubmission,
   findRecoverableSubmission,
@@ -36,6 +37,15 @@ test("new submissions trim text and receive a safe web request id", () => {
     request: "¿Dónde trabaja Marta?",
     requestId: "web-11111111-2222-4333-8444-555555555555",
   });
+});
+
+test("thread identity and request delivery identity are independently allocated", () => {
+  const threadId = createConversationId(fakeCrypto);
+  const submission = createSubmission("Añade un dato", fakeCrypto, threadId);
+  assert.equal(threadId, "thread-11111111-2222-4333-8444-555555555555");
+  assert.equal(submission.conversationId, threadId);
+  assert.notEqual(submission.requestId, threadId);
+  assert.match(submission.requestId, /^web-/);
 });
 
 test("empty submissions fail before transport", () => {
@@ -301,6 +311,7 @@ test("request detail retains only validated bounded operational evidence", () =>
           name: "planner",
           outcome: "completed",
           duration_ms: 12,
+          estimated_cost_usd: 0.00002,
           model: "gpt-5.6-luna",
           reasoning_effort: "low",
           error_category: null,
@@ -312,6 +323,9 @@ test("request detail retains only validated bounded operational evidence", () =>
             model: null,
             reasoning_effort: null,
             error_category: null,
+            response_id: "resp-safe-1",
+            output_text_chars: 8,
+            input_sizes: {fixed_instructions_bytes: 20},
             provider_calls: [],
           }],
         }],
@@ -326,6 +340,9 @@ test("request detail retains only validated bounded operational evidence", () =>
 
   assert.deepEqual(result.request_detail.changes.affected_stable_note_ids, ["note-1"]);
   assert.equal(result.request_detail.operational.stages[0].usage.output_tokens, 2);
+  assert.equal(result.request_detail.operational.stages[0].estimated_cost_usd, 0.00002);
+  assert.equal(result.request_detail.operational.stages[0].provider_calls[0].response_id, "resp-safe-1");
+  assert.equal(result.request_detail.operational.stages[0].provider_calls[0].input_sizes.fixed_instructions_bytes, 20);
   assert.equal(result.request_detail.estimated_cost.amount_usd, null);
 });
 

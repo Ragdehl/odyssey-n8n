@@ -2,6 +2,8 @@
 
 **Estado:** APROBADA por el usuario el 23/11/2026. **Implementación:** PENDIENTE (no confundir decisión con función entregada). **Rama:** recuperación pre-Router de Odyssey, posterior a la certificación N01–N30.
 
+> **Nota de precedencia (29/11/2026):** [ADR 0011](0011-stage-responsibilities-and-methodology.md) sustituye el gate único previo de 10–15 holdouts y el orden fijo de recuperación de Apps descritos abajo. Esas secciones se conservan como evidencia de la decisión histórica del 23/11, no como instrucciones actuales. Siguen vigentes aquí el rechazo a restaurar Router/E3, la descomposición solo de mensajes complejos en peticiones simples, la ejecución secuencial y las protecciones de persistencia/estado que no contradicen ADR 0011.
+
 ## Contexto y evidencia
 
 La recuperación desde el estado del 1 de octubre evitó el sistema posterior en el que Router, Temporal, Tasks, Events, Core y un bus E3 intercambiaban fragmentos de interpretación y contexto. Esa integración produjo bloqueos y regresiones. La rama actual dispone de un motor de **una petición simple** certificado físicamente con N01–N30 el 23/11/2026: HEAD `11e48f25527e5024a6f2acdbeab57961b0427605` y SHA256 de `git diff --binary` `e442afcf9193ac60d1f3e25a43e47cdce256ed360e2ef1a341a1d1579b03bc9b`. Informe de evidencia en la Raspberry Pi: `/home/ragdehl/.local/state/odyssey/mvp-e2e-evidence/certification-N01-N30-e442-20261123.md`.

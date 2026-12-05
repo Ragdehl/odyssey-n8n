@@ -615,7 +615,8 @@ def test_runtime_notes_operations_project_only_typed_core_evidence() -> None:
         runtime.notes("unknown", {})
 
 
-def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_success() -> None:
+@pytest.mark.parametrize("incremental", [False, True])
+def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_success(incremental) -> None:
     """Validate bounded delete payloads and refresh indexes only after Core confirms mutation."""
     mutation_calls: list[tuple[str, dict[str, object]]] = []
     refreshes: list[str] = []
@@ -641,6 +642,7 @@ def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_succes
     runtime = RuntimeComposition(
         core_execute=lambda *args: _result(),
         refresh_indexes=lambda: refreshes.append("refresh"),
+        refresh_affected_indexes=(lambda ids: refreshes.extend(ids)) if incremental else None,
         notes_service=object(),
         direct_notes_mutations=MutationService(),
         notes_mutation_actor=lambda actor, principal: (
@@ -674,7 +676,7 @@ def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_succes
     assert note_result["history"] == {"status": "COMMITTED"}
     assert [kind for kind, _ in mutation_calls] == ["delete_fact", "delete_note"]
     assert mutation_calls[0][1]["fact_locator"] == "request-1:0"
-    assert refreshes == ["refresh", "refresh"]
+    assert refreshes == (["ada", "ada"] if incremental else ["refresh", "refresh"])
     assert actor_calls == [(None, None), (None, None)]
 
 
@@ -983,11 +985,11 @@ def test_runtime_clock_can_be_fixed_only_for_guarded_synthetic_execution(monkeyp
     """The same injected instant drives planner and persistence time in synthetic E2E."""
     monkeypatch.setenv("TZ", "Europe/Paris")
     monkeypatch.setenv("ODYSSEY_TEST_CLOCK_NOW", "2026-11-14T12:00:00+01:00")
-    monkeypatch.delenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", raising=False)
-    with pytest.raises(ValueError, match="requires the synthetic provider guard"):
+    monkeypatch.delenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", raising=False)
+    with pytest.raises(ValueError, match="requires explicit synthetic mode"):
         _current_time()
 
-    monkeypatch.setenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "1")
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
     assert _current_time() == {
         "date": "2026-11-14",
         "time": "12:00:00",
@@ -1128,27 +1130,38 @@ def test_runtime_external_principal_maps_actor(tmp_path: Path) -> None:
     assert LocalConversationStore(resolver.resolve(MAPPED_USER)).load_main_page()["turns"] == []
 
 
-def test_runtime_rejects_non_main_conversation_operations(tmp_path: Path) -> None:
-    """The root-bound UI-0 boundary exposes no arbitrary chat tenancy operations."""
+def test_runtime_supports_actor_scoped_thread_operations(tmp_path: Path) -> None:
+    """Create, page, append, and list independent durable conversation threads."""
     runtime = RuntimeComposition(
         core_execute=lambda *args: _result(),
         refresh_indexes=lambda: None,
         conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
     )
-    with pytest.raises(ValueError, match="only the main conversation"):
-        runtime.load_conversation("other", authenticated_actor=AuthenticatedActorContext(USER_A))
-    with pytest.raises(ValueError, match="only the main conversation"):
-        runtime.append_conversation_turn(
-            "other", "req-1", "user", "text", authenticated_actor=AuthenticatedActorContext(USER_A)
-        )
-    with pytest.raises(ValueError, match="only the main conversation"):
-        runtime.recent_conversation_context(
-            "other", authenticated_actor=AuthenticatedActorContext(USER_A)
-        )
-    with pytest.raises(ValueError, match="only the main conversation"):
-        runtime.create_conversation(authenticated_actor=AuthenticatedActorContext(USER_A))
-    with pytest.raises(ValueError, match="unavailable"):
-        runtime.list_conversations(authenticated_actor=AuthenticatedActorContext(USER_A))
+    first = runtime.create_conversation(authenticated_actor=AuthenticatedActorContext(USER_A))
+    second = runtime.create_conversation(authenticated_actor=AuthenticatedActorContext(USER_A))
+    first_id = first["conversation_id"]
+    second_id = second["conversation_id"]
+    assert first_id != second_id
+    runtime.append_conversation_turn(
+        first_id, "req-first", "user", "first thread",
+        authenticated_actor=AuthenticatedActorContext(USER_A),
+    )
+    runtime.append_conversation_turn(
+        second_id, "req-second", "user", "second thread",
+        authenticated_actor=AuthenticatedActorContext(USER_A),
+    )
+    assert runtime.recent_conversation_context(
+        first_id, authenticated_actor=AuthenticatedActorContext(USER_A)
+    ) == [{"role": "user", "text": "first thread"}]
+    assert runtime.load_conversation(
+        first_id, authenticated_actor=AuthenticatedActorContext(USER_A)
+    )["turns"][0]["text"] == "first thread"
+    assert {item["conversation_id"] for item in runtime.list_conversations(
+        authenticated_actor=AuthenticatedActorContext(USER_A)
+    )} == {first_id, second_id}
+    assert runtime.list_conversations(
+        authenticated_actor=AuthenticatedActorContext(USER_B)
+    ) == []
     with pytest.raises(ValueError, match="mutually exclusive"):
         runtime.main_conversation(
             authenticated_actor=AuthenticatedActorContext(USER_A), external_principal=object()
@@ -1157,22 +1170,25 @@ def test_runtime_rejects_non_main_conversation_operations(tmp_path: Path) -> Non
         runtime.main_conversation(external_principal=object())
 
 
-def test_runtime_rejects_non_main_execute_and_forwards_anonymous_main(tmp_path: Path) -> None:
-    """Execution uses the default hosted actor only for the one supported main conversation."""
+def test_runtime_execute_forwards_anonymous_thread(tmp_path: Path) -> None:
+    """Execution preserves the thread ID and persists its user turn independently."""
     calls: list[tuple[object, ...]] = []
 
     def execute(*args):
         calls.append(args)
         return _result()
 
+    resolver = ConversationRootResolver(tmp_path / "state")
     runtime = RuntimeComposition(
         core_execute=execute,
         refresh_indexes=lambda: None,
-        conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+        conversation_root_resolver=resolver,
     )
-    with pytest.raises(ValueError, match="only the main conversation"):
-        runtime.execute("text", conversation_id="other")
-    runtime.execute("text", conversation_id=MAIN_CONVERSATION_ID)
+    runtime.execute("text", conversation_id="thread-safe")
     assert calls[0][0] == "text"
     assert isinstance(calls[0][1], str)
-    assert calls[0][2:] == (None, MAIN_CONVERSATION_ID)
+    assert calls[0][2:] == (None, "thread-safe")
+    persisted = LocalConversationStore(
+        resolver.resolve("odyssey-runtime"), "thread-safe"
+    ).load_main_page()
+    assert persisted["turns"][0]["text"] == "text"

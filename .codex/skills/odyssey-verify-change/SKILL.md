@@ -1,38 +1,25 @@
 ---
 name: odyssey-verify-change
-description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 14-11-2026. Usar cuando corresponda a verify change.
+description: Verificar un cambio Odyssey en el alcance y etapa reales, distinguiendo etapa aislada, efecto físico, E2E y certificación.
 ---
 
-# odyssey-verify-change — procedimiento actual
+# Odyssey — verificación de cambio
 
-Los checks offline del laboratorio autorizado 26/11/2026 no son certificación E2E; alcance y criterios están en [documento central](../../../docs/experiments/semantic-reference-lab-20261126.md).
+Para cambios de cola/preparación, seguir el addendum vigente de ADR 0011: probar la fase aislada, la frontera sin vault, el paralelismo con inputs listos, FIFO durable, READ→WRITE/WRITE→READ, visibilidad antes de la siguiente búsqueda, dependencias/error y estados inciertos. No llamar integración a pruebas de `OperationQueue` sin caller de `RuntimeComposition`; no certificar UI/n8n/Writer físico desde pruebas in-process.
 
-**Dirección pos-MVP aprobada (23/11/2026):** [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md). Primero 10–15 casos inéditos definidos en el siguiente mensaje por usuario/asistente sin que los conozca Codex antes de congelar oráculos; no corregir código entre casos de esa tanda. Validar sobre una única huella CLEANROOM con UI→n8n→Luna→Core→Markdown/Git/backlinks→reload/replay; clasificar los fallos genuinos y no convertir N31 SELF intermitente o N19 espaciado en excusas para ignorarlos. Más adelante PoC de secuencias 2–3 pasos y verificaciones de índice, fallo parcial y replay.
+Aplicar [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md) y su mapa de evidencia. Acordar qué productor/output y qué consumidor se verifican. No trasladar resultado de una etapa aislada a integración.
 
-**Autoridad:** `AGENTS.md`, `docs/architecture/odyssey-core-note-mvp-contract.md`, `.agents/skills/odyssey-domain-contract/SKILL.md`; este documento no reintroduce reglas de fases antiguas.
+- Consultar primero [documentación oficial de evaluaciones de OpenAI](https://developers.openai.com/api/docs/guides/evaluation-best-practices) y sus herramientas pertinentes antes de inventar infraestructura de tests o trazas. Reusar lo existente si es suficiente; no migrar por principio ni convertir evaluación en gate de producto.
+- Reutilizar contratos/casos existentes pertinentes y esquema inyectado. No crear holdout ni casos nuevos fuera de la E2E final.
+- Cambiar una variable por ciclo y repetir el mismo input/configuración al evaluar estabilidad. Ejecutar el lote autorizado completo y registrar todas las salidas; no detenerse al primer caso malo.
+- Al evaluar Nova Facts, usar la regla vigente de ADR 0011 (primera entidad con binding usable; SELF para sujeto implícito; Calendar gestionado prevalece), y no los criterios sustituidos de foco semántico. Explanation no determina PASS ni destino. Comprobar conservación de significado, ambigüedad, temporalidad y enlaces sin convertir los casos de regresión en ejemplos ni oráculos textuales.
+- Diferenciar salida semántica, validación de contrato, búsqueda, lowering, escritura Markdown/Git, backlinks, recarga, replay, revisión independiente y certificación de una huella. Un unit test/mock no es E2E.
+- Evaluar las etapas integradas con llamadas reales en proceso, casos conocidos, fixtures/contexto y búsqueda sintéticos; registrar entradas, salidas, explanation/evidence progresivamente. No arrancar runtime HTTP ni n8n, no exigir UI, Writer, Git, persistencia/reload/replay para esta batería. Hacer la campaña física completa una sola vez al final antes de DEV; distinguir evidencia de cadena IA de certificación E2E. No añadir validadores, frameworks ni gates.
+- El mismo `request_id` y mensaje permite verificar replay idempotente; no confundirlo con deduplicación/reconciliación de hechos.
+- Reportar incertidumbres y fallos de producto/fixture/infraestructura por separado. No reintentar para ocultar fallos ni cambiar oráculos para obtener PASS.
 
-**Puerta de arquitectura obligatoria para esta skill:** leer `docs/architecture/generic-semantic-execution.md`; rechazar lógica basada en ejemplos, nombres, palabras, idiomas, orden del sujeto/frase o tipo ordinario, incluidas variantes que pasen los tests. Interpretación semántica IA → contrato estructurado → herramientas compartidas; especialización únicamente de Apps Odyssey autorizadas por `managed_by`. No implementar pendientes de la matriz.
+Usar solo entorno sintético/autorizado, proveedor con autorización vigente y controles nativos. READ E2E y nuevos límites se califican por su propia evidencia, no por inferencia desde WRITE.
 
-Para fallos de E2E, consultar primero los resultados existentes y la skill `odyssey-diagnose-first`; registrar el primer fallo por etapa antes del siguiente replay o llamada facturable. Registrar por separado E2E funcional, auditoría pendiente y certificado por huella.
+## Cola de operaciones aprobada (30/11/2026)
 
-Ejecutar validación NoteSchema producto y tests, tests focalizados de capa, y test de regresión sobre request con ausencia/existencia/ambigüedad, Git, replay. Distinguir `PASS_COMPONENT_ONLY` de E2E navegador real.
-
-No exigir 27/33 pruebas ni cuatro auditores por microcambio. En hitos revisables, auditores independientes Generality, Quality, Testing y Performance en solo lectura sobre SHA estable. Auditoría sin evidencia no da PASS.
-
-**Runner local:** un fallo `pytest: command not found` del Python global NO es un fallo de producto. Antes de bloquear, comprobar venv del worktree o checkout compartido (en el Pi suele existir `../odyssey/.venv/bin/python`), ejecutar `<venv>/bin/python -m pytest` con selección focal y registrar si es componente o E2E. No activar proveedor ni DEV/PROD por encontrar un venv.
-
-**Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.
-
-
-**Batería de tests:** no declarar regresión MVP por el resultado global de
-tests históricos con tipos `concept`/`journal_entry` retirados: etiquetar
-cada fallo como `LEGACY_SCHEMA_MISMATCH` u otro motivo físico y documentarlo,
-sin borrar ni marcar verde los tests. Reutilizar las pruebas EXISTENTES que correspondan a los cambios del producto y al E2E original. Los tests del supervisor retirado no deben actuar como gate del MVP ni bloquear el trabajo de Codex. El criterio de
-producto sigue siendo el E2E original + auditor independiente.
-
-
-**Idempotencia (evitar falso bloqueo):** el primer request E2E con un ID
-dado solo se ejecuta una vez por versión inmutable, salvo arreglo relevante.
-El replay del MISMO mensaje con el MISMO request_id está autorizado y exigido.
-Debe devolver una respuesta persistida sin replanificar con Luna, cambiar Git
-ni disminuir el saldo. Si el replay sí tiene nuevos efectos, eso es fallo real.
+Para pruebas deterministas, cubrir recepción antes de preparación, dos mensajes intercalados, preparación fuera de orden, nueva entrada durante ejecución, FIFO, prioridades justificadas, dependencias con resultado real, búsqueda posterior a escritura visible, READ tras WRITE, atención/error sin bloquear independientes, reinicio e idempotencia. Dobles sintéticos en proceso no certifican el caller runtime, el índice físico ni UI/n8n; indicar cada frontera aún no conectada. Conservar evidencia live anterior; no gastar API en semántica determinista de la cola.

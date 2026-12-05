@@ -1,6 +1,6 @@
 # MVP Odyssey recuperado desde el 1 de octubre — alcance funcional
 
-**Decisión original del usuario de 13 de noviembre de 2026:** sigue definiendo el **motor simple**. Su estado posterior y siguiente secuencia aprobada son los de la [ADR 0010 del 23/11](../decisions/0010-post-mvp-sequential-decomposition.md), el [roadmap](functional-roadmap.md) y [AGENTS.md](../../AGENTS.md). No interpretar la exclusión temporal de Tasks/Events o del mensaje complejo como prohibición futura.
+**Decisión original del usuario de 13 de noviembre de 2026:** sigue definiendo el **motor simple**. Su estado de producto se lee junto al [roadmap](functional-roadmap.md), [AGENTS.md](../../AGENTS.md) y [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md). No interpretar la exclusión temporal de Tasks/Events o del mensaje complejo como prohibición futura.
 
 ## Qué haremos ahora
 
@@ -41,7 +41,9 @@ La complejidad no se mide por longitud ni por número de verbos, sino por **hech
 
 Un test offline de Core/UI es evidencia de componente, no de este recorrido. Registrar al menos commit, requestId sintético, resultado final y paso concreto de fallo. No correr series masivas ni presupuestos nuevos para una sola frase.
 
-## Después de la certificación: orden aprobado el 23/11/2026
+## Secuencia histórica del 23/11/2026
+
+**Precedencia vigente:** esta secuencia fue parcialmente sustituida por [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md). El gate único de 10–15 casos antes del trabajo por etapas y el orden fijo de incorporación de Apps ya no son el siguiente paso normativo; los nuevos holdouts se reservan para la fase E2E final. El alcance simple, la exclusión de Router/E3, la descomposición solo de mensajes complejos y su ejecución secuencial conservan el alcance descrito en [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md). Las líneas siguientes se conservan como evidencia de la decisión histórica.
 
 1. **Ahora / próximo mensaje:** preparar y aprobar **10–15 casos inéditos** para el motor simple, sin proponerlos ni entregarlos anticipadamente a Codex. Probarlos congelados y sin adaptar el código durante la tanda.
 2. **Después:** PoC **separada** del descompositor semántico de mensajes complejos a peticiones simples autosuficientes; ejecutar cada petición una tras otra por el mismo MVP hasta confirmar efectos e índice. Sin Router antiguo, sin plan global multifactual en Core ni bus E3 de contextos.

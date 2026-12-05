@@ -53,6 +53,14 @@ export function createSubmission(rawRequest, cryptoImpl = globalThis.crypto, con
   return submission;
 }
 
+/** Allocate a thread identity distinct from the idempotent request delivery identity. */
+export function createConversationId(cryptoImpl = globalThis.crypto) {
+  if (!cryptoImpl || typeof cryptoImpl.randomUUID !== "function") {
+    throw new ProductRequestError("This browser cannot create a secure conversation identifier.");
+  }
+  return `thread-${cryptoImpl.randomUUID()}`;
+}
+
 /**
  * Find the newest durable user turn whose same-ID assistant outcome is missing.
  *
@@ -175,7 +183,7 @@ function validateClarification(clarification) {
   if (!clarification || typeof clarification !== "object" || Array.isArray(clarification) ||
       typeof clarification.request_id !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(clarification.request_id) ||
-      !Array.isArray(clarification.options) || clarification.options.length > 4 ||
+      !Array.isArray(clarification.options) ||
       (clarification.options.length > 0 && clarification.options.length < 2)) {
     throw new ProductRequestError("Odyssey returned an invalid clarification.");
   }
@@ -371,6 +379,10 @@ function validateDetailStage(value) {
   if (value.duration_ms !== null && value.duration_ms !== undefined && typeof value.duration_ms !== "number") {
     throw new ProductRequestError("Odyssey returned invalid stage timing.");
   }
+  if (value.estimated_cost_usd !== null && value.estimated_cost_usd !== undefined &&
+      (typeof value.estimated_cost_usd !== "number" || !Number.isFinite(value.estimated_cost_usd) || value.estimated_cost_usd < 0)) {
+    throw new ProductRequestError("Odyssey returned invalid stage cost.");
+  }
   if (!Array.isArray(value.provider_calls)) {
     throw new ProductRequestError("Odyssey returned invalid provider details.");
   }
@@ -391,8 +403,13 @@ function validateDetailStage(value) {
     if (!Number.isInteger(value[key]) || value[key] < 0) throw new ProductRequestError("Odyssey returned invalid provider diagnostics.");
     diagnostics[key] = value[key];
   }
+  if (value.response_id !== null && value.response_id !== undefined) {
+    if (typeof value.response_id !== "string" || value.response_id.length > 160) throw new ProductRequestError("Odyssey returned invalid provider diagnostics.");
+    diagnostics.response_id = value.response_id;
+  }
   return {name: value.name, outcome: value.outcome, duration_ms: value.duration_ms, model: value.model,
     reasoning_effort: value.reasoning_effort, usage, error_category: value.error_category, provider_calls: providerCalls,
+    ...(value.estimated_cost_usd !== undefined ? {estimated_cost_usd: value.estimated_cost_usd} : {}),
     ...(value.start_offset_ms !== undefined ? {start_offset_ms: value.start_offset_ms} : {}),
     ...(substeps ? {substeps} : {}), ...(coverage ? {coverage} : {}), ...(input_sizes ? {input_sizes} : {}), ...diagnostics};
 }

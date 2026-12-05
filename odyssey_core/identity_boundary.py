@@ -314,6 +314,11 @@ class SelfBindingRepository:
         self._write(payload)
         return SelfBinding(user_id, note_id)
 
+    def is_bound_person(self, person_note_id: str) -> bool:
+        """Check every persisted account binding without reopening semantic identity resolution."""
+        note_id = _validate_note_id(person_note_id)
+        return any(item["person_note_id"] == note_id for item in self._read()["bindings"])
+
     def resolve(self, odyssey_user_id: str) -> SelfBinding:
         """Return one binding after revalidating that its target remains an active person note."""
         user_id = _validate_user_id(odyssey_user_id)

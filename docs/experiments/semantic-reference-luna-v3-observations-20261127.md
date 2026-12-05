@@ -1,0 +1,16 @@
+# V3 Low — real provider comparison and preliminary adjudication (27 Nov 2026 12:14 CET)
+
+All 24 calls completed, all parseable JSON. V3 SHA f15c0bb268ec7c6b0ea43bcdc9ac00f678d09502280912dd8c6a16d43b30e238; same schema SHA 51c31b8a4f283ca3c0ee9b71486e0fe49ec17ed6028292b94ef3805d46ff236f, gpt-5.6-luna low, same clock and frozen cases. Raw results `results/luna-v3-low-live-20261127.jsonl`. Mean input/output tokens 2071.9/248.0, latency 4.15s (V2 low 1889.9/228.5, 4.88s; V2 high 1889.9/750.9, 9.06s). Small sample, not a latency guarantee.
+
+## Observations
+
+- Intent 24/24, occurred_at 24/24; all four implicit SELF participants recognized. N29 R2 SELF subject [E2] is not the exact mention field 'dejé [E2]'; distinction between semantic recognition and structured integrity.
+- N21 both correctly keep employment out of selection_context. R1 retains residence criterion and Albi in text but no independent Albi reference; permissible descriptive form in frozen protocol, resolver sufficiency untested. R1 person hint literal string 'null'. R2 independent anchors correct.
+- N09 both three independent references; no newly asserted employment in selection_context. R1 omits selector in person selection_context but keeps it in proposition/description; also describes pre-existing use relation as part of current assertion in patinete description. R2 correct person selector. Both give literal 'null' as person type despite explicitly stated person.
+- N11 R1 uses surface + marker in three mention fields instead of bare marker. R2 correct marker/SELF/date. N29 R2 does same for all four fields including a date reference (Ayer), and breaks exact SELF-to-reference linkage; R1 correct. Dates themselves remain correct. Four occurrence reports have null owner, consistent here.
+- N06 R2 drops topic owner Iris; N24 R2 owner null instead of document topic. Both V2 low and high consistently had owner in these cases. No semantic proposition lost; owner regression. N06 both omit category of explicitly mentioned patinete, though description preserves it; V2 low had category in both. N09/N21 explicit person type invalid in three rows. V3 may be overly conservative about type inference and about which report has an owner; this is a hypothesis, not proof.
+- N02, N17, N23, N03, N04, N12 preserve essential semantics in both. N24 R1 correct essential. No case-specific rules or additional validator introduced. Not E2E; no resolver run.
+
+## Interpretation and next decision
+
+V3 reduces observed pollution of identifying evidence with newly asserted facts, but introduces regressions in exact marker contract, date-as-reference, and owner. Keep V2/V3 immutable, do not approve V3 as replacement. Differences at semantic/representation boundary should be examined with independent audit; no causal claim from two runs per case. Propose separating structural constraints from linguistic instructions, and testing actual consumer sufficiency before requiring free-text fields to duplicate information. If user authorizes, compare a generic clarified structured contract (only field shape/provenance, no fixed ordinary type catalogue, no extra runtime validators) against the current contract while retaining full proposition and selection distinctions. No new provider calls or product/schema modifications in this review.

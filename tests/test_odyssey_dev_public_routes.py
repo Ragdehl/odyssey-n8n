@@ -73,6 +73,7 @@ def test_inventory_is_the_complete_explicit_ui2_product_surface() -> None:
         ("GET", "/api/environment.js", "static"),
         ("GET", "/api/app.js", "static"),
         ("GET", "/api/client.js", "static"),
+        ("GET", "/api/icons.js", "static"),
         ("GET", "/api/notes.js", "static"),
         ("GET", "/api/notes-client.js", "static"),
         ("GET", "/api/calendar.js", "static"),
@@ -106,6 +107,16 @@ def test_reconciliation_is_idempotent() -> None:
     routes = load_inventory(INVENTORY)
     current = tunnel_config(tunnel_path_expression(routes))
     assert build_updated_config(current, routes) == current
+
+
+def test_cloudflare_double_escaped_periods_match_only_literal_dev_asset_routes() -> None:
+    """Normalize API double-escaping of dots while rejecting other regex operators."""
+    routes = load_inventory(INVENTORY)
+    current = tunnel_config(r"^/api/(odyssey|styles\\.css|environment\\.js|request)$")
+    updated = build_updated_config(current, routes)
+    assert validate_tunnel_config(updated, routes) == tuple(route.path for route in routes)
+    with pytest.raises(ContractError, match="unsupported regex"):
+        routes_from_expression(r"^/api/(item\\d)$")
 
 
 def test_reconciliation_rejects_an_unapproved_live_route() -> None:

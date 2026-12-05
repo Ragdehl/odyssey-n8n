@@ -1,0 +1,381 @@
+"""Deterministically lower validated semantic WRITE proposals to existing Core actions."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from .notes.validation import NoteValidationError, validate_field_value
+from .temporal import TemporalValueError, calendar_day_id, normalize_iso_date
+from .request_planning import (
+    KnowledgeReference,
+    KnowledgeUnit,
+    PlannerClarification,
+    PropertyChange,
+    RequestPlan,
+    SelectionCriteria,
+    WriteAction,
+)
+
+_FACT_REFERENCE = re.compile(r"\{(r\d+)\|([^{}]+)\}")
+_FACT_REFERENCE_START = re.compile(r"\{(r\d+)([|}])")
+
+
+class WriteProposalError(ValueError):
+    """Indicate a structured stage proposal that cannot safely lower to Core."""
+
+
+def _materialize_provisional_references(
+    text: str,
+    bindings: Mapping[str, Mapping[str, Any]],
+    plain_mentions: Mapping[str, str],
+    collections: Mapping[str, Sequence[str]] | None = None,
+) -> str:
+    """Resolve canonical placeholders and nested identifying mentions before lowering."""
+    collections = collections or {}
+    def read_marker(start: int) -> tuple[str, str, bool, int]:
+        opening = _FACT_REFERENCE_START.match(text, start)
+        if opening is None:
+            raise WriteProposalError("Fact contains an unrecognized reference marker")
+        ref = opening.group(1)
+        if ref not in bindings and ref not in plain_mentions:
+            raise WriteProposalError("Fact refers to an identity without an approved binding")
+        cursor = opening.end()
+        if opening.group(2) == "}":
+            label = bindings[ref]["name"] if ref in bindings else plain_mentions[ref]
+            if not label.strip():
+                raise WriteProposalError("Fact reference requires valid visible text")
+            return ref, label, True, cursor
+        visible: list[str] = []
+        nested = False
+        while cursor < len(text):
+            char = text[cursor]
+            if char == "}":
+                label = "".join(visible)
+                if not label.strip():
+                    raise WriteProposalError("Fact contains an unrecognized reference marker")
+                return ref, label, nested, cursor + 1
+            if char == "{":
+                _, label, _, cursor = read_marker(cursor)
+                visible.append(label)
+                nested = True
+            else:
+                visible.append(char)
+                cursor += 1
+        raise WriteProposalError("Fact contains an unrecognized reference marker")
+
+    result: list[str] = []
+    cursor = 0
+    while cursor < len(text):
+        char = text[cursor]
+        if char == "{":
+            ref, label, canonical, cursor = read_marker(cursor)
+            if ref in collections:
+                # The original quantified mention remains factual wording; the
+                # parenthesis records its concrete membership at write time.
+                links = ", ".join("{" + member + "|" + bindings[member]["name"] + "}"
+                                  for member in collections[ref])
+                result.append(label + (" (" + links + ")" if links else ""))
+            elif ref in bindings:
+                if canonical:
+                    label = bindings[ref]["name"]
+                if not label.strip() or "{" in label or "}" in label:
+                    raise WriteProposalError("Fact reference requires valid visible text")
+                result.append("{" + ref + "|" + label + "}")
+            else:
+                # A non-independent outer mention keeps its original wording;
+                # no inner marker becomes an independent link here.
+                if "{" in label or "}" in label:
+                    raise WriteProposalError("Fact contains an unrecognized reference marker")
+                result.append(label)
+        elif char == "}":
+            raise WriteProposalError("Fact contains an unrecognized reference marker")
+        else:
+            result.append(char)
+            cursor += 1
+    return "".join(result)
+
+
+def lower_write_proposal(
+    *,
+    bindings: Sequence[Mapping[str, Any]],
+    fact_result: Mapping[str, Any],
+    property_result: Mapping[str, Any],
+    schema: Mapping[str, Any],
+    occurrence_date: str | None,
+    calendar_date: str | None = None,
+    plain_refs: frozenset[str] = frozenset(),
+    plain_mentions: Mapping[str, str] | None = None,
+) -> RequestPlan | PlannerClarification:
+    """Compile Nova Facts and Vesta Properties into one existing validated WRITE action.
+
+    The function makes no semantic choice: destination comes from Polaris, factual wording from
+    Nova Facts, property changes from Properties, and identity decisions from Atlas/Gaia bindings.
+    It performs only deterministic contract checks, local-reference lowering, and Core data-shape
+    construction. ``calendar_date`` is a destination resource key supplied by Polaris;
+    ``occurrence_date`` is the legacy occurrence-based Calendar routing argument.
+    Do not infer the latter from the former.
+    """
+    if fact_result.get("clarification") is not None or property_result.get("clarification") is not None:
+        return PlannerClarification("WRITE_CLARIFICATION")
+    if not isinstance(bindings, Sequence) or isinstance(bindings, (str, bytes)):
+        raise WriteProposalError("WRITE bindings must be an ordered sequence")
+    if not isinstance(fact_result, Mapping) or not isinstance(property_result, Mapping):
+        raise WriteProposalError("Facts and Properties results must be objects")
+
+    definitions = {
+        row.get("id"): row
+        for row in schema.get("types", ())
+        if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+    }
+    # Expand collection link targets using the same single-identity lowering.
+    # A set is never a note or an ordinary fact owner.
+    collections = {}
+    collection_mentions = {}
+    if any(not isinstance(row, Mapping) for row in bindings):
+        raise WriteProposalError("WRITE binding is malformed")
+    ordinary = [row for row in bindings if row.get("state") != "collection"]
+    used_refs = {row.get("ref") for row in bindings} | set(plain_refs)
+    next_index = max((int(ref[1:]) for ref in used_refs
+                      if isinstance(ref, str) and re.fullmatch(r"r\d+", ref)), default=-1) + 1
+    existing = {row["stable_id"]: row["ref"] for row in ordinary
+                if row.get("state") in {"existing", "self"}}
+    for collection in bindings:
+        if collection.get("state") != "collection":
+            continue
+        ref = collection["ref"]
+        collection_mentions[ref] = collection["mention"]
+        member_refs = []
+        for member in collection["members"]:
+            stable_id = member["stable_id"]
+            if stable_id not in existing:
+                member_ref = f"r{next_index}"
+                next_index += 1
+                existing[stable_id] = member_ref
+                ordinary.append({**member, "ref": member_ref, "state": "existing",
+                                 "mention": member["name"]})
+            member_refs.append(existing[stable_id])
+        collections[ref] = tuple(dict.fromkeys(member_refs))
+    binding_by_ref: dict[str, Mapping[str, Any]] = {}
+    for binding in ordinary:
+        if not isinstance(binding, Mapping):
+            raise WriteProposalError("WRITE binding is malformed")
+        ref, state, note_type = binding.get("ref"), binding.get("state"), binding.get("type")
+        if (
+            not isinstance(ref, str)
+            or not re.fullmatch(r"r\d+", ref)
+            or ref in binding_by_ref
+            or state not in {"existing", "new", "self"}
+            or not isinstance(note_type, str)
+            or note_type not in definitions
+            or not isinstance(binding.get("mention"), str)
+            or not isinstance(binding.get("name"), str)
+        ):
+            raise WriteProposalError("WRITE binding violates the active NoteSchema")
+        if state in {"existing", "self"} and not isinstance(binding.get("stable_id"), str):
+            raise WriteProposalError("Existing Atlas binding requires its stable ID")
+        binding_by_ref[ref] = binding
+
+    fact = fact_result.get("fact")
+    if fact is not None and (
+        not isinstance(fact, Mapping)
+        or set(fact) != {"destination", "text"}
+        or not isinstance(fact.get("text"), str)
+        or not fact["text"].strip()
+        or not isinstance(fact.get("destination"), str)
+    ):
+        raise WriteProposalError("Facts result has an invalid fact contract")
+    property_changes = property_result.get("properties")
+    if not isinstance(property_changes, Sequence) or isinstance(property_changes, (str, bytes)):
+        raise WriteProposalError("Properties result must contain an ordered property list")
+
+    # Every link target, the fact owner, and each property target gets one canonical unit.
+    refs_in_fact: list[str] = []
+    if fact is not None:
+        if fact["destination"] in collections:
+            return PlannerClarification("WRITE_COLLECTION_DESTINATION_UNSUPPORTED")
+        if any(not members for members in collections.values()):
+            return PlannerClarification("WRITE_EMPTY_COLLECTION")
+        discarded = {ref: (plain_mentions or {}).get(ref, "") for ref in plain_refs}
+        fact = {**fact, "text": _materialize_provisional_references(
+            fact["text"], binding_by_ref, {**discarded, **collection_mentions}, collections,
+        )}
+        for match in _FACT_REFERENCE.finditer(fact["text"]):
+            ref = match.group(1)
+            if ref not in binding_by_ref:
+                raise WriteProposalError("Fact refers to an identity without an approved binding")
+            if ref not in refs_in_fact:
+                refs_in_fact.append(ref)
+        residue = _FACT_REFERENCE.sub("", fact["text"])
+        if "{" in residue or "}" in residue:
+            raise WriteProposalError("Fact contains an unrecognized reference marker")
+
+    owner_ref = fact.get("destination") if fact is not None else None
+    calendar_destination = owner_ref == "calendar"
+    if owner_ref is not None and not calendar_destination and owner_ref not in binding_by_ref:
+        raise WriteProposalError("Facts destination has no approved identity binding")
+    if calendar_destination:
+        try:
+            # Polaris supplies the destination day, not necessarily the event day.
+            # Older callers supply an occurrence date as the destination key.
+            calendar_date = normalize_iso_date(calendar_date if calendar_date is not None else occurrence_date)
+        except TemporalValueError:
+            return PlannerClarification("CALENDAR_DATE_UNAVAILABLE")
+
+    property_rows: dict[str, list[PropertyChange]] = {}
+    seen_property_fields: set[tuple[str, str]] = set()
+    for row in property_changes:
+        if not isinstance(row, Mapping) or set(row) != {"target_ref", "field", "op", "value"}:
+            raise WriteProposalError("Property change is malformed")
+        ref, field, op, value = row["target_ref"], row["field"], row["op"], row["value"]
+        if ref in collections:
+            return PlannerClarification("WRITE_COLLECTION_PROPERTIES_UNSUPPORTED")
+        # Gaia explicitly decided that this mention has no independent note.
+        # Its factual wording survives, but there is no property target to materialize.
+        if ref in plain_refs:
+            continue
+        binding = binding_by_ref.get(ref) if isinstance(ref, str) else None
+        if binding is None or not isinstance(field, str) or op not in {"set", "remove"}:
+            raise WriteProposalError("Property target or operation is invalid")
+        if (ref, field) in seen_property_fields:
+            raise WriteProposalError("A property may be proposed only once per target")
+        seen_property_fields.add((ref, field))
+        note_type = definitions[binding["type"]]
+        prop = next(
+            (item for item in note_type.get("properties", ())
+             if isinstance(item, Mapping) and item.get("id") == field),
+            None,
+        )
+        if prop is None:
+            raise WriteProposalError("Property is not declared for the bound NoteSchema type")
+        if op == "remove":
+            if value is not None:
+                raise WriteProposalError("Removed properties must carry a null value")
+        else:
+            try:
+                validate_field_value(field, value, dict(prop))
+            except NoteValidationError as error:
+                raise WriteProposalError(
+                    "Property value violates its active NoteSchema constraints"
+                ) from error
+        property_rows.setdefault(ref, []).append(PropertyChange(field, op, value))
+
+    refs = list(binding_by_ref)
+    unit_index = {ref: index for index, ref in enumerate(refs)}
+    units: list[KnowledgeUnit] = []
+    atlas_bindings: list[tuple[int, str]] = []
+    authorized_new_targets: list[tuple[int, str, str]] = []
+    for ref in refs:
+        binding = binding_by_ref[ref]
+        state = binding["state"]
+        note_type = binding["type"]
+        mention = binding["mention"]
+        name = binding["name"]
+        is_owner = owner_ref == ref
+        changes = tuple(property_rows.get(ref, ()))
+        has_fact = is_owner
+        intent = "record" if has_fact or state == "new" else ("amend" if changes else "record")
+        query = mention
+        entity = name
+        if definitions[note_type].get("managed_by") == "calendar" and state in {"existing", "self"}:
+            # Calendar identity is a deterministic application resource key.
+            # Never pass the natural-language mention to Calendar's date parser.
+            stable_id = binding["stable_id"]
+            try:
+                query = normalize_iso_date(stable_id.removeprefix("date:"))
+                if calendar_day_id(query) != stable_id:
+                    raise TemporalValueError("Calendar Day identity is not canonical")
+            except TemporalValueError as error:
+                raise WriteProposalError("Calendar binding has no canonical day identity") from error
+            entity = None
+        target = SelectionCriteria(
+            entity=entity,
+            query=query,
+            type=note_type,
+            filters=(),
+            link_scope=None,
+            self_target="self" if state == "self" else None,
+            # Gaia's NoteSchema selection is not user-declared type evidence.
+            type_explicit=False,
+        )
+        references: tuple[KnowledgeReference, ...] = ()
+        facts: tuple[str, ...] = ()
+        if has_fact:
+            assert fact is not None
+            link_rows: list[KnowledgeReference] = []
+
+            def lower_marker(match: re.Match[str]) -> str:
+                linked_ref = match.group(1)
+                if linked_ref not in link_rows_by_ref:
+                    link_rows_by_ref[linked_ref] = KnowledgeReference(
+                        target_index=unit_index[linked_ref],
+                        role="reference",
+                        mention=match.group(2),
+                    )
+                return "{{ref:%d}}" % tuple(link_rows_by_ref).index(linked_ref)
+
+            link_rows_by_ref: dict[str, KnowledgeReference] = {}
+            lowered = _FACT_REFERENCE.sub(lower_marker, fact["text"])
+            references = tuple(link_rows_by_ref.values())
+            facts = (lowered,)
+        lookup_only = not has_fact and not changes and state != "new"
+        units.append(
+            KnowledgeUnit(
+                target=target,
+                intent=intent,
+                properties=changes,
+                tag_changes=(),
+                facts=facts,
+                references=references,
+                reference_lookup_only=lookup_only,
+            )
+        )
+        if state in {"existing", "self"}:
+            atlas_bindings.append((unit_index[ref], binding["stable_id"]))
+        elif state == "new":
+            authorized_new_targets.append((unit_index[ref], name, note_type))
+
+    if calendar_destination:
+        calendar_target = SelectionCriteria(
+            entity=None,
+            query=calendar_date,
+            type="calendar_day",
+            filters=(),
+            link_scope=None,
+        )
+        assert fact is not None
+        link_rows_by_ref = {}
+
+        def lower_calendar_marker(match: re.Match[str]) -> str:
+            ref = match.group(1)
+            if ref not in link_rows_by_ref:
+                link_rows_by_ref[ref] = KnowledgeReference(
+                    target_index=unit_index[ref], role="reference", mention=match.group(2)
+                )
+            return "{{ref:%d}}" % tuple(link_rows_by_ref).index(ref)
+
+        calendar_fact = _FACT_REFERENCE.sub(lower_calendar_marker, fact["text"])
+        units.append(
+            KnowledgeUnit(
+                target=calendar_target,
+                intent="record",
+                properties=(),
+                tag_changes=(),
+                facts=(calendar_fact,),
+                references=tuple(link_rows_by_ref.values()),
+                occurrence_date=occurrence_date,
+            )
+        )
+
+    if not units or all(unit.reference_lookup_only for unit in units):
+        return PlannerClarification("WRITE_HAS_NO_MATERIAL_EFFECT")
+    return RequestPlan((WriteAction(
+        tuple(units), atlas_bindings=tuple(atlas_bindings),
+        authorized_new_targets=tuple(authorized_new_targets),
+    ),), ())
+    constraints = definition.get("constraints", {})
+    if isinstance(constraints, Mapping):
+        allowed = constraints.get("allowed_values", constraints.get("enum"))
+        if allowed is not None and value not in allowed:
+            raise WriteProposalError("Property value is outside its NoteSchema constraints")

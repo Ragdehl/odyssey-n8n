@@ -66,3 +66,9 @@ Este protocolo revisa una salida semántica aislada. No comprueba propiedades re
 ## Estado de ejecución (27/11)
 
 Se han ejecutado **4 de 24** llamadas previstas, N02/N06/N09/N11 en R1. Las cuatro produjeron JSON válido, pero N06 confundió WRITE con READ, N09 produjo un hint de tipo no justificado y N11 precisó una hora no informada. No hay aún replicación ni datos de los ocho casos restantes. La continuación se detuvo por controles del entorno remoto, sin intentos de eludirlos. Véase [análisis de primera tanda](semantic-reference-luna-first4-observations-20261127.md).
+
+## Actualización 27/11 08:57 — V1 completado
+
+Se completaron las 24 llamadas (12 casos, dos repeticiones), todas JSON parseable, sin modificar prompt ni schema. El registro `results/luna-v1-live-20261127.jsonl` contiene las 24 respuestas crudas y las huellas constantes. Se observaron tres afirmaciones etiquetadas READ, dos intenciones no normalizadas, dos horas añadidas sin evidencia, tres fechas como referencias y cuatro SELF implícitos correctamente vinculados. Estos hallazgos pueden coexistir. No se ha certificado semántica ni E2E.
+
+El desbloqueo consistió en utilizar el lanzador preexistente `odyssey-api` con la autorización y el ledger CLEANROOM originales, no ejecutar Python desnudo. La siguiente versión se documenta en `semantic-reference-luna-v2-design-20261127.md`; su registro será independiente.

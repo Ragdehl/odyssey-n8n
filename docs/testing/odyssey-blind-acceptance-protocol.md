@@ -1,5 +1,7 @@
 # Odyssey — protocolo futuro de validación independiente (holdout)
 
+> **Protocolo histórico, parcialmente sustituido desde 29/11/2026.** Sus instrucciones de ejecutar un gate de 10–15 casos en el siguiente mensaje antes de avanzar por etapas ya no son vigentes. La metodología actual es [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md): los holdouts nuevos se reservan para la fase E2E final después de estabilizar e integrar las etapas autorizadas. El contenido restante se conserva como evidencia del procedimiento aprobado el 23/11; no diseñar ni ejecutar nuevos casos desde esta nota.
+
 **Actualizado y aprobado como SIGUIENTE GATE el 23/11/2026:** se prepararán **10–15 casos inéditos en el próximo mensaje**, no en esta actualización documental. Diseño y oráculos antes de ejecutar, sin acceso previo de Codex a los casos. La autorización vigente permite **planificar y preparar la propuesta**, NO equivale a aprobar oráculos individuales ni autoriza gastar API/ejecutar hasta validarlos. Ver [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md).
 
 ## Propósito

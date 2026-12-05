@@ -75,6 +75,7 @@ class ProviderGuardTests(unittest.TestCase):
                 "ODYSSEY_SYNTHETIC_BUDGET_AUTHORIZATION",
                 "ODYSSEY_SYNTHETIC_BUDGET_RECEIPTS",
                 "ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS",
+                "ODYSSEY_SYNTHETIC_WRITE_PIPELINE",
             )
         }
         self.temp = tempfile.TemporaryDirectory()
@@ -190,7 +191,7 @@ class ProviderGuardTests(unittest.TestCase):
             create(**payload())
         self.assertEqual(len(reservations(receipts)), 3)
 
-    def test_synthetic_call_limit_rejects_values_above_the_default(self):
+    def test_synthetic_call_limit_rejects_above_twelve_and_without_write_pipeline(self):
         fixture(self.tmp_path, "7.00")
         os.environ["ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS"] = "6"
         with self.assertRaises(RuntimeError):
@@ -198,6 +199,76 @@ class ProviderGuardTests(unittest.TestCase):
                 sdk_module=sdk_fake([]),
                 url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"),
             )
+
+        for invalid in ("abc", "-1", "5.5"):
+            os.environ["ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                guard.install(
+                    sdk_module=sdk_fake([]),
+                    url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"),
+                )
+
+        os.environ["ODYSSEY_SYNTHETIC_WRITE_PIPELINE"] = "1"
+        os.environ["ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS"] = "13"
+        with self.assertRaises(RuntimeError):
+            guard.install(
+                sdk_module=sdk_fake([]),
+                url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"),
+            )
+
+    def test_explicit_write_limit_allows_twelve_and_rejects_thirteenth(self):
+        _, receipts = fixture(self.tmp_path, "12.00")
+        os.environ["ODYSSEY_SYNTHETIC_WRITE_PIPELINE"] = "1"
+        os.environ["ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS"] = "12"
+        calls: list[dict] = []
+        sdk = sdk_fake(calls)
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        create = sdk.resources.responses.Responses().create
+        for _ in range(12):
+            create(**payload())
+        with self.assertRaises(RuntimeError):
+            create(**payload())
+        self.assertEqual(len(calls), 12)
+        self.assertEqual(len(reservations(receipts)), 12)
+
+    def test_explicit_write_limit_allows_six_sequential_calls(self):
+        _, receipts = fixture(self.tmp_path, "12.00")
+        os.environ["ODYSSEY_SYNTHETIC_WRITE_PIPELINE"] = "1"
+        os.environ["ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS"] = "12"
+        calls: list[dict] = []
+        sdk = sdk_fake(calls)
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        create = sdk.resources.responses.Responses().create
+        for _ in range(6):
+            create(**payload())
+        self.assertEqual(len(calls), 6)
+        self.assertEqual(len(reservations(receipts)), 6)
+
+    def test_default_limit_remains_five_with_write_pipeline_selected(self):
+        _, receipts = fixture(self.tmp_path, "12.00")
+        os.environ["ODYSSEY_SYNTHETIC_WRITE_PIPELINE"] = "1"
+        sdk = sdk_fake([])
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        create = sdk.resources.responses.Responses().create
+        for _ in range(5):
+            create(**payload())
+        with self.assertRaises(RuntimeError):
+            create(**payload())
+        self.assertEqual(len(reservations(receipts)), 5)
+
+    def test_economic_cap_still_rejects_with_twelve_call_limit(self):
+        _, receipts = fixture(self.tmp_path, "0.25")
+        os.environ["ODYSSEY_SYNTHETIC_WRITE_PIPELINE"] = "1"
+        os.environ["ODYSSEY_SYNTHETIC_BUDGET_MAX_NEW_CALLS"] = "12"
+        calls: list[dict] = []
+        sdk = sdk_fake(calls)
+        guard.install(sdk_module=sdk, url_module=SimpleNamespace(urlopen=lambda *a, **k: "sent"))
+        create = sdk.resources.responses.Responses().create
+        create(**payload())
+        with self.assertRaises(RuntimeError):
+            create(**payload())
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(reservations(receipts)), 1)
 
     def test_seven_dollar_cap_accepts_authorized_reservations(self):
         _, receipts = fixture(self.tmp_path, "7.00")
@@ -214,9 +285,9 @@ class ProviderGuardTests(unittest.TestCase):
         sdk.resources.responses.Responses().create(**payload())
         self.assertEqual(len(reservations(receipts)), 1)
 
-    def test_cap_above_twelve_dollars_is_clamped(self):
-        auth, _ = fixture(self.tmp_path, "12.01")
-        self.assertEqual(guard._validated_cap_micros(json.loads(auth.read_text())), 12_000_000)
+    def test_cap_above_thirteen_dollars_is_clamped(self):
+        auth, _ = fixture(self.tmp_path, "13.01")
+        self.assertEqual(guard._validated_cap_micros(json.loads(auth.read_text())), 13_000_000)
 
     def test_incremental_authorization_must_match_cap(self):
         auth, _ = fixture(self.tmp_path, "7.00")

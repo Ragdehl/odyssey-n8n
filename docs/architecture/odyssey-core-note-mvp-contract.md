@@ -1,6 +1,6 @@
 # Odyssey — contrato del MVP de notas y núcleo (14-11-2026)
 
-**Vigencia posterior — 23/11/2026:** el **núcleo simple** definido aquí se ha certificado N01–N30 (CLEANROOM, misma versión: HEAD `11e48f25` y diff `e442afcf`). N31, SELF implícito variable, queda como excepción conocida aceptada; N19 deja un espacio de formato imperfecto. La primera pasada ciega posterior terminó con 11 PASS y 4 FAIL; la adjudicación humana aceptó H10 y H13, dejando una línea base de 13/15. El [seguimiento focal](../testing/holdout-20261123-followup/report.md) verificó después los efectos de H05 y H07, con la salvedad del runner de H05 documentada allí; no recertifica toda la batería. Después se contempla la PoC de descomposición externa y secuencial y la recuperación gradual Tasks → Events → Work Sessions. **ADR normativa de futuro:** [0010](../decisions/0010-post-mvp-sequential-decomposition.md). No se ha implementado todavía la descomposición ni las Apps en esta rama. Las notas de aprobación C01–C17 y bloqueos de 16/11 a continuación son **historia de aquel gate**, no la situación actual.
+**Vigencia y alcance — 29/11/2026:** este documento sigue siendo el contrato funcional del MVP de notas y no cambia las reglas de producto que contiene. La arquitectura entre etapas y metodología están en [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md); ADR 0010 conserva las decisiones no sustituidas. La certificación N01–N30, N31, N19 y resultados posteriores corresponden a sus huellas históricas, no certifican este worktree. Las notas de aprobación C01–C17 y bloqueos de 16/11 a continuación son historia del gate.
 
 **Regla de generalidad transversal:** [ejecución semántica genérica](generic-semantic-execution.md). Prohibido programar por expresión, orden sintáctico o tipo ordinario; los tipos `managed_by` son excepción funcional de app, no de lenguaje. Aplicar solo a casos aprobados y rechazar parches específicos aunque las pruebas pasen.
 
@@ -29,6 +29,8 @@ Fuera de alcance del **núcleo simple** (no del futuro Odyssey): «Hola»/conver
 **Ejemplo concreto** con «Ayer conocí a Guille» y contexto hoy=14/11/2026: resolver ayer=13/11; buscar Guille (`person`); si falta, crear nota persona Guille con metadatos y **contenido vacío**; materializar `calendar/days/2026-11-13.md`; escribir allí el fact del encuentro con enlaces canónicos a Guille y al usuario SELF; los backlinks deben ser recuperables desde ambas notas de persona; persistir las operaciones en **una operación coherente**, sin copiar el fact a las personas; Git/recarga/replay no duplican nada. Si Guille ya existe, solo cambia el día.
 
 **Atomicidad:** un fact del usuario puede implicar más de un archivo físico autorizado: la nota propietaria y notas auxiliares de identidad. Validar todas las operaciones antes de confirmar y no dejar la petición parcialmente escrita. Ningún código especial por «Guille», verbos, idioma, tipo ordinario o número de menciones; solo capacidades genéricas basadas en esquema.
+
+**Facts y replay:** un replay del mismo `request_id` debe ser técnicamente idempotente. Esto no es deduplicación semántica ni define una política de supresión literal para operaciones nuevas. Los facts son append-only y una corrección añade un nuevo fact; las matrices pueden conservar oráculos explícitos de caso aprobados, pero no convertirlos en política global de escritura.
 
 **Propiedades y facts (decisión 23/11/2026):** cuando una afirmación nueva corresponde a una propiedad aprobada del esquema, actualizar esa propiedad y conservar la afirmación como un fact en la nota propietaria, en una mutación coherente e idempotente. La propiedad representa el estado estructurado actual y el fact conserva la expresión y procedencia. El cambio de propiedad es un efecto adicional del mismo fact, no otro fact; respetar las correcciones solicitadas, el historial y las demás propiedades.
 
@@ -76,12 +78,12 @@ Todos los tests deben partir de un **vault limpio por caso** y un **reloj simula
 2. Temporal: resolver fechas relativas con zona horaria, sin ser dueño de la escritura.
 3. Búsqueda/identidad compartida: encontrar, desambiguar o declarar ausencia; reutilizable por lecturas, updates y referencias de creación.
 4. Notes / Calendar / Apps: decidir propietario y restricciones; Calendar gestiona días deterministas, otras Apps sus propios ciclos, sin duplicar escritor.
-5. Core/E3: puerta compartida de validación, autorizaciones, resolución referencial, materialización, Markdown, Git, revisiones, idempotencia y persistencia atómica.
+5. Core/Writer: puerta compartida de validación técnica, autorizaciones, resolución referencial, materialización, Markdown/Git e idempotencia/persistencia atómica. No es un bus E3 de intercambio de contexto entre IAs.
 6. Presentación MVP: exponer **contenido real** de las notas recuperadas; IA de respuesta natural vendrá después. Separar fallo de búsqueda de fallo de presentación.
 
-## 5. Tests primero, auditoría después
+## 5. Evidencia y método
 
-Test = frase literal + esquema inyectado + vault antes (rutas/tipos/IDs/aliases/facts/actor/días) + propietario y entidades auxiliares permitidas + respuesta esperada + diff físico completo + Git/reload/replay + veredicto. El usuario valida el oráculo antes de desarrollar. 0/1 fact no equivale a cero/una nota creada. Repetir principios con diferentes personas, fechas, tipos y lenguas sin codificar nombres. E2E requiere UI original→n8n aislado→runtime→proveedor real cuando corresponda→Markdown/Git→recarga. Unit/mocks no equivalen a E2E.
+Los contratos y oráculos por caso ya aprobados permanecen en sus matrices. Para cambios de etapas, aplica el método de aislamiento/repetición y E2E final de ADR 0011; los holdouts nuevos no se diseñan como gate anterior a cada etapa. 0/1 fact no equivale a cero/una nota creada. E2E requiere el recorrido físico autorizado hasta Markdown/Git/reload/replay; unit/mocks no equivalen a E2E.
 
 ## 6. Estado técnico verificado y límites
 
@@ -89,3 +91,4 @@ Test = frase literal + esquema inyectado + vault antes (rutas/tipos/IDs/aliases/
 - `odyssey_core/atomic_facts.py` genera encabezados por día de **captura**; no son el destino automático del acontecimiento. `calendar_queries.py` incluye ramas legacy `journal_entry` cuya retirada necesita análisis de compatibilidad; no borrarlas solo con grep.
 - La propuesta de answerer de `workflows/odyssey-online.ts` está sin commitear ni desplegar y fuera del MVP de lectura literal. Preservarla por seguridad, no integrarla por inercia.
 - Los skills, agentes y auditores posteriores a octubre son fuentes históricas: recuperar métodos, no reglas anticuadas de Router, R0, DEV ni presupuestos pasados.
+- Diez fallos Core documentados en evidencia histórica no tienen un baseline completo equiparable en esta rama; no imputarlos a la arquitectura nueva ni ocultar esa incertidumbre. READ E2E y la cadena integrada de etapas siguen pendientes de evidencia.

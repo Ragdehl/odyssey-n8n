@@ -1143,8 +1143,8 @@ def test_slow_product_execution_does_not_block_health_notes_or_conversation() ->
             assert operation == "query"
             return {"kind": "page", "items": [], "total": 0}
 
-        def main_conversation(self, actor, principal, *, limit=None, before=None):
-            return {"conversation_id": "main", "turns": [], "has_older": False, "before": None}
+        def main_conversation(self, actor, principal, *, conversation_id="main", limit=None, before=None):
+            return {"conversation_id": conversation_id, "turns": [], "has_older": False, "before": None}
 
     server = _test_server(SlowRuntime())
 
@@ -1254,8 +1254,8 @@ def test_http_retry_replays_completed_mutation_without_second_core_call(tmp_path
         server.server_close()
 
 
-def test_http_boundary_exposes_only_the_actor_main_conversation(tmp_path: Path) -> None:
-    """The browser can reopen one durable main transcript but cannot manage arbitrary chats."""
+def test_http_boundary_supports_actor_scoped_durable_conversations(tmp_path: Path) -> None:
+    """The browser can create, load, append, and list only its authenticated actor's threads."""
     user = OdysseyUser.new()
     resolver = ConversationRootResolver(tmp_path / "state")
     runtime = RuntimeComposition(
@@ -1283,19 +1283,30 @@ def test_http_boundary_exposes_only_the_actor_main_conversation(tmp_path: Path) 
             ),
         )
         assert connection.getresponse().status == 400
-        connection.request(
-            "POST",
-            "/conversation/main",
-            body=json.dumps(
-                {
-                    "conversation_id": "main",
-                    "authenticated_actor": {"stable_user_id": user.stable_user_id},
-                }
-            ),
-        )
-        assert connection.getresponse().status == 400
+        thread_body = json.dumps({
+            "conversation_id": "thread-http",
+            "authenticated_actor": {"stable_user_id": user.stable_user_id},
+        })
+        connection.request("POST", "/conversation/create", body=thread_body)
+        response = connection.getresponse()
+        assert response.status == 200
+        created = json.loads(response.read())
+        assert created["conversation_id"] == "thread-http"
+        connection.request("POST", "/conversation/load", body=thread_body)
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["conversation_id"] == "thread-http"
         connection.request("POST", "/conversation/list", body=body)
-        assert connection.getresponse().status == 404
+        response = connection.getresponse()
+        assert response.status == 200
+        listed = json.loads(response.read())["conversations"]
+        assert {item["conversation_id"] for item in listed} == {"main", "thread-http"}
+        other = OdysseyUser.new()
+        connection.request("POST", "/conversation/load", body=json.dumps({
+            "conversation_id": "thread-http",
+            "authenticated_actor": {"stable_user_id": other.stable_user_id},
+        }))
+        assert connection.getresponse().status == 400
     finally:
         server.shutdown()
         server.server_close()
@@ -1399,7 +1410,8 @@ def test_http_boundary_rejects_unsafe_delivery_identity_without_calling_core() -
         server.server_close()
 
 
-def test_runtime_composition_builds_from_environment(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("reuse_at_startup", [False, True])
+def test_runtime_composition_builds_from_environment(monkeypatch, tmp_path: Path, reuse_at_startup) -> None:
     """The composition root wires environment paths into the existing production boundaries."""
     schema_path = tmp_path / "schema.json"
     schema_path.write_text('{"fields": {}}', encoding="utf-8")
@@ -1414,13 +1426,23 @@ def test_runtime_composition_builds_from_environment(monkeypatch, tmp_path: Path
     monkeypatch.setenv("ODYSSEY_CONTEXT_LIMIT", "4")
     monkeypatch.setenv("ODYSSEY_ACTOR", "test-runtime")
 
+    indexes = []
+
     class FakeIndex:
         def __init__(self, path):
             self.path = path
             self.rebuild_calls = 0
+            self.refresh_calls = []
+            self.fail_refresh = False
+            indexes.append(self)
 
         def rebuild(self, repository, schema, embedder):
             self.rebuild_calls += 1
+
+        def refresh_notes(self, repository, schema, embedder, *, note_ids):
+            self.refresh_calls.append(tuple(note_ids))
+            if self.fail_refresh:
+                raise composition.ContextIndexError("Unrelated source drift")
 
     class FakePlanner:
         @classmethod
@@ -1449,10 +1471,19 @@ def test_runtime_composition_builds_from_environment(monkeypatch, tmp_path: Path
     )
     monkeypatch.setattr(composition, "execute_request", lambda request, **kwargs: _result())
 
+    from odyssey_runtime import index_startup
+
+    monkeypatch.setattr(index_startup, "indexes_reusable", lambda *args: reuse_at_startup)
     runtime = composition.build_runtime_from_environment()
     assert pending.is_dir()
     assert isinstance(runtime.identity_mapping_repository, IdentityMappingRepository)
     assert runtime.execute("hello").request_id == "request-test"
+    assert len(indexes) == 2
+    assert [index.rebuild_calls for index in indexes] == [int(not reuse_at_startup)] * 2
+    assert [index.refresh_calls for index in indexes] == [[("note-test",)], [("note-test",)]]
+    indexes[0].fail_refresh = True
+    runtime.refresh_affected_indexes(("note-test",))
+    assert [index.rebuild_calls for index in indexes] == [1 + int(not reuse_at_startup)] * 2
 
 
 def test_composition_replaces_only_planner_provider_evidence() -> None:
@@ -1501,3 +1532,16 @@ def _test_server(runtime: RuntimeComposition):
     server = ThreadingHTTPServer(("127.0.0.1", 0), _handler_for(runtime))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+def test_runtime_prefers_incremental_refresh_for_changed_ids() -> None:
+    affected = []
+    rebuilt = []
+    runtime = RuntimeComposition(
+        core_execute=lambda request, request_id: _result(),
+        refresh_indexes=lambda: rebuilt.append(True),
+        refresh_affected_indexes=lambda ids: affected.append(tuple(ids)),
+    )
+    assert runtime.execute("remember this").request_id == "request-test"
+    assert affected == [("note-test",)]
+    assert not rebuilt

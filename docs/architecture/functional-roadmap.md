@@ -1,18 +1,20 @@
 # Functional Roadmap
 
-**ESTADO VIGENTE DE LA RAMA DE RECUPERACIÓN — 23/11/2026.** La [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md) fija la dirección aprobada, el orden de implementación y los límites de los mensajes complejos. **Prevalece este bloque para el trabajo actual**. Los hitos y estados de fases anteriores que siguen debajo se conservan como **historial de otra línea de desarrollo**: no son órdenes para restaurar Router, el fallback Sol, un answerer o DEV/PROD.
+**Dirección vigente — 29/11/2026.** La autoridad es [ADR 0011 — responsabilidades y metodología](../decisions/0011-stage-responsibilities-and-methodology.md), junto con los contratos de dominio por alcance. ADR 0010 continúa vigente contra Router/E3 y para descomponer solo mensajes complejos en peticiones simples; su gate único de holdout previo y orden fijo de Apps fueron sustituidos.
 
-| Orden aprobado | Estado real en esta rama | Gate |
+| Etapa | Estado que puede afirmarse | Siguiente criterio |
 | --- | --- | --- |
-| 0. Núcleo simple de notas | **CERTIFICADO N01–N30** el 23/11/2026 sobre HEAD `11e48f25` + diff `e442afcf`; N31 SELF implícito intermitente excluido; N19 con un espacio de renderizado defectuoso | Preservar un checkpoint reproducible incluyendo cambios sin commit; no cambiar el núcleo para maquillar casos |
-| **1. 10–15 casos realmente nuevos** | **SIGUIENTE**, no diseñados todavía (reservados al siguiente mensaje) | Oráculos semánticos y fixture congelados sin acceso previo de Codex, una sola huella, E2E CLEANROOM sin correcciones durante la tanda; resultados y fallos genuinos a revisar antes de avanzar |
-| 2. PoC del descompositor | APROBADO EL ENFOQUE, **NO IMPLEMENTADO** | Convertir mensajes de 2–3 hechos de notas en peticiones simples autosuficientes, ejecutarlas secuencialmente por el MVP sin tocar Core ni reconstruir Router/E3 |
-| 3. Apps por operaciones simples | PLANIFICADO, no implementado en la rama recuperada | Recuperar Tasks; luego Events; después Work Sessions, subtareas y UX, cada uno con E2E independiente |
-| 4. Composición | PLANIFICADO | Mensajes mixtos mediante descompositor + operaciones simples ya aprobadas; manejo seguro de fallos parciales |
+| Responsabilidades actuales: Luna, Atenea, Atlas, Gaia, Nova, Vesta, Core/Writer y READ | Mixto: algunas etapas existen en artefactos experimentales/ruta WRITE; véase estado detallado en ADR 0011. Gaia E congelada pero no integrada. READ E2E pendiente. | Auditar productor/consumidor y estabilizar una responsabilidad cada vez; no atribuir adopción a pruebas de etapa aislada. |
+| Kronos | Diseño de separación propuesto; ronda compacta aislada de 18 casos ejecutada con proveedor y documentada en `docs/experiments/results/kronos-compact-20261129/`. Sin caller de producto, runtime o integración. | Revisar y aprobar contrato/prompt/schemas propuestos; cualquier siguiente llamada requiere autorización aplicable y guard vigente. |
+| Recuperación por etapas | Dirección aprobada; integración de Atenea/Top100/Gaia E/Kronos no afirmada. | Aislar, medir, repetir misma configuración y estabilizar interfaces antes de integrar por autorización. |
+| Descomposición de mensajes complejos y Apps futuras | Dirección aprobada solo en términos de etapas/alcance; no implementada como flujo integrado. | Hacer E2E de regresión conocida, luego holdout ciego y rendimiento al final; Apps por capacidad aprobada, sin orden fijo heredado. |
+| Integración semántica MVP — WRITE conocido | E2E de 41 WRITE en curso en CLEANROOM; N01–N04 PASS físicos, N05 en primera ejecución terminó en aclaración semántica y no escribió. Los cuatro READ ya ejecutados siguen fallidos y aplazados. | Completar y documentar los 41 WRITE conocidos antes de retomar READ. READ no bloquea WRITE. |
+| Nova — destino y redacción separados | Dirección futura aprobada; no implementar todavía. | Después de completar los 41 WRITE E2E, decidir la separación de responsabilidades y validar sus contratos antes de cualquier cambio. |
+| READ fundamentado | Dirección futura: búsqueda compartida de notas candidatas y respuesta IA fundamentada en evidencia identificable. Diseño detallado y aprobación pendientes; no hay answerer/selector nuevo ni cambio de workflow autorizado ahora. | Retomar tras completar WRITE y acordar el diseño/contrato de evidencia y presentación. |
 
-**Regla de arquitectura:** descomposición y ejecución del MVP son independientes; una petición simple no paga una etapa extra. Una secuencia espera escritura durable e índice actualizado antes de ejecutar la siguiente; los pasos usan IDs idempotentes, comunican éxito parcial y pueden reanudarse. No bus E3, no IDs provisionales pasados entre CIAs, no otra lógica de propietario ni escritor. Ver [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md).
+**Regla de arquitectura:** responsabilidades separadas, sin llamadas duplicadas que no aporten valor; una petición simple no paga una etapa adicional sin justificación aprobada. Si se adopta la descomposición compleja, pasos simples se ejecutan secuencialmente y dependen de persistencia/índice confirmados. No bus Router/E3, IDs ficticios entre IAs, otra lógica de propietario ni writer. Ver [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md) y [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md).
 
-**Histórico de roadmap previo a la recuperación — no normativo para esta rama:**
+**Histórico de roadmap de fases anteriores — preservado como evidencia, no como orden vigente:**
 
 Status: ✅ **IMPLEMENTED** · ➡️ **NEXT** · ⬜ **PLANNED** · 💡 **LATER / CONDITIONAL**
 
@@ -36,7 +38,7 @@ Status: ✅ **IMPLEMENTED** · ➡️ **NEXT** · ⬜ **PLANNED** · 💡 **LATE
 
 Canonical/historical detail remains in the phase documents under this directory and in [Architecture Decisions](../decisions/README.md). The [Architecture Overview](overview.md) describes the current composed system without replaying this history.
 
-## Current functional work — explainable clarification
+## Historical snapshot — functional work recorded before this stage methodology
 
 [Performance / Latency / Cost P1](performance-cost-p1.md) is complete. Its baseline found that the
 universal Luna → Sol route was a local Luna planner-result validation mismatch after successful

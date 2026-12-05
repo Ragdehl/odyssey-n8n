@@ -375,13 +375,13 @@ def test_decision_details_require_cleanroom_deep_mode_and_redact_secret_tokens(
     from odyssey_core.observability import make_decision
 
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
-    monkeypatch.delenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", raising=False)
+    monkeypatch.delenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", raising=False)
     blocked = make_decision(
         "materialization", "writer", "completed", details={"planned_fact": "sk-abcdefghijklmnop"}
     )
     assert blocked is not None and blocked.details == ()
 
-    monkeypatch.setenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "1")
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
     captured = make_decision(
         "materialization",
         "writer",
@@ -440,7 +440,7 @@ def test_per_request_decision_trace_has_a_fixed_serialized_size_ceiling(
     from odyssey_core.observability import MAX_OPERATIONAL_DECISIONS, make_decision
 
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
-    monkeypatch.setenv("ODYSSEY_SYNTHETIC_PROVIDER_GUARD", "1")
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
     decisions = []
     for _ in range(MAX_OPERATIONAL_DECISIONS * 2):
         _append_decision(

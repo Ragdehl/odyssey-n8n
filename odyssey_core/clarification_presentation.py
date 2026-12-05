@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-MAX_CLARIFICATION_CANDIDATES = 4
 MAX_CLARIFICATION_LABEL_CHARS = 160
 MAX_CLARIFICATION_EVIDENCE_CHARS = 320
 MAX_CLARIFICATION_REFERENCE_CHARS = 240
@@ -34,7 +33,7 @@ class ClarificationCandidateEvidence:
 
 @dataclass(frozen=True, slots=True)
 class ClarificationPresentation:
-    """Carry the requested wording and two to four grounded canonical options."""
+    """Carry the requested wording and all grounded canonical options."""
 
     requested_reference: str
     candidates: tuple[ClarificationCandidateEvidence, ...]
@@ -44,7 +43,7 @@ class ClarificationPresentation:
         if (
             not self.requested_reference.strip()
             or len(self.requested_reference) > MAX_CLARIFICATION_REFERENCE_CHARS
-            or not 1 < len(self.candidates) <= MAX_CLARIFICATION_CANDIDATES
+            or len(self.candidates) < 2
             or len({candidate.id for candidate in self.candidates}) != len(self.candidates)
         ):
             raise ValueError("clarification presentation is invalid")

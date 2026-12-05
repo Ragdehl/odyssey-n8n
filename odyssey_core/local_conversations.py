@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import tempfile
+from uuid import uuid4
 from pathlib import Path
 from typing import Any
 
@@ -50,28 +51,32 @@ class ConversationRootResolver:
 
 
 class LocalConversationStore:
-    """Persist one local root's durable segmented `main` transcript.
+    """Persist one local root's durable segmented conversation transcript.
 
     Each JSON document is atomically replaced.  A corrupt manifest, chunk, cursor, or incomplete
     migration fails closed.  This store is presentation/operational state only: it is not a vault,
     semantic index, retrieval corpus, or multi-user tenancy layer.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, conversation_id: str = MAIN_CONVERSATION_ID) -> None:
+        _validate_id(conversation_id, "conversation_id")
         self._root = root
-        self._cursor_key = hashlib.sha256(str(root.absolute()).encode("utf-8")).digest()
+        self._conversation_id = conversation_id
+        self._cursor_key = hashlib.sha256(
+            f"{root.absolute()}:{conversation_id}".encode("utf-8")
+        ).digest()
 
     def load_or_create_main(self, *, now: str) -> dict[str, Any]:
-        """Return the local main transcript, creating or safely migrating it if needed."""
+        """Return this conversation, creating it once and migrating legacy `main` if needed."""
         if self._main_directory().exists():
             return self.load_main_page()
-        if self._legacy_main_path().exists():
+        if self._conversation_id == MAIN_CONVERSATION_ID and self._legacy_main_path().exists():
             self._migrate_legacy_main()
             return self.load_main_page()
         self._write(
             self._main_directory() / "manifest.json",
             {
-                "conversation_id": MAIN_CONVERSATION_ID,
+                "conversation_id": self._conversation_id,
                 "created_at": _timestamp(now),
                 "updated_at": _timestamp(now),
                 "turn_count": 0,
@@ -79,6 +84,77 @@ class LocalConversationStore:
             },
         )
         return self.load_main_page()
+
+    @classmethod
+    def create_conversation(
+        cls, root: Path, *, now: str, conversation_id: str | None = None
+    ) -> dict[str, Any]:
+        """Create a fresh, empty durable thread under an actor-owned state root."""
+        identifier = conversation_id or f"thread-{uuid4().hex}"
+        _validate_id(identifier, "conversation_id")
+        if identifier == MAIN_CONVERSATION_ID:
+            raise ConversationError("main conversation already exists")
+        store = cls(root, identifier)
+        if store._main_directory().exists():
+            return store.load_main_page()
+        return store.load_or_create_main(now=now)
+
+    @classmethod
+    def list_conversations(cls, root: Path) -> list[dict[str, Any]]:
+        """Return actor-owned main and thread summaries, newest activity first."""
+        identifiers: list[str] = []
+        main = cls(root, MAIN_CONVERSATION_ID)
+        if main._legacy_main_path().exists() and not main._main_directory().exists():
+            main._migrate_legacy_main()
+        if main._main_directory().exists():
+            identifiers.append(MAIN_CONVERSATION_ID)
+        threads = root / "threads"
+        if threads.exists():
+            if threads.is_symlink() or not threads.is_dir():
+                raise ConversationError("conversation thread index is unsafe")
+            for directory in threads.iterdir():
+                if directory.is_symlink() or not directory.is_dir():
+                    raise ConversationError("conversation thread index is unsafe")
+                manifest = cls._read_json(directory / "manifest.json")
+                identifier = manifest.get("conversation_id")
+                try:
+                    _validate_id(identifier, "conversation_id")
+                except ConversationError as error:
+                    raise ConversationError("conversation thread index is invalid") from error
+                expected = hashlib.sha256(identifier.encode("utf-8")).hexdigest()
+                if identifier == MAIN_CONVERSATION_ID or directory.name != expected:
+                    raise ConversationError("conversation thread index is invalid")
+                identifiers.append(identifier)
+
+        summaries: list[dict[str, Any]] = []
+        for identifier in identifiers:
+            store = cls(root, identifier)
+            manifest = store._manifest()
+            first = store._slice(manifest, 0, min(1, manifest["turn_count"]))
+            latest = store._slice(manifest, max(0, manifest["turn_count"] - 40), manifest["turn_count"])
+            first_user = next((turn["text"] for turn in first if turn["role"] == "user"), "")
+            last_user = next((turn["text"] for turn in reversed(latest) if turn["role"] == "user"), "")
+            last_assistant = next((turn for turn in reversed(latest) if turn["role"] == "assistant"), None)
+            response_count = 0
+            for chunk in manifest["chunks"]:
+                response_count += sum(
+                    turn["role"] == "assistant"
+                    for turn in store._read_chunk(store._chunk_path(chunk["name"]), chunk["count"])["turns"]
+                )
+            summaries.append({
+                "conversation_id": identifier,
+                "created_at": manifest["created_at"],
+                "updated_at": manifest["updated_at"],
+                "turn_count": manifest["turn_count"],
+                "initial_message": first_user,
+                "latest_message": last_user,
+                "response_count": response_count,
+                "status": last_assistant.get("status") if last_assistant else None,
+                "summary": last_assistant["text"][:240] if last_assistant else "",
+                "request_detail": last_assistant.get("request_detail") if last_assistant else None,
+                "note_result_snapshot": last_assistant.get("note_result_snapshot") if last_assistant else None,
+            })
+        return sorted(summaries, key=lambda item: (item["updated_at"], item["conversation_id"]), reverse=True)
 
     def load_main_page(
         self, *, limit: int = _PAGE_DEFAULT_TURNS, before: str | None = None
@@ -98,7 +174,7 @@ class LocalConversationStore:
         )
         start = max(0, end - limit)
         return {
-            "conversation_id": MAIN_CONVERSATION_ID,
+            "conversation_id": self._conversation_id,
             "created_at": manifest["created_at"],
             "updated_at": manifest["updated_at"],
             "turns": self._slice(manifest, start, end),
@@ -281,12 +357,14 @@ class LocalConversationStore:
 
     def _manifest(self, *, root: Path | None = None) -> dict[str, Any]:
         root = root or self._main_directory()
+        if root.is_symlink() or root.parent.is_symlink() or self._root.is_symlink():
+            raise ConversationError("conversation path is unsafe")
         manifest = self._read_json(root / "manifest.json")
         if (
             not isinstance(manifest, dict)
             or set(manifest)
             != {"conversation_id", "created_at", "updated_at", "turn_count", "chunks"}
-            or manifest.get("conversation_id") != MAIN_CONVERSATION_ID
+            or manifest.get("conversation_id") != self._conversation_id
             or not isinstance(manifest.get("turn_count"), int)
             or manifest["turn_count"] < 0
             or not isinstance(manifest.get("chunks"), list)
@@ -401,7 +479,10 @@ class LocalConversationStore:
         return offset
 
     def _main_directory(self) -> Path:
-        return self._root / MAIN_CONVERSATION_ID
+        if self._conversation_id == MAIN_CONVERSATION_ID:
+            return self._root / MAIN_CONVERSATION_ID
+        digest = hashlib.sha256(self._conversation_id.encode("utf-8")).hexdigest()
+        return self._root / "threads" / digest
 
     def _legacy_main_path(self) -> Path:
         return self._root / "main.json"
@@ -417,6 +498,8 @@ class LocalConversationStore:
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
+        if path.is_symlink():
+            raise ConversationError("conversation path is unsafe")
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
@@ -430,6 +513,12 @@ class LocalConversationStore:
         encoded = json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
         if len(encoded) > _MAX_RECORD_BYTES:
             raise ConversationError("conversation record is too large")
+        if (
+            path.parent.is_symlink()
+            or path.parent.resolve() != path.parent.absolute()
+            or path.is_symlink()
+        ):
+            raise ConversationError("conversation path is unsafe")
         path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
         try:

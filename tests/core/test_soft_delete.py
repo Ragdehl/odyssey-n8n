@@ -197,7 +197,9 @@ def test_deleted_notes_are_excluded_from_exact_indexes_context_and_duplicate_ids
     """Omit retired notes from active projections while retaining stable-ID uniqueness."""
     semantic = SemanticEntityIndex(tmp_path.parent / f"{tmp_path.name}-semantic.sqlite3")
     context = ContextIndex(tmp_path.parent / f"{tmp_path.name}-context.sqlite3")
-    assert semantic.rebuild(repository, schema, Embedder()) == 1
+    # SemanticEntityIndex includes all active canonical types for knowledge retrieval,
+    # including the managed Calendar day; soft-deleting Marta removes exactly one row.
+    assert semantic.rebuild(repository, schema, Embedder()) == 2
     assert context.rebuild(repository, schema, Embedder()) == 2
     soft_delete_entity(
         repository,
@@ -209,7 +211,7 @@ def test_deleted_notes_are_excluded_from_exact_indexes_context_and_duplicate_ids
         now=NOW,
     )
     assert find_exact_entity_candidates(repository, schema, "Marta") == ()
-    assert semantic.rebuild(repository, schema, Embedder()) == 0
+    assert semantic.rebuild(repository, schema, Embedder()) == 1
     assert context.rebuild(repository, schema, Embedder()) == 1
     with pytest.raises(EntityAlreadyExistsError):
         create_entity(

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import tempfile
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from odyssey_core.storage import (
     InvalidNotePath,
     NoteAlreadyExistsError,
     NoteUnavailableError,
+    ConcurrentNoteUpdateError,
     VaultAccessError,
     VaultRepository,
 )
@@ -32,6 +35,28 @@ class VaultRepositoryTests(unittest.TestCase):
     def test_constructor_accepts_a_valid_temporary_vault(self) -> None:
         """Construct a repository from an existing usable directory."""
         self.assertEqual(self.repository.list_markdown_paths(), [])
+
+    def test_atomic_write_batch_restores_replacements_and_removes_created_notes(self) -> None:
+        """Rollback existing-note updates and newly created notes after an ordinary failure."""
+        self.repository.create_text("existing.md", "before")
+        with self.assertRaisesRegex(RuntimeError, "later unit failed"):
+            with self.repository.atomic_write_batch():
+                self.repository.replace_text_if_unchanged("existing.md", "before", "updated")
+                self.repository.create_text("new.md", "created")
+                raise RuntimeError("later unit failed")
+        self.assertEqual(self.repository.read_text("existing.md"), "before")
+        self.assertEqual(self.repository.list_markdown_paths(), ["existing.md"])
+
+    def test_failed_conditional_write_does_not_claim_or_rollback_external_change(self) -> None:
+        """A rejected CAS has no batch effect and must leave the concurrent content intact."""
+        self.repository.create_text("existing.md", "before")
+
+        with self.assertRaises(ConcurrentNoteUpdateError):
+            with self.repository.atomic_write_batch():
+                (self.vault / "existing.md").write_text("external", encoding="utf-8")
+                self.repository.replace_text_if_unchanged("existing.md", "before", "ours")
+
+        self.assertEqual(self.repository.read_text("existing.md"), "external")
 
     def test_constructor_rejects_missing_and_non_directory_roots(self) -> None:
         """Fail clearly when the configured vault root cannot serve as a directory."""
@@ -229,6 +254,82 @@ class VaultRepositoryTests(unittest.TestCase):
         (self.vault / "inside.md").write_text("inside", encoding="utf-8")
 
         self.assertEqual(self.repository.list_markdown_paths(), ["inside.md"])
+
+
+def _crash_child(vault: Path, hook: str, expected: int) -> None:
+    code = f'''import os, sys
+from odyssey_core.storage import VaultRepository
+repo = VaultRepository(sys.argv[1])
+{hook}
+repo.replace_text_batch({{"a.md": ("a0", "a1"), "b.md": ("b0", "b1")}})
+'''
+    result = subprocess.run([sys.executable, "-c", code, str(vault)], check=False)
+    assert result.returncode == expected
+
+
+def _crash_during_recovery(vault: Path) -> None:
+    code = '''import os, sys
+from odyssey_core.storage import VaultRepository
+original = VaultRepository.replace_text_if_unchanged
+c = [0]
+def stop_after_recovery_write(self, *args):
+ original(self, *args)
+ c[0] += 1
+ if c[0] == 1: os._exit(74)
+VaultRepository.replace_text_if_unchanged = stop_after_recovery_write
+VaultRepository(sys.argv[1])
+'''
+    result = subprocess.run([sys.executable, "-c", code, str(vault)], check=False)
+    assert result.returncode == 74
+
+
+def test_durable_batch_crash_recovery_and_idempotence(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("a.md", "a0")
+    repo.create_text("b.md", "b0")
+    # Journal exists, but no authoritative write has started.
+    _crash_child(vault, "repo.replace_text_if_unchanged = lambda *args: os._exit(71)", 71)
+    reopened = VaultRepository(vault)
+    assert (reopened.read_text("a.md"), reopened.read_text("b.md")) == ("a1", "b1")
+    reopened.recover_transactions()
+
+    # Terminate after the first note has been replaced, then terminate once during recovery.
+    (vault / "a.md").write_text("a0", encoding="utf-8")
+    (vault / "b.md").write_text("b0", encoding="utf-8")
+    hook = "original=repo.replace_text_if_unchanged; c=[0]; repo.replace_text_if_unchanged=lambda *a:(original(*a),c.__setitem__(0,c[0]+1),os._exit(72) if c[0]==1 else None)"
+    _crash_child(vault, hook, 72)
+    _crash_during_recovery(vault)
+    recovered = VaultRepository(vault)
+    assert (recovered.read_text("a.md"), recovered.read_text("b.md")) == ("a1", "b1")
+    recovered.recover_transactions()
+
+    # Both files final, process dies before journal cleanup.
+    (vault / "a.md").write_text("a0", encoding="utf-8")
+    (vault / "b.md").write_text("b0", encoding="utf-8")
+    hook = "from pathlib import Path; original=Path.unlink; Path.unlink=lambda p,*a,**k: os._exit(73) if p.suffix=='.json' else original(p,*a,**k)"
+    _crash_child(vault, hook, 73)
+    final = VaultRepository(vault)
+    assert (final.read_text("a.md"), final.read_text("b.md")) == ("a1", "b1")
+    assert not list((vault / ".odyssey-transactions").glob("*.json"))
+
+
+def test_durable_batch_fails_closed_on_external_conflict(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("a.md", "a0")
+    repo.create_text("b.md", "b0")
+    hook = "original=repo.replace_text_if_unchanged; c=[0]; repo.replace_text_if_unchanged=lambda *a:(original(*a),c.__setitem__(0,c[0]+1),os._exit(72) if c[0]==1 else None)"
+    _crash_child(vault, hook, 72)
+    (vault / "b.md").write_text("external edit", encoding="utf-8")
+    try:
+        VaultRepository(vault)
+    except VaultAccessError as error:
+        assert "Pending note transaction conflicts" in str(error)
+    else:
+        raise AssertionError("conflicting recovery must fail closed")
 
 
 if __name__ == "__main__":

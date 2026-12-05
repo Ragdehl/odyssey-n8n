@@ -3,6 +3,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 
 import {NotesRequestError} from "../odyssey_web/notes-client.js";
+import {createIcon} from "../odyssey_web/icons.js";
 
 let fixtureNumber = 0;
 
@@ -35,6 +36,13 @@ class FakeElement {
       if (node.parentNode) node.remove();
       node.parentNode = this;
       this.children.push(node);
+    }
+  }
+  prepend(...nodes) {
+    for (const node of [...nodes].reverse()) {
+      if (node.parentNode) node.remove();
+      node.parentNode = this;
+      this.children.unshift(node);
     }
   }
   replaceChildren(...nodes) { this._textContent = ""; this.children = []; this.append(...nodes); }
@@ -132,11 +140,17 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
   };
   globalThis.__odysseyTestNotesClient = {NotesRequestError, requestNotes};
+  globalThis.__odysseyTestIcons = {createIcon};
   const source = await readFile(new URL("../odyssey_web/notes.js", import.meta.url), "utf8");
-  const testable = source.replace(
-    'import {NotesRequestError, requestNotes} from "./notes-client.js";',
-    "const {NotesRequestError, requestNotes} = globalThis.__odysseyTestNotesClient;",
-  );
+  const testable = source
+    .replace(
+      'import {NotesRequestError, requestNotes} from "./notes-client.js";',
+      "const {NotesRequestError, requestNotes} = globalThis.__odysseyTestNotesClient;",
+    )
+    .replace(
+      'import {createIcon} from "./icons.js";',
+      "const {createIcon} = globalThis.__odysseyTestIcons;",
+    );
   const {mountNotes: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,
   );
@@ -357,7 +371,7 @@ test("affected snapshots expose Ver todas and return only Notes to the normal fe
   assert.equal(mounted.elements.list.textContent.includes("Marta"), true);
 });
 
-test("historical search snapshots retain rerun and expose Ver todas", async () => {
+test("historical search snapshots stay read-only and expose Ver todas", async () => {
   const mounted = await mountNotes({
     requestNotes: async ({operation, payload}) => {
       if (operation === "capabilities") return capabilities();
@@ -371,7 +385,7 @@ test("historical search snapshots retain rerun and expose Ver todas", async () =
   }});
   await flush();
 
-  assert.equal(mounted.elements.status.querySelector(".notes-rerun").textContent, "Actualizar búsqueda");
+  assert.equal(mounted.elements.status.querySelector(".notes-rerun"), null);
   assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "Ver todas");
 });
 
@@ -400,7 +414,7 @@ test("returning from an affected snapshot detail restores status, exit, and exac
   assert.equal(mounted.elements.sort.disabled, true);
 });
 
-test("returning from a historical snapshot detail restores rerun and exit controls", async () => {
+test("returning from a historical snapshot detail restores its read-only state and exit control", async () => {
   const snapshot = {
     version: 1, query: "personas", filters: [], sort: "relevance", ranking_version: "v1",
     executed_at: "2026-09-22T10:00:00Z", note_ids: ["old"], total: 4, truncated: true,
@@ -422,7 +436,7 @@ test("returning from a historical snapshot detail restores rerun and exit contro
   await flush();
 
   assert.equal(mounted.elements.status.textContent.includes("Resultado histórico · 1 de 4 notas"), true);
-  assert.equal(mounted.elements.status.querySelector(".notes-rerun").textContent, "Actualizar búsqueda");
+  assert.equal(mounted.elements.status.querySelector(".notes-rerun"), null);
   assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "Ver todas");
   assert.equal(mounted.elements.filters.disabled, true);
   assert.equal(mounted.elements.sort.disabled, true);
@@ -457,37 +471,20 @@ test("returning from a normal note detail restores list status without reloading
   assert.equal(mounted.elements.list.textContent.includes("Resultado A"), true);
 });
 
-test("an unsafe intelligent-filter response clears stale rows without installing its filters", async () => {
-  let intelligentCalls = 0;
+test("Notes submit keeps search in the local query contract", async () => {
+  const operations = [];
   const mounted = await mountNotes({
     requestNotes: async ({operation, payload}) => {
+      operations.push({operation, payload});
       if (operation === "capabilities") return capabilities();
-      if (operation === "intelligent") {
-        intelligentCalls += 1;
-        return page({mode: "intelligent", items: [pageItem("unsafe", "Resultado inseguro")], total: 1,
-          applied_filters: [{field: "unsupported", op: "eq", value: "x"}]});
-      }
       return page();
     },
   });
-  assert.equal(mounted.elements.list.textContent.includes("Resultado A"), true);
   mounted.elements.search.value = "Hijos de Lara";
   mounted.elements.searchForm.emit("submit");
   await flush();
-
-  assert.equal(mounted.elements.status.textContent, "No se pueden mostrar filtros de esta búsqueda con seguridad.");
-  assert.equal(mounted.elements.list.textContent.includes("Resultado A"), false);
-  assert.equal(mounted.elements.list.textContent.includes("Resultado inseguro"), false);
-  assert.deepEqual(mounted.controller.state.items, []);
-  assert.deepEqual(mounted.controller.state.filters, []);
-  assert.equal(mounted.elements.search.value, "Hijos de Lara");
-  assert.equal(intelligentCalls, 1);
-
-  mounted.elements.search.value = "Lara";
-  mounted.elements.search.emit("input");
-  await flush();
-  assert.equal(mounted.controller.state.query, "Lara");
-  assert.equal(intelligentCalls, 1);
+  assert.equal(operations.some(({operation}) => operation === "intelligent"), false);
+  assert.equal(operations.some(({operation, payload}) => operation === "query" && payload.mode === "local" && payload.query === "Hijos de Lara"), true);
 });
 
 test("Calendar Day inline links hand navigation to Calendar instead of opening managed Notes", async () => {

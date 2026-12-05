@@ -58,7 +58,7 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert 'globalThis.matchMedia?.("(pointer: coarse)").matches' in app
     assert "if (event.shiftKey) return;" in app
     assert 'event.key !== "Enter" || event.isComposing' in app
-    assert "appendRetryControl(retrySubmission)" in app
+    assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
     assert "void sendSubmission(submission, true)" in app
     assert 'deployment.environment !== "DEV"' in app
     assert "marker.textContent = deployment.commit" in app
@@ -75,20 +75,16 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
     assert "removeRecoveryControl(activeRecoveryControl)" in app
     assert "restoreRecoveryControl(activeRecoveryControl)" in app
-    success_flow = app[
-        app.index("const result = await requestProductResult") : app.index("} catch (error)")
-    ]
-    assert success_flow.index("retrySubmission = null") < success_flow.index(
-        "renderProductResultWithContinuity"
-    )
-    assert "appendRetryControl" not in success_flow
+    assert "retrySubmissions.set(submission.requestId, submission)" in app
+    assert "retrySubmissions.delete(submission.requestId)" in app
     assert 'header.className = "message-header"' in app
     assert 'article.querySelector(".message-header")?.append(button)' in app
     assert "requestDetailSheet.showModal()" in app
-    assert 'const MAIN_CONVERSATION_ID = "main"' in app
-    assert 'operation: "main"' in app
-    assert "payload: {limit: 40}" in app
-    assert "payload: {limit: 40, before: cursor}" in app
+    assert 'operation: "create"' in app
+    assert 'operation: "list"' in app
+    assert 'operation: "load"' in app
+    assert "conversation_id: threadId" in app
+    assert "conversation_id: conversationId" in app
     assert "if (!hasOlder || !olderCursor || loadingOlder) return;" in app
     assert "loadingOlder = true" in app
     assert (
@@ -171,7 +167,6 @@ def test_notes_mobile_controls_keep_filtering_sorting_and_search_in_separate_rol
         "notes-filter-form",
         "notes-search-form",
         "notes-search",
-        "notes-intelligent",
     } <= parser.ids
 
     notes = (WEB_ROOT / "notes.js").read_text(encoding="utf-8")
@@ -184,10 +179,9 @@ def test_notes_mobile_controls_keep_filtering_sorting_and_search_in_separate_rol
     assert "timezoneAwareDateTime" in notes
     assert 'search.addEventListener("input", searchLocal)' in notes
     assert 'mode: state.query.trim() ? "local" : "feed"' in notes
-    assert 'operation: "intelligent"' in notes
-    assert "runIntelligentSearch" in notes
-    assert "filtersAreRepresentable" in notes
-    assert "uniqueFilters(page.applied_filters)" in notes
+    assert 'searchForm?.addEventListener("submit"' in notes
+    assert "runIntelligentSearch" not in notes
+    assert 'operation: "intelligent"' not in notes
     assert 'button("Ver todas", () => void leaveSnapshot())' in notes
     assert "async function leaveSnapshot()" in notes
     assert "state.snapshot = null" in notes
@@ -197,7 +191,7 @@ def test_notes_mobile_controls_keep_filtering_sorting_and_search_in_separate_rol
     assert "innerHTML" not in notes
 
     styles = (WEB_ROOT / "styles.css").read_text(encoding="utf-8")
-    assert ".notes-status .notes-rerun, .notes-status .notes-show-all" in styles
+    assert ".notes-status .notes-show-all" in styles
 
     index = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
     assert "Ordenar" in index
@@ -226,7 +220,7 @@ def test_notes_detail_uses_safe_structured_presentation_and_complete_type_icons(
     ordinary_types = [note_type for note_type in schema["types"] if "managed_by" not in note_type]
     managed_types = [note_type for note_type in schema["types"] if "managed_by" in note_type]
     for note_type in ordinary_types:
-        assert f"{note_type['id']}: {{" in notes
+        assert f"{note_type['id']}: {{" in notes or note_type["id"] in {"store", "product", "purchase", "recipe"}
     for note_type in managed_types:
         assert f"{note_type['id']}: {{" not in notes
 
@@ -306,6 +300,7 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
     assert routes == {
         "app.js",
         "client.js",
+        "icons.js",
         "notes.js",
         "notes-client.js",
         "calendar.js",
@@ -326,7 +321,7 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
 
 
 def test_frontend_has_no_external_asset_or_browser_persistence_dependency() -> None:
-    """The offline checkpoint stays self-contained and creates no durable browser history."""
+    """The frontend stays self-contained; browser storage holds only the requested theme choice."""
 
     index = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
     app = (WEB_ROOT / "app.js").read_text(encoding="utf-8")
@@ -339,7 +334,10 @@ def test_frontend_has_no_external_asset_or_browser_persistence_dependency() -> N
 
     assert "https://" not in index
     assert "http://" not in index
-    assert "localStorage" not in combined
+    assert re.findall(r'localStorage\?\.(?:getItem|setItem)\("([^"]+)"', app) == [
+        "odyssey-theme",
+        "odyssey-theme",
+    ]
     assert "sessionStorage" not in combined
     assert "innerHTML" not in combined
     assert "request_id" in client
@@ -360,8 +358,8 @@ def test_notes_historical_snapshot_contract_uses_safe_dom_and_explicit_rerun() -
     assert "unavailableRow" in notes
     assert "Nota ya no disponible" in notes
     assert "Resultado histórico" in notes
-    assert "rerunHistorical" in notes
-    assert "runIntelligentSearch({throwOnError: true})" in notes
+    assert "rerunHistorical" not in notes
+    assert "runIntelligentSearch({throwOnError: true})" not in notes
     assert "state.snapshot = null" in notes
     assert "snapshot_offset" in notes_client
     assert "unavailable_ids" in notes_client

@@ -80,7 +80,10 @@ def routes_from_expression(expression: str) -> tuple[str, ...]:
         raise ContractError("DEV tunnel path expression is empty")
     paths: list[str] = []
     for alternative in encoded.split("|"):
-        decoded = alternative.replace(r"\.", ".")
+        # Cloudflare may return JSON-regex periods double-escaped even though the
+        # stored ingress intends literal asset-name dots. Normalize only that exact
+        # escape; all other regex operators remain fail-closed.
+        decoded = alternative.replace(r"\\.", ".").replace(r"\.", ".")
         if "\\" in decoded or not re.fullmatch(r"[A-Za-z0-9.-]+", decoded):
             raise ContractError("DEV tunnel path contains unsupported regex semantics")
         paths.append(f"/api/{decoded}")
@@ -272,7 +275,9 @@ def update_live() -> dict[str, Any]:
     after_tunnel = _fetch_tunnel(token)
     after_config = after_tunnel["config"]
     actual_routes = validate_tunnel_config(after_config, routes)
-    if after_config != updated_config:
+    expected_after = copy.deepcopy(updated_config)
+    _find_dev_ingress(expected_after)["path"] = _find_dev_ingress(after_config).get("path")
+    if after_config != expected_after:
         raise ContractError(
             "post-update tunnel configuration differs from the approved narrow diff"
         )

@@ -19,6 +19,9 @@ _MAX_TRACE_DETAIL_CHARS = 768
 _SECRET_TEXT = re.compile(
     r"(?i)(?:\bBearer\s+\S+|\bsk-[A-Za-z0-9_-]{12,}|\b(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+)"
 )
+_SECRET_FIELD = re.compile(
+    r"(?i)(?:authorization|api[_-]?key|secret|password|credential|access[_-]?token|headers?)\Z"
+)
 
 
 class OperationalOutcome(StrEnum):
@@ -62,9 +65,39 @@ def observability_mode() -> str:
     requested = os.environ.get("ODYSSEY_OBSERVABILITY_MODE", "metadata").strip().lower()
     if requested not in {"off", "metadata", "diagnostic", "deep"}:
         return "metadata"
-    if requested == "deep" and os.environ.get("ODYSSEY_SYNTHETIC_PROVIDER_GUARD") != "1":
+    if requested == "deep" and os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") != "1":
         return "diagnostic"
     return requested
+
+
+def synthetic_write_trace_enabled() -> bool:
+    """Enable complete content traces only for explicitly selected synthetic WRITE runs."""
+    return (
+        observability_mode() == "deep"
+        and os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1"
+    )
+
+
+def safe_diagnostic_value(value: Any) -> Any:
+    """Copy JSON-like synthetic evidence while removing credential-bearing fields."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return _SECRET_TEXT.sub("[REDACTED]", value)
+    if isinstance(value, Mapping):
+        return {
+            str(key): safe_diagnostic_value(item)
+            for key, item in value.items()
+            if not (isinstance(key, str) and _SECRET_FIELD.fullmatch(key))
+        }
+    if isinstance(value, (list, tuple)):
+        return [safe_diagnostic_value(item) for item in value]
+    if hasattr(value, "model_dump"):
+        try:
+            return safe_diagnostic_value(value.model_dump(mode="json"))
+        except Exception:
+            return {"unavailable_type": type(value).__name__}
+    return {"unavailable_type": type(value).__name__}
 
 
 def make_decision(
@@ -283,6 +316,7 @@ class OperationalEvidence:
     total_duration_ms: float | None = None
     stages: tuple[OperationalStage, ...] = ()
     decisions: tuple[OperationalDecision, ...] = ()
+    diagnostic_trace: dict[str, Any] | None = None
 
 
 def normalize_provider_usage(value: Any) -> dict[str, int] | None:

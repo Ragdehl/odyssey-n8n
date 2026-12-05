@@ -160,6 +160,28 @@ def test_application_managed_resources_are_exactly_exposed_for_retrieval(schema:
     assert ordinary_writes["application_resources"] == {}
 
 
+def test_person_task_and_event_properties_use_existing_generic_capabilities(schema: dict) -> None:
+    """Project approved ordinary note fields without adding type-specific Core branches."""
+    writes = build_write_capabilities(schema)
+    retrieval = build_planner_capabilities(schema)
+
+    assert writes["types"]["person"]["properties"].keys() >= {
+        "birth_date", "description", "relationship_to_user",
+    }
+    assert writes["types"]["person"]["properties"]["birth_date"]["value_type"] == "date"
+    assert writes["types"]["person"]["properties"]["relationship_to_user"]["value_type"] == "array[string]"
+    assert writes["types"]["task"]["properties"].keys() >= {
+        "status", "target_date", "deadline_at", "planned_start_at", "planned_end_at", "completed_at",
+    }
+    assert writes["types"]["event"]["properties"].keys() >= {
+        "event_status", "start_date", "end_date", "start_at", "end_at", "location",
+    }
+    assert writes["types"]["task"]["properties"]["deadline_at"]["constraints"] == {"format": "date-time"}
+    assert "target_date" in retrieval["filters"]
+    assert "start_at" in retrieval["filters"]
+    assert "status" in retrieval["filters"]
+
+
 def test_managed_type_filter_properties_do_not_leak_to_planner(schema: dict) -> None:
     """Exclude application-owned properties even if they later become internally filterable."""
     changed = deepcopy(schema)

@@ -32,6 +32,7 @@ class FixtureNote:
     content: str
     properties: tuple[tuple[str, object], ...] = ()
     aliases: tuple[str, ...] = ()
+    raw_markdown: str | None = None
 
 
 # The descriptions and initial facts below are test inputs, NEVER code routes
@@ -89,6 +90,13 @@ APPROVED = frozenset(
     )
 )
 APPROVED_N = frozenset(f"N{i:02d}" for i in range(1, 32))
+HOLDOUT_CASE_IDS = frozenset((
+    "H01", "H02", "H03", "H04", "H05", "H06", "H07", "H08", "H09", "H10",
+    "H11", "H12", "H13", "H14", "H15",
+))
+HOLDOUT_FIXTURE_ROOT = (
+    Path.home() / ".local/state/odyssey/mvp-e2e-evidence/holdout-H01-H15-20261123"
+)
 ABSENT_ALWAYS = frozenset(("Guille", "Bicicleta azul", "Zafiro imposible 2026", "Marta"))
 
 
@@ -143,6 +151,35 @@ def fixture_notes(case_id: str) -> tuple[FixtureNote, ...]:
             "N31": (note("places/biblioteca-oeste.md", "biblioteca-oeste", "Biblioteca Oeste", "place"),),
         }
         return (alex, *cases[case_id])
+    # Holdout baselines include factual context and backlinks that the compact frozen
+    # semantic inputs intentionally omit. Read their archived synthetic starting notes intact.
+    if case_id in HOLDOUT_CASE_IDS:
+        source = HOLDOUT_FIXTURE_ROOT / case_id / "initial-vault"
+        if not source.is_dir():
+            raise ValueError(f"Approved synthetic holdout fixture is unavailable: {case_id}")
+        repository = VaultRepository(source)
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        result = []
+        for path in repository.list_markdown_paths():
+            raw = repository.read_text(path)
+            note = parse_note(raw)
+            validate_note(note, schema)
+            note_type = note.metadata["type"]
+            definition = next(
+                (row for row in schema["types"] if row["id"] == note_type), None
+            )
+            property_names = {
+                row["id"] for row in (definition or {}).get("properties", ())
+            }
+            properties = tuple(
+                (key, note.metadata[key]) for key in sorted(property_names)
+                if key in note.metadata
+            )
+            result.append(FixtureNote(
+                path, note.metadata["id"], note.metadata["name"], note_type,
+                note.content, properties, tuple(note.metadata.get("aliases", ())), raw,
+            ))
+        return tuple(result)
     if case_id not in APPROVED:
         raise ValueError(f"Case has no approved independent fixture: {case_id}")
     notes = list(BASE_NOTES)
@@ -181,9 +218,9 @@ def fixture_notes(case_id: str) -> tuple[FixtureNote, ...]:
         )
         notes.append(day)
         notes.append(FixtureNote("people/guille.md", "guille", "Guille", "person", "[[calendar/days/2026-11-13|13 noviembre 2026]]\n"))
-        for index, path in enumerate(("projects/faro.md", "documents/contrato.md", "books/libro-azul.md",
-                                      "places/parque-norte.md", "vehicles/bicicleta-roja.md",
-                                      "calendar/days/2026-11-14.md")):
+        for path in ("projects/faro.md", "documents/contrato.md", "books/libro-azul.md",
+                     "places/parque-norte.md", "vehicles/bicicleta-roja.md",
+                     "calendar/days/2026-11-14.md"):
             existing = next(item for item in notes if item.path == path)
             link = "[[calendar/days/2026-11-13|13 noviembre 2026]]"
             notes[notes.index(existing)] = FixtureNote(
@@ -224,6 +261,10 @@ def fixture_notes(case_id: str) -> tuple[FixtureNote, ...]:
 
 
 def _markdown(note: FixtureNote, schema: dict) -> str:
+    if note.raw_markdown is not None:
+        parsed = parse_note(note.raw_markdown)
+        validate_note(parsed, schema)
+        return note.raw_markdown
     meta = {
         "id": note.note_id,
         "name": note.name,
@@ -343,7 +384,11 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("case", choices=sorted(APPROVED | APPROVED_N))
+    from experiments.semantic_reference_lab.nova_v34_sequential_properties import CASE_IDS
+
+    parser.add_argument(
+        "case", choices=sorted(APPROVED | APPROVED_N | HOLDOUT_CASE_IDS | set(CASE_IDS))
+    )
     parser.add_argument(
         "--vault", type=Path, default=Path.home() / ".local/state/odyssey/mvp-e2e-synthetic-vault"
     )

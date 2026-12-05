@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="dark light">
   <meta name="odyssey-api-endpoint" content="/api/request">
   <meta name="odyssey-conversation-endpoint" content="/api/conversation">
   <meta name="odyssey-notes-endpoint" content="/api/notes">
@@ -23,9 +23,11 @@
       <nav class="app-header-actions" aria-label="Aplicaciones">
         <button id="notes-tab" class="app-nav-button" type="button">Notas</button>
         <button id="calendar-tab" class="app-nav-button" type="button">Calendario</button>
+        <button class="theme-toggle" type="button" aria-label="Cambiar a tema claro" title="Cambiar a tema claro"></button>
       </nav>
       </header>
       <h2 id="composer-title" class="sr-only">Conversación con Odyssey</h2>
+      <section id="odyssey-feed" class="odyssey-feed" aria-label="Actividad reciente" aria-live="polite"></section>
       <section id="interaction" class="conversation" aria-live="polite" aria-atomic="false"></section>
 
       <p id="clarification-status" class="clarification-status" hidden>Esperando tu elección o respuesta</p>
@@ -42,14 +44,15 @@
           required
         ></textarea>
         <p id="input-hint" class="hint">Enter para enviar · Mayús+Enter para nueva línea</p>
-        <button id="send-button" type="submit">Enviar</button>
+        <button id="send-button" class="send-button" type="submit" aria-label="Enviar">Enviar</button>
       </form>
     </section>
     <section id="notes-surface" class="app-view notes-workspace" aria-labelledby="notes-title" hidden>
       <header class="app-header notes-app-header">
-        <button id="chat-tab" class="app-nav-button" type="button">← Chat</button>
+        <button id="chat-tab" class="app-nav-button" type="button" aria-label="Chat">Chat</button>
         <h1 id="notes-title">Notas</h1>
         <button id="notes-calendar-tab" class="app-nav-button" type="button">Calendario</button>
+        <button class="theme-toggle" type="button" aria-label="Cambiar a tema claro" title="Cambiar a tema claro"></button>
       </header>
       <section id="notes-list-view" class="notes-list-view" aria-label="Explorar notas">
         <div class="notes-controls">
@@ -71,21 +74,21 @@
       <form id="notes-search-form" class="notes-search-dock" role="search" novalidate>
         <label class="sr-only" for="notes-search">Buscar notas</label>
         <input id="notes-search" type="search" placeholder="Buscar notas…" autocomplete="off">
-        <button id="notes-intelligent" type="submit" aria-label="Búsqueda inteligente">✦</button>
       </form>
     </section>
     <section id="calendar-surface" class="app-view calendar-workspace" aria-labelledby="calendar-title" hidden>
       <header class="app-header calendar-app-header">
-        <button id="calendar-chat-tab" class="app-nav-button" type="button">← Chat</button>
+        <button id="calendar-chat-tab" class="app-nav-button" type="button" aria-label="Chat">Chat</button>
         <h1 id="calendar-title">Calendario</h1>
         <button id="calendar-notes-tab" class="app-nav-button" type="button">Notas</button>
+        <button class="theme-toggle" type="button" aria-label="Cambiar a tema claro" title="Cambiar a tema claro"></button>
       </header>
       <p id="calendar-status" class="calendar-status" aria-live="polite"></p>
       <section id="calendar-month-view" class="calendar-month-view">
         <div class="calendar-month-controls">
-          <button id="calendar-prev" type="button" aria-label="Mes anterior">‹</button>
+          <button id="calendar-prev" type="button" aria-label="Mes anterior"></button>
           <h2 id="calendar-month-title"></h2>
-          <button id="calendar-next" type="button" aria-label="Mes siguiente">›</button>
+          <button id="calendar-next" type="button" aria-label="Mes siguiente"></button>
           <button id="calendar-today" type="button">Hoy</button>
         </div>
         <div id="calendar-grid" class="calendar-grid" aria-label="Vista mensual"></div>
@@ -97,7 +100,7 @@
   <dialog id="notes-filter-sheet" class="notes-filter-sheet" aria-labelledby="notes-filter-title">
     <header class="notes-filter-sheet-header">
       <h2 id="notes-filter-title">Filtros</h2>
-      <button id="notes-filter-close" class="detail-close" type="button" aria-label="Cerrar filtros">×</button>
+      <button id="notes-filter-close" class="detail-close" type="button" aria-label="Cerrar filtros"></button>
     </header>
     <form id="notes-filter-form" class="notes-filter-form">
       <div id="notes-filter-fields"></div>
@@ -111,7 +114,7 @@
   <dialog id="request-detail-sheet" class="request-detail-sheet" aria-labelledby="request-detail-title">
     <div class="request-detail-header">
       <h2 id="request-detail-title">Detalles de la solicitud</h2>
-      <button id="request-detail-close" class="detail-close" type="button" aria-label="Cerrar detalles">×</button>
+      <button id="request-detail-close" class="detail-close" type="button" aria-label="Cerrar detalles"></button>
     </div>
     <div id="request-detail-content" class="request-detail-content"></div>
   </dialog>

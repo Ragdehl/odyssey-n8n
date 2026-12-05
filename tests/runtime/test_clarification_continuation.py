@@ -422,7 +422,7 @@ def test_ambiguous_ordinary_write_requests_clarification_without_continuation(
     assert state.read() is None
 
 
-def test_runtime_projects_only_bounded_core_clarification_presentation() -> None:
+def test_runtime_projects_all_core_clarification_options_without_retrieval_metadata() -> None:
     """Expose canonical option fields without retrieval rank or model rationale."""
     presentation = ClarificationPresentation(
         "mi descendiente",
@@ -431,6 +431,9 @@ def test_runtime_projects_only_bounded_core_clarification_presentation() -> None
             ClarificationCandidateEvidence(
                 "bruno", "Bruno", "person", "Mis hijos son Cloe y Bruno."
             ),
+            ClarificationCandidateEvidence("marc", "Marc", "person", "Mis hijos son Cloe y Bruno."),
+            ClarificationCandidateEvidence("noa", "Noa", "person", "Mis hijos son Cloe y Bruno."),
+            ClarificationCandidateEvidence("luis", "Luis", "person", "Mis hijos son Cloe y Bruno."),
         ),
     )
     result = ApplicationResult(
@@ -442,7 +445,7 @@ def test_runtime_projects_only_bounded_core_clarification_presentation() -> None
                 "write",
                 ActionStatus.DEFERRED,
                 reason="relational_evidence_ambiguous",
-                candidate_note_ids=("cloe", "bruno"),
+                candidate_note_ids=("cloe", "bruno", "marc", "noa", "luis"),
                 clarification=presentation,
             ),
         ),
@@ -467,6 +470,24 @@ def test_runtime_projects_only_bounded_core_clarification_presentation() -> None
             {
                 "id": "bruno",
                 "label": "Bruno",
+                "note_type": "person",
+                "evidence": "Mis hijos son Cloe y Bruno.",
+            },
+            {
+                "id": "marc",
+                "label": "Marc",
+                "note_type": "person",
+                "evidence": "Mis hijos son Cloe y Bruno.",
+            },
+            {
+                "id": "noa",
+                "label": "Noa",
+                "note_type": "person",
+                "evidence": "Mis hijos son Cloe y Bruno.",
+            },
+            {
+                "id": "luis",
+                "label": "Luis",
                 "note_type": "person",
                 "evidence": "Mis hijos son Cloe y Bruno.",
             },
