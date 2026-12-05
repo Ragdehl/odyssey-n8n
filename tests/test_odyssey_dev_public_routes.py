@@ -85,7 +85,7 @@ def test_inventory_is_the_complete_explicit_ui2_product_surface() -> None:
     ]
 
 
-def test_reconciliation_adds_only_missing_dev_routes() -> None:
+def test_reconciliation_sets_only_the_canonical_dev_path_expression() -> None:
     """Preserve every shared-tunnel field except the stale DEV path expression."""
     routes = load_inventory(INVENTORY)
     before = tunnel_config()
@@ -100,6 +100,25 @@ def test_reconciliation_adds_only_missing_dev_routes() -> None:
     assert routes_from_expression(after["ingress"][2]["path"]) == tuple(  # type: ignore[index]
         route.path for route in routes
     )
+
+
+def test_reconciliation_removes_only_obsolete_exact_static_asset_paths() -> None:
+    """Retire stale DEV modules while preserving the explicit canonical inventory."""
+    routes = load_inventory(INVENTORY)
+    current = tunnel_config(
+        r"^/api/(odyssey|styles\.css|app\.js|deferred_diagnosis\.js|presence\.js|request)$"
+    )
+    after = build_updated_config(current, routes)
+    assert validate_tunnel_config(after, routes) == tuple(route.path for route in routes)
+
+
+def test_inventory_and_expression_allow_bounded_underscores_in_exact_paths(tmp_path: Path) -> None:
+    """A literal underscore is valid in a bounded path segment, not a regex operator."""
+    inventory = tmp_path / "routes.tsv"
+    inventory.write_text("GET\t/api/deferred_diagnosis.js\tstatic\n", encoding="utf-8")
+    routes = load_inventory(inventory)
+    expression = tunnel_path_expression(routes)
+    assert routes_from_expression(expression) == ("/api/deferred_diagnosis.js",)
 
 
 def test_reconciliation_is_idempotent() -> None:
@@ -123,7 +142,7 @@ def test_reconciliation_rejects_an_unapproved_live_route() -> None:
     """Never remove or absorb an unexpected path during an authorized narrow update."""
     routes = load_inventory(INVENTORY)
     current = tunnel_config(r"^/api/(odyssey|admin)$")
-    with pytest.raises(ContractError, match="outside the canonical inventory"):
+    with pytest.raises(ContractError, match="outside the static asset inventory"):
         build_updated_config(current, routes)
 
 

@@ -55,7 +55,7 @@ def load_inventory(path: Path) -> tuple[ProductRoute, ...]:
         method, route_path, kind = parts
         if method not in {"GET", "POST"} or kind not in {"static", "api"}:
             raise ContractError(f"invalid route inventory contract on line {line_number}")
-        if not re.fullmatch(r"/api/[A-Za-z0-9.-]+", route_path):
+        if not re.fullmatch(r"/api/[A-Za-z0-9._-]+", route_path):
             raise ContractError(f"unsafe route inventory path on line {line_number}")
         routes.append(ProductRoute(method=method, path=route_path, kind=kind))
     if not routes or len({route.path for route in routes}) != len(routes):
@@ -84,7 +84,7 @@ def routes_from_expression(expression: str) -> tuple[str, ...]:
         # stored ingress intends literal asset-name dots. Normalize only that exact
         # escape; all other regex operators remain fail-closed.
         decoded = alternative.replace(r"\\.", ".").replace(r"\.", ".")
-        if "\\" in decoded or not re.fullmatch(r"[A-Za-z0-9.-]+", decoded):
+        if "\\" in decoded or not re.fullmatch(r"[A-Za-z0-9._-]+", decoded):
             raise ContractError("DEV tunnel path contains unsupported regex semantics")
         paths.append(f"/api/{decoded}")
     if len(set(paths)) != len(paths):
@@ -136,8 +136,12 @@ def build_updated_config(
         raise ContractError("Odyssey DEV ingress has no path expression")
     current_routes = set(routes_from_expression(expression))
     expected_routes = {route.path for route in routes}
-    if not current_routes <= expected_routes:
-        raise ContractError("DEV ingress contains a route outside the canonical inventory")
+    retired_static_assets = current_routes - expected_routes
+    if any(
+        re.fullmatch(r"/api/[A-Za-z0-9_-]+\.(?:css|js)", route) is None
+        for route in retired_static_assets
+    ):
+        raise ContractError("DEV ingress contains a route outside the static asset inventory")
     if config.get("ingress", [])[-1] != {"service": "http_status:404"}:
         raise ContractError("tunnel fallback is not the required explicit 404")
     updated = copy.deepcopy(config)
