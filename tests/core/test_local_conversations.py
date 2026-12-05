@@ -130,6 +130,48 @@ def test_append_idempotency_and_context_bounds_fail_closed(tmp_path: Path) -> No
         store.recent_context(max_bytes=0)
 
 
+@pytest.mark.parametrize("interruption", ["after_chunk", "after_request_index", "after_manifest"])
+def test_append_retry_recovers_each_atomic_publication_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interruption: str
+) -> None:
+    """Retries after interruption expose one durable turn exactly once."""
+    store = _store(tmp_path)
+    original_write = store._write
+    original_index = store._write_request_entry
+    failed = False
+
+    if interruption == "after_chunk":
+        def fail_before_index(*args, **kwargs):
+            raise OSError("simulated stop after chunk replacement")
+        monkeypatch.setattr(store, "_write_request_entry", fail_before_index)
+    else:
+        def fail_after_replacement(path, record):
+            nonlocal failed
+            original_write(path, record)
+            boundary = path.parent.name == "requests" if interruption == "after_request_index" else (
+                path.name == "manifest.json" and record.get("turn_count") == 1
+            )
+            if boundary and not failed:
+                failed = True
+                raise OSError(f"simulated stop {interruption}")
+        monkeypatch.setattr(store, "_write", fail_after_replacement)
+
+    with pytest.raises(OSError):
+        store.append_turn(
+            request_id="request-retry", role="user", text="durable turn",
+            created_at=NOW,
+        )
+
+    monkeypatch.setattr(store, "_write", original_write)
+    monkeypatch.setattr(store, "_write_request_entry", original_index)
+    page = store.append_turn(
+        request_id="request-retry", role="user", text="durable turn",
+        created_at=NOW,
+    )
+    assert [turn["text"] for turn in page["turns"]] == ["durable turn"]
+    assert page["turns"][0]["request_id"] == "request-retry"
+
+
 def test_legacy_migration_preserves_safe_turns_and_recovers_incomplete_stage(
     tmp_path: Path,
 ) -> None:

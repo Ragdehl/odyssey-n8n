@@ -204,7 +204,7 @@ function createPage() {
   return {document, elements};
 }
 
-async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], requestProductResult, createSubmission}) {
+async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission}) {
   const {document, elements} = createPage();
   const persisted = [];
   const createdThreads = [];
@@ -235,7 +235,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
         return {conversation_id: payload.conversation_id};
       }
       if (operation === "load" && payload.before) return {conversation_id: payload.conversation_id, turns: olderTurns, has_older: false, before: null};
-      if (operation === "load") return {conversation_id: payload.conversation_id, turns, has_older: olderTurns.length > 0, before: olderTurns.length > 0 ? "older-page" : null};
+      if (operation === "load") return {conversation_id: payload.conversation_id, turns: turnsByConversation[payload.conversation_id] ?? turns, has_older: olderTurns.length > 0, before: olderTurns.length > 0 ? "older-page" : null};
       if (operation === "main" && payload.before) {
         return {conversation_id: "main", turns: olderTurns, has_older: false, before: null};
       }
@@ -350,7 +350,7 @@ test("diagnostic graph keeps every persisted provider attempt under its recorded
   assert.equal(page.elements.detailContent.textContent.includes("No disponible"), true);
 });
 
-test("each new message gets its own thread and later response does not block the composer", async () => {
+test("five messages keep distinct threads across out-of-order replies and reload", async () => {
   const requests = [];
   let requestSequence = 0;
   const page = await mountApp({
@@ -362,30 +362,46 @@ test("each new message gets its own thread and later response does not block the
       requests.push({submission, conversationId, resolve});
     }),
   });
-  page.elements.input.value = "Primer mensaje";
-  page.elements.form.emit("submit", {preventDefault() {}});
-  await flush();
-  page.elements.input.value = "Segundo mensaje";
-  page.elements.form.emit("submit", {preventDefault() {}});
-  await flush();
+  for (let index = 1; index <= 5; index += 1) {
+    page.elements.input.value = `Mensaje ${index}`;
+    page.elements.form.emit("submit", {preventDefault() {}});
+    await flush();
+  }
 
-  assert.equal(requests.length, 2);
-  assert.deepEqual(page.createdThreads, ["thread-created-1", "thread-created-2"]);
-  assert.notEqual(requests[0].submission.requestId, requests[0].conversationId);
-  assert.notEqual(requests[1].submission.requestId, requests[1].conversationId);
-  assert.notEqual(requests[0].conversationId, requests[1].conversationId);
+  assert.equal(requests.length, 5);
+  assert.deepEqual(page.createdThreads, Array.from({length: 5}, (_, index) => `thread-created-${index + 1}`));
+  assert.equal(new Set(requests.map(({submission}) => submission.requestId)).size, 5);
+  assert.equal(new Set(requests.map(({conversationId}) => conversationId)).size, 5);
+  for (const {submission, conversationId} of requests) assert.notEqual(submission.requestId, conversationId);
   assert.equal(page.elements.input.disabled, false);
 
-  requests[1].resolve({request_id: requests[1].submission.requestId, status: "completed", kind: "acknowledgement", message: "Respuesta 2"});
-  await flush();
-  requests[0].resolve({request_id: requests[0].submission.requestId, status: "completed", kind: "acknowledgement", message: "Respuesta 1"});
-  await flush();
+  for (const index of [3, 0, 4, 1, 2]) {
+    const request = requests[index];
+    request.resolve({request_id: request.submission.requestId, status: "completed", kind: "acknowledgement", message: `Respuesta ${index + 1}`});
+    await flush();
+  }
   const assistantTurns = page.persisted.filter((turn) => turn.role === "assistant");
-  assert.equal(assistantTurns.length, 2);
+  assert.equal(assistantTurns.length, 5);
   assert.deepEqual(new Set(assistantTurns.map((turn) => turn.conversation_id)), new Set(page.createdThreads));
   assert.deepEqual(new Set(page.elements.conversation.children
     .filter((element) => element.className === "message message-odyssey")
     .map((element) => element.dataset.conversationId)), new Set(page.createdThreads));
+
+  const conversations = page.createdThreads.map((conversation_id, index) => ({
+    conversation_id, initial_message: `Mensaje ${index + 1}`, status: "completed", response_count: 1,
+  }));
+  const turnsByConversation = Object.fromEntries(page.createdThreads.map((conversation_id, index) => [conversation_id, [
+    {request_id: `request-${index + 1}`, role: "user", text: `Mensaje ${index + 1}`},
+    {request_id: `request-${index + 1}`, role: "assistant", text: `Respuesta ${index + 1}`, status: "completed"},
+  ]]));
+  const reloaded = await mountApp({turns: [], conversations, turnsByConversation});
+  assert.equal(reloaded.elements.feed.children.length, 5);
+  for (const [index, card] of reloaded.elements.feed.children.entries()) {
+    card.querySelector(".feed-open").click();
+    await flush();
+    assert.equal(reloaded.elements.conversation.children.some((node) => node.textContent.includes(`Mensaje ${index + 1}`)), true);
+    assert.equal(reloaded.elements.conversation.children.some((node) => node.textContent.includes(`Respuesta ${index + 1}`)), true);
+  }
 });
 
 test("retryable recovery failure restores its bounded action without a global error message", async () => {

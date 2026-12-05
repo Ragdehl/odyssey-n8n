@@ -221,12 +221,25 @@ class LocalConversationStore:
                 != (snapshot.to_payload() if snapshot else None)
             ):
                 raise ConversationError("request ID is already bound to another turn")
-            return self.load_main_page()
+            committed = self._find_committed_turn(request_id, role)
+            if committed is not None:
+                if (
+                    committed["text"] != text
+                    or committed.get("request_detail") != detail
+                    or committed.get("note_result_snapshot")
+                    != (snapshot.to_payload() if snapshot else None)
+                ):
+                    raise ConversationError("request ID index does not match its committed turn")
+                return self.load_main_page()
 
         manifest = self._manifest()
         chunks = manifest["chunks"]
         target = self._chunk_path(chunks[-1]["name"]) if chunks else self._chunk_path("000001.json")
-        chunk = {"turns": []} if not chunks else self._read_chunk(target, chunks[-1]["count"])
+        chunk = (
+            {"turns": []}
+            if not chunks
+            else self._read_committed_chunk_for_append(target, chunks[-1]["count"])
+        )
         if len(chunk["turns"]) >= _CHUNK_MAX_TURNS:
             target = self._chunk_path(f"{len(chunks) + 1:06d}.json")
             chunk = {"turns": []}
@@ -243,6 +256,9 @@ class LocalConversationStore:
             turn["note_result_snapshot"] = snapshot.to_payload()
         chunk["turns"].append(turn)
         self._write(target, chunk)
+        # The manifest is the visibility/commit point. Chunk and idempotency records
+        # must reach stable storage before that point; retries repair a trailing chunk
+        # or index left by interruption before the manifest replacement.
         self._write_request_entry(
             request_id, role, text, detail, snapshot.to_payload() if snapshot else None
         )
@@ -414,6 +430,33 @@ class LocalConversationStore:
             _validate_turn(turn)
         return chunk
 
+    def _read_committed_chunk_for_append(
+        self, path: Path, committed_count: int
+    ) -> dict[str, Any]:
+        """Trim only turns beyond the manifest commit point after interrupted appends."""
+        chunk = self._read_json(path)
+        turns = chunk.get("turns")
+        if not isinstance(turns, list) or len(turns) < committed_count:
+            raise ConversationError("conversation chunk is invalid")
+        for turn in turns[:committed_count]:
+            _validate_turn(turn)
+        if len(turns) > committed_count:
+            self._write(path, {"turns": turns[:committed_count]})
+        return self._read_chunk(path, committed_count)
+
+    def _find_committed_turn(self, request_id: str, role: str) -> dict[str, Any] | None:
+        """Check whether an idempotency index entry is visible under the manifest."""
+        manifest = self._manifest()
+        found = None
+        for entry in manifest["chunks"]:
+            chunk = self._read_chunk(self._chunk_path(entry["name"]), entry["count"])
+            for turn in chunk["turns"]:
+                if turn["request_id"] == request_id and turn["role"] == role:
+                    if found is not None:
+                        raise ConversationError("conversation contains duplicate request turns")
+                    found = turn
+        return found
+
     def _request_entry(
         self, request_id: str, role: str, *, root: Path | None = None
     ) -> dict[str, Any] | None:
@@ -527,6 +570,11 @@ class LocalConversationStore:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, path)
+            directory = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
