@@ -106,7 +106,7 @@ def test_reconciliation_removes_only_obsolete_exact_static_asset_paths() -> None
     """Retire stale DEV modules while preserving the explicit canonical inventory."""
     routes = load_inventory(INVENTORY)
     current = tunnel_config(
-        r"^/api/(odyssey|styles\.css|app\.js|deferred_diagnosis\.js|presence\.js|request)$"
+        r"^/api/(odyssey|styles\\.css|app\\.js|deferred_diagnosis\\.js|presence\\.js|request)$"
     )
     after = build_updated_config(current, routes)
     assert validate_tunnel_config(after, routes) == tuple(route.path for route in routes)
@@ -128,14 +128,26 @@ def test_reconciliation_is_idempotent() -> None:
     assert build_updated_config(current, routes) == current
 
 
+def test_validation_rejects_reordered_equivalent_route_expression() -> None:
+    """The post-update route expression must match the canonical ordered contract exactly."""
+    routes = load_inventory(INVENTORY)
+    reordered = tunnel_config(tunnel_path_expression(tuple(reversed(routes))))
+    with pytest.raises(ContractError, match="inventory is stale"):
+        validate_tunnel_config(reordered, routes)
+
+
 def test_cloudflare_double_escaped_periods_match_only_literal_dev_asset_routes() -> None:
-    """Normalize API double-escaping of dots while rejecting other regex operators."""
+    """Migrate observed double escapes but never validate them as exact live matches."""
     routes = load_inventory(INVENTORY)
     current = tunnel_config(r"^/api/(odyssey|styles\\.css|environment\\.js|request)$")
     updated = build_updated_config(current, routes)
     assert validate_tunnel_config(updated, routes) == tuple(route.path for route in routes)
     with pytest.raises(ContractError, match="unsupported regex"):
+        routes_from_expression(current["ingress"][2]["path"])  # type: ignore[index]
+    with pytest.raises(ContractError, match="unsupported regex"):
         routes_from_expression(r"^/api/(item\\d)$")
+    with pytest.raises(ContractError, match="unescaped regex wildcard"):
+        routes_from_expression(r"^/api/(app.js)$")
 
 
 def test_reconciliation_rejects_an_unapproved_live_route() -> None:

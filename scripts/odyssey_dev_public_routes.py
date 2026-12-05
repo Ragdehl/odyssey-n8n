@@ -69,8 +69,10 @@ def tunnel_path_expression(routes: tuple[ProductRoute, ...]) -> str:
     return rf"^/api/({'|'.join(alternatives)})$"
 
 
-def routes_from_expression(expression: str) -> tuple[str, ...]:
-    """Decode only Odyssey's bounded exact-path expression, rejecting wildcards."""
+def _routes_from_expression(
+    expression: str, *, allow_legacy_double_escaped_periods: bool = False
+) -> tuple[str, ...]:
+    """Decode bounded literal alternatives; optionally recognize the observed legacy encoding."""
     prefix = "^/api/("
     suffix = ")$"
     if not expression.startswith(prefix) or not expression.endswith(suffix):
@@ -80,16 +82,38 @@ def routes_from_expression(expression: str) -> tuple[str, ...]:
         raise ContractError("DEV tunnel path expression is empty")
     paths: list[str] = []
     for alternative in encoded.split("|"):
-        # Cloudflare may return JSON-regex periods double-escaped even though the
-        # stored ingress intends literal asset-name dots. Normalize only that exact
-        # escape; all other regex operators remain fail-closed.
-        decoded = alternative.replace(r"\\.", ".").replace(r"\.", ".")
-        if "\\" in decoded or not re.fullmatch(r"[A-Za-z0-9._-]+", decoded):
-            raise ContractError("DEV tunnel path contains unsupported regex semantics")
-        paths.append(f"/api/{decoded}")
+        decoded: list[str] = []
+        cursor = 0
+        while cursor < len(alternative):
+            character = alternative[cursor]
+            if character == "\\":
+                if alternative.startswith(r"\.", cursor):
+                    decoded.append(".")
+                    cursor += 2
+                    continue
+                if (
+                    allow_legacy_double_escaped_periods
+                    and alternative.startswith(r"\\.", cursor)
+                ):
+                    decoded.append(".")
+                    cursor += 3
+                    continue
+                raise ContractError("DEV tunnel path contains unsupported regex semantics")
+            if character == ".":
+                raise ContractError("DEV tunnel path contains an unescaped regex wildcard")
+            if not re.fullmatch(r"[A-Za-z0-9_-]", character):
+                raise ContractError("DEV tunnel path contains unsupported regex semantics")
+            decoded.append(character)
+            cursor += 1
+        paths.append(f"/api/{''.join(decoded)}")
     if len(set(paths)) != len(paths):
         raise ContractError("DEV tunnel path expression contains duplicates")
     return tuple(paths)
+
+
+def routes_from_expression(expression: str) -> tuple[str, ...]:
+    """Decode only literal exact-path alternatives and reject wildcard-dot patterns."""
+    return _routes_from_expression(expression)
 
 
 def _find_dev_ingress(config: dict[str, Any]) -> dict[str, Any]:
@@ -118,7 +142,7 @@ def validate_tunnel_config(
         raise ContractError("Odyssey DEV ingress has no path expression")
     actual = routes_from_expression(expression)
     expected = tuple(route.path for route in routes)
-    if set(actual) != set(expected) or len(actual) != len(expected):
+    if expression != tunnel_path_expression(routes) or actual != expected:
         raise ContractError("Odyssey DEV public route inventory is stale")
     fallback = config.get("ingress", [])[-1]
     if fallback != {"service": "http_status:404"}:
@@ -134,7 +158,12 @@ def build_updated_config(
     expression = current_rule.get("path")
     if not isinstance(expression, str):
         raise ContractError("Odyssey DEV ingress has no path expression")
-    current_routes = set(routes_from_expression(expression))
+    # Older control-plane state contains doubled period escapes. Accept that form only
+    # as a migration input; never validate it as the canonical live expression. The
+    # returned config below rewrites it to one Go-regex escape per literal dot.
+    current_routes = set(
+        _routes_from_expression(expression, allow_legacy_double_escaped_periods=True)
+    )
     expected_routes = {route.path for route in routes}
     retired_static_assets = current_routes - expected_routes
     if any(
@@ -260,7 +289,7 @@ def inspect_live() -> dict[str, Any]:
 
 
 def update_live() -> dict[str, Any]:
-    """Add only missing canonical DEV paths and verify all other live state is unchanged."""
+    """Reconcile the exact DEV route expression and verify all other live state is unchanged."""
     routes = load_inventory(INVENTORY_FILE)
     token = _read_token(TOKEN_FILE)
     before_tunnel = _fetch_tunnel(token)
