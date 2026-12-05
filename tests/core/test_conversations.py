@@ -288,6 +288,45 @@ def test_local_conversations_keep_thread_context_and_pagination_isolated(tmp_pat
         second_store.load_main_page(limit=1, before=cursor)
 
 
+def test_five_local_threads_reopen_with_out_of_order_responses(tmp_path: Path) -> None:
+    """A fresh store instance reloads five independent histories after interleaved replies."""
+    root = tmp_path / "actor-state"
+    stores = {}
+    for index in range(5):
+        thread_id = f"thread-{index + 1}"
+        LocalConversationStore.create_conversation(
+            root, now=f"2026-09-16T10:00:0{index}Z", conversation_id=thread_id
+        )
+        store = stores[thread_id] = LocalConversationStore(root, thread_id)
+        store.append_turn(
+            request_id=f"request-{index + 1}", role="user", text=f"Mensaje {index + 1}",
+            created_at=f"2026-09-16T10:01:0{index}Z",
+        )
+
+    for index in (3, 0, 4, 1, 2):
+        stores[f"thread-{index + 1}"].append_turn(
+            request_id=f"request-{index + 1}-answer", role="assistant",
+            text=f"Respuesta {index + 1}", status="completed",
+            created_at=f"2026-09-16T10:02:0{index}Z",
+        )
+
+    summaries = LocalConversationStore.list_conversations(root)
+    assert len(summaries) == 5
+    assert {item["conversation_id"] for item in summaries} == set(stores)
+    for index in range(5):
+        thread_id = f"thread-{index + 1}"
+        reopened = LocalConversationStore(root, thread_id)
+        page = reopened.load_main_page()
+        assert [turn["text"] for turn in page["turns"]] == [
+            f"Mensaje {index + 1}", f"Respuesta {index + 1}"
+        ]
+        assert page["conversation_id"] == thread_id
+        assert reopened.recent_context() == [
+            {"role": "user", "text": f"Mensaje {index + 1}"},
+            {"role": "assistant", "text": f"Respuesta {index + 1}"},
+        ]
+
+
 def test_conversation_turn_and_record_size_limits_fail_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
