@@ -38,6 +38,27 @@ _TEST_SCHEMA = json.loads(
 )
 
 
+def test_sequential_product_pipeline_uses_native_sdk_without_lab_guard(monkeypatch) -> None:
+    calls = []
+    client = object()
+    monkeypatch.setenv("ODYSSEY_WRITE_PIPELINE", "sequential")
+    monkeypatch.delenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", raising=False)
+    monkeypatch.setattr("openai.OpenAI", lambda **kwargs: calls.append(kwargs) or client)
+    monkeypatch.setattr(
+        write_stages.first_luna_live,
+        "_provider_client",
+        lambda: (_ for _ in ()).throw(AssertionError("lab guard must not be used")),
+    )
+
+    adapter = write_stages.GuardedWriteStageAdapters(
+        schema={}, repository=None, semantic_index=None, embedder=None, actor=None,
+        self_binding_repository=None,
+    )
+
+    assert adapter.client is client
+    assert calls == [{"max_retries": 0}]
+
+
 def test_prepared_write_unit_is_a_pre_atlas_semantic_value_without_note_state() -> None:
     prepared = PreparedWriteUnit(
         operation="WRITE",

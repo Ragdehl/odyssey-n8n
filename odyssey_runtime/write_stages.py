@@ -156,8 +156,14 @@ class GuardedWriteStageAdapters:
         self.persist_diagnostic_trace = persist_diagnostic_trace
         self.context_limit = context_limit
         self._evidence_lock = Lock()
-        # Native provider controls; the explicit synthetic laboratory mode remains required.
-        self.client = first_luna_live._provider_client()
+        # Product sequential mode uses the official SDK directly; the historical helper
+        # deliberately requires explicit synthetic-lab mode.
+        if os.environ.get("ODYSSEY_WRITE_PIPELINE", "").strip().lower() == "sequential":
+            from openai import OpenAI
+
+            self.client = OpenAI(max_retries=0)
+        else:
+            self.client = first_luna_live._provider_client()
         self.provider_calls: list[ProviderCallEvidence] = []
         self.diagnostic_trace: dict[str, Any] | None = (
             {"provider_calls": [], "atlas_resolutions": [], "atlas_contextual": []}
