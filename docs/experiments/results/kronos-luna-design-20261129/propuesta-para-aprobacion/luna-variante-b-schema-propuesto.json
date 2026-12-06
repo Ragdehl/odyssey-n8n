@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "intent": {
+      "type": "string",
+      "enum": [
+        "WRITE",
+        "READ",
+        "DELEGATE",
+        "CLARIFY",
+        "UNRECOGNIZED_REQUEST",
+        "ESCALATE"
+      ]
+    },
+    "proposition": {
+      "type": "string"
+    },
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mention": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "self_claim": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "mention",
+          "description",
+          "self_claim"
+        ]
+      }
+    },
+    "explanation": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "intent",
+    "proposition",
+    "references",
+    "explanation"
+  ]
+}

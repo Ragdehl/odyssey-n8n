@@ -1,0 +1,16 @@
+OBJECTIVE
+Interpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.
+
+INPUT
+The original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.
+
+OUTPUT FIELDS
+- expressions: zero or more relevant temporal expressions, each described by the following fields.
+  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant. When the message separates fact and instructions, identify in meaning whether each expression concerns the assertion, identification criteria, or an instruction (including a requested storage destination); distinguish these roles without transferring dates between them.
+  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.
+  - precision: a short description of the temporal precision actually supported by the message and context.
+  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.
+- explanation: a brief diagnostic explanation of the interpretation and relevant limits.
+
+CONSTRAINTS
+Follow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.

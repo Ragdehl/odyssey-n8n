@@ -23,3 +23,15 @@
 ## Próximo paso
 
 Preparar una fixture sintética con el comando existente y aislar temporalmente el servicio DEV y su n8n, respaldando primero configuración/deployment markers y comprobando rollback. Ejecutar el E2E de forma secuencial con un navegador, sin un runtime o n8n paralelo. Tras la prueba, restaurar la configuración diaria, dejar únicamente SELF y verificar el servicio/URL DEV. No arrancar automáticamente CLEANROOM al cerrar.
+
+## Continuación del E2E — 06-12
+
+- Commit `7f892b06154bb99ee4f26e3eeed6cc55a187362e`: el adaptador secuencial elige el SDK oficial OpenAI con `max_retries=0`; el modo de laboratorio conserva su guard. Prueba focal de selección de cliente: PASS. No cambia modelos, prompts, schemas, payloads, outputs ni consumidores. Los resultados siguen entrando por `SequentialWritePlanner` y Core; el cliente solo proporciona transporte. La opción de reintentos está documentada en el [README oficial del SDK Python](https://github.com/openai/openai-python#retries).
+- E2E desde la UI móvil contra n8n/runtime DEV sintéticos: primera operación terminó en `RuntimeError` antes de llamadas IA; segunda alcanzó Orfeo real (`gpt-6-luna`, 770 input / 91 output tokens, un intento) y terminó antes de Kronos por `FileNotFoundError` de tres artefactos que el caller ya referencia.
+- Los archivos exactos se encontraron en el laboratorio de referencias y aparecen byte por byte en trazas congeladas: `kronos-compact-20261129` prompt/schema y esquema Hermes/Luna-B. Hashes: prompt `5cf287254af524226f6a459d2ac17c1a6c7a73484d2b1d6a1ca36835f74203c6`; schema Kronos `ebfb19d752bb59bb84625cefd8f1aa9f819649ccf423cf8912ba314153b20363`; schema Luna-B `b66b01970c1f809a49fe708b6c9a5bb041940e720b2ed00e216925b0b0b2d6de`. Se restauran exactamente, sin reformular instrucciones.
+- En ambas operaciones no se crearon operaciones de cola ni hubo efectos en Markdown. La primera llamada efectiva fue Orfeo y el proveedor respondió con explicación; la etapa siguiente falló en carga local. La observación de interfaz sigue pendiente para feed/estado y respuesta después de recarga.
+- Estado actual del runtime/n8n tras deploy `7f892b06`: saludable; workflow activo y ruta pública protegida responden. DEV sigue temporalmente unido al vault/actor sintético. No se ha restaurado aún la configuración diaria.
+
+### Impacto downstream de recuperar los archivos consumidos
+
+El caller `GuardedWriteStageAdapters` lee la instrucción y schema de Kronos, y el schema Luna-B al preparar Hermes. Las IAs son productoras; sus resultados pasan al planificador secuencial y luego al consumidor Core/Writer. Recuperar snapshots idénticos no cambia los inputs efectivos respecto a las trazas congeladas, los outputs esperados, el orden, la identidad, las decisiones Core, ni las escrituras/lecturas. Los consumidores directos son los adapters; los indirectos son `SequentialWritePlanner`, Core y el recibo diagnóstico. Se mantienen diferenciados los límites existentes de campaña y runtime.
