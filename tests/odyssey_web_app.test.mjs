@@ -330,14 +330,18 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
   assert.equal(page.persisted[0].request_id, "web-recover");
 });
 
-test("dark theme is default and theme toggle persists the light preference", async () => {
-  const page = await mountApp({turns: []});
-  assert.equal(page.document.documentElement.dataset.theme, "dark");
-  assert.equal(page.elements.themeButtons[0].getAttribute("aria-label"), "Cambiar a tema claro");
-  page.elements.themeButtons[0].click();
-  assert.equal(page.document.documentElement.dataset.theme, "light");
-  assert.equal(page.storedTheme.value, "light");
-  assert.equal(page.elements.themeButtons[0].getAttribute("aria-label"), "Cambiar a tema oscuro");
+test("the shell keeps its three labeled destinations and fixed dark color scheme", async () => {
+  const index = await readFile(new URL("../odyssey_web/index.html", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
+  assert.match(index, /<meta name="color-scheme" content="dark">/);
+  assert.match(index, /id="chat-tab"[^>]*>Feed<\/button>/);
+  assert.match(index, /id="notes-tab"[^>]*>Notes<\/button>/);
+  assert.match(index, /id="calendar-tab"[^>]*>Calendar<\/button>/);
+  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 3);
+  assert.equal(index.includes("theme-toggle"), false);
+  assert.equal(index.includes("hamburger"), false);
+  assert.match(styles, /color-scheme: dark/);
+  assert.equal(styles.includes('data-theme="light"'), false);
 });
 
 test("feed renders persisted status and response count, then opens the selected thread", async () => {

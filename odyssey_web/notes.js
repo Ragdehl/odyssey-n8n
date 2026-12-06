@@ -14,6 +14,7 @@ const TYPE_PRESENTATION = Object.freeze({
   person: {label: "Persona", paths: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M5 21a7 7 0 0 1 14 0"]},
 });
 const GENERAL_FIELDS = new Set(["type", "tags", "created_at", "updated_at"]);
+const GROUP_PAGE_SIZE = 8;
 
 /** Mount the read-only Notes application while retaining its state while the view is inactive. */
 export function mountNotes(root, {
@@ -24,6 +25,7 @@ export function mountNotes(root, {
     query: "", filters: [], sort: "relevance", items: [], cursor: null, loading: false,
     current: null, back: [], forward: [], feedScroll: 0, historical: false, mode: "feed",
     snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false,
+    groups: new Map(), collapsedTypes: new Set(), pendingGroupRefresh: false,
   };
   const search = root.querySelector("#notes-search");
   const searchForm = root.querySelector("#notes-search-form");
@@ -44,6 +46,10 @@ export function mountNotes(root, {
   }
 
   async function load({reset = false, mode = state.mode, snapshotIds = state.snapshot?.note_ids ?? [], throwOnError = false} = {}) {
+    if (mode !== "snapshot" && !state.historical) {
+      await loadGroups({reset, mode, throwOnError});
+      return;
+    }
     if (state.loading || (!reset && !state.cursor)) return;
     state.loading = true;
     status.textContent = "Cargando…";
@@ -78,6 +84,88 @@ export function mountNotes(root, {
     } finally {
       state.loading = false;
     }
+  }
+
+  async function loadGroups({reset, mode, throwOnError}) {
+    if (state.loading) {
+      if (reset) {
+        state.pendingGroupRefresh = true;
+        state.mode = mode;
+      }
+      return;
+    }
+    state.loading = true;
+    state.mode = mode;
+    state.cursor = null;
+    state.items = [];
+    if (reset) state.groups = new Map();
+    const types = eligibleTypes();
+    status.textContent = "Cargando…";
+    try {
+      const results = await Promise.allSettled(types.map((type) => loadGroup(type.id, {reset, mode, render: false})));
+      state.total = types.reduce((total, type) => total + (state.groups.get(type.id)?.total ?? 0), 0);
+      renderList();
+      renderStatus(state.total);
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) {
+        status.textContent = "Algunos grupos no se han podido cargar.";
+        if (throwOnError) throw failure.reason;
+      }
+    } finally {
+      state.loading = false;
+      if (state.pendingGroupRefresh) {
+        state.pendingGroupRefresh = false;
+        void loadGroups({reset: true, mode: state.mode, throwOnError: false});
+      }
+    }
+  }
+
+  async function loadGroup(typeId, {reset = false, mode = state.mode, render = true} = {}) {
+    const previous = state.groups.get(typeId) ?? {items: [], cursor: null, total: 0, loading: false};
+    if (previous.loading || (!reset && !previous.cursor)) return;
+    state.groups.set(typeId, {...previous, loading: true, error: false});
+    try {
+      const page = await requestNotes({endpoint, operation: "query", payload: {
+        mode, query: state.query, filters: filtersForType(typeId), sort: state.sort,
+        page_size: GROUP_PAGE_SIZE, cursor: reset ? null : previous.cursor, snapshot_ids: [],
+      }});
+      state.groups.set(typeId, {
+        items: reset ? [...page.items] : [...previous.items, ...page.items],
+        cursor: page.next_cursor, total: page.total, loading: false, error: false,
+      });
+    } catch (error) {
+      if (error instanceof NotesRequestError && error.code === "STALE_CURSOR" && !reset) {
+        state.groups.set(typeId, {...previous, cursor: null, loading: false});
+        await loadGroup(typeId, {reset: true, mode, render});
+        return;
+      }
+      state.groups.set(typeId, {...previous, loading: false, error: true});
+      if (render) status.textContent = "No se ha podido actualizar este grupo.";
+      throw error;
+    }
+    if (render) {
+      state.total = eligibleTypes().reduce((total, type) => total + (state.groups.get(type.id)?.total ?? 0), 0);
+      renderList();
+      renderStatus(state.total);
+    }
+  }
+
+  function eligibleTypes() {
+    const selected = state.filters.find((filter) => filter.field === "type" && filter.op === "eq")?.value;
+    const specific = state.filters.filter((filter) => !GENERAL_FIELDS.has(filter.field));
+    return state.capabilities.types.filter((type) => (!selected || type.id === selected) && specific.every((filter) => {
+      const field = state.capabilities.fields.find((candidate) => candidate.id === filter.field);
+      return field?.applies_to.includes(type.id);
+    }));
+  }
+
+  function filtersForType(typeId) {
+    return [
+      ...state.filters.filter((filter) => filter.field !== "type" && (
+        GENERAL_FIELDS.has(filter.field) || state.capabilities.fields.find((field) => field.id === filter.field)?.applies_to.includes(typeId)
+      )),
+      {field: "type", op: "eq", value: typeId},
+    ];
   }
 
   async function loadCapabilities() {
@@ -134,9 +222,8 @@ export function mountNotes(root, {
   }
 
   function renderList() {
-    list.replaceChildren(...state.items.map((note) => (
-      note.unavailable ? unavailableRow(note.id) : noteRow(note, () => void open(note.id))
-    )));
+    const nodes = state.historical ? historicalGroupNodes() : groupedResultNodes();
+    list.replaceChildren(...nodes);
     if (state.cursor) {
       const more = button("Cargar más", () => void load());
       more.className = "notes-more";
@@ -144,6 +231,84 @@ export function mountNotes(root, {
     }
     renderFilterChips();
     updateControlAvailability();
+  }
+
+  function groupedResultNodes() {
+    if (["feed", "local"].includes(state.mode) && !state.historical) {
+      return eligibleTypes().map((type) => typeGroup(type, state.groups.get(type.id)));
+    }
+    const grouped = new Map(state.capabilities.types.map((type) => [type.id, []]));
+    const loose = [];
+    for (const note of state.items) {
+      const items = grouped.get(note.type);
+      if (items) items.push(note); else loose.push(note);
+    }
+    return [
+      ...state.capabilities.types.filter((type) => grouped.get(type.id).length)
+        .map((type) => typeGroup(type, {items: grouped.get(type.id), total: grouped.get(type.id).length})),
+      ...loose.map((note) => note.unavailable ? unavailableRow(note.id) : noteRow(note, () => void open(note.id))),
+    ];
+  }
+
+  function historicalGroupNodes() {
+    const types = new Map(state.capabilities.types.map((type) => [type.id, type]));
+    const nodes = [];
+    let run = [];
+    let runType = null;
+    const flush = () => {
+      if (!run.length) return;
+      nodes.push(typeGroup(types.get(runType), {items: run, total: run.length}));
+      run = [];
+    };
+    for (const item of state.items) {
+      const type = item.unavailable ? null : types.get(item.type);
+      if (!type) {
+        flush();
+        runType = null;
+        nodes.push(item.unavailable ? unavailableRow(item.id) : noteRow(item, () => void open(item.id)));
+      } else if (runType === item.type) run.push(item);
+      else { flush(); runType = item.type; run = [item]; }
+    }
+    flush();
+    return nodes;
+  }
+
+  function typeGroup(type, group = {items: [], cursor: null, total: 0}) {
+    const section = document.createElement("section");
+    section.className = "notes-type-group";
+    section.dataset.type = type.id;
+    const header = document.createElement("header");
+    header.className = "notes-type-group-header";
+    const collapsed = state.collapsedTypes.has(type.id);
+    const toggle = button("", () => {
+      if (state.collapsedTypes.has(type.id)) state.collapsedTypes.delete(type.id);
+      else state.collapsedTypes.add(type.id);
+      renderList();
+    });
+    toggle.className = "notes-type-toggle";
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.append(typeBadge(type.id), document.createTextNode(type.name || typeLabel(type.id)));
+    const count = document.createElement("span");
+    count.className = "notes-type-count";
+    count.textContent = String(group.total ?? 0);
+    header.append(toggle, count);
+    const body = document.createElement("div");
+    body.className = "notes-type-group-body";
+    body.hidden = collapsed;
+    for (const note of group.items ?? []) body.append(noteRow(note, () => void open(note.id)));
+    if (group.error) {
+      const error = document.createElement("p");
+      error.className = "notes-group-error";
+      error.textContent = "No se ha podido cargar este grupo.";
+      body.append(error);
+    }
+    if (group.cursor) {
+      const more = button("Ver más", () => void loadGroup(type.id));
+      more.className = "notes-group-more";
+      body.append(more);
+    }
+    section.append(header, body);
+    return section;
   }
 
   function updateControlAvailability() {

@@ -60,8 +60,7 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert 'event.key !== "Enter" || event.isComposing' in app
     assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
     assert "void sendSubmission(submission, true)" in app
-    assert 'deployment.environment !== "DEV"' in app
-    assert "marker.textContent = deployment.commit" in app
+    assert "showDeploymentMarker" not in app
     assert "appendDetailButton(message, result.request_detail)" in app
     assert "renderProductResultWithContinuity" in app
     assert "appendContinuityWarning" in app
@@ -106,7 +105,7 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert 'id="conversation-list"' not in index
 
     styles = (WEB_ROOT / "styles.css").read_text(encoding="utf-8")
-    assert ".app-view { display: grid; height: 100%; min-height: 0;" in styles
+    assert ".app-view { display: grid; min-height: 0;" in styles
     assert ".conversation { display: flex; flex-direction: column;" in styles
     assert ".message-header { display: flex; align-items: center;" in styles
     assert (
@@ -114,7 +113,14 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     )
     assert "overflow-y: auto" in styles
     assert ".odyssey-feed { display: grid; height: 100%; min-height: 0;" in styles
-    assert ".deployment-marker" in styles
+    assert 'content="dark"' in index
+    assert 'id="chat-tab"' in index and ">Feed</button>" in index
+    assert 'id="notes-tab"' in index and ">Notes</button>" in index
+    assert 'id="calendar-tab"' in index and ">Calendar</button>" in index
+    assert "theme-toggle" not in index
+    assert "hamburger" not in index
+    assert "notes-type-group" in styles
+    assert "calendar-day-cell { display: grid; min-width: 0; min-height: clamp" in styles
     assert ".continuity-warning" in styles
     assert ".recovery-control" in styles
 
@@ -152,7 +158,8 @@ def test_chat_notes_and_calendar_are_exclusive_application_views_with_safe_no_js
 
     styles = (WEB_ROOT / "styles.css").read_text(encoding="utf-8")
     assert "[hidden] { display: none !important; }" in styles
-    assert ".chat-view, .notes-workspace { grid-template-rows:" in styles
+    assert ".chat-view { grid-template-rows:" in styles
+    assert ".notes-workspace { grid-template-rows:" in styles
     assert ".calendar-workspace" in styles
     assert ".surface-nav" not in styles
 
@@ -223,7 +230,12 @@ def test_notes_detail_uses_safe_structured_presentation_and_complete_type_icons(
     ordinary_types = [note_type for note_type in schema["types"] if "managed_by" not in note_type]
     managed_types = [note_type for note_type in schema["types"] if "managed_by" in note_type]
     for note_type in ordinary_types:
-        assert f"{note_type['id']}: {{" in notes or note_type["id"] in {"store", "product", "purchase", "recipe"}
+        assert f"{note_type['id']}: {{" in notes or note_type["id"] in {
+            "store",
+            "product",
+            "purchase",
+            "recipe",
+        }
     for note_type in managed_types:
         assert f"{note_type['id']}: {{" not in notes
 
@@ -324,7 +336,7 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
 
 
 def test_frontend_has_no_external_asset_or_browser_persistence_dependency() -> None:
-    """The frontend stays self-contained; browser storage holds only the requested theme choice."""
+    """Keep the frontend self-contained without persisting browser state."""
 
     index = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
     app = (WEB_ROOT / "app.js").read_text(encoding="utf-8")
@@ -337,10 +349,7 @@ def test_frontend_has_no_external_asset_or_browser_persistence_dependency() -> N
 
     assert "https://" not in index
     assert "http://" not in index
-    assert re.findall(r'localStorage\?\.(?:getItem|setItem)\("([^"]+)"', app) == [
-        "odyssey-theme",
-        "odyssey-theme",
-    ]
+    assert "localStorage" not in app
     assert "sessionStorage" not in combined
     assert "innerHTML" not in combined
     assert "request_id" in client

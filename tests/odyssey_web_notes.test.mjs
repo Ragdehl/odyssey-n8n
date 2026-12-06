@@ -111,6 +111,12 @@ async function flush() {
   await Promise.resolve();
 }
 
+function clickFirstNote(mounted) {
+  const row = mounted.elements.list.querySelector(".note-row");
+  assert.ok(row, "the grouped Notes list should contain a note card");
+  row.click();
+}
+
 async function mountNotes({requestNotes, confirmImpl = () => true}) {
   const document = new FakeDocument();
   const root = new FakeElement("section");
@@ -186,7 +192,7 @@ async function mountMutationNote({confirmImpl}) {
       return page({items: [pageItem("ada", "Ada")]});
     },
   });
-  mounted.elements.list.children[0].click();
+  clickFirstNote(mounted);
   await flush();
   return {mounted, calls};
 }
@@ -219,6 +225,34 @@ function capabilities() {
 function enterEditMode(mounted) {
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
 }
+
+test("Notes groups and counts come from capabilities and paginate within one type", async () => {
+  const calls = [];
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return {types: [
+        {id: "person", name: "Persona"}, {id: "project", name: "Proyecto"},
+      ], fields: []};
+      if (payload.filters.some((filter) => filter.value === "person")) {
+        return {...page({items: [pageItem("ada", "Ada")], total: 9}), next_cursor: calls.filter((call) => call.payload?.filters?.some((filter) => filter.value === "person")).length === 1 ? "person-next" : null};
+      }
+      return page({items: [{...pageItem("apollo", "Apolo"), type: "project"}], total: 1});
+    },
+  });
+  assert.equal(mounted.elements.list.children.length, 2);
+  assert.equal(mounted.elements.list.children[0].dataset.type, "person");
+  assert.equal(mounted.elements.list.children[1].dataset.type, "project");
+  assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-count").textContent, "9");
+  const next = mounted.elements.list.querySelector(".notes-group-more");
+  assert.ok(next);
+  next.click();
+  await flush();
+  const personQueries = calls.filter((call) => call.operation === "query" && call.payload.filters.some((filter) => filter.value === "person"));
+  assert.equal(personQueries.length, 2);
+  assert.equal(personQueries[1].payload.cursor, "person-next");
+  assert.equal(personQueries[1].payload.page_size, 8);
+});
 
 test("read mode renders linked facts once without destructive controls or raw Markdown", async () => {
   const {mounted} = await mountMutationNote({confirmImpl: () => true});
@@ -402,14 +436,15 @@ test("returning from an affected snapshot detail restores status, exit, and exac
   });
   mounted.document.emit("odyssey:open-note-snapshot", {detail: snapshot});
   await flush();
-  mounted.elements.list.children[0].click();
+  clickFirstNote(mounted);
   await flush();
   mounted.elements.detail.querySelector("button").click();
   await flush();
 
   assert.equal(mounted.elements.status.textContent.includes("2 notas afectadas"), true);
   assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "Ver todas");
-  assert.equal(mounted.elements.list.textContent, "MartaPersona · actualizada 9/22/2026ElenaPersona · actualizada 9/22/2026");
+  assert.equal(mounted.elements.list.textContent.includes("Marta"), true);
+  assert.equal(mounted.elements.list.textContent.includes("Elena"), true);
   assert.equal(mounted.elements.filters.disabled, true);
   assert.equal(mounted.elements.sort.disabled, true);
 });
@@ -430,7 +465,7 @@ test("returning from a historical snapshot detail restores its read-only state a
   });
   mounted.document.emit("odyssey:open-note-snapshot", {detail: snapshot});
   await flush();
-  mounted.elements.list.children[0].click();
+  clickFirstNote(mounted);
   await flush();
   mounted.elements.detail.querySelector("button").click();
   await flush();
@@ -459,7 +494,7 @@ test("returning from a normal note detail restores list status without reloading
   const initialQueries = feedQueries;
   mounted.controller.state.query = "A";
   mounted.controller.state.filters = [{field: "type", op: "eq", value: "person"}];
-  mounted.elements.list.children[0].click();
+  clickFirstNote(mounted);
   await flush();
   mounted.elements.detail.querySelector("button").click();
   await flush();
@@ -501,7 +536,7 @@ test("Calendar Day inline links hand navigation to Calendar instead of opening m
       return page({items: [pageItem("marta", "Marta")]});
     },
   });
-  mounted.elements.list.children[0].click();
+  clickFirstNote(mounted);
   await flush();
   const dateLink = mounted.elements.detail.querySelector("a");
   assert.equal(dateLink.textContent.includes("01-10-2026"), true);

@@ -31,47 +31,7 @@ const calendarSurface = document.querySelector("#calendar-surface");
 const chatTab = document.querySelector("#chat-tab");
 const notesTab = document.querySelector("#notes-tab");
 const calendarTab = document.querySelector("#calendar-tab");
-const notesCalendarTab = document.querySelector("#notes-calendar-tab");
-const calendarChatTab = document.querySelector("#calendar-chat-tab");
-const calendarNotesTab = document.querySelector("#calendar-notes-tab");
 const clarificationStatus = document.querySelector("#clarification-status");
-
-const themeButtons = [...(document.querySelectorAll?.(".theme-toggle") ?? [])];
-let activeTheme = "dark";
-try {
-  const savedTheme = globalThis.localStorage?.getItem("odyssey-theme");
-  if (savedTheme === "light" || savedTheme === "dark") activeTheme = savedTheme;
-} catch { /* Storage may be unavailable in private or restricted browser contexts. */ }
-function applyTheme(theme) {
-  activeTheme = theme;
-  document.documentElement.dataset.theme = theme;
-  const next = theme === "dark" ? "claro" : "oscuro";
-  for (const button of themeButtons) {
-    button.replaceChildren(createIcon(theme === "dark" ? "sun" : "moon"));
-    button.setAttribute("aria-label", `Cambiar a tema ${next}`);
-    button.setAttribute("aria-pressed", String(theme === "dark"));
-    button.title = `Cambiar a tema ${next}`;
-  }
-}
-applyTheme(activeTheme);
-for (const button of themeButtons) button.addEventListener("click", () => {
-  applyTheme(activeTheme === "dark" ? "light" : "dark");
-  try { globalThis.localStorage?.setItem("odyssey-theme", activeTheme); } catch { /* Keep theme usable when storage is restricted. */ }
-});
-
-function decorateNavigationButton(button, iconName) {
-  if (!button) return;
-  const label = (button.getAttribute?.("aria-label") || button.textContent || "").trim();
-  button.replaceChildren(createIcon(iconName));
-  button.setAttribute("aria-label", label);
-  button.title ||= label;
-}
-
-for (const [selector, iconName] of [
-  ["#chat-tab", "chat"], ["#calendar-chat-tab", "chat"],
-  ["#notes-tab", "notes"], ["#notes-calendar-tab", "calendar"],
-  ["#calendar-tab", "calendar"], ["#calendar-notes-tab", "notes"],
-]) decorateNavigationButton(document.querySelector(selector), iconName);
 
 if (sendButton) {
   sendButton.replaceChildren(createIcon("send"));
@@ -135,7 +95,12 @@ function renderFeed(conversations) {
   const items = new Map(feedConversations
     .filter((item) => item && typeof item.conversation_id === "string")
     .map((item) => [item.conversation_id, item]));
-  for (const [id, local] of localConversations) if (!items.has(id)) items.set(id, local);
+  for (const [id, local] of localConversations) {
+    const persisted = items.get(id);
+    items.set(id, persisted
+      ? {...local, ...persisted, initial_message: persisted.initial_message || local.initial_message}
+      : local);
+  }
   feed.replaceChildren();
   if (!items.size) {
     const empty = document.createElement("p");
@@ -168,13 +133,13 @@ function renderFeed(conversations) {
     meta.textContent = `${dateText} · ${state} · ${Number.isInteger(item.response_count) ? item.response_count : 0} respuestas`;
     heading.append(open, donut);
     card.append(heading, meta);
-    if (typeof item.summary === "string" && item.summary) {
+    const deliveryError = submissionErrors.get(item.conversation_id);
+    if (typeof item.summary === "string" && item.summary && item.summary !== item.initial_message && item.summary !== deliveryError?.message) {
       const summary = document.createElement("p");
       summary.className = "feed-summary";
       summary.textContent = item.summary;
       card.append(summary);
     }
-    const deliveryError = submissionErrors.get(item.conversation_id);
     if (deliveryError) {
       const error = document.createElement("p");
       error.className = "feed-error";
@@ -234,17 +199,6 @@ async function refreshFeed() {
   }
 }
 
-function showDeploymentMarker() {
-  const deployment = globalThis.ODYSSEY_DEPLOYMENT;
-  if (!deployment || deployment.environment !== "DEV") return;
-  const marker = document.createElement("p");
-  marker.className = "deployment-marker";
-  marker.textContent = deployment.commit ? "DEV · " + deployment.commit.slice(0, 12) : "DEV";
-  document.querySelector(".brand")?.append(marker);
-}
-
-showDeploymentMarker();
-
 // Application controllers remain mounted for the page lifetime so each surface keeps its local state.
 if (notesSurface) {
   mountNotes(notesSurface, {endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes"});
@@ -263,11 +217,12 @@ function selectSurface(surface) {
   calendarTab?.setAttribute("aria-current", active === "calendar" ? "page" : "false");
 }
 chatTab?.addEventListener("click", () => selectSurface("chat"));
-calendarChatTab?.addEventListener("click", () => selectSurface("chat"));
 notesTab?.addEventListener("click", () => selectSurface("notes"));
-calendarNotesTab?.addEventListener("click", () => selectSurface("notes"));
 calendarTab?.addEventListener("click", () => selectSurface("calendar"));
-notesCalendarTab?.addEventListener("click", () => selectSurface("calendar"));
+document.querySelector("#brand-home")?.addEventListener("click", (event) => {
+  event.preventDefault();
+  selectSurface("chat");
+});
 document.addEventListener("odyssey:open-note", () => selectSurface("notes"));
 document.addEventListener("odyssey:open-calendar-day", () => selectSurface("calendar"));
 selectSurface("chat");
@@ -728,9 +683,17 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     });
     void refreshFeed().catch(() => {});
     const result = await requestProductResult({endpoint, submission, conversationId: targetConversationId});
-    retrySubmissions.delete(submission.requestId);
     submissionErrors.delete(targetConversationId);
-    localConversations.delete(targetConversationId);
+    retrySubmissions.delete(submission.requestId);
+    localConversations.set(targetConversationId, {
+      ...(localConversations.get(targetConversationId) ?? {}),
+      conversation_id: targetConversationId,
+      initial_message: submission.request,
+      status: result.status,
+      response_count: 1,
+      created_at: localConversations.get(targetConversationId)?.created_at ?? new Date().toISOString(),
+    });
+    renderFeed(feedConversations);
     loading?.remove();
     removeRecoveryControl(activeRecoveryControl);
     await renderProductResultWithContinuity({
