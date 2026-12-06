@@ -307,15 +307,20 @@ export function validateOperational(operational) {
   const coverage = operational.coverage === undefined ? undefined : validateCoverage(operational.coverage);
   const productExecution = operational.product_execution_duration_ms;
   const browserProduct = operational.browser_product_duration_ms;
+  const queueWait = operational.queue_wait_duration_ms;
   if (productExecution !== undefined && !validMs(productExecution)) {
     throw new ProductRequestError("Odyssey returned invalid product timing.");
   }
   if (browserProduct !== undefined && !validMs(browserProduct)) {
     throw new ProductRequestError("Odyssey returned invalid product timing.");
   }
+  if (queueWait !== undefined && !validMs(queueWait)) {
+    throw new ProductRequestError("Odyssey returned invalid queue timing.");
+  }
   return {total_duration_ms: operational.total_duration_ms, stages,
     ...(coverage ? {coverage} : {}), ...(productExecution !== undefined ? {product_execution_duration_ms: productExecution} : {}),
-    ...(browserProduct !== undefined ? {browser_product_duration_ms: browserProduct} : {})};
+    ...(browserProduct !== undefined ? {browser_product_duration_ms: browserProduct} : {}),
+    ...(queueWait !== undefined ? {queue_wait_duration_ms: queueWait} : {})};
 }
 
 function validMs(value) { return typeof value === "number" && Number.isFinite(value) && value >= 0; }

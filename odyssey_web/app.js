@@ -16,6 +16,10 @@ const input = document.querySelector("#request-input");
 const sendButton = document.querySelector("#send-button");
 const conversation = document.querySelector("#interaction");
 const feed = document.querySelector("#odyssey-feed");
+const threadView = document.querySelector("#thread-view");
+const feedStatusElement = document.querySelector("#feed-status");
+const backToFeedButton = document.querySelector("#back-to-feed");
+const newRequestButton = document.querySelector("#new-request");
 const endpoint = document.querySelector('meta[name="odyssey-api-endpoint"]')?.content ?? "/api/request";
 const requestDetailSheet = document.querySelector("#request-detail-sheet");
 const requestDetailTitle = document.querySelector("#request-detail-title");
@@ -92,6 +96,34 @@ let olderCursor = null;
 let hasOlder = false;
 let loadingOlder = false;
 let feedRefreshVersion = 0;
+let conversationLoadVersion = 0;
+let feedConversations = [];
+let chatView = "feed";
+const localConversations = new Map();
+const submissionErrors = new Map();
+
+function showFeed() {
+  conversationLoadVersion += 1;
+  conversationId = null;
+  chatView = "feed";
+  if (threadView) threadView.hidden = true;
+  if (feed) feed.hidden = false;
+  if (chatSurface) chatSurface.dataset.chatView = "feed";
+  if (clarificationStatus) clarificationStatus.hidden = true;
+}
+
+function showThread() {
+  chatView = "thread";
+  if (threadView) threadView.hidden = false;
+  if (feed) feed.hidden = true;
+  if (chatSurface) chatSurface.dataset.chatView = "thread";
+}
+
+function renderFeedStatus(message = "") {
+  if (!feedStatusElement) return;
+  feedStatusElement.textContent = message;
+  feedStatusElement.hidden = !message;
+}
 
 function feedStatus(status) {
   return ({completed: "Completada", partial: "Parcial", needs_attention: "Espera aclaración", failed: "Error", cancelled: "Cancelada"})[status] ?? "Recibida";
@@ -99,10 +131,23 @@ function feedStatus(status) {
 
 function renderFeed(conversations) {
   if (!feed) return;
+  feedConversations = Array.isArray(conversations) ? conversations : [];
+  const items = new Map(feedConversations
+    .filter((item) => item && typeof item.conversation_id === "string")
+    .map((item) => [item.conversation_id, item]));
+  for (const [id, local] of localConversations) if (!items.has(id)) items.set(id, local);
   feed.replaceChildren();
-  for (const item of conversations) {
+  if (!items.size) {
+    const empty = document.createElement("p");
+    empty.className = "feed-empty";
+    empty.textContent = "Aún no hay solicitudes. Escribe abajo para empezar.";
+    feed.append(empty);
+    return;
+  }
+  for (const item of items.values()) {
     if (!item || typeof item.conversation_id !== "string") continue;
     const card = document.createElement("article");
+    card.dataset.conversationId = item.conversation_id;
     const state = feedStatus(item.status);
     card.className = `feed-card feed-${item.status === "completed" ? "completed" : item.status === "failed" ? "error" : "pending"}`;
     const heading = document.createElement("div");
@@ -128,6 +173,24 @@ function renderFeed(conversations) {
       summary.className = "feed-summary";
       summary.textContent = item.summary;
       card.append(summary);
+    }
+    const deliveryError = submissionErrors.get(item.conversation_id);
+    if (deliveryError) {
+      const error = document.createElement("p");
+      error.className = "feed-error";
+      error.textContent = deliveryError.message;
+      card.append(error);
+      if (deliveryError.retryable && deliveryError.submission) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "feed-retry";
+        retry.textContent = "Reintentar esta solicitud";
+        retry.addEventListener("click", () => {
+          submissionErrors.delete(item.conversation_id);
+          void sendSubmission(deliveryError.submission, true);
+        });
+        card.append(retry);
+      }
     }
     const actions = document.createElement("div");
     actions.className = "feed-actions";
@@ -157,8 +220,18 @@ function renderFeed(conversations) {
 
 async function refreshFeed() {
   const version = ++feedRefreshVersion;
-  const index = await requestConversation({endpoint: conversationEndpoint, operation: "list"});
-  if (version === feedRefreshVersion) renderFeed(Array.isArray(index.conversations) ? index.conversations : []);
+  try {
+    const index = await requestConversation({endpoint: conversationEndpoint, operation: "list"});
+    if (version === feedRefreshVersion) {
+      const items = Array.isArray(index.conversations) ? index.conversations : [];
+      for (const item of items) localConversations.delete(item.conversation_id);
+      renderFeed(items);
+      renderFeedStatus("");
+    }
+  } catch {
+    if (version === feedRefreshVersion) renderFeedStatus("No se ha podido actualizar el feed. Tus solicitudes siguen disponibles al volver a intentarlo.");
+    throw new Error("conversation feed refresh failed");
+  }
 }
 
 function showDeploymentMarker() {
@@ -204,13 +277,25 @@ function conversationPayload() {
 }
 
 async function displayConversation(requestedId) {
-  const data = await requestConversation({
-    endpoint: conversationEndpoint,
-    operation: requestedId === "main" ? "main" : "load",
-    payload: {conversation_id: requestedId, limit: 40},
-  });
-  if (data.conversation_id !== requestedId) return;
+  const version = ++conversationLoadVersion;
+  showThread();
+  let data;
+  try {
+    data = await requestConversation({
+      endpoint: conversationEndpoint,
+      operation: requestedId === "main" ? "main" : "load",
+      payload: {conversation_id: requestedId, limit: 40},
+    });
+  } catch {
+    if (version === conversationLoadVersion) {
+      showFeed();
+      renderFeedStatus("No se ha podido abrir este hilo. El feed y tus solicitudes siguen disponibles.");
+    }
+    return;
+  }
+  if (version !== conversationLoadVersion || data.conversation_id !== requestedId) return;
   conversationId = requestedId;
+  localConversations.delete(requestedId);
   olderCursor = data.before ?? null;
   hasOlder = data.has_older === true;
   conversation.replaceChildren();
@@ -236,32 +321,23 @@ async function displayConversation(requestedId) {
 async function loadMainConversation() {
   const index = await requestConversation({endpoint: conversationEndpoint, operation: "list"});
   renderFeed(Array.isArray(index.conversations) ? index.conversations : []);
-  const latest = Array.isArray(index.conversations) ? index.conversations[0] : null;
-  if (!latest || typeof latest.conversation_id !== "string") {
-    conversationId = null;
-    olderCursor = null;
-    hasOlder = false;
-    conversation.replaceChildren();
-    retrySubmissions.clear();
-    recoveryControls.clear();
-    return;
-  }
-  await displayConversation(latest.conversation_id);
+  showFeed();
 }
 
 void (async () => {
   try {
     await loadMainConversation();
   } catch {
-    if (!conversation.children.length) {
-      const message = appendMessage(
-        "odyssey",
-        "No se ha podido cargar la conversación. Puedes seguir usando Odyssey o volver a intentarlo más tarde.",
-      );
-      message.classList.add("message-error");
-    }
+    showFeed();
+    renderFeedStatus("No se ha podido cargar el feed. Puedes seguir escribiendo o volver a intentarlo más tarde.");
   }
 })();
+
+backToFeedButton?.addEventListener("click", () => showFeed());
+newRequestButton?.addEventListener("click", () => {
+  showFeed();
+  input.focus();
+});
 
 let activeRequestCount = 0;
 function setBusy(isBusy) {
@@ -375,6 +451,7 @@ function openRequestDetail(detail) {
   appendDetailLine(requestDetailContent, "Solicitud", detail.request_id);
   appendDetailLine(requestDetailContent, "Espera observada en el navegador", formatDuration(detail.operational.browser_product_duration_ms));
   appendDetailLine(requestDetailContent, "Ejecución de producto en runtime", formatDuration(detail.operational.product_execution_duration_ms));
+  appendDetailLine(requestDetailContent, "Espera observada en cola", formatDuration(detail.operational.queue_wait_duration_ms));
   appendDetailLine(requestDetailContent, "Latencia total", formatDuration(detail.operational.total_duration_ms));
   appendDetailLine(requestDetailContent, "Duración sumada de llamadas proveedor", formatCallDurationTotal(detail.operational.stages));
   appendDetailLine(requestDetailContent, "Coste estimado", formatEstimatedCost(detail.estimated_cost));
@@ -563,6 +640,7 @@ function appendContinuityWarning(threadId = conversationId) {
 }
 
 function renderProductResult(result, threadId = conversationId) {
+  if (chatView !== "thread" || conversationId !== threadId) return;
   const message = appendMessage("odyssey", result.message, result.status, {conversationId: threadId});
   message.querySelector(".eyebrow").textContent = resultLabel(result);
   if (result.kind === "acknowledgement" && result.note_result_snapshot?.kind === "affected_notes") {
@@ -571,11 +649,11 @@ function renderProductResult(result, threadId = conversationId) {
   }
   appendDetailButton(message, result.request_detail);
   appendNoteSetAffordance(message, result.note_result_snapshot);
-  appendClarificationCard(message, result.clarification, threadId);
+  appendClarificationCard(message, result.clarification);
   if (clarificationStatus) clarificationStatus.hidden = result.kind !== "clarification";
 }
 
-function appendClarificationCard(article, clarification, threadId) {
+function appendClarificationCard(article, clarification) {
   if (!clarification?.options?.length) return;
   article.classList.add("message-clarification");
   const list = document.createElement("div");
@@ -587,10 +665,6 @@ function appendClarificationCard(article, clarification, threadId) {
     heading.textContent = option.label;
     const controls = document.createElement("div");
     controls.className = "clarification-controls";
-    const choose = document.createElement("button");
-    choose.type = "button";
-    choose.textContent = "Elegir";
-    choose.addEventListener("click", () => submitClarificationReply(option.label, threadId));
     const inspect = document.createElement("button");
     inspect.type = "button";
     inspect.textContent = "Ver nota";
@@ -598,7 +672,7 @@ function appendClarificationCard(article, clarification, threadId) {
       selectSurface("notes");
       document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: option.id}}));
     });
-    controls.append(choose, inspect);
+    controls.append(inspect);
     row.append(heading);
     if (option.note_type && option.evidence) {
       const type = document.createElement("p");
@@ -612,20 +686,10 @@ function appendClarificationCard(article, clarification, threadId) {
     row.append(controls);
     list.append(row);
   });
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "clarification-cancel";
-  cancel.textContent = "Cancelar";
-  cancel.addEventListener("click", () => submitClarificationReply("cancel", threadId));
-  article.append(list, cancel);
-}
-
-function submitClarificationReply(reply, threadId = conversationId) {
-  try {
-    void sendSubmission(createSubmission(reply, globalThis.crypto, threadId));
-  } catch {
-    input.focus();
-  }
+  const notice = document.createElement("p");
+  notice.className = "clarification-notice";
+  notice.textContent = "La solicitud queda esperando aclaración. Esta versión todavía no puede continuarla con una respuesta; puedes iniciar una solicitud nueva abajo.";
+  article.append(list, notice);
 }
 
 function resultLabel(result) {
@@ -641,8 +705,19 @@ function resultLabel(result) {
 
 async function sendSubmission(submission, isRetry = false, activeRecoveryControl = null) {
   const targetConversationId = submission.conversationId || conversationId;
-  if (!isRetry) appendMessage("user", submission.request, "", {conversationId: targetConversationId});
-  const loading = appendLoading(targetConversationId);
+  const isVisibleThread = () => chatView === "thread" && conversationId === targetConversationId;
+  if (!localConversations.has(targetConversationId)) {
+    localConversations.set(targetConversationId, {
+      conversation_id: targetConversationId,
+      initial_message: submission.request,
+      status: "pending",
+      response_count: 0,
+      created_at: new Date().toISOString(),
+    });
+  }
+  renderFeed(feedConversations);
+  if (!isRetry && isVisibleThread()) appendMessage("user", submission.request, "", {conversationId: targetConversationId});
+  const loading = isVisibleThread() ? appendLoading(targetConversationId) : null;
   setBusy(true);
   try {
     if (!targetConversationId) throw new ProductRequestError("No se pudo crear el hilo de conversación.", true);
@@ -654,11 +729,15 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     void refreshFeed().catch(() => {});
     const result = await requestProductResult({endpoint, submission, conversationId: targetConversationId});
     retrySubmissions.delete(submission.requestId);
-    loading.remove();
+    submissionErrors.delete(targetConversationId);
+    localConversations.delete(targetConversationId);
+    loading?.remove();
     removeRecoveryControl(activeRecoveryControl);
     await renderProductResultWithContinuity({
       result,
-      renderResult: (value) => renderProductResult(value, targetConversationId),
+      renderResult: (value) => {
+        if (isVisibleThread()) renderProductResult(value, targetConversationId);
+      },
       persistAssistantTurn: async () => {
         if (!targetConversationId) return;
         await requestConversation({
@@ -675,14 +754,29 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
           },
         });
       },
-      warnContinuity: () => appendContinuityWarning(targetConversationId),
+      warnContinuity: () => { if (isVisibleThread()) appendContinuityWarning(targetConversationId); },
     });
     void refreshFeed().catch(() => {});
   } catch (error) {
     const retryable = error instanceof ProductRequestError && error.retryable;
     if (retryable) retrySubmissions.set(submission.requestId, submission);
     else retrySubmissions.delete(submission.requestId);
-    loading.remove();
+    loading?.remove();
+    localConversations.set(targetConversationId, {
+      ...(localConversations.get(targetConversationId) ?? {}),
+      conversation_id: targetConversationId,
+      initial_message: submission.request,
+      status: "failed",
+      response_count: 0,
+      created_at: new Date().toISOString(),
+    });
+    submissionErrors.set(targetConversationId, {
+      message: retryable
+        ? "No se ha podido confirmar esta solicitud. Puedes reintentar la misma entrega."
+        : "Odyssey no ha podido procesar esta solicitud.",
+      retryable,
+      submission: retryable ? submission : null,
+    });
     if (activeRecoveryControl) {
       if (retryable) {
         restoreRecoveryControl(activeRecoveryControl);
@@ -691,14 +785,13 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
       }
       return;
     }
-    const message = appendMessage(
-      "odyssey",
-      retryable
-        ? "No se ha podido confirmar la solicitud. Puedes reintentar la misma entrega."
-        : "Odyssey no ha podido procesar esta solicitud.",
-    );
-    message.classList.add("message-error");
-    if (retryable) appendRetryControl(submission);
+    if (isVisibleThread()) {
+      const message = appendMessage("odyssey", submissionErrors.get(targetConversationId).message, "", {conversationId: targetConversationId});
+      message.classList.add("message-error");
+      if (retryable) appendRetryControl(submission);
+    }
+    renderFeed(feedConversations);
+    void refreshFeed().catch(() => {});
   } finally {
     setBusy(false);
     input.focus();
@@ -715,7 +808,7 @@ form.addEventListener("submit", (event) => {
     return;
   }
   input.value = "";
-  conversationId = submission.conversationId;
+  showFeed();
   void sendSubmission(submission);
 });
 

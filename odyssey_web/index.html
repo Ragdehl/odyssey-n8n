@@ -27,8 +27,17 @@
       </nav>
       </header>
       <h2 id="composer-title" class="sr-only">Conversación con Odyssey</h2>
-      <section id="odyssey-feed" class="odyssey-feed" aria-label="Actividad reciente" aria-live="polite"></section>
-      <section id="interaction" class="conversation" aria-live="polite" aria-atomic="false"></section>
+      <p id="feed-status" class="feed-status" role="status" aria-live="polite" hidden></p>
+      <section id="chat-content" class="chat-content">
+        <section id="odyssey-feed" class="odyssey-feed" aria-label="Feed de solicitudes" aria-live="polite"></section>
+        <section id="thread-view" class="thread-view" hidden>
+          <nav id="thread-controls" class="thread-controls" aria-label="Navegación de conversación">
+            <button id="back-to-feed" class="thread-nav-button" type="button">Volver al feed</button>
+            <button id="new-request" class="thread-nav-button" type="button">Nuevo mensaje</button>
+          </nav>
+          <section id="interaction" class="conversation" aria-label="Mensajes del hilo" aria-live="polite" aria-atomic="false"></section>
+        </section>
+      </section>
 
       <p id="clarification-status" class="clarification-status" hidden>Esperando tu elección o respuesta</p>
       <form id="odyssey-form" class="composer" novalidate>

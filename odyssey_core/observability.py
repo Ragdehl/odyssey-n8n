@@ -61,11 +61,15 @@ class OperationalDecision:
 
 
 def observability_mode() -> str:
-    """Return the configured trace level, keeping content traces synthetic-only."""
+    """Return the configured trace level, allowing full traces only on explicit write paths."""
     requested = os.environ.get("ODYSSEY_OBSERVABILITY_MODE", "metadata").strip().lower()
     if requested not in {"off", "metadata", "diagnostic", "deep"}:
         return "metadata"
-    if requested == "deep" and os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") != "1":
+    deep_write_allowed = (
+        os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1"
+        or os.environ.get("ODYSSEY_WRITE_PIPELINE", "").strip().lower() == "sequential"
+    )
+    if requested == "deep" and not deep_write_allowed:
         return "diagnostic"
     return requested
 
@@ -75,6 +79,14 @@ def synthetic_write_trace_enabled() -> bool:
     return (
         observability_mode() == "deep"
         and os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1"
+    )
+
+
+def deep_write_trace_enabled() -> bool:
+    """Enable full stage input/output capture only for an explicitly selected WRITE pipeline."""
+    return observability_mode() == "deep" and (
+        os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1"
+        or os.environ.get("ODYSSEY_WRITE_PIPELINE", "").strip().lower() == "sequential"
     )
 
 

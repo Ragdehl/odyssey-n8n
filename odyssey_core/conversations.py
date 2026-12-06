@@ -531,6 +531,7 @@ def _validate_request_detail(value: Any, request_id: str, role: str) -> dict[str
             "total_duration_ms",
             "product_execution_duration_ms",
             "browser_product_duration_ms",
+            "queue_wait_duration_ms",
             "coverage",
             "stages",
         }
@@ -542,7 +543,7 @@ def _validate_request_detail(value: Any, request_id: str, role: str) -> dict[str
         operational.get("total_duration_ms")
     ):
         raise ConversationError("request detail is invalid")
-    for key in ("product_execution_duration_ms", "browser_product_duration_ms"):
+    for key in ("product_execution_duration_ms", "browser_product_duration_ms", "queue_wait_duration_ms"):
         if key in operational and not _safe_number(operational[key]):
             raise ConversationError("request detail is invalid")
     if "coverage" in operational:

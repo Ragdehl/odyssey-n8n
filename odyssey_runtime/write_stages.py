@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
@@ -35,7 +36,7 @@ from odyssey_core.observability import (
     ProviderCallEvidence,
     normalize_provider_usage,
     safe_diagnostic_value,
-    synthetic_write_trace_enabled,
+    deep_write_trace_enabled,
 )
 from odyssey_core.planner_capabilities import build_planner_capabilities
 from odyssey_core.resolution import ExistingEntityOutcome
@@ -160,7 +161,7 @@ class GuardedWriteStageAdapters:
         self.provider_calls: list[ProviderCallEvidence] = []
         self.diagnostic_trace: dict[str, Any] | None = (
             {"provider_calls": [], "atlas_resolutions": [], "atlas_contextual": []}
-            if synthetic_write_trace_enabled()
+            if deep_write_trace_enabled()
             else None
         )
         self.contextual_reasoner = GuardedContextualReasoner(self._call, self.diagnostic_trace)
@@ -1471,9 +1472,13 @@ class GuardedWriteStageAdapters:
         return _parse_response(response)
 
     def _call(self, stage: str, payload: Mapping[str, Any]) -> Any:
-        # The integrated laboratory uses one Luna version throughout. Historical
-        # isolated builders retain their original model for reproducible evidence.
-        if getattr(self, "context_index", None) is not None and payload.get("model") == "gpt-5.6-luna":
+        # Product DEV selects the exact model frozen by the physical backend campaign.
+        # Historical isolated builders retain their own payload model when no product
+        # pipeline is explicitly selected.
+        configured_model = os.environ.get("ODYSSEY_WRITE_MODEL")
+        if configured_model is not None:
+            payload = {**payload, "model": configured_model}
+        elif getattr(self, "context_index", None) is not None and payload.get("model") == "gpt-5.6-luna":
             payload = {**payload, "model": "gpt-6-luna"}
         started = perf_counter()
         call_record: dict[str, Any] | None = None

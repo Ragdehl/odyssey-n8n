@@ -69,7 +69,10 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert 'selectSurface("notes")' in app
     assert 'new CustomEvent("odyssey:open-note-snapshot"' in app
     assert "La respuesta se ha obtenido" in app
-    assert "No se ha podido cargar la conversación" in app
+    # Initial feed and thread-load failures both return to the feed and surface
+    # their status through the shared accessible status element.
+    assert "renderFeedStatus(" in app
+    assert "showFeed()" in app
     assert "findRecoverableSubmission(data.turns, conversationId)" in app
     assert 'action.textContent = "Recuperar resultado"' in app
     assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
@@ -110,7 +113,7 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
         ".detail-button { display: inline-grid; flex: 0 0 2.75rem; min-height: 2.75rem;" in styles
     )
     assert "overflow-y: auto" in styles
-    assert '.conversation::before { content: ""; flex: 1 0 0; }' in styles
+    assert ".odyssey-feed { display: grid; height: 100%; min-height: 0;" in styles
     assert ".deployment-marker" in styles
     assert ".continuity-warning" in styles
     assert ".recovery-control" in styles

@@ -157,6 +157,10 @@ function createPage() {
     send: new FakeElement("button"),
     conversation: new FakeElement("section"),
     feed: new FakeElement("section"),
+    threadView: new FakeElement("section"),
+    backToFeed: new FakeElement("button"),
+    newRequest: new FakeElement("button"),
+    feedStatus: new FakeElement("p"),
     sheet: new FakeElement("dialog"),
     detailTitle: new FakeElement("h2"),
     detailContent: new FakeElement("div"),
@@ -180,6 +184,10 @@ function createPage() {
     ["#send-button", elements.send],
     ["#interaction", elements.conversation],
     ["#odyssey-feed", elements.feed],
+    ["#thread-view", elements.threadView],
+    ["#back-to-feed", elements.backToFeed],
+    ["#new-request", elements.newRequest],
+    ["#feed-status", elements.feedStatus],
     ["#request-detail-sheet", elements.sheet],
     ["#request-detail-title", elements.detailTitle],
     ["#request-detail-content", elements.detailContent],
@@ -208,6 +216,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   const {document, elements} = createPage();
   const persisted = [];
   const createdThreads = [];
+  let conversationRows = conversations;
   let threadSequence = 0;
   let renderedWithoutRecovery = false;
   globalThis.document = document;
@@ -229,9 +238,12 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     findRecoverableSubmission,
     requestProductResult,
     requestConversation: async ({operation, payload}) => {
-      if (operation === "list") return {conversations};
+      if (operation === "list") return {conversations: conversationRows};
       if (operation === "create") {
         createdThreads.push(payload.conversation_id);
+        if (!conversationRows.some((item) => item.conversation_id === payload.conversation_id)) {
+          conversationRows = [{conversation_id: payload.conversation_id, initial_message: "Nueva solicitud", status: "pending", response_count: 0}, ...conversationRows];
+        }
         return {conversation_id: payload.conversation_id};
       }
       if (operation === "load" && payload.before) return {conversation_id: payload.conversation_id, turns: olderTurns, has_older: false, before: null};
@@ -274,6 +286,13 @@ async function flush() {
   await Promise.resolve();
 }
 
+async function openConversation(page, conversationId = "main") {
+  const card = page.elements.feed.children.find((item) => item.dataset.conversationId === conversationId);
+  assert.ok(card, `feed card for ${conversationId} exists`);
+  card.querySelector(".feed-open").click();
+  await flush();
+}
+
 test("reload mounts one recovery control on its unmatched user turn and removes it before recovery result", async () => {
   let resolveResult;
   let requests = 0;
@@ -284,6 +303,7 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
       return new Promise((resolve) => { resolveResult = resolve; });
     },
   });
+  await openConversation(page);
 
   const userTurn = page.elements.conversation.children[0];
   const recovery = userTurn.querySelector(".recovery-control");
@@ -325,6 +345,7 @@ test("feed renders persisted status and response count, then opens the selected 
     turns: [{request_id: "feed-1", role: "user", text: "Primer recuerdo"}],
     conversations: [{conversation_id: "main", initial_message: "Primer recuerdo", created_at: "2026-12-05T10:00:00Z", status: "completed", summary: "Guardado en una nota", response_count: 1}],
   });
+  await openConversation(page);
   const card = page.elements.feed.children[0];
   assert.equal(card.className.includes("feed-completed"), true);
   assert.equal(card.textContent.includes("Completada"), true);
@@ -355,6 +376,7 @@ test("five messages keep distinct threads across out-of-order replies and reload
   let requestSequence = 0;
   const page = await mountApp({
     turns: [],
+    conversations: [],
     createSubmission: (request, _crypto, conversationId) => ({
       request, requestId: `request-${++requestSequence}`, conversationId,
     }),
@@ -383,9 +405,8 @@ test("five messages keep distinct threads across out-of-order replies and reload
   const assistantTurns = page.persisted.filter((turn) => turn.role === "assistant");
   assert.equal(assistantTurns.length, 5);
   assert.deepEqual(new Set(assistantTurns.map((turn) => turn.conversation_id)), new Set(page.createdThreads));
-  assert.deepEqual(new Set(page.elements.conversation.children
-    .filter((element) => element.className === "message message-odyssey")
-    .map((element) => element.dataset.conversationId)), new Set(page.createdThreads));
+  assert.equal(page.elements.conversation.children.length, 0, "out-of-order responses stay off unrelated open threads while feed is active");
+  assert.equal(page.elements.feed.children.length, 5);
 
   const conversations = page.createdThreads.map((conversation_id, index) => ({
     conversation_id, initial_message: `Mensaje ${index + 1}`, status: "completed", response_count: 1,
@@ -411,6 +432,7 @@ test("retryable recovery failure restores its bounded action without a global er
       throw new ProductRequestError("network failed", true);
     },
   });
+  await openConversation(page);
 
   const userTurn = page.elements.conversation.children[0];
   const recovery = userTurn.querySelector(".recovery-control");
@@ -425,7 +447,7 @@ test("retryable recovery failure restores its bounded action without a global er
   assert.equal(page.elements.conversation.children.length, 1);
 });
 
-test("clarification renders grounded controls while leaving the composer usable", async () => {
+test("clarification states that continuation is unsupported while leaving the composer usable", async () => {
   let resolveResult;
   const submissions = [];
   const page = await mountApp({
@@ -436,6 +458,7 @@ test("clarification renders grounded controls while leaving the composer usable"
       return new Promise((resolve) => { resolveResult = resolve; });
     },
   });
+  await openConversation(page);
   page.elements.conversation.querySelector(".recovery-action").click();
   await flush();
   resolveResult({
@@ -457,18 +480,13 @@ test("clarification renders grounded controls while leaving the composer usable"
   assert.equal(card.querySelector(".clarification-options").children.length, 5);
   assert.equal(page.elements.clarificationStatus.hidden, false);
   assert.equal(page.elements.input.disabled, false);
-  card.querySelector(".clarification-option").querySelector("button").click();
-  await flush();
-  assert.deepEqual(submissions, ["Guarda esto", "Cloe"]);
-  const visibleChoice = page.elements.conversation.children.at(-2);
-  assert.equal(visibleChoice.querySelector(".message-text").textContent, "Cloe");
-  const inspect = card.querySelector(".clarification-option").querySelector(".clarification-controls").children[1];
+  assert.equal(card.textContent.includes("todavía no puede continuarla con una respuesta"), true);
+  assert.equal(card.querySelector(".clarification-cancel"), null);
+  const inspect = card.querySelector(".clarification-option").querySelector(".clarification-controls").children[0];
   inspect.click();
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "cloe");
-  card.querySelector(".clarification-cancel").click();
-  await flush();
-  assert.deepEqual(submissions, ["Guarda esto", "Cloe", "cancel"]);
+  assert.deepEqual(submissions, ["Guarda esto"]);
 });
 
 test("conversation reload renders the exact durable affected-note affordance", async () => {
@@ -483,6 +501,7 @@ test("conversation reload renders the exact durable affected-note affordance", a
     ],
     requestProductResult: async () => { throw new Error("not exercised"); },
   });
+  await openConversation(page);
 
   const affordance = page.elements.conversation.children[1].querySelector(".note-set-button");
   assert.equal(affordance.textContent, "Ver 2 notas");
@@ -498,6 +517,7 @@ test("older conversation pagination preserves an affected-note affordance", asyn
     }}],
     requestProductResult: async () => { throw new Error("not exercised"); },
   });
+  await openConversation(page);
 
   page.elements.conversation.scrollTop = 0;
   page.elements.conversation.emit("scroll");

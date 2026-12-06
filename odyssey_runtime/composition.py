@@ -75,7 +75,7 @@ from odyssey_core.observability import (
     OperationalOutcome,
     OperationalStage,
     ProviderCallEvidence,
-    synthetic_write_trace_enabled,
+    deep_write_trace_enabled,
 )
 from odyssey_core.operation_queue import (
     OperationQueue,
@@ -252,6 +252,7 @@ class RuntimeComposition:
     _queue_failure: str | None = field(default=None, init=False, repr=False)
     _queue_condition: Condition = field(default_factory=Condition, init=False, repr=False)
     _queue_index_dirty: bool = field(default=False, init=False, repr=False)
+    _queue_timings: dict[str, dict[str, float]] = field(default_factory=dict, init=False, repr=False)
     _execute_lock: Lock = field(default_factory=Lock, init=False, repr=False)
     _conversation_lock: RLock = field(default_factory=RLock, init=False, repr=False)
 
@@ -406,6 +407,7 @@ class RuntimeComposition:
                     "request_id": request_id, "actor": actor, "authenticated": authenticated,
                     "conversation_id": conversation_id, "conversation_context": context, "clock": clock,
                 })
+                self._queue_timings[queue_id] = {"received_at": self.monotonic()}
                 receipt = queue.receipt(workspace, queue_id)
                 if receipt["conversation_id"] is not None:
                     self._conversation_store(actor, conversation_id).append_turn(request_id=request_id, role="user", text=message,
@@ -421,7 +423,12 @@ class RuntimeComposition:
                     raise OperationQueueError(self._queue_failure)
                 state = queue.status(workspace, queue_id)
                 if state["status"] in terminal:
-                    response = self._queued_response(request_id, state)
+                    timing = self._queue_timings.pop(queue_id, {})
+                    queue_wait = None
+                    if all(key in timing for key in ("received_at", "preparation_started_at", "preparation_finished_at", "execution_started_at")):
+                        queue_wait = 1000 * max(0.0, timing["preparation_started_at"] - timing["received_at"])
+                        queue_wait += 1000 * max(0.0, timing["execution_started_at"] - timing["preparation_finished_at"])
+                    response = self._queued_response(request_id, state, queue_wait_duration_ms=queue_wait)
                     store.save(request_id, fingerprint, response, _current_time()["timestamp"])
                     condition.notify_all()
                     return response
@@ -430,6 +437,8 @@ class RuntimeComposition:
                     operation = queue.claim_next(workspace)
                     preparation_id = (queue.claim_preparation(workspace, parallelism=self.preparation_parallelism)
                                       if operation is None else None)
+                    if preparation_id is not None:
+                        self._queue_timings.setdefault(preparation_id, {})["preparation_started_at"] = self.monotonic()
                 except Exception:
                     self._queue_failure = "Durable queue state is unavailable; restart required"
                     condition.notify_all()
@@ -454,6 +463,8 @@ class RuntimeComposition:
                                     request_id=receipt["request_id"], role="user", text=receipt["message"],
                                     created_at=receipt["clock"]["timestamp"])
                         prepared, evidence = self.prepare_queued(receipt)
+                        if preparation_id in self._queue_timings:
+                            self._queue_timings[preparation_id]["preparation_finished_at"] = self.monotonic()
                         if prepared is None:
                             queue.fail_preparation(workspace, preparation_id, "PLANNER_PREPARATION_FAILED", evidence=evidence)
                             continue
@@ -487,6 +498,8 @@ class RuntimeComposition:
                     queue.mark_indexes_reconciled(workspace)
                     self._queue_index_dirty = False
                 receipt = queue.receipt(workspace, operation.request_id)
+                if operation.request_id in self._queue_timings:
+                    self._queue_timings[operation.request_id].setdefault("execution_started_at", self.monotonic())
                 actor = AuthenticatedActorContext(receipt["actor"]) if receipt["authenticated"] else None
                 # Stable unique per-unit provenance; never reuse an action ordinal across units.
                 unit_request_id = "unit-" + hashlib.sha256(
@@ -525,7 +538,8 @@ class RuntimeComposition:
                 queue.fail_operation(workspace, operation.request_id, operation.unit_id,
                                      type(error).__name__, result=response, index_uncertain=True)
 
-    def _queued_response(self, request_id: str, state: Mapping[str, Any]) -> dict[str, Any]:
+    def _queued_response(self, request_id: str, state: Mapping[str, Any], *,
+                         queue_wait_duration_ms: float | None = None) -> dict[str, Any]:
         """Project durable per-unit results onto the existing product response envelope."""
         operations = state["operations"]
         results = [(op, op["result"]) for op in operations if op["result"] is not None]
@@ -562,6 +576,8 @@ class RuntimeComposition:
         # Preserve provider calls in the standard response envelope. Offsets are unit-local;
         # no fabricated parent elapsed time or global coverage is reported across restart.
         operational: dict[str, Any] = {"request_id": request_id, "total_duration_ms": None, "stages": []}
+        if queue_wait_duration_ms is not None:
+            operational["queue_wait_duration_ms"] = queue_wait_duration_ms
         sources = [(None, state.get("preparation_evidence"))] + [(op["unit_id"], r["operational"]) for op, r in results]
         for unit_id, evidence in sources:
             if not evidence:
@@ -1494,6 +1510,15 @@ def build_runtime_from_environment() -> RuntimeComposition:
         OSError: If configured directories or files are unavailable.
     """
     project_root = Path(__file__).resolve().parents[1]
+    synthetic_write = os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1"
+    write_pipeline = os.environ.get("ODYSSEY_WRITE_PIPELINE", "legacy").strip().lower()
+    if write_pipeline not in {"legacy", "sequential"}:
+        raise ValueError("ODYSSEY_WRITE_PIPELINE must be 'legacy' or 'sequential'")
+    if synthetic_write and write_pipeline != "legacy":
+        raise ValueError("synthetic and product write pipeline modes are mutually exclusive")
+    sequential_write = synthetic_write or write_pipeline == "sequential"
+    if write_pipeline == "sequential" and os.environ.get("ODYSSEY_WRITE_MODEL") != "gpt-6-luna":
+        raise ValueError("sequential DEV write pipeline requires the frozen gpt-6-luna model")
     vault_root = _path_env("ODYSSEY_VAULT_ROOT", "/data/odyssey/vault")
     runtime_root = _path_env("ODYSSEY_RUNTIME_ROOT", "/data/odyssey/runtime")
     pending_root = _path_env("ODYSSEY_PENDING_ROOT", "/data/odyssey/state/pending")
@@ -1554,16 +1579,19 @@ def build_runtime_from_environment() -> RuntimeComposition:
                     ),
                     {"adapter": dict(trace)},
                 )
-                if request_id is not None and synthetic_write_trace_enabled()
+                if request_id is not None and deep_write_trace_enabled()
                 else None
             ),
         )
-        return SequentialWritePlanner(
+        planner = SequentialWritePlanner(
             adapters,
             schema=schema,
             reference_time={**clock, "timestamp": clock["timestamp"]},
             prepared_execution=prepared_execution,
         )
+        if write_pipeline == "sequential":
+            planner.model = os.environ["ODYSSEY_WRITE_MODEL"]
+        return planner
 
     def prepare_queued(receipt: Mapping[str, Any]) -> tuple[Mapping[str, Any] | None, Mapping[str, Any]]:
         authenticated_actor = AuthenticatedActorContext(receipt["actor"]) if receipt["authenticated"] else None
@@ -1603,10 +1631,9 @@ def build_runtime_from_environment() -> RuntimeComposition:
         """Execute one request with fresh Luna-first planning and persistence clock context."""
         clock = _current_time()
         planner_context = {key: clock[key] for key in ("date", "time", "timezone")}
-        synthetic_write = os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1"
         if resume_plan is not None:
             planner = _FixedRequestPlanner(resume_plan)
-        elif synthetic_write:
+        elif sequential_write:
             planner = sequential_planner(user_request, request_id, authenticated_actor, conversation_id, clock, prepared_execution)
         else:
             planner = OpenAIRequestPlanner.from_environment(schema, planner_context)
@@ -1768,7 +1795,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
     from .index_startup import indexes_reusable
 
     queue_workspace = hashlib.sha256(str(vault_root.resolve()).encode()).hexdigest()
-    queue = OperationQueue(state_root / "operation-queue.sqlite3") if os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1" else None
+    queue = OperationQueue(state_root / "operation-queue.sqlite3") if sequential_write else None
     interrupted_effect = queue is not None and queue.index_reconciliation_required(queue_workspace)
     if interrupted_effect or not indexes_reusable(repository, schema, embedder, context_index, semantic_index):
         refresh_indexes()
@@ -1850,7 +1877,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
     return RuntimeComposition(
         core_execute=core_execute,
         operation_queue=queue,
-        prepare_queued=prepare_queued if os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1" else None,
+        prepare_queued=prepare_queued if sequential_write else None,
         preparation_parallelism=_positive_int_env("ODYSSEY_PREPARATION_PARALLELISM", 2),
         queue_workspace=queue_workspace,
         refresh_indexes=refresh_indexes,

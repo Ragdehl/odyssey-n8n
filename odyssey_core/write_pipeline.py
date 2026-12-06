@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-from functools import partial
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, fields, is_dataclass
 from enum import Enum
+from functools import partial
 from threading import Lock
 from time import perf_counter
 from typing import Any, Protocol
@@ -17,8 +17,8 @@ from .observability import (
     OperationalOutcome,
     OperationalSpan,
     ProviderCallEvidence,
+    deep_write_trace_enabled,
     safe_diagnostic_value,
-    synthetic_write_trace_enabled,
 )
 from .request_planning import (
     DirectDeleteAction,
@@ -171,7 +171,7 @@ class SequentialWritePlanner:
         self.last_usage = None
         self.last_diagnostic_trace = (
             {"format_version": 1, "stages": [], "provider_calls": []}
-            if synthetic_write_trace_enabled()
+            if deep_write_trace_enabled()
             else None
         )
         self._record_trace(

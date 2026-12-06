@@ -87,7 +87,8 @@ function safeOperational(value) {
   if (stages.some(stage => stage === undefined)) return { total_duration_ms: null, stages: [] };
   const coverage = value.coverage == null ? undefined : safeCoverage(value.coverage);
   const product = value.product_execution_duration_ms == null ? undefined : safeMs(value.product_execution_duration_ms);
-  return { total_duration_ms: total, stages, ...(coverage ? { coverage } : {}), ...(product !== undefined ? { product_execution_duration_ms: product } : {}) };
+  const queueWait = value.queue_wait_duration_ms == null ? undefined : safeMs(value.queue_wait_duration_ms);
+  return { total_duration_ms: total, stages, ...(coverage ? { coverage } : {}), ...(product !== undefined ? { product_execution_duration_ms: product } : {}), ...(queueWait !== undefined ? { queue_wait_duration_ms: queueWait } : {}) };
 }
 `;
 const routeCode = `const r = $input.first().json; const userRequest = $('Odyssey product request').item.json.body?.request; const inputText = typeof userRequest === 'string' ? userRequest : ''; const id = $('Odyssey product request').item.json.body?.request_id; const error = { route: 'direct', request_id: id, status: 'failed', kind: 'error', message: inputText };
