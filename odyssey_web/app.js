@@ -33,6 +33,17 @@ const notesTab = document.querySelector("#notes-tab");
 const calendarTab = document.querySelector("#calendar-tab");
 const clarificationStatus = document.querySelector("#clarification-status");
 
+for (const [button, icon, label] of [
+  [chatTab, "chat", "Feed"],
+  [notesTab, "notes", "Notes"],
+  [calendarTab, "calendar", "Calendar"],
+]) {
+  if (!button) continue;
+  button.replaceChildren(createIcon(icon));
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
 if (sendButton) {
   sendButton.replaceChildren(createIcon("send"));
   sendButton.setAttribute("aria-label", "Enviar");
@@ -643,7 +654,7 @@ function appendClarificationCard(article, clarification) {
   });
   const notice = document.createElement("p");
   notice.className = "clarification-notice";
-  notice.textContent = "La solicitud queda esperando aclaración. Esta versión todavía no puede continuarla con una respuesta; puedes iniciar una solicitud nueva abajo.";
+  notice.textContent = "Responde en este hilo para continuar la solicitud.";
   article.append(list, notice);
 }
 

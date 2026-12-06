@@ -353,6 +353,20 @@ def test_recent_context_reaches_planner_once_but_not_canonical_retrieval(
     ]
 
 
+def test_execute_request_preserves_plan_limitations_in_application_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = run(
+        RequestPlan(
+            (DelegateAction("apply the supported part", None),),
+            ("optional_property_not_applied",),
+        ),
+        monkeypatch,
+    )
+
+    assert result.limitations == ("optional_property_not_applied",)
+
+
 def test_singular_ambiguous_source_clarifies_but_note_set_keeps_multiple(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

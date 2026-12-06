@@ -9,14 +9,25 @@ from typing import Any
 import pytest
 
 import odyssey_core.write_pipeline as write_pipeline
-from odyssey_core.application import ApplicationStatus, execute_request
-from odyssey_core.context import ContextIndex
+from odyssey_core.application import (
+    ActionResult,
+    ActionStatus,
+    ApplicationResult,
+    ApplicationStatus,
+    OperationalEvidence,
+    OperationalStage,
+    UnitResult,
+    UnitStatus,
+    execute_request,
+)
+from odyssey_core.context import ContextIndex, ContextItem, ContextPackage
 from odyssey_core.materialization import WriterRequest
 from odyssey_core.note_queries import NotesQueryService
 from odyssey_core.notes import Note, parse_note, serialize_note
 from odyssey_core.request_planning import PlannerClarification, RequestPlan
 from odyssey_core.storage import VaultRepository
 from odyssey_core.temporal import calendar_day_path
+from odyssey_core.observability import OperationalOutcome, ProviderCallEvidence
 from odyssey_core.write_pipeline import SequentialWritePlanner
 
 
@@ -29,12 +40,14 @@ class Stages:
     atlas_ambiguous: bool = False
     gaia_clarify: bool = False
     calendar_fact: bool = False
+    proposition: str = "Ada knows Noa."
+    fact_text: str = "Ada knows {r1|Noa}."
 
     def luna(self, message: str, conversation_context=(), reference_time=None):
         self.calls.append("luna")
         return {
             "intent": "WRITE",
-            "proposition": "Ada knows Noa.",
+            "proposition": self.proposition,
             "occurred_at": "2026-11-28" if self.calendar_fact else None,
             "references": [
                 {"mention": "Ada", "description": "existing person", "self_claim": None},
@@ -60,6 +73,7 @@ class Stages:
                 "type": "person",
                 "mention": "Noa",
                 "name": "Noa",
+                **({"candidate_ids": ["noa-1", "noa-2"]} if self.atlas_ambiguous else {}),
             },
         ]
 
@@ -73,7 +87,7 @@ class Stages:
         return {
             "fact": {
                 "destination": "calendar" if self.calendar_fact else "r0",
-                "text": "Ada knows {r1|Noa}.",
+                "text": self.fact_text,
             },
             "clarification": self.fact_clarification,
         }
@@ -108,6 +122,24 @@ def test_write_pipeline_calls_approved_stages_sequentially_and_allows_empty_note
         "nova_facts",
         "vesta_properties",
     ]
+
+
+def test_vesta_clarification_is_reported_without_discarding_the_factual_write() -> None:
+    stages = Stages(unresolved=False)
+    stages.vesta_properties = lambda *args: {
+        "clarification": "Optional property is uncertain.", "explanation": "Property only.",
+    }
+    planner = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "person", "properties": []}]},
+        reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+    )
+
+    result = planner.plan("Ada knows Noa.")
+
+    assert isinstance(result, RequestPlan)
+    assert result.actions[0].units[0].facts == ("Ada knows {{ref:0}}.",)
+    assert result.limitations == ("optional_property_not_applied",)
 
 
 def test_global_stage_callers_route_operation_and_destination_outside_hermes_and_nova() -> None:
@@ -275,13 +307,29 @@ def test_prepared_dependency_result_reaches_only_dependent_circe_unit() -> None:
         return {"status": "unsupported", "explanation": "Stop after checking the dependency input."}
 
     stages.circe_after_atlas = circe
+    observed_outcome = {}
+    stages.apolo = lambda _question, _knowledge, _bindings, _criteria, _temporal, outcome: (
+        observed_outcome.update(outcome) or {
+            "answer": "Se guardó el proyecto y también el dato de Iris.",
+            "note_ids": [], "explanation": "Efectos confirmados por unidades completadas.",
+        }
+    )
     planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={})
     preparation = planner.prepare_request("Create a project, then link it to Ada.")
-    planner.prepared_execution = (preparation, 1, expected)
+    planner.prepared_execution = (preparation, 1, expected, ({
+        "unit_id": "independent-0", "status": "completed", "product_outcome": "ANSWER",
+        "reason": None, "affected_note_ids": ["iris-note"], "message": None,
+    },))
 
     result = planner.plan_prepared_unit(preparation, 1)
 
-    assert result == PlannerClarification("UNREPRESENTABLE_REQUEST", "Stop after checking the dependency input.")
+    assert result == PlannerClarification("UNREPRESENTABLE_REQUEST", "Se guardó el proyecto y también el dato de Iris.")
+    assert observed_outcome["confirmed_effects"] == [
+        {"unit_id": "0", "status": None, "product_outcome": "COMPLETED", "reason": None,
+         "affected_note_ids": ["project-1"], "message": None},
+        {"unit_id": "independent-0", "status": "completed", "product_outcome": "ANSWER", "reason": None,
+         "affected_note_ids": ["iris-note"], "message": None},
+    ]
     assert stages.calls.count("luna") == 2
 
 
@@ -387,6 +435,11 @@ def test_read_plan_does_not_invoke_any_writer_stage() -> None:
 
 def test_write_pipeline_stops_before_properties_on_fact_clarification() -> None:
     stages = Stages(fact_clarification="unclear")
+    communicated = []
+    stages.apolo = lambda question, knowledge, bindings, criteria, temporal, cycle: (
+        communicated.append(dict(cycle))
+        or {"answer": "No pude continuar con el hecho solicitado.", "note_ids": [], "explanation": "La etapa pidió aclaración."}
+    )
     planner = SequentialWritePlanner(
         stages,
         schema={
@@ -396,7 +449,212 @@ def test_write_pipeline_stops_before_properties_on_fact_clarification() -> None:
     )
     result = planner.plan("Request")
     assert isinstance(result, PlannerClarification)
-    assert stages.calls == ["luna", "atlas", "gaia", "nova"]
+    assert result.message == "No pude continuar con el hecho solicitado."
+    assert len(communicated) == 1
+    assert communicated[0]["status"] == "needs_attention"
+    assert communicated[0]["reason"] == result.code
+    assert communicated[0]["candidates"] == []
+    assert communicated[0]["confirmed_effects"] == []
+
+
+def test_write_pipeline_keeps_safe_message_when_apolo_is_unavailable() -> None:
+    stages = Stages(fact_clarification="unclear")
+
+    def unavailable(*_args):
+        raise ConnectionError("provider unavailable")
+
+    stages.apolo = unavailable
+    result = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "person", "properties": []}]},
+        reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+    ).plan("Request")
+
+    assert isinstance(result, PlannerClarification)
+    assert result.message is None
+
+
+def test_orfeo_clarification_reason_is_preserved_for_apolo() -> None:
+    stages = Stages()
+    stages.context_index = object()
+    observed = {}
+    stages.orfeo_unified = lambda *_args, **_kwargs: {
+        "units": [{"fact": None, "instructions": ["Add the sales plan."]}],
+        "operations": [{
+            "operation": "CLARIFY", "unit_index": 0,
+            "depends_on": [], "requires_prior_result": False,
+        }],
+        "explanation": "Falta el contenido del plan de ventas.",
+    }
+
+    def apolo(question, knowledge, bindings, criteria, temporal, cycle_outcome):
+        observed.update(cycle_outcome)
+        return {
+            "answer": "¿Qué contenido del plan de ventas quieres registrar?",
+            "note_ids": [], "explanation": "La petición no incluye ese contenido.",
+        }
+
+    stages.apolo = apolo
+    result = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "project", "properties": []}]},
+        reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+    ).plan("Actualiza Atlas con el nuevo plan de ventas.")
+
+    assert isinstance(result, PlannerClarification)
+    assert result.code == "ORFEO_CLARIFY"
+    assert result.message == "¿Qué contenido del plan de ventas quieres registrar?"
+    assert observed["reason"] == "ORFEO_CLARIFY"
+    assert observed["message"] == "Falta el contenido del plan de ventas."
+    assert observed["candidates"] == []
+
+
+def test_apolo_communicates_partial_execution_with_only_confirmed_effects() -> None:
+    stages = Stages()
+    observed = {}
+
+    def apolo(question, knowledge, bindings, criteria, temporal, cycle_outcome):
+        observed.update(cycle_outcome)
+        return {"answer": "Se guardó una parte; queda otra operación pendiente.", "note_ids": [], "explanation": "Efectos y pendiente provienen del resultado Core."}
+
+    stages.apolo = apolo
+    planner = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "person", "properties": []}]},
+        reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+    )
+    result = ApplicationResult(
+        "partial-request",
+        ApplicationStatus.PARTIAL,
+        (ActionResult(
+            0, "write", ActionStatus.DEFERRED,
+            unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="identity_ambiguous"),),
+        ),),
+        ("iris-note",),
+        planning_error="DEPENDENT_UNIT_PENDING",
+    )
+
+    communicated = planner.communicate_result("Iris hizo una tarea y falta aclarar otra.", result)
+
+    assert communicated.message == "Se guardó una parte; queda otra operación pendiente."
+    assert observed["confirmed_effects"] == [{"note_id": "iris-note"}]
+    assert observed["pending_operations"] == [
+        {"unit_index": 0, "status": "deferred", "reason": "identity_ambiguous"}
+    ]
+
+
+def test_apolo_does_not_run_again_after_provider_failure_or_success() -> None:
+    stages = Stages()
+    calls = []
+    stages.apolo = lambda *args: calls.append(args) or {
+        "answer": "mensaje", "note_ids": [], "explanation": "evidencia"
+    }
+    planner = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "person", "properties": []}]},
+        reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+    )
+    completed = ApplicationResult("ok", ApplicationStatus.COMPLETED, (), ())
+    failed_provider = ApplicationResult(
+        "failed", ApplicationStatus.FAILED, (), (), planning_error="APIConnectionError",
+        operational=OperationalEvidence(stages=(OperationalStage(
+            "planner.preparation", OperationalOutcome.FAILED,
+            provider_calls=(ProviderCallEvidence(
+                "orfeo", OperationalOutcome.FAILED, error_category="APIConnectionError"
+            ),),
+        ),)),
+    )
+
+    assert planner.communicate_result("normal write", completed) is completed
+    assert planner.communicate_result("failed provider request", failed_provider) is failed_provider
+    assert calls == []
+
+
+def test_apolo_communicates_completed_result_with_optional_limitations() -> None:
+    stages = Stages()
+    observed = {}
+
+    def apolo(question, knowledge, bindings, criteria, temporal, cycle_outcome):
+        observed.update(cycle_outcome)
+        return {
+            "answer": "Se guardó el hecho; una propiedad opcional no se aplicó.",
+            "note_ids": [],
+            "explanation": "El resultado indica un límite y confirma el efecto del hecho.",
+        }
+
+    stages.apolo = apolo
+    planner = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "person", "properties": []}]},
+        reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+    )
+    result = ApplicationResult(
+        "limited-request", ApplicationStatus.COMPLETED, (), ("juan-note",),
+        limitations=("optional_property_not_applied",),
+    )
+
+    communicated = planner.communicate_result("Mi padre se llama Juan.", result)
+
+    assert communicated.status is ApplicationStatus.COMPLETED
+    assert communicated.message == "Se guardó el hecho; una propiedad opcional no se aplicó."
+    assert observed["limitations"] == ["optional_property_not_applied"]
+    assert observed["confirmed_effects"] == [{"note_id": "juan-note"}]
+
+
+def test_apolo_communicates_only_a_grounded_material_write_ambiguity() -> None:
+    stages = Stages(atlas_ambiguous=True)
+    observed = {}
+
+    def atlas_read(bindings, question):
+        observed["ids"] = tuple(bindings[1]["candidate_ids"])
+        observed["question"] = question
+        return ContextPackage(question, tuple(
+            ContextItem(note_id, f"people/{note_id}.md", name, "person", (), {}, content, 0.9)
+            for note_id, name, content in (
+                ("noa-1", "Noa de Lyon", "Vive en Lyon."),
+                ("noa-2", "Noa de Madrid", "Vive en Madrid."),
+            )
+        ))
+
+    def apolo(question, knowledge, bindings, criteria, temporal, cycle_outcome):
+        observed["apolo_ids"] = tuple(bindings[1]["candidate_ids"])
+        observed["cycle_outcome"] = dict(cycle_outcome)
+        return {"answer": "¿Te refieres a Noa de Lyon o a Noa de Madrid?", "note_ids": [], "explanation": "Dos identidades candidatas."}
+
+    stages.atlas_read = atlas_read
+    stages.apolo = apolo
+    planner = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "person", "properties": [{"id": "profesion", "value_type": "string"}]}]},
+        reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+    )
+
+    result = planner.plan("Ada conoce a Noa")
+
+    assert isinstance(result, PlannerClarification)
+    assert result.message == "¿Te refieres a Noa de Lyon o a Noa de Madrid?"
+    assert result.resume_plan is not None
+    assert result.candidates == (
+        {"id": "noa-1", "label": "Noa de Lyon", "note_type": "person", "evidence": "Vive en Lyon."},
+        {"id": "noa-2", "label": "Noa de Madrid", "note_type": "person", "evidence": "Vive en Madrid."},
+    )
+    assert observed == {
+        "ids": ("noa-1", "noa-2"),
+        "question": "Ada conoce a Noa",
+        "apolo_ids": ("noa-1", "noa-2"),
+        "cycle_outcome": {
+            "status": "needs_attention",
+            "reason": "WRITE_CLARIFICATION",
+            "message": None,
+            "candidates": [
+                {"id": "noa-1", "label": "Noa de Lyon", "note_type": "person", "evidence": "Vive en Lyon."},
+                {"id": "noa-2", "label": "Noa de Madrid", "note_type": "person", "evidence": "Vive en Madrid."},
+            ],
+            "confirmed_effects": [],
+            "pending_unit_index": None,
+        },
+    }
+    assert stages.calls == ["luna", "atlas", "nova", "vesta"]
 
 
 def test_deep_diagnostics_capture_stage_inputs_outputs_and_omissions_without_changing_plan(
@@ -531,11 +789,14 @@ def test_deep_diagnostics_record_core_lowering_failure(monkeypatch: pytest.Monke
 def _integration_dependencies(
     tmp_path: Path,
     *,
+    unresolved: bool = False,
     fail_vesta: bool = False,
     fact_clarification: str | None = None,
     atlas_ambiguous: bool = False,
     gaia_clarify: bool = False,
     calendar_fact: bool = False,
+    proposition: str = "Ada knows Noa.",
+    fact_text: str = "Ada knows {r1|Noa}.",
     preflight_id_allocator=None,
 ):
     root = Path(__file__).resolve().parents[2]
@@ -559,11 +820,14 @@ def _integration_dependencies(
     }
     repository.create_text("people/ada.md", serialize_note(Note(metadata, "Earlier fact.")))
     stages = Stages(
+        unresolved=unresolved,
         fail_vesta=fail_vesta,
         fact_clarification=fact_clarification,
         atlas_ambiguous=atlas_ambiguous,
         gaia_clarify=gaia_clarify,
         calendar_fact=calendar_fact,
+        proposition=proposition,
+        fact_text=fact_text,
     )
     planner = SequentialWritePlanner(
         stages,
@@ -803,8 +1067,8 @@ def test_facts_clarification_through_core_leaves_vault_unchanged(tmp_path: Path)
 
 def test_atlas_ambiguity_and_gaia_clarification_leave_vault_unchanged(tmp_path: Path) -> None:
     for case, options, calls in (
-        ("atlas", {"atlas_ambiguous": True}, ["luna", "atlas"]),
-        ("gaia", {"gaia_clarify": True}, ["luna", "atlas", "gaia"]),
+        ("atlas", {"atlas_ambiguous": True}, ["luna", "atlas", "nova", "vesta"]),
+        ("gaia", {"unresolved": True, "gaia_clarify": True}, ["luna", "atlas", "gaia", "nova", "vesta"]),
     ):
         case_root = tmp_path / case
         case_root.mkdir()
@@ -813,6 +1077,28 @@ def test_atlas_ambiguity_and_gaia_clarification_leave_vault_unchanged(tmp_path: 
         assert planner.adapters.calls == calls, case
         assert repository.list_markdown_paths() == ["people/ada.md"], case
         assert parse_note(repository.read_text("people/ada.md")).content == "Earlier fact.", case
+
+
+@pytest.mark.parametrize("options", [
+    {"atlas_ambiguous": True},
+    {"unresolved": True, "gaia_clarify": True},
+])
+def test_unrelated_unresolved_reference_does_not_block_independent_fact(
+    tmp_path: Path, options: dict[str, Any]
+) -> None:
+    proposition = "Ada volvió a casa."
+    result, planner, repository, _schema = _integration_dependencies(
+        tmp_path,
+        proposition=proposition,
+        fact_text=proposition,
+        **options,
+    )
+
+    assert result.status is ApplicationStatus.COMPLETED
+    owner = parse_note(repository.read_text("people/ada.md"))
+    assert "Ada volvió a casa." in owner.content
+    assert repository.list_markdown_paths() == ["people/ada.md"]
+    assert "noa" not in owner.content.lower()
 
 
 def test_calendar_day_contract_owns_full_date_fact_through_core(tmp_path: Path) -> None:

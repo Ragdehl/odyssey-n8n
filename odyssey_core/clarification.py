@@ -42,6 +42,7 @@ class PendingClarification:
     source_evidence_guard: str | None = None
     requested_reference: str | None = None
     target_unit_index: int | None = None
+    resume_plan: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +227,7 @@ class LocalClarificationStore:
             frozenset({*version_one, "target_unit_index", "requested_reference", "source_evidence_guard"}),
             frozenset({*version_one, "target_unit_index", "source_evidence_guard"}),
         }
+        version_five = {*version_four, "resume_plan"}
         if (
             not isinstance(payload, dict)
             or frozenset(payload)
@@ -235,8 +237,9 @@ class LocalClarificationStore:
                 frozenset(version_three),
                 frozenset(version_three_legacy),
                 frozenset(version_four),
+                frozenset(version_five),
             } | version_four_shapes
-            or payload["version"] not in {1, 2, 3, 4}
+            or payload["version"] not in {1, 2, 3, 4, 5}
             or (payload["version"] == 1) != (set(payload) == version_one)
             or (payload["version"] == 2) != (set(payload) == version_two)
             or (
@@ -247,6 +250,7 @@ class LocalClarificationStore:
                 }
             )
             or (payload["version"] == 4 and frozenset(payload) not in version_four_shapes)
+            or (payload["version"] == 5 and frozenset(payload) != frozenset(version_five))
         ):
             raise ValueError("clarification record is invalid")
         if (
@@ -301,6 +305,15 @@ class LocalClarificationStore:
             or not 0 <= target_unit_index < 32
         ):
             raise ValueError("clarification target unit is invalid")
+        if payload["version"] == 5 and target_unit_index is not None and (
+            not isinstance(target_unit_index, int)
+            or isinstance(target_unit_index, bool)
+            or not 0 <= target_unit_index < 32
+        ):
+            raise ValueError("clarification target unit is invalid")
+        resume_plan = payload.get("resume_plan")
+        if payload["version"] == 5 and not isinstance(resume_plan, dict):
+            raise ValueError("clarification resume plan is invalid")
         return PendingClarification(
             payload["original_request"],
             payload["original_request_id"],
@@ -310,6 +323,7 @@ class LocalClarificationStore:
             source_guard,
             requested_reference,
             target_unit_index,
+            resume_plan,
         )
 
     def replace(self, pending: PendingClarification) -> None:
@@ -353,6 +367,8 @@ def _validate_pending_record(pending: PendingClarification) -> bool:
         or not 0 <= pending.target_unit_index < 32
     ):
         raise ValueError("clarification target unit is invalid")
+    if pending.resume_plan is not None and not isinstance(pending.resume_plan, dict):
+        raise ValueError("clarification resume plan is invalid")
     return rich
 
 
@@ -387,7 +403,9 @@ def _validate_rich_pending(pending: PendingClarification) -> None:
 
 def _pending_payload(pending: PendingClarification, rich: bool) -> dict[str, object]:
     """Build the versioned durable payload without nested version-selection expressions."""
-    if pending.target_unit_index is not None:
+    if pending.resume_plan is not None:
+        version = 5
+    elif pending.target_unit_index is not None:
         version = 4
     elif rich:
         version = 3
@@ -418,6 +436,10 @@ def _pending_payload(pending: PendingClarification, rich: bool) -> dict[str, obj
     if version == 4:
         payload["requested_reference"] = pending.requested_reference
         payload["target_unit_index"] = pending.target_unit_index
+    if version == 5:
+        payload["requested_reference"] = pending.requested_reference
+        payload["target_unit_index"] = pending.target_unit_index
+        payload["resume_plan"] = pending.resume_plan
     return payload
 
 

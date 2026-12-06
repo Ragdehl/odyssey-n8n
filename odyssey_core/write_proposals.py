@@ -101,7 +101,7 @@ def lower_write_proposal(
     *,
     bindings: Sequence[Mapping[str, Any]],
     fact_result: Mapping[str, Any],
-    property_result: Mapping[str, Any],
+    property_result: Any,
     schema: Mapping[str, Any],
     occurrence_date: str | None,
     calendar_date: str | None = None,
@@ -117,12 +117,12 @@ def lower_write_proposal(
     ``occurrence_date`` is the legacy occurrence-based Calendar routing argument.
     Do not infer the latter from the former.
     """
-    if fact_result.get("clarification") is not None or property_result.get("clarification") is not None:
+    if fact_result.get("clarification") is not None:
         return PlannerClarification("WRITE_CLARIFICATION")
     if not isinstance(bindings, Sequence) or isinstance(bindings, (str, bytes)):
         raise WriteProposalError("WRITE bindings must be an ordered sequence")
-    if not isinstance(fact_result, Mapping) or not isinstance(property_result, Mapping):
-        raise WriteProposalError("Facts and Properties results must be objects")
+    if not isinstance(fact_result, Mapping):
+        raise WriteProposalError("Facts result must be an object")
 
     definitions = {
         row.get("id"): row
@@ -141,6 +141,11 @@ def lower_write_proposal(
                       if isinstance(ref, str) and re.fullmatch(r"r\d+", ref)), default=-1) + 1
     existing = {row["stable_id"]: row["ref"] for row in ordinary
                 if row.get("state") in {"existing", "self"}}
+    unresolved_by_ref = {
+        row["ref"]: row for row in ordinary
+        if isinstance(row.get("ref"), str) and row.get("state") in {"unresolved", "ambiguous", "clarify"}
+    }
+    ambiguous_required_refs: list[str] = []
     for collection in bindings:
         if collection.get("state") != "collection":
             continue
@@ -162,6 +167,12 @@ def lower_write_proposal(
         if not isinstance(binding, Mapping):
             raise WriteProposalError("WRITE binding is malformed")
         ref, state, note_type = binding.get("ref"), binding.get("state"), binding.get("type")
+        # A non-approved identity is irrelevant unless a fact destination/reference
+        # or property actually consumes it. Keep it out of authorized targets; the
+        # existing lowering below fails if a required marker/destination has no
+        # approved binding, while unrelated valid facts can still proceed.
+        if state in {"unresolved", "ambiguous", "clarify"}:
+            continue
         if (
             not isinstance(ref, str)
             or not re.fullmatch(r"r\d+", ref)
@@ -186,9 +197,16 @@ def lower_write_proposal(
         or not isinstance(fact.get("destination"), str)
     ):
         raise WriteProposalError("Facts result has an invalid fact contract")
-    property_changes = property_result.get("properties")
+    property_changes = property_result.get("properties") if isinstance(property_result, Mapping) else None
+    property_result_incomplete = (
+        not isinstance(property_result, Mapping)
+        or property_result.get("clarification") is not None
+        or not isinstance(property_changes, Sequence)
+        or isinstance(property_changes, (str, bytes))
+    )
     if not isinstance(property_changes, Sequence) or isinstance(property_changes, (str, bytes)):
-        raise WriteProposalError("Properties result must contain an ordered property list")
+        property_changes = ()
+    property_not_applied = property_result_incomplete
 
     # Every link target, the fact owner, and each property target gets one canonical unit.
     refs_in_fact: list[str] = []
@@ -197,6 +215,32 @@ def lower_write_proposal(
             return PlannerClarification("WRITE_COLLECTION_DESTINATION_UNSUPPORTED")
         if any(not members for members in collections.values()):
             return PlannerClarification("WRITE_EMPTY_COLLECTION")
+        for match in _FACT_REFERENCE_START.finditer(fact["text"]):
+            unresolved = unresolved_by_ref.get(match.group(1))
+            if unresolved is not None:
+                candidates = unresolved.get("candidate_ids")
+                if (
+                    unresolved.get("state") in {"ambiguous", "clarify"}
+                    and isinstance(candidates, Sequence)
+                    and not isinstance(candidates, (str, bytes))
+                    and candidates
+                    and isinstance(unresolved.get("type"), str)
+                    and unresolved["type"] in definitions
+                    and isinstance(unresolved.get("mention"), str)
+                ):
+                    ref = match.group(1)
+                    binding_by_ref[ref] = {
+                        **unresolved,
+                        "name": unresolved.get("name") or unresolved["mention"],
+                    }
+                    ambiguous_required_refs.append(ref)
+                    continue
+                mention = unresolved.get("mention")
+                evidence = unresolved.get("evidence")
+                message = f"No se puede confirmar la identidad de «{mention}» para este hecho." if isinstance(mention, str) else "No se puede confirmar una identidad necesaria para este hecho."
+                if isinstance(evidence, str) and evidence.strip():
+                    message += " " + evidence.strip()
+                return PlannerClarification("WRITE_CLARIFICATION", message)
         discarded = {ref: (plain_mentions or {}).get(ref, "") for ref in plain_refs}
         fact = {**fact, "text": _materialize_provisional_references(
             fact["text"], binding_by_ref, {**discarded, **collection_mentions}, collections,
@@ -214,7 +258,34 @@ def lower_write_proposal(
     owner_ref = fact.get("destination") if fact is not None else None
     calendar_destination = owner_ref == "calendar"
     if owner_ref is not None and not calendar_destination and owner_ref not in binding_by_ref:
-        raise WriteProposalError("Facts destination has no approved identity binding")
+        unresolved = unresolved_by_ref.get(owner_ref)
+        if unresolved is not None:
+            candidates = unresolved.get("candidate_ids")
+            if (
+                unresolved.get("state") in {"ambiguous", "clarify"}
+                and isinstance(candidates, Sequence)
+                and not isinstance(candidates, (str, bytes))
+                and candidates
+                and isinstance(unresolved.get("type"), str)
+                and unresolved["type"] in definitions
+                and isinstance(unresolved.get("mention"), str)
+            ):
+                binding_by_ref[owner_ref] = {
+                    **unresolved,
+                    "name": unresolved.get("name") or unresolved["mention"],
+                }
+                ambiguous_required_refs.append(owner_ref)
+            else:
+                mention = unresolved.get("mention")
+                evidence = unresolved.get("evidence")
+                message = f"No se puede confirmar de forma única el destino «{mention}»." if isinstance(mention, str) else "No se puede confirmar de forma única el destino del hecho."
+                if isinstance(evidence, str) and evidence.strip():
+                    message += " " + evidence.strip()
+                return PlannerClarification("WRITE_CLARIFICATION", message)
+        return PlannerClarification(
+            "WRITE_DESTINATION_UNRESOLVED",
+            "No se ha podido confirmar una nota de destino para este hecho. ¿Qué nota quieres actualizar?",
+        )
     if calendar_destination:
         try:
             # Polaris supplies the destination day, not necessarily the event day.
@@ -227,19 +298,44 @@ def lower_write_proposal(
     seen_property_fields: set[tuple[str, str]] = set()
     for row in property_changes:
         if not isinstance(row, Mapping) or set(row) != {"target_ref", "field", "op", "value"}:
-            raise WriteProposalError("Property change is malformed")
+            property_not_applied = True
+            continue
         ref, field, op, value = row["target_ref"], row["field"], row["op"], row["value"]
         if ref in collections:
-            return PlannerClarification("WRITE_COLLECTION_PROPERTIES_UNSUPPORTED")
+            property_not_applied = True
+            continue
+        if isinstance(ref, str) and ref in unresolved_by_ref:
+            unresolved = unresolved_by_ref[ref]
+            candidates = unresolved.get("candidate_ids")
+            if (
+                fact is None
+                and unresolved.get("state") in {"ambiguous", "clarify"}
+                and isinstance(candidates, Sequence)
+                and not isinstance(candidates, (str, bytes))
+                and candidates
+                and isinstance(unresolved.get("type"), str)
+                and unresolved["type"] in definitions
+                and isinstance(unresolved.get("mention"), str)
+            ):
+                binding_by_ref[ref] = {
+                    **unresolved,
+                    "name": unresolved.get("name") or unresolved["mention"],
+                }
+                ambiguous_required_refs.append(ref)
+            else:
+                property_not_applied = True
+                continue
         # Gaia explicitly decided that this mention has no independent note.
         # Its factual wording survives, but there is no property target to materialize.
         if ref in plain_refs:
             continue
         binding = binding_by_ref.get(ref) if isinstance(ref, str) else None
         if binding is None or not isinstance(field, str) or op not in {"set", "remove"}:
-            raise WriteProposalError("Property target or operation is invalid")
+            property_not_applied = True
+            continue
         if (ref, field) in seen_property_fields:
-            raise WriteProposalError("A property may be proposed only once per target")
+            property_not_applied = True
+            continue
         seen_property_fields.add((ref, field))
         note_type = definitions[binding["type"]]
         prop = next(
@@ -248,17 +344,18 @@ def lower_write_proposal(
             None,
         )
         if prop is None:
-            raise WriteProposalError("Property is not declared for the bound NoteSchema type")
+            property_not_applied = True
+            continue
         if op == "remove":
             if value is not None:
-                raise WriteProposalError("Removed properties must carry a null value")
+                property_not_applied = True
+                continue
         else:
             try:
                 validate_field_value(field, value, dict(prop))
-            except NoteValidationError as error:
-                raise WriteProposalError(
-                    "Property value violates its active NoteSchema constraints"
-                ) from error
+            except NoteValidationError:
+                property_not_applied = True
+                continue
         property_rows.setdefault(ref, []).append(PropertyChange(field, op, value))
 
     refs = list(binding_by_ref)
@@ -307,17 +404,17 @@ def lower_write_proposal(
 
             def lower_marker(match: re.Match[str]) -> str:
                 linked_ref = match.group(1)
-                if linked_ref not in link_rows_by_ref:
-                    link_rows_by_ref[linked_ref] = KnowledgeReference(
-                        target_index=unit_index[linked_ref],
-                        role="reference",
-                        mention=match.group(2),
-                    )
-                return "{{ref:%d}}" % tuple(link_rows_by_ref).index(linked_ref)
+                # Each marker is an occurrence with its own visible wording. Reusing
+                # one ref for distinct aliases must not collapse their labels.
+                link_rows.append(KnowledgeReference(
+                    target_index=unit_index[linked_ref],
+                    role="reference",
+                    mention=match.group(2),
+                ))
+                return "{{ref:%d}}" % (len(link_rows) - 1)
 
-            link_rows_by_ref: dict[str, KnowledgeReference] = {}
             lowered = _FACT_REFERENCE.sub(lower_marker, fact["text"])
-            references = tuple(link_rows_by_ref.values())
+            references = tuple(link_rows)
             facts = (lowered,)
         lookup_only = not has_fact and not changes and state != "new"
         units.append(
@@ -345,15 +442,14 @@ def lower_write_proposal(
             link_scope=None,
         )
         assert fact is not None
-        link_rows_by_ref = {}
+        link_rows: list[KnowledgeReference] = []
 
         def lower_calendar_marker(match: re.Match[str]) -> str:
             ref = match.group(1)
-            if ref not in link_rows_by_ref:
-                link_rows_by_ref[ref] = KnowledgeReference(
-                    target_index=unit_index[ref], role="reference", mention=match.group(2)
-                )
-            return "{{ref:%d}}" % tuple(link_rows_by_ref).index(ref)
+            link_rows.append(KnowledgeReference(
+                target_index=unit_index[ref], role="reference", mention=match.group(2)
+            ))
+            return "{{ref:%d}}" % (len(link_rows) - 1)
 
         calendar_fact = _FACT_REFERENCE.sub(lower_calendar_marker, fact["text"])
         units.append(
@@ -363,17 +459,33 @@ def lower_write_proposal(
                 properties=(),
                 tag_changes=(),
                 facts=(calendar_fact,),
-                references=tuple(link_rows_by_ref.values()),
+                references=tuple(link_rows),
                 occurrence_date=occurrence_date,
             )
         )
 
     if not units or all(unit.reference_lookup_only for unit in units):
         return PlannerClarification("WRITE_HAS_NO_MATERIAL_EFFECT")
-    return RequestPlan((WriteAction(
+    limitations = ("optional_property_not_applied",) if property_not_applied else ()
+    plan = RequestPlan((WriteAction(
         tuple(units), atlas_bindings=tuple(atlas_bindings),
         authorized_new_targets=tuple(authorized_new_targets),
-    ),), ())
+    ),), limitations)
+    if ambiguous_required_refs:
+        ref = ambiguous_required_refs[0]
+        binding = unresolved_by_ref[ref]
+        return PlannerClarification(
+            "WRITE_CLARIFICATION",
+            resume_plan=plan,
+            candidates=({
+                "ref": ref,
+                "mention": binding.get("mention", ""),
+                "candidate_ids": tuple(binding.get("candidate_ids", ())),
+                "type": binding.get("type", ""),
+            },),
+            requested_reference=binding.get("mention"),
+        )
+    return plan
     constraints = definition.get("constraints", {})
     if isinstance(constraints, Mapping):
         allowed = constraints.get("allowed_values", constraints.get("enum"))

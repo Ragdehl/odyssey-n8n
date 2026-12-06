@@ -19,6 +19,7 @@ LIMITATIONS = {
         "and update an applicable supported property; never infer missing date components."
     ),
     "direct_link_not_filterable": "An exact direct wikilink relation cannot currently be filtered deterministically.",
+    "optional_property_not_applied": "An optional note property could not be applied; other valid requested changes were processed.",
 }
 _EXCLUDED_FIELDS: set[str] = set()
 _SUPPORTED_WRITE_VALUE_TYPES = {"string", "integer", "array[string]", "date"}

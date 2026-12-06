@@ -8,7 +8,7 @@ import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from threading import Condition, Lock, RLock
@@ -32,6 +32,7 @@ from odyssey_core.clarification import (
     ClarificationClassifier,
     ClarificationOption,
     LocalClarificationStore,
+    OpenAILunaClarificationClassifier,
     PendingClarification,
     resolve_clarification_reply,
 )
@@ -273,11 +274,8 @@ class RuntimeComposition:
         another planner or mutation pass.
         """
         actor = self._resolve_actor(authenticated_actor, external_principal)
-        if self.operation_queue is not None:
-            if self.prepare_queued is None or self.clarification_continuation_enabled:
-                raise ValueError("queued runtime configuration is incomplete")
-            return self._execute_queued_product(user_request, request_id or allocate_request_id(), conversation_id,
-                                                actor, authenticated_actor is not None or external_principal is not None)
+        if self.operation_queue is not None and self.prepare_queued is None:
+            raise ValueError("queued runtime configuration is incomplete")
         store: LocalDeliveryResultStore | None = None
         fingerprint: str | None = None
         if request_id is not None:
@@ -298,6 +296,29 @@ class RuntimeComposition:
             and self.conversation_root_resolver is not None
             else None
         )
+        if self.operation_queue is not None:
+            queued_request_id = request_id or allocate_request_id()
+            if not self.clarification_continuation_enabled or clarification_store is None:
+                return self._execute_queued_product(
+                    user_request, queued_request_id, conversation_id, actor,
+                    authenticated_actor is not None or external_principal is not None,
+                )
+            with self._execute_lock, clarification_store.locked():
+                if store is not None and fingerprint is not None:
+                    replay = store.load(queued_request_id, fingerprint)
+                    if replay is not None:
+                        replay["delivery_replayed"] = True
+                        return replay
+                response = self._handle_pending_delivery(
+                    user_request, queued_request_id, conversation_id, actor,
+                    store, fingerprint, clarification_store,
+                )
+                if response is not None:
+                    return response
+            return self._execute_queued_product(
+                user_request, queued_request_id, conversation_id, actor,
+                authenticated_actor is not None or external_principal is not None,
+            )
         with (
             self._execute_lock,
             clarification_store.locked() if clarification_store is not None else nullcontext(),
@@ -307,68 +328,12 @@ class RuntimeComposition:
                 if replay is not None:
                     replay["delivery_replayed"] = True
                     return replay
-            pending = clarification_store.read() if clarification_store is not None else None
-            if pending is not None:
-                decision = resolve_clarification_reply(
-                    user_request,
-                    pending.options,
-                    self.clarification_classifier,
-                    pending.original_request,
-                )
-                if decision == "UNRESOLVED":
-                    self._append_clarification_reply(
-                        actor, conversation_id, request_id, user_request
-                    )
-                    response = self._pending_clarification_response(request_id, pending)
-                    if store is not None and fingerprint is not None:
-                        store.save(request_id, fingerprint, response, _current_time()["timestamp"])
-                    return response
-                clarification_store.clear()
-                if decision == "CANCEL":
-                    self._append_clarification_reply(
-                        actor, conversation_id, request_id, user_request
-                    )
-                    response = self._control_response(request_id, "CANCEL")
-                    if store is not None and fingerprint is not None:
-                        store.save(request_id, fingerprint, response, _current_time()["timestamp"])
-                    return response
-                if decision != "NEW_REQUEST":
-                    option_index = next(
-                        index
-                        for index, option in enumerate(pending.options)
-                        if option.id == decision
-                    )
-                    try:
-                        resumed_plan = self._validated_resume_plan(pending)
-                    except (ValueError, KeyError, TypeError, PendingWorkError):
-                        self._append_clarification_reply(
-                            actor, conversation_id, request_id, user_request
-                        )
-                        response = self._control_response(request_id, "STALE_CLARIFICATION")
-                        if store is not None and fingerprint is not None:
-                            store.save(
-                                request_id, fingerprint, response, _current_time()["timestamp"]
-                            )
-                        return response
-                    choice = ClarificationChoice(
-                        decision,
-                        pending.evidence_guards[option_index],
-                        pending.source_evidence_guard,
-                        pending.target_unit_index,
-                    )
-                    result = self.execute(
-                        user_request,
-                        request_id,
-                        conversation_id,
-                        AuthenticatedActorContext(actor),
-                        None,
-                        resume_plan=resumed_plan,
-                        clarification_choice=choice,
-                        original_request=pending.original_request,
-                    )
-                    return self._finish_product_result(
-                        result, store, fingerprint, clarification_store, force_replay=True
-                    )
+            response = self._handle_pending_delivery(
+                user_request, request_id, conversation_id, actor,
+                store, fingerprint, clarification_store,
+            )
+            if response is not None:
+                return response
             result = self.execute(
                 user_request,
                 request_id,
@@ -378,7 +343,9 @@ class RuntimeComposition:
                 else None,
                 None,
             )
-            return self._finish_product_result(result, store, fingerprint, clarification_store)
+            return self._finish_product_result(
+                result, store, fingerprint, clarification_store, original_request=user_request
+            )
 
     def _execute_queued_product(self, message: str, request_id: str, conversation_id: str | None,
                                 actor: str, authenticated: bool) -> dict[str, Any]:
@@ -504,10 +471,27 @@ class RuntimeComposition:
                 # Stable unique per-unit provenance; never reuse an action ordinal across units.
                 unit_request_id = "unit-" + hashlib.sha256(
                     json.dumps([operation.request_id, operation.unit_id]).encode()).hexdigest()
+                queue_state = queue.status(workspace, operation.request_id)
+                prior_confirmed_effects: list[dict[str, Any]] = []
+                for queued in queue_state["operations"]:
+                    if queued["unit_id"] == operation.unit_id:
+                        break
+                    prior_result = queued.get("result") or {}
+                    if queued.get("status") != "completed" or not isinstance(prior_result, Mapping):
+                        continue
+                    prior_confirmed_effects.append({
+                        "unit_id": str(queued["unit_id"]),
+                        "status": queued["status"],
+                        "product_outcome": prior_result.get("product_outcome"),
+                        "reason": prior_result.get("product_reason"),
+                        "affected_note_ids": list(prior_result.get("affected_stable_note_ids", ())),
+                        "message": prior_result.get("message"),
+                    })
                 started = self.monotonic()
                 result = self.core_execute(receipt["message"], unit_request_id, actor, None,
                                            prepared_execution=(operation.payload, int(operation.unit_id),
-                                                               dict(operation.dependency_results or {})))
+                                                               dict(operation.dependency_results or {}),
+                                                               tuple(prior_confirmed_effects)))
                 result = self._complete_execution(result, started, started)
                 response = application_result_to_response(result)
                 dirty = any(stage.name == "index_refresh" and stage.outcome is OperationalOutcome.FAILED
@@ -517,6 +501,19 @@ class RuntimeComposition:
                     response.update(status="failed", product_outcome="CANNOT_ANSWER", product_reason="INDEX_REFRESH_FAILED")
                 elif response["product_outcome"] == "CLARIFY":
                     response["clarification"] = self._clarification_view(result)
+                    if (
+                        self.clarification_continuation_enabled
+                        and receipt.get("conversation_id") is not None
+                        and self.conversation_root_resolver is not None
+                    ):
+                        clarification_store = LocalClarificationStore(
+                            self.conversation_root_resolver.resolve(receipt["actor"]),
+                            receipt["conversation_id"],
+                        )
+                        pending = self._planner_pending_decision(result, receipt["message"])
+                        if pending is not None:
+                            with clarification_store.locked():
+                                clarification_store.replace(pending)
                 if self.conversation_root_resolver is not None:
                     trace_store = LocalDeliveryResultStore(self.conversation_root_resolver.resolve(receipt["actor"]) / "delivery-results")
                     self._persist_product_diagnostic(result, response, trace_store,
@@ -614,6 +611,7 @@ class RuntimeComposition:
         fingerprint: str | None,
         clarification_store: LocalClarificationStore | None,
         *,
+        original_request: str | None = None,
         force_replay: bool = False,
     ) -> dict[str, object]:
         """Persist only one safely resumable decision and replay all product outcomes."""
@@ -623,6 +621,8 @@ class RuntimeComposition:
             response["clarification"] = view
             if clarification_store is not None:
                 pending = self._pending_decision(result, view)
+                if pending is None and original_request is not None:
+                    pending = self._planner_pending_decision(result, original_request)
                 if pending is not None:
                     clarification_store.replace(pending)
                 elif result.clarification_code is None:
@@ -642,6 +642,79 @@ class RuntimeComposition:
             store.save(result.request_id, fingerprint, response, _current_time()["timestamp"])
         self._persist_product_diagnostic(result, response, store, fingerprint)
         return response
+
+    def _handle_pending_delivery(
+        self,
+        user_request: str,
+        request_id: str,
+        conversation_id: str | None,
+        actor: str,
+        store: LocalDeliveryResultStore | None,
+        fingerprint: str | None,
+        clarification_store: LocalClarificationStore | None,
+    ) -> dict[str, object] | None:
+        """Return same-thread replies to the regular Orfeo planning path."""
+        pending = clarification_store.read() if clarification_store is not None else None
+        if pending is None:
+            return None
+        # The prior user turn and Odyssey's clarification are already in this
+        # conversation's history. Clear only the pending marker; the caller will
+        # enqueue/execute this reply as a fresh Orfeo request with that history.
+        # Replaying a saved plan here would bypass Orfeo and could repeat effects.
+        clarification_store.clear()
+        return None
+
+    def _planner_pending_decision(
+        self, result: ApplicationResult, original_request: str
+    ) -> PendingClarification | None:
+        """Store a lowerer clarification and its no-write plan for guarded continuation."""
+        if (
+            self.conversation_root_resolver is None
+            or self.vault_repository is None
+            or self.canonical_schema is None
+            or result.clarification_resume_plan is None
+            or len(result.clarification_options) < 2
+            or not isinstance(result.clarification_reference, str)
+            or not result.clarification_reference.strip()
+        ):
+            return None
+        try:
+            options = tuple(
+                ClarificationOption(
+                    id=str(row["id"]),
+                    label=str(row["label"]),
+                    note_type=str(row["note_type"]),
+                    evidence=str(row["evidence"]),
+                )
+                for row in result.clarification_options
+            )
+            guards = tuple(
+                current_identity_guard(self.vault_repository, self.canonical_schema, option.id)
+                for option in options
+            )
+            raw_plan = asdict(result.clarification_resume_plan)
+            raw_actions = raw_plan["actions"]
+            if len(raw_actions) != 1 or raw_actions[0].get("kind") != "write":
+                return None
+            resumable_units = [
+                {key: value for key, value in unit.items() if key != "reference_lookup_only"}
+                for unit in raw_actions[0]["units"]
+            ]
+            return PendingClarification(
+                original_request,
+                result.request_id,
+                result.request_id,
+                options,
+                guards,
+                requested_reference=result.clarification_reference,
+                resume_plan=json.loads(json.dumps({
+                    "actions": [{"kind": "write", "units": resumable_units}],
+                    "limitations": raw_plan["limitations"],
+                    "presentation_intent": raw_plan["presentation_intent"],
+                }, ensure_ascii=False)),
+            )
+        except (KeyError, TypeError, ValueError, ReferencePreflightError):
+            return None
 
     def _persist_product_diagnostic(self, result: ApplicationResult, response: Mapping[str, Any],
                                     store: LocalDeliveryResultStore | None, fingerprint: str | None) -> None:
@@ -804,6 +877,11 @@ class RuntimeComposition:
         """Revalidate the one incomplete action; completed work is never replayed."""
         if self.pending_recorder is None or self.canonical_schema is None:
             raise ValueError("pending continuation is unavailable")
+        if pending.resume_plan is not None:
+            plan = validate_request_plan(pending.resume_plan, self.canonical_schema)
+            if len(plan.actions) != 1 or not isinstance(plan.actions[0], WriteAction):
+                raise ValueError("clarification resume plan is unsupported")
+            return plan
         record = self.pending_recorder.read(pending.pending_record_id)
         if (
             record["request_id"] != pending.original_request_id
@@ -997,6 +1075,16 @@ class RuntimeComposition:
                     options.append({"id": note.id, "label": note.name})
             except (NotesQueryError, ValueError):
                 options = []
+        if not options and result.clarification_options:
+            options = [
+                {
+                    key: str(item[key])
+                    for key in ("id", "label", "note_type", "evidence")
+                    if isinstance(item.get(key), str)
+                }
+                for item in result.clarification_options
+                if isinstance(item, Mapping)
+            ]
         return {
             "request_id": result.request_id,
             "reason": "AMBIGUOUS_REFERENCE"
@@ -1011,7 +1099,7 @@ class RuntimeComposition:
             "options": options,
             "requested_reference": presentation.requested_reference
             if presentation is not None
-            else None,
+            else result.clarification_reference,
             "pending_record_id": result.pending_work.record_id
             if result.pending_work.persisted
             else None,
@@ -1626,7 +1714,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
         conversation_id: str | None = None,
         resume_plan: RequestPlan | None = None,
         clarification_choice: ClarificationChoice | None = None,
-        *, prepared_execution: tuple[Mapping[str, Any], int] | tuple[Mapping[str, Any], int, Mapping[str, Any]] | None = None,
+        *, prepared_execution: tuple[Mapping[str, Any], int] | tuple[Mapping[str, Any], int, Mapping[str, Any]] | tuple[Mapping[str, Any], int, Mapping[str, Any], Sequence[Mapping[str, Any]]] | None = None,
     ) -> ApplicationResult:
         """Execute one request with fresh Luna-first planning and persistence clock context."""
         clock = _current_time()
@@ -1678,6 +1766,8 @@ def build_runtime_from_environment() -> RuntimeComposition:
             clarification_choice=clarification_choice,
             managed_resource_reader=managed_resource_reader,
         )
+        if isinstance(planner, SequentialWritePlanner):
+            result = planner.communicate_result(user_request, result)
         calls = getattr(planner, "last_provider_calls", ())
         return _replace_planner_provider_calls(
             result, calls, getattr(planner, "last_diagnostic_trace", None)
@@ -1890,7 +1980,8 @@ def build_runtime_from_environment() -> RuntimeComposition:
         pending_recorder=pending_recorder,
         vault_repository=repository,
         canonical_schema=schema,
-        clarification_continuation_enabled=False,
+        clarification_classifier=OpenAILunaClarificationClassifier(),
+        clarification_continuation_enabled=True,
         intelligent_notes_execute=intelligent_notes,
         direct_notes_mutations=DirectNoteMutationService(
             repository, schema, notes_service, history_recorder,

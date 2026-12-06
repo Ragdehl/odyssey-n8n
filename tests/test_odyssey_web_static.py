@@ -114,13 +114,13 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert "overflow-y: auto" in styles
     assert ".odyssey-feed { display: grid; height: 100%; min-height: 0;" in styles
     assert 'content="dark"' in index
-    assert 'id="chat-tab"' in index and ">Feed</button>" in index
-    assert 'id="notes-tab"' in index and ">Notes</button>" in index
-    assert 'id="calendar-tab"' in index and ">Calendar</button>" in index
+    assert 'id="chat-tab"' in index and 'aria-label="Feed"' in index and 'title="Feed"></button>' in index
+    assert 'id="notes-tab"' in index and 'aria-label="Notes"' in index and 'title="Notes"></button>' in index
+    assert 'id="calendar-tab"' in index and 'aria-label="Calendar"' in index and 'title="Calendar"></button>' in index
     assert "theme-toggle" not in index
     assert "hamburger" not in index
     assert "notes-type-group" in styles
-    assert "calendar-day-cell { display: grid; min-width: 0; min-height: clamp" in styles
+    assert "calendar-day-cell { display: flex; min-width: 0; min-height: 9rem; height: auto;" in styles
     assert ".continuity-warning" in styles
     assert ".recovery-control" in styles
 

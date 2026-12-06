@@ -226,6 +226,11 @@ test("month to Day to related Note is a bounded Calendar UI end-to-end flow", as
   assert.equal(mounted.elements.dayView.textContent.includes("Capturado este día"), true);
   assert.equal(mounted.elements.dayView.textContent.includes("Referencias a este día"), true);
 
+  mounted.elements.dayView.children[0].children[0].click();
+  const loadedMonthCell = mounted.elements.grid.querySelectorAll(".calendar-day-cell")[0];
+  assert.equal(loadedMonthCell.querySelector(".calendar-day-number")?.textContent, "1");
+  assert.equal(loadedMonthCell.querySelectorAll(".calendar-day-preview").map((item) => item.textContent).join(" "), "Compré una bici. Empezó en Airbus La reserva corresponde al 1 de octubre.");
+
   const inlineLink = mounted.elements.dayView.querySelector(".calendar-inline-link");
   assert.ok(inlineLink?.querySelector(".note-type"));
 

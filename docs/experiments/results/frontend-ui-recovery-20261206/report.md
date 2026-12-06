@@ -34,3 +34,29 @@ Codex no ejecutó el deploy porque su entorno no veía los servicios. La comprob
 La única modificación externa previa del worktree, `docs/roadmap/odyssey-front-20261206-status.md`, ya estaba presente al empezar y se conservó intacta. El diff de esta huella desde `23671eb8` queda limitado a `odyssey_web`, pruebas frontend y documentación de resultados; no incluye backend.
 
 El transporte ntfy se invocó para el primer hito y devolvió `NTFY_MESSAGE_FAILED`; no se considera entregado.
+
+## Revisión local adicional — 06-12-2026 09:33 UTC
+
+- Suites frontend repetidas en este checkout: app 10/10, Notes 15/15, Calendar 7/7, cliente 32/32 y prueba estática 10/10; `git diff --check` limpio.
+- Las cuatro capturas móviles existentes fueron inspeccionadas. Corresponden a respuestas simuladas sintéticas en Chromium headless, no a llamadas a DEV ni a E2E.
+- `scripts/odyssey-dev status` confirma que el commit registrado y el marcador web son `bcdb8a9ccda180f4394762861bdd2497d8793c03`, igual al HEAD. El hash de assets del host coincide con el hash guardado en el registro de despliegue; los módulos, HTML y CSS publicados coinciden con los del checkout. El deploy frontend ya estaba aplicado.
+- En esta comprobación el runtime DEV y el contenedor n8n estaban detenidos/no disponibles; salud del runtime/n8n: `unhealthy`, metadatos de workflows: `unavailable`, ruta pública: `UNKNOWN`. Por ello no se pudo verificar el servicio de esos assets desde navegador contra DEV. El comando `scripts/odyssey-dev deploy` reinicia runtime, renderiza y publica workflows y levanta n8n; no se ejecutó porque excede el despliegue exclusivo de frontend y alteraría el estado de backend/n8n.
+- El único cambio rastreado desde `23671eb8` permanece en `odyssey_web`, pruebas frontend y documentación/capturas. El directorio no está limpio por el informe backend de solo lectura ya presente; se conservó sin alterarlo.
+
+## Ajustes visuales solicitados — 06-12-2026
+
+- La navegación usa los tres SVG históricos de Odyssey en botones fijos de tamaño uniforme. Los botones no muestran texto ni emojis; conservan nombres accesibles y `title` para Feed, Notes y Calendar. Se mantuvo la O como marca sin deformarla.
+- Calendar usa números pequeños en la esquina y casillas de altura flexible; se quitó el ancho mínimo que causaba scroll horizontal. Al abrir un día con la operación existente y volver al mes, la casilla puede mostrar hasta tres extractos reales de su respuesta, sin pedir otra operación. El API mensual solo devuelve fechas, disponibilidad y contadores: por eso las demás casillas muestran únicamente los indicadores que entrega la API hasta que se consulta el día. No se inventan notas ni se consulta automáticamente todo el mes.
+- Chromium headless a 390×844 con fixture sintética poblada: `data-visual-fixture=ready`, `data-horizontal-overflow=false`. La captura está en [calendar-month-icons-flexible-mobile.png](calendar-month-icons-flexible-mobile.png). Es una comprobación visual local, no E2E.
+- Verificación focal posterior: app 10/10, Notes 15/15, Calendar 7/7, cliente 32/32 y prueba estática 10/10. No se cambió `calendar-client.js` ni ningún contrato.
+- No se publicó esta corrección: DEV continúa con runtime y n8n detenidos y la regla de certificación prohíbe un despliegue parcial. No se reinició ningún servicio ni se tocó backend.
+# Captura estática adicional — móvil, 06-12-2026
+
+- Chromium headless cargó `index.html` servido desde `odyssey_web` en viewport 390×844. La captura `header-mobile-local-static-20261206.png` muestra la O sin deformación, los tres SVG históricos fijos arriba a la derecha y el tema oscuro, sin texto visible de navegación, hamburguesa ni selector de tema.
+- Es una comprobación visual local del HTML/CSS/JS. El servidor estático no implementa API y respondió 501 a los POST; la UI mostró su estado de error de Feed. Esto no es una prueba de integración ni sustituye las capturas pobladas sintéticas que ya están guardadas en este directorio.
+
+## Cambio de objetivo: publicación DEV — 06-12-2026
+
+Por instrucción explícita posterior, se detuvo la ronda 137 y la expansión de casos. Se autoriza publicar el estado integrado actual por el deploy DEV existente; esto no certifica la batería global ni convierte en aprobados los resultados anteriores. Se respaldaron antes del deploy `/data/odyssey-dev`, el volumen Docker `odyssey-dev-n8n-data` y todas las evidencias no versionadas en Samsung; hashes y ruta se registran en el mensaje de entrega.
+
+Pendientes conocidos que no bloquean el arranque: NEW57 requiere comprobar el valor persistido de `start_date` (no aceptar el mensaje de Apolo como evidencia del cambio); NEW45 dejó una divergencia material entre los IDs de relación producidos por Nova y el fact materializado por Core; y Vesta rechazó una propiedad opcional escalar frente al tipo array del schema. No se repitieron ni se adjudicaron de nuevo en esta publicación. Tampoco se declara certificación UI→n8n→runtime→persistencia/READ/replay completa; solo se reportarán las comprobaciones esenciales efectivamente observadas en DEV.

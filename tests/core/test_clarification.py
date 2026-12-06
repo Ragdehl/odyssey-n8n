@@ -118,6 +118,29 @@ def test_rich_pending_version_round_trips_while_legacy_version_remains_readable(
     assert "explanation" not in payload
 
 
+def test_lowerer_resume_plan_uses_existing_clarification_store_version_five(tmp_path: Path) -> None:
+    """Keep the no-write clarification plan and grounded options in the existing store."""
+    pending = PendingClarification(
+        "Remember that Marta visited Lyon.",
+        "request-1",
+        "request-1",
+        (
+            ClarificationOption("note-a", "Marta in Lyon", "person", "Lives in Lyon."),
+            ClarificationOption("note-b", "Marta in Madrid", "person", "Lives in Madrid."),
+        ),
+        ("a" * 64, "b" * 64),
+        requested_reference="Marta",
+        resume_plan={"actions": [], "limitations": []},
+    )
+    store = LocalClarificationStore(tmp_path, "main")
+    store.replace(pending)
+
+    assert store.read() == pending
+    payload = json.loads((tmp_path / "clarifications" / "main.json").read_text())
+    assert payload["version"] == 5
+    assert payload["resume_plan"] == {"actions": [], "limitations": []}
+
+
 def test_relational_source_guard_must_be_a_sha256_digest(tmp_path: Path) -> None:
     """Reject malformed source guards before they can authorize a relational continuation."""
     store = LocalClarificationStore(tmp_path, "main")

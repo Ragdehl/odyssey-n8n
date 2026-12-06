@@ -216,6 +216,11 @@ class ApplicationResult:
     note_result_snapshot: Mapping[str, Any] | None = None
     no_op_message: str | None = None
     clarification_message: str | None = None
+    clarification_options: tuple[Mapping[str, Any], ...] = ()
+    clarification_resume_plan: RequestPlan | None = None
+    clarification_reference: str | None = None
+    message: str | None = None
+    limitations: tuple[str, ...] = ()
 
 
 def allocate_request_id() -> str:
@@ -386,6 +391,9 @@ def execute_request(
                 (),
                 clarification_code=plan.code,
                 clarification_message=plan.message,
+                clarification_options=plan.candidates,
+                clarification_resume_plan=plan.resume_plan,
+                clarification_reference=plan.requested_reference,
                 history=(
                     GitHistoryResult(HistoryStatus.NOT_ATTEMPTED, reason="clarification requested")
                     if history_recorder is not None
@@ -744,6 +752,7 @@ def execute_request(
             else GitHistoryResult.disabled()
         ),
         presentation_intent=plan.presentation_intent,
+        limitations=plan.limitations,
         note_set_selection=(
             plan.actions[0].plan
             if plan.presentation_intent != "answer" and isinstance(plan.actions[0], RetrieveAction)

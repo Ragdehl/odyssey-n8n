@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -217,120 +218,6 @@ def _completed(request_id: str) -> ApplicationResult:
     return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
 
 
-def test_classified_reply_resumes_saved_write_without_replanning(tmp_path: Path) -> None:
-    """A bounded classifier result preserves the original explicit mutation intent."""
-    calls = []
-
-    def core(request, request_id, actor, conversation_id, plan, choice):
-        calls.append((request, request_id, actor, conversation_id, plan, choice))
-        return _completed(request_id)
-
-    runtime, state = _pending_runtime(tmp_path, core, FixedClassifier("marta-2"))
-    response = runtime.execute_product("Marta in Madrid", "delivery-2", "main", ACTOR)
-
-    assert response["product_outcome"] == "ANSWER"
-    assert state.read() is None
-    assert len(calls) == 1
-    assert calls[0][0] == "Remember that Marta visited Lyon."
-    assert calls[0][4].actions[0].kind == "write"
-    assert calls[0][5].stable_id == "marta-2"
-    assert calls[0][5].evidence_guard == "b" * 64
-    assert (
-        runtime.execute_product("Marta in Madrid", "delivery-2", "main", ACTOR)["delivery_replayed"]
-        is True
-    )
-    assert len(calls) == 1
-
-
-def test_classifier_choice_resumes_saved_write_without_replanning(tmp_path: Path) -> None:
-    """A bounded classifier decision resumes the saved write and records the user turn."""
-    calls = []
-
-    def core(request, request_id, actor, conversation_id, plan, choice):
-        calls.append((request, choice.stable_id))
-        return _completed(request_id)
-
-    runtime, state = _pending_runtime(tmp_path, core, FixedClassifier("marta-2"))
-    reply = "Marta in Madrid"
-    response = runtime.execute_product(reply, "delivery-ui-choice", "main", ACTOR)
-
-    assert response["product_outcome"] == "ANSWER"
-    assert calls == [("Remember that Marta visited Lyon.", "marta-2")]
-    assert state.read() is None
-    turns = LocalConversationStore(
-        ConversationRootResolver(tmp_path / "state").resolve(ACTOR.stable_user_id)
-    ).load_main_page()["turns"]
-    assert turns[-1]["text"] == reply
-    replay = runtime.execute_product(reply, "delivery-ui-choice", "main", ACTOR)
-    assert replay["delivery_replayed"] is True
-    assert len(calls) == 1
-
-
-def test_cancel_clears_without_core_execution(tmp_path: Path) -> None:
-    """Explicit cancellation forgets the pending decision without a write or new plan."""
-    runtime, state = _pending_runtime(
-        tmp_path,
-        lambda *args: (_ for _ in ()).throw(AssertionError("Core must not execute")),
-        FixedClassifier("CANCEL"),
-    )
-    response = runtime.execute_product("cancel", "delivery-cancel", "main", ACTOR)
-    assert response["product_control"] == "CANCEL"
-    assert state.read() is None
-
-
-def test_unresolved_keeps_same_state_and_options(tmp_path: Path) -> None:
-    """A non-decision asks again without losing the original request."""
-    runtime, state = _pending_runtime(
-        tmp_path,
-        lambda *args: (_ for _ in ()).throw(AssertionError("Core must not execute")),
-    )
-    response = runtime.execute_product("perhaps", "delivery-unknown", "main", ACTOR)
-    assert response["product_outcome"] == "CLARIFY", response
-    assert response["clarification"]["options"] == [
-        {"id": option.id, "label": option.label} for option in OPTIONS
-    ]
-    assert state.read().original_request == "Remember that Marta visited Lyon."
-
-
-def test_unresolved_reply_preserves_rich_version_three_presentation(tmp_path: Path) -> None:
-    """Re-render the same grounded options without another Core execution."""
-    runtime, state = _pending_runtime(
-        tmp_path,
-        lambda *args: (_ for _ in ()).throw(AssertionError("Core must not execute")),
-    )
-    rich_options = (
-        ClarificationOption("marta-1", "Marta in Lyon", "person", "Vive en Lyon."),
-        ClarificationOption("marta-2", "Marta in Madrid", "person", "Vive en Madrid."),
-    )
-    state.replace(
-        PendingClarification(
-            "Remember that Marta visited Lyon.",
-            "request-original",
-            "request-original",
-            rich_options,
-            ("a" * 64, "b" * 64),
-            None,
-            "Marta",
-        )
-    )
-
-    response = runtime.execute_product("quizá", "delivery-rich", "main", ACTOR)
-
-    assert "explanation" not in response["clarification"]
-    assert response["clarification"]["options"] == [
-        {
-            "id": option.id,
-            "label": option.label,
-            "note_type": option.note_type,
-            "evidence": option.evidence,
-        }
-        for option in rich_options
-    ]
-    stored = state.read()
-    assert stored is not None
-    assert stored.options == rich_options
-
-
 def test_new_request_supersedes_pending_without_cancel_step(tmp_path: Path) -> None:
     """A bounded NEW_REQUEST classification clears state then runs the current text normally."""
     calls = []
@@ -353,6 +240,27 @@ def test_new_request_supersedes_pending_without_cancel_step(tmp_path: Path) -> N
     assert calls == ["Where is my bike?"]
     assert state.read() is None
 
+
+
+def test_pending_reply_reenters_core_as_a_normal_request(tmp_path: Path) -> None:
+    """A same-thread reply is replanned; no bounded classifier or saved plan is used."""
+    calls = []
+
+    def core(request, request_id, actor, conversation_id, *args):
+        calls.append((request, args))
+        return _completed(request_id)
+
+    class Classifier:
+        def classify(self, *args):
+            raise AssertionError("Orfeo should receive the reply directly")
+
+    runtime, state = _pending_runtime(tmp_path, core, Classifier())
+    reply = "La segunda persona."
+    response = runtime.execute_product(reply, "delivery-normal-replan", "main", ACTOR)
+
+    assert response["product_outcome"] == "ANSWER"
+    assert calls == [(reply, ())]
+    assert state.read() is None
 
 def test_ambiguous_ordinary_write_requests_clarification_without_continuation(
     tmp_path: Path,
@@ -494,65 +402,6 @@ def test_runtime_projects_all_core_clarification_options_without_retrieval_metad
         ],
         "pending_record_id": None,
     }
-
-
-def test_singular_read_resumes_without_replaying_a_note_set(tmp_path: Path) -> None:
-    """A chosen one-source read resumes its saved direct plan, not a multi-Note query."""
-    pending_root = tmp_path / "pending"
-    pending_root.mkdir()
-    pending_repo = PendingWorkRepository(pending_root)
-    original = "What does my Italy note say?"
-    action = RetrieveAction(SelectionCriteria("Italy", original, None, (), None))
-    initial = ApplicationResult(
-        "read-original",
-        ApplicationStatus.NEEDS_ATTENTION,
-        (
-            ActionResult(
-                0,
-                "retrieve",
-                ActionStatus.DEFERRED,
-                reason="ambiguous_existing_target",
-                candidate_note_ids=("italy-a", "italy-b"),
-            ),
-        ),
-        (),
-    )
-    pending_repo.record(
-        user_request=original,
-        plan=RequestPlan((action,), ()),
-        result=initial,
-        created_at="2026-09-26T10:00:00Z",
-    )
-    resolver = ConversationRootResolver(tmp_path / "state")
-    state = LocalClarificationStore(resolver.resolve(ACTOR.stable_user_id), "main")
-    state.replace(
-        PendingClarification(
-            original,
-            "read-original",
-            "read-original",
-            (ClarificationOption("italy-a", "Italy A"), ClarificationOption("italy-b", "Italy B")),
-            ("a" * 64, "b" * 64),
-        )
-    )
-    calls = []
-
-    def core(request, request_id, actor, conversation_id, plan, choice):
-        calls.append((request, plan.actions[0].result_shape, choice.stable_id))
-        return _completed(request_id)
-
-    runtime = RuntimeComposition(
-        core_execute=core,
-        refresh_indexes=lambda: None,
-        conversation_root_resolver=resolver,
-        pending_recorder=pending_repo,
-        canonical_schema=json.loads((ROOT / "config/note-schema.json").read_text()),
-        clarification_classifier=FixedClassifier("italy-a"),
-        clarification_continuation_enabled=True,
-    )
-    response = runtime.execute_product("1", "read-reply", "main", ACTOR)
-    assert response["product_outcome"] == "ANSWER"
-    assert calls == [(original, "single", "italy-a")]
-    assert state.read() is None
 
 
 def test_relational_read_pending_keeps_source_guard_in_version_two_state(tmp_path: Path) -> None:
@@ -809,23 +658,6 @@ def _relational_write_e2e_fixture(
     )
 
 
-def test_relational_clarification_resumes_when_target_unit_is_not_first(
-    tmp_path: Path,
-) -> None:
-    """Continue an ambiguous target by its evidence index after a grounded helper unit."""
-    fixture = _relational_write_e2e_fixture(tmp_path, prepend_reference_lookup=True)
-    _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
-
-    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
-    response = fixture.runtime.execute_product("Bruno", "delivery-nonfirst-unit", "main", ACTOR)
-
-    assert response["product_outcome"] == "ANSWER"
-    assert fixture.new_fact in fixture.paths["bruno"].read_text()
-    assert fixture.new_fact not in fixture.paths["cloe"].read_text()
-    atlas = fixture.vault / "projects/atlas.md"
-    assert atlas.read_bytes() == fixture.before[atlas]
-
-
 def _assert_initial_relational_clarification(fixture, request: str):
     """Assert the shared safe first turn before exercising one continuation branch."""
     response = fixture.runtime.execute_product(request, "delivery-ambiguous", "main", ACTOR)
@@ -841,142 +673,6 @@ def _assert_initial_relational_clarification(fixture, request: str):
     ]
     assert all(path.read_bytes() == content for path, content in fixture.before.items())
     return response
-
-
-def test_ambiguous_relational_write_round_trips_through_core_runtime_and_choice(
-    tmp_path: Path,
-) -> None:
-    """Clarify one unknown member, then mutate only the human-selected canonical Note."""
-    fixture = _relational_write_e2e_fixture(tmp_path)
-    _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
-
-    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
-    second = fixture.runtime.execute_product("Bruno", "delivery-choice", "main", ACTOR)
-
-    assert second["product_outcome"] == "ANSWER"
-    assert fixture.new_fact not in fixture.paths["cloe"].read_text()
-    assert fixture.new_fact in fixture.paths["bruno"].read_text()
-
-
-def test_relational_write_cancel_keeps_every_note_unchanged_end_to_end(tmp_path: Path) -> None:
-    """Cancel one real Core-produced clarification without resuming or mutating the write."""
-    fixture = _relational_write_e2e_fixture(tmp_path)
-    _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
-
-    fixture.runtime.clarification_classifier = FixedClassifier("CANCEL")
-    response = fixture.runtime.execute_product("cancel", "delivery-cancel", "main", ACTOR)
-
-    assert response["product_control"] == "CANCEL"
-    assert all(path.read_bytes() == content for path, content in fixture.before.items())
-
-
-def test_relational_write_unresolved_reply_keeps_same_choices_end_to_end(tmp_path: Path) -> None:
-    """Keep a real relational decision pending when free text does not identify one option."""
-    fixture = _relational_write_e2e_fixture(tmp_path)
-    first = _assert_initial_relational_clarification(
-        fixture, "Uno de mis hijos se ha apuntado a natación."
-    )
-
-    response = fixture.runtime.execute_product("quizá", "delivery-unresolved", "main", ACTOR)
-
-    assert response["product_outcome"] == "CLARIFY"
-    assert response["clarification"]["options"] == first["clarification"]["options"]
-    assert all(path.read_bytes() == content for path, content in fixture.before.items())
-
-
-def test_relational_write_choice_rejects_changed_target_evidence_end_to_end(tmp_path: Path) -> None:
-    """A human choice cannot authorize a target whose canonical Note changed after clarification."""
-    fixture = _relational_write_e2e_fixture(tmp_path)
-    _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
-    fixture.write_note("items/bruno.md", "bruno", "Bruno", "Información nueva.", kind="person")
-    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
-
-    response = fixture.runtime.execute_product("Bruno", "delivery-stale-target", "main", ACTOR)
-
-    assert response["product_outcome"] == "CANNOT_ANSWER"
-    assert fixture.new_fact not in fixture.paths["bruno"].read_text()
-
-
-def test_relational_write_choice_rejects_changed_source_evidence_end_to_end(tmp_path: Path) -> None:
-    """A human choice cannot survive drift in the relationship evidence that formed its options."""
-    fixture = _relational_write_e2e_fixture(tmp_path)
-    _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
-    changed = (
-        fixture.relation_fact
-        + "\n\n"
-        + render_atomic_facts(
-            ("Ahora tengo otra relación relevante.",), "fixture", (1,), "2026-09-30T12:01:00Z"
-        )
-    )
-    fixture.write_note("people/self.md", "self", "Self", changed, kind="person")
-    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
-
-    response = fixture.runtime.execute_product("Bruno", "delivery-stale-source", "main", ACTOR)
-
-    assert response["product_outcome"] == "CANNOT_ANSWER"
-    assert fixture.new_fact not in fixture.paths["bruno"].read_text()
-
-
-def test_relational_clarification_is_generic_for_project_notes_end_to_end(tmp_path: Path) -> None:
-    """The same clarification/choice path works for canonical Notes that are not people."""
-    fixture = _relational_write_e2e_fixture(
-        tmp_path,
-        reference="uno de mis proyectos",
-        relation_fact_text=("Mis proyectos son [[items/atlas|Atlas]] y [[items/nova|Nova]]."),
-        candidate_specs=(("atlas", "Atlas"), ("nova", "Nova")),
-        note_type="project",
-        new_fact="Ha cambiado de prioridad.",
-    )
-    first = _assert_initial_relational_clarification(
-        fixture, "Uno de mis proyectos ha cambiado de prioridad."
-    )
-
-    assert {item["note_type"] for item in first["clarification"]["options"]} == {"project"}
-    fixture.runtime.clarification_classifier = FixedClassifier("atlas")
-    second = fixture.runtime.execute_product("Atlas", "delivery-project", "main", ACTOR)
-    assert second["product_outcome"] == "ANSWER"
-    assert fixture.new_fact in fixture.paths["atlas"].read_text()
-    assert fixture.new_fact not in fixture.paths["nova"].read_text()
-
-
-def test_relational_write_classified_choice_replays_without_duplicate_mutation_end_to_end(
-    tmp_path: Path,
-) -> None:
-    """Exercise a bounded choice and keep same-delivery replay idempotent."""
-    fixture = _relational_write_e2e_fixture(tmp_path)
-    _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
-
-    fixture.runtime.clarification_classifier = FixedClassifier("bruno")
-    response = fixture.runtime.execute_product("Bruno", "delivery-choice", "main", ACTOR)
-    replay = fixture.runtime.execute_product("Bruno", "delivery-choice", "main", ACTOR)
-
-    assert response["product_outcome"] == "ANSWER"
-    assert replay["delivery_replayed"] is True
-    assert fixture.paths["bruno"].read_text().count(fixture.new_fact) == 1
-    assert fixture.new_fact not in fixture.paths["cloe"].read_text()
-
-
-def test_relational_write_classifier_choice_resumes_real_pending_end_to_end(tmp_path: Path) -> None:
-    """A bounded free-text classifier may choose only one already offered canonical option."""
-    fixture = _relational_write_e2e_fixture(tmp_path)
-
-    class Classifier:
-        def classify(self, reply, original_request, options):
-            assert reply == "me refiero al segundo"
-            assert original_request == "Uno de mis hijos se ha apuntado a natación."
-            assert [option.id for option in options] == ["cloe", "bruno"]
-            return "bruno"
-
-    fixture.runtime.clarification_classifier = Classifier()
-    _assert_initial_relational_clarification(fixture, "Uno de mis hijos se ha apuntado a natación.")
-
-    response = fixture.runtime.execute_product(
-        "me refiero al segundo", "delivery-classified", "main", ACTOR
-    )
-
-    assert response["product_outcome"] == "ANSWER"
-    assert fixture.new_fact in fixture.paths["bruno"].read_text()
-    assert fixture.new_fact not in fixture.paths["cloe"].read_text()
 
 
 def test_new_request_supersedes_real_relational_pending_without_old_write_end_to_end(

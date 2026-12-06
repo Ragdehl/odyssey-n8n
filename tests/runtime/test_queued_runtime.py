@@ -3,16 +3,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from pathlib import Path
+from threading import Event, Lock
+from uuid import uuid4
 
 import pytest
 
 from odyssey_core.application import ApplicationResult, ApplicationStatus
 from odyssey_core.context import ContextIndex, ContextItem, ContextPackage
+from odyssey_core.clarification import ClarificationOption, LocalClarificationStore
 from odyssey_core.identity_boundary import AuthenticatedActorContext
 from odyssey_core.local_conversations import ConversationRootResolver, LocalConversationStore
 from odyssey_core.operation_queue import OperationQueue, QueuedOperation
+from odyssey_core.pending_work import PendingWorkRepository
+from odyssey_core.request_planning import KnowledgeUnit, RequestPlan, SelectionCriteria, WriteAction
+from odyssey_core.storage import VaultRepository
 from odyssey_runtime.composition import RuntimeComposition, _current_time
 from odyssey_runtime.delivery_results import LocalDeliveryResultStore
 from tests.core.test_context import KeywordEmbedder, note, write_note
@@ -86,6 +93,176 @@ def test_runtime_concurrent_preparation_fifo_and_duplicate_delivery(tmp_path):
     for actor, message in [(USER_A, "first"), (USER_B, "second")]:
         turns = LocalConversationStore(resolver.resolve(actor)).load_main_page()["turns"]
         assert [turn["text"] for turn in turns] == [message]
+
+
+@pytest.mark.parametrize("parallelism", [2, 4, 8, 10, 20])
+def test_shared_runtime_preparation_levels_and_serial_execution(tmp_path, parallelism):
+    """Measure queue preparation concurrency separately from the write execution lock."""
+    all_preparing = Event()
+    release_preparation = Event()
+    active_lock = Lock()
+    active_preparations = 0
+    maximum_preparations = 0
+    active_executions = 0
+    maximum_executions = 0
+    preparation_durations = []
+
+    def prepare(receipt):
+        nonlocal active_preparations, maximum_preparations
+        started = time.perf_counter()
+        with active_lock:
+            active_preparations += 1
+            maximum_preparations = max(maximum_preparations, active_preparations)
+            if active_preparations == parallelism:
+                all_preparing.set()
+        if not release_preparation.wait(10):
+            raise TimeoutError("preparation measurement was not released")
+        with active_lock:
+            active_preparations -= 1
+            preparation_durations.append((time.perf_counter() - started) * 1000)
+        return _decision(receipt["message"], "WRITE"), {}
+
+    def execute(message, request_id, *_args, prepared_execution):
+        nonlocal active_executions, maximum_executions
+        with active_lock:
+            active_executions += 1
+            maximum_executions = max(maximum_executions, active_executions)
+        time.sleep(0.005)
+        with active_lock:
+            active_executions -= 1
+        return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
+
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=execute,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+        operation_queue=OperationQueue(tmp_path / "queue.sqlite3"),
+        prepare_queued=prepare,
+        preparation_parallelism=parallelism,
+    )
+    actors = [AuthenticatedActorContext(str(uuid4())) for _ in range(parallelism)]
+    started = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=parallelism) as pool:
+        futures = [
+            pool.submit(runtime.execute_product, f"request-{i}", f"id-{i}", None, actor)
+            for i, actor in enumerate(actors)
+        ]
+        try:
+            assert all_preparing.wait(10), "configured preparation concurrency was not reached"
+            assert maximum_preparations == parallelism
+        finally:
+            release_preparation.set()
+        responses = [future.result(timeout=20) for future in futures]
+    wall_ms = (time.perf_counter() - started) * 1000
+    assert len(responses) == parallelism
+    assert all(response["status"] == "completed" for response in responses)
+    assert maximum_executions == 1
+    assert len(preparation_durations) == parallelism
+    queue_waits = [
+        response["operational"].get("queue_wait_duration_ms")
+        for response in responses
+        if isinstance(response.get("operational", {}).get("queue_wait_duration_ms"), (int, float))
+    ]
+    print(
+        f"shared-runtime synthetic measurement: requests={parallelism}, "
+        f"max_preparations={maximum_preparations}, max_executions={maximum_executions}, "
+        f"wall_ms={wall_ms:.1f}, prep_ms_max={max(preparation_durations):.1f}, "
+        f"queue_wait_ms_max={max(queue_waits, default=0):.1f}"
+    )
+
+
+def test_queued_write_clarification_returns_reply_to_normal_planner(tmp_path):
+    schema = json.loads((Path(__file__).resolve().parents[2] / "config/note-schema.json").read_text())
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    for note_id, city in (("marta-1", "Lyon"), ("marta-2", "Madrid")):
+        write_note(vault, f"people/{note_id}.md", note(
+            note_id, "person", f"Vive en {city}.", name=f"Marta de {city}"
+        ))
+    repository = VaultRepository(vault)
+    plan = RequestPlan((WriteAction((KnowledgeUnit(
+        SelectionCriteria("Marta", "Marta", "person", (), None),
+        "record", (), (), ("Marta visitó Lyon.",), (),
+    ),)),), ())
+    options = (
+        {"id": "marta-1", "label": "Marta de Lyon", "note_type": "person", "evidence": "Vive en Lyon."},
+        {"id": "marta-2", "label": "Marta de Madrid", "note_type": "person", "evidence": "Vive en Madrid."},
+    )
+    calls = []
+    preparations = []
+
+    def core(message, request_id, actor, conversation_id, resume_plan=None, clarification_choice=None,
+             *, prepared_execution=None):
+        calls.append((message, resume_plan, clarification_choice))
+        if message == "La de Madrid.":
+            return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
+        return ApplicationResult(
+            request_id,
+            ApplicationStatus.NEEDS_ATTENTION,
+            (),
+            (),
+            clarification_code="WRITE_CLARIFICATION",
+            clarification_message="¿Marta de Lyon o Marta de Madrid?",
+            clarification_options=options,
+            clarification_resume_plan=plan,
+            clarification_reference="Marta",
+        )
+
+    class Classifier:
+        def classify(self, reply, original_request, bounded_options):
+            assert original_request == "Remember that Marta visited Lyon."
+            assert tuple(option.id for option in bounded_options) == ("marta-1", "marta-2")
+            return "marta-2"
+
+    resolver = ConversationRootResolver(tmp_path / "state")
+    pending_root = tmp_path / "pending"
+    pending_root.mkdir()
+    runtime = RuntimeComposition(
+        core_execute=core,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+        operation_queue=OperationQueue(tmp_path / "queue.sqlite3"),
+        prepare_queued=lambda receipt: (
+            preparations.append(receipt["conversation_context"])
+            or (_decision(receipt["message"], "WRITE"), {})
+        ),
+        vault_repository=repository,
+        canonical_schema=schema,
+        pending_recorder=PendingWorkRepository(pending_root),
+        clarification_classifier=Classifier(),
+        clarification_continuation_enabled=True,
+    )
+
+    actor = AuthenticatedActorContext(USER_A)
+    first = runtime.execute_product("Remember that Marta visited Lyon.", "clarify-write", "main", actor)
+    assert first["product_outcome"] == "CLARIFY"
+    assert first["message"] == "¿Marta de Lyon o Marta de Madrid?"
+    assert first["clarification"]["options"][1]["id"] == "marta-2"
+    pending = LocalClarificationStore(resolver.resolve(USER_A), "main").read()
+    assert pending is not None and pending.resume_plan is not None
+
+    runtime.append_conversation_turn(
+        "main", "clarify-write", "assistant", first["message"],
+        status="needs_attention", authenticated_actor=actor,
+    )
+    resumed = runtime.execute_product("La de Madrid.", "clarify-reply", "main", actor)
+    assert resumed["product_outcome"] == "ANSWER"
+    assert calls[-1] == ("La de Madrid.", None, None)
+    assert preparations[-1] == [
+        {"role": "user", "text": "Remember that Marta visited Lyon."},
+        {"role": "assistant", "text": first["message"]},
+    ]
+    assert len(calls) == 2
+    turns = LocalConversationStore(resolver.resolve(USER_A), "main").load_main_page()["turns"]
+    assert [turn["text"] for turn in turns] == [
+        "Remember that Marta visited Lyon.",
+        "¿Marta de Lyon o Marta de Madrid?",
+        "La de Madrid.",
+    ]
+    replay = runtime.execute_product("La de Madrid.", "clarify-reply", "main", actor)
+    assert replay["delivery_replayed"] is True
+    assert len(calls) == 2
 
 
 def test_queued_no_op_finishes_without_physical_effects(tmp_path):
@@ -542,6 +719,42 @@ def test_runtime_supplies_actual_completed_dependency_result_to_next_unit(tmp_pa
     assert response["status"] == "completed"
     assert received[0][2] == {}
     assert received[1][2]["0"]["affected_stable_note_ids"] == ["project-1"]
+
+
+def test_runtime_supplies_prior_independent_effects_for_outcome_communication(tmp_path):
+    received = []
+
+    def prepare(receipt):
+        return _decision(receipt["message"], "WRITE", "WRITE"), {}
+
+    def execute(message, request_id, actor, conversation_id, *, prepared_execution):
+        index = prepared_execution[1]
+        received.append(prepared_execution)
+        if index == 0:
+            return ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ("iris-note",))
+        return ApplicationResult(request_id, ApplicationStatus.NEEDS_ATTENTION, (), (),
+                                 clarification_code="WRITE_CLARIFICATION")
+
+    runtime = RuntimeComposition(
+        core_execute=execute,
+        refresh_indexes=lambda: None,
+        operation_queue=OperationQueue(tmp_path / "queue.sqlite3"),
+        conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+        prepare_queued=prepare,
+    )
+    response = runtime.execute_product("Iris hizo una tarea y falta aclarar otra.", "partial-effects")
+
+    assert response["status"] == "partial"
+    assert received[0][3] == ()
+    assert received[1][2] == {}  # prior independent outcomes do not become Orfeo dependencies
+    assert received[1][3] == ({
+        "unit_id": "0",
+        "status": "completed",
+        "product_outcome": "ANSWER",
+        "reason": None,
+        "affected_note_ids": ["iris-note"],
+        "message": None,
+    },)
 
 
 def test_failed_preparation_does_not_block_independent_request(tmp_path):

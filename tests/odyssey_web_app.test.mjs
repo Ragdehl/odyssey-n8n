@@ -330,18 +330,27 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
   assert.equal(page.persisted[0].request_id, "web-recover");
 });
 
-test("the shell keeps its three labeled destinations and fixed dark color scheme", async () => {
+test("the shell keeps its three icon destinations and fixed dark color scheme", async () => {
   const index = await readFile(new URL("../odyssey_web/index.html", import.meta.url), "utf8");
   const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
   assert.match(index, /<meta name="color-scheme" content="dark">/);
-  assert.match(index, /id="chat-tab"[^>]*>Feed<\/button>/);
-  assert.match(index, /id="notes-tab"[^>]*>Notes<\/button>/);
-  assert.match(index, /id="calendar-tab"[^>]*>Calendar<\/button>/);
+  assert.match(index, /id="chat-tab"[^>]*aria-label="Feed"[^>]*><\/button>/);
+  assert.match(index, /id="notes-tab"[^>]*aria-label="Notes"[^>]*><\/button>/);
+  assert.match(index, /id="calendar-tab"[^>]*aria-label="Calendar"[^>]*><\/button>/);
   assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 3);
   assert.equal(index.includes("theme-toggle"), false);
   assert.equal(index.includes("hamburger"), false);
   assert.match(styles, /color-scheme: dark/);
   assert.equal(styles.includes('data-theme="light"'), false);
+
+  const page = await mountApp({turns: []});
+  for (const [button, label] of [[page.elements.chatTab, "Feed"], [page.elements.notesTab, "Notes"], [page.elements.calendarTab, "Calendar"]]) {
+    assert.equal(button.getAttribute("aria-label"), label);
+    assert.equal(button.title, label);
+    assert.equal(button.children.length, 1);
+    assert.equal(button.children[0].tagName, "svg");
+    assert.equal(button.textContent, "");
+  }
 });
 
 test("feed renders persisted status and response count, then opens the selected thread", async () => {
@@ -484,7 +493,8 @@ test("clarification states that continuation is unsupported while leaving the co
   assert.equal(card.querySelector(".clarification-options").children.length, 5);
   assert.equal(page.elements.clarificationStatus.hidden, false);
   assert.equal(page.elements.input.disabled, false);
-  assert.equal(card.textContent.includes("todavía no puede continuarla con una respuesta"), true);
+  assert.equal(card.textContent.includes("todavía no puede continuarla con una respuesta"), false);
+  assert.equal(card.textContent.includes("Responde en este hilo"), true);
   assert.equal(card.querySelector(".clarification-cancel"), null);
   const inspect = card.querySelector(".clarification-option").querySelector(".clarification-controls").children[0];
   inspect.click();

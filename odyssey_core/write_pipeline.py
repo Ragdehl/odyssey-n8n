@@ -5,14 +5,14 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, fields, is_dataclass
+from dataclasses import asdict, dataclass, fields, is_dataclass, replace
 from enum import Enum
 from functools import partial
 from threading import Lock
 from time import perf_counter
 from typing import Any, Protocol
 
-from .context import ContextFilter
+from .context import ContextFilter, ContextPackage
 from .observability import (
     OperationalOutcome,
     OperationalSpan,
@@ -120,6 +120,14 @@ class WriteStageAdapters(Protocol):
         temporal_interpretation: Mapping[str, Any] | None,
     ) -> Mapping[str, Any]: ...
 
+    def apolo(
+        self, question: str, knowledge: ContextPackage,
+        bindings: Sequence[Mapping[str, Any]],
+        search_criteria: Sequence[Mapping[str, Any]],
+        temporal_interpretation: Mapping[str, Any] | None,
+        cycle_outcome: Mapping[str, Any] | None = None,
+    ) -> Mapping[str, Any]: ...
+
 
 @dataclass(frozen=True, slots=True)
 class PreparedWriteUnit:
@@ -151,7 +159,7 @@ class SequentialWritePlanner:
         schema: Mapping[str, Any],
         reference_time: Mapping[str, str],
         kronos_write_opt_in: bool = True,
-        prepared_execution: tuple[Mapping[str, Any], int] | tuple[Mapping[str, Any], int, Mapping[str, Any]] | None = None,
+        prepared_execution: tuple[Mapping[str, Any], int] | tuple[Mapping[str, Any], int, Mapping[str, Any]] | tuple[Mapping[str, Any], int, Mapping[str, Any], Sequence[Mapping[str, Any]]] | None = None,
     ) -> None:
         self.adapters = adapters
         self.schema = schema
@@ -164,6 +172,8 @@ class SequentialWritePlanner:
         self.last_provider_calls: tuple[ProviderCallEvidence, ...] = ()
         self.last_usage: dict[str, int] | None = None
         self.last_diagnostic_trace: dict[str, Any] | None = None
+        self.apolo_outcome_attempted = False
+        self._last_queue_confirmed_effects: tuple[Mapping[str, Any], ...] = ()
 
     def _begin_plan(self, user_request: str, conversation_context: Sequence[Mapping[str, str]]) -> None:
         self.last_spans = ()
@@ -351,25 +361,199 @@ class SequentialWritePlanner:
         _preparation: Mapping[str, Any] | None = None,
         _unit_index: int | None = None,
     ) -> RequestPlan | PlannerClarification:
+        """Plan normally, then let Apolo communicate only a closed non-executing outcome."""
+        self._last_communication_bindings = ()
+        self._last_communication_knowledge = None
+        result = self._plan(
+            user_request,
+            conversation_context,
+            temporal_interpretation=temporal_interpretation,
+            _preparation=_preparation,
+            _unit_index=_unit_index,
+        )
+        if not isinstance(result, PlannerClarification):
+            return result
+        apolo = getattr(self.adapters, "apolo", None)
+        if not callable(apolo):
+            return result
+        self.apolo_outcome_attempted = True
+        question = user_request
+        if _preparation is not None:
+            question = str(_preparation.get("message", user_request))
+        candidates = [dict(row) for row in result.candidates]
+        confirmed_effects_by_unit: dict[str, Mapping[str, Any]] = {}
+        for unit_id, prior in getattr(self, "_last_dependency_results", {}).items():
+            if not isinstance(prior, Mapping):
+                continue
+            affected = prior.get("affected_stable_note_ids", ())
+            confirmed_effects_by_unit[str(unit_id)] = {
+                "unit_id": str(unit_id),
+                "status": prior.get("status"),
+                "product_outcome": prior.get("product_outcome"),
+                "reason": prior.get("product_reason"),
+                "affected_note_ids": list(affected) if isinstance(affected, (list, tuple)) else [],
+                "message": prior.get("message"),
+            }
+        for prior in self._last_queue_confirmed_effects:
+            unit_id = str(prior.get("unit_id", ""))
+            if unit_id:
+                confirmed_effects_by_unit.setdefault(unit_id, dict(prior))
+        cycle_outcome = {
+            "status": "needs_attention",
+            "reason": result.code,
+            "message": result.message,
+            "candidates": candidates,
+            "confirmed_effects": list(confirmed_effects_by_unit.values()),
+            "pending_unit_index": _unit_index,
+        }
+        try:
+            answer = self._invoke(
+                "apolo.outcome",
+                apolo,
+                question,
+                self._last_communication_knowledge or ContextPackage(question, ()),
+                self._last_communication_bindings,
+                self._last_search_criteria,
+                self._last_temporal_interpretation or temporal_interpretation,
+                cycle_outcome,
+            )
+        except Exception as error:
+            self._record_trace(
+                "apolo.outcome", "unavailable",
+                {"error_type": type(error).__name__, "reason": result.code},
+            )
+            return result
+        if not isinstance(answer, Mapping) or not isinstance(answer.get("answer"), str):
+            return result
+        message = answer["answer"].strip() or result.message
+        return PlannerClarification(
+            result.code, message, result.resume_plan, result.candidates, result.requested_reference
+        )
+
+    def communicate_result(self, question: str, result: Any) -> Any:
+        """Use Apolo once for a non-provider terminal execution result, preserving its facts."""
+        status = getattr(getattr(result, "status", None), "value", getattr(result, "status", None))
+        limitations = tuple(getattr(result, "limitations", ()))
+        if status is None or (status == "completed" and not limitations) or self.apolo_outcome_attempted:
+            return result
+        operational = getattr(result, "operational", None)
+        stage_outcomes = []
+        for stage in getattr(operational, "stages", ()):
+            stage_outcomes.append({
+                "stage": stage.name,
+                "outcome": getattr(stage.outcome, "value", stage.outcome),
+                "reason": stage.error_category,
+            })
+            if stage.name.startswith("planner") and stage.outcome is OperationalOutcome.FAILED:
+                return result
+            if any(call.outcome is OperationalOutcome.FAILED for call in stage.provider_calls):
+                return result
+        apolo = getattr(self.adapters, "apolo", None)
+        if not callable(apolo):
+            return result
+        self.apolo_outcome_attempted = True
+        if not hasattr(self, "_plan_origin"):
+            self._begin_plan(question, ())
+        actions = []
+        pending_operations = []
+        for action in getattr(result, "action_results", ()):
+            action_status = getattr(getattr(action, "status", None), "value", None)
+            row = {
+                "kind": getattr(action, "kind", None),
+                "status": action_status,
+                "reason": getattr(action, "reason", None),
+            }
+            units = []
+            for unit in getattr(action, "unit_results", ()):
+                unit_status = getattr(getattr(unit, "status", None), "value", None)
+                unit_row = {
+                    "unit_index": getattr(unit, "unit_index", None),
+                    "status": unit_status,
+                    "reason": getattr(unit, "reason", None),
+                }
+                units.append(unit_row)
+                if unit_status != "succeeded":
+                    pending_operations.append(unit_row)
+            if units:
+                row["units"] = units
+            actions.append(row)
+        confirmed_effects = [
+            {"note_id": note_id}
+            for note_id in getattr(result, "affected_stable_note_ids", ())
+        ]
+        cycle_outcome = {
+            "status": status,
+            "reason": getattr(result, "clarification_code", None),
+            "message": getattr(result, "clarification_message", None)
+            or getattr(result, "no_op_message", None),
+            "stage_outcomes": stage_outcomes,
+            "limitations": list(limitations),
+            "candidates": [dict(row) for row in getattr(result, "clarification_options", ())],
+            "actions": actions,
+            "confirmed_effects": confirmed_effects,
+            "pending_operations": pending_operations,
+            "pending_work": {
+                "required": getattr(getattr(result, "pending_work", None), "required", False),
+                "persisted": getattr(getattr(result, "pending_work", None), "persisted", False),
+            },
+        }
+        try:
+            answer = self._invoke(
+                "apolo.outcome", apolo, question,
+                ContextPackage(question, ()),
+                (), (), None, cycle_outcome,
+            )
+        except Exception:
+            return result
+        if not isinstance(answer, Mapping) or not isinstance(answer.get("answer"), str):
+            return result
+        message = answer["answer"].strip()
+        if not message:
+            return result
+        return replace(result, message=message)
+
+    def _plan(
+        self,
+        user_request: str,
+        conversation_context: Sequence[Mapping[str, str]] = (),
+        *,
+        temporal_interpretation: Mapping[str, Any] | None = None,
+        _preparation: Mapping[str, Any] | None = None,
+        _unit_index: int | None = None,
+    ) -> RequestPlan | PlannerClarification:
         """Run stages in order; a clarification/error returns before Core can persist anything."""
         dependency_results: Mapping[str, Any] = {}
+        self._last_queue_confirmed_effects = ()
         if _preparation is None and self.prepared_execution is not None:
             _preparation, _unit_index = self.prepared_execution[:2]
-            if len(self.prepared_execution) == 3:
+            if len(self.prepared_execution) >= 3:
                 supplied_results = self.prepared_execution[2]
                 if not isinstance(supplied_results, Mapping):
                     raise ValueError("queued dependency results are malformed")
                 dependency_results = supplied_results
+            if len(self.prepared_execution) >= 4:
+                self._last_queue_confirmed_effects = tuple(
+                    dict(effect) for effect in self.prepared_execution[3]
+                    if isinstance(effect, Mapping)
+                )
             self.reference_time = dict(_preparation["reference_time"])
             user_request = _preparation["message"]
             conversation_context = _preparation["conversation_context"]
-        elif self.prepared_execution is not None and len(self.prepared_execution) == 3:
+        elif self.prepared_execution is not None and len(self.prepared_execution) >= 3:
             supplied_results = self.prepared_execution[2]
             if not isinstance(supplied_results, Mapping):
                 raise ValueError("queued dependency results are malformed")
             dependency_results = supplied_results
+            if len(self.prepared_execution) >= 4:
+                self._last_queue_confirmed_effects = tuple(
+                    dict(effect) for effect in self.prepared_execution[3]
+                    if isinstance(effect, Mapping)
+                )
         if _preparation is None or not hasattr(self, "_plan_origin"):
             self._begin_plan(user_request, conversation_context)
+        self._last_dependency_results = dependency_results
+        self._last_search_criteria = ()
+        self._last_temporal_interpretation = temporal_interpretation
         invoke = self._invoke
 
         atom_call = getattr(self.adapters, "atom", None)
@@ -436,6 +620,7 @@ class SequentialWritePlanner:
                     return PlannerClarification("ORFEO_DEPENDENCY_REQUIRES_EXECUTION")
 
         planned_actions = []
+        plan_limitations: list[str] = []
         no_op_messages: list[str] = []
         if _unit_index is not None and _unit_index not in seen_indexes:
             raise ValueError("Core cannot execute an unknown prepared unit")
@@ -444,6 +629,14 @@ class SequentialWritePlanner:
                 continue
             operation = operation_row.get("operation")
             unit_requires_prior_result = operation_row.get("requires_prior_result") is True
+            if isinstance(decision, Mapping) and operation in {"CLARIFY", "UNSUPPORTED"}:
+                self._record_skipped_after(
+                    "orfeo" if callable(orfeo_call) and callable(atom_call) else "luna",
+                    "ORFEO_CLARIFY" if operation == "CLARIFY" else "ORFEO_UNSUPPORTED",
+                )
+                code = "ORFEO_CLARIFY" if operation == "CLARIFY" else "ORFEO_UNSUPPORTED"
+                message = decision.get("explanation") if isinstance(decision, Mapping) else None
+                return PlannerClarification(code, message)
             if operation not in {"WRITE", "READ"}:
                 self._record_skipped_after(
                     "orfeo" if callable(orfeo_call) and callable(atom_call) else "luna",
@@ -613,8 +806,6 @@ class SequentialWritePlanner:
                     nova_stage = getattr(self.adapters, "nova_facts_prepared", None)
                     reference_statuses = {row.get("status") for row in result.get("reference_results", ())}
                     unresolved_bindings = "not_found" in reference_statuses
-                    binding_evidence_incomplete = any(status not in {
-                        "resolved", "not_required", "empty", "not_found"} for status in reference_statuses)
                     available_tools = {"read_atlas", "read_atomic_facts"}
                     if unresolved_bindings and callable(typed_gaia):
                         available_tools.add("prepare_gaia")
@@ -625,9 +816,6 @@ class SequentialWritePlanner:
                     if selected_unit.get("fact") is not None and callable(nova_stage):
                         available_tools.add("prepare_nova")
                     all_circe_function_tools = {tool["name"]: tool for tool in circe_function_tools}
-                    available_specialists = {"prepare_polaris", "prepare_vesta", "prepare_nova"}
-                    if unresolved_bindings or binding_evidence_incomplete:
-                        available_tools.difference_update(available_specialists)
                     circe_function_tools = [tool for tool in circe_function_tools
                                             if tool["name"] in available_tools]
                     def supplemental_unit(arguments: Mapping[str, Any]) -> tuple[dict[str, Any], str]:
@@ -699,9 +887,6 @@ class SequentialWritePlanner:
                         nonlocal circe_nova
                         if recovery_bindings is None or any(row.get("state") == "unresolved" for row in recovery_bindings):
                             prepare_identity()
-                        if any(row.get("state") in {"unresolved", "ambiguous", "clarify"}
-                               for row in (recovery_bindings or ())):
-                            raise ValueError("Nova requires resolved or explicitly plain Gaia bindings")
                         if circe_destination is None:
                             prepare_destination({"instructions": []})
                         stage_unit, _request = supplemental_unit(arguments)
@@ -728,19 +913,14 @@ class SequentialWritePlanner:
                             raise ValueError("Circe requested an unavailable function")
                         output = handler(arguments)
                         if name == "prepare_gaia":
-                            blocked = (binding_evidence_incomplete or any(
-                                row.get("state") in {"unresolved", "ambiguous", "clarify"}
-                                for row in (recovery_bindings or ())))
-                            circe_function_tools[:] = [tool for tool in circe_function_tools
-                                if tool["name"] not in available_specialists]
-                            if not blocked:
-                                newly_available = set()
-                                if selected_unit.get("fact") is not None:
-                                    newly_available.update({"prepare_polaris", "prepare_nova"})
-                                newly_available.add("prepare_vesta")
-                                circe_function_tools.extend(all_circe_function_tools[tool_name]
-                                    for tool_name in newly_available
-                                    if tool_name in all_circe_function_tools)
+                            newly_available = set()
+                            if selected_unit.get("fact") is not None:
+                                newly_available.update({"prepare_polaris", "prepare_nova"})
+                            newly_available.add("prepare_vesta")
+                            present = {tool["name"] for tool in circe_function_tools}
+                            circe_function_tools.extend(all_circe_function_tools[tool_name]
+                                for tool_name in newly_available
+                                if tool_name in all_circe_function_tools and tool_name not in present)
                         return output
                     while True:
                         circe = invoke("circe", partial(
@@ -896,9 +1076,6 @@ class SequentialWritePlanner:
                             if capability in {"gaia", "polaris", "vesta", "nova"}:
                                 circe_supplemental.setdefault(capability, []).extend(action.get("instructions", ()))
                 recovery_bindings = invoke("atlas.bindings", self.adapters.atlas_write_bindings, hermes, result)
-                if any(row["state"] in {"ambiguous", "clarify"} for row in recovery_bindings):
-                    self._record_skipped_after("atlas", "IDENTITY_CLARIFICATION")
-                    return PlannerClarification("IDENTITY_CLARIFICATION")
             typed_gaia = getattr(self.adapters, "gaia_typed", None)
             if recovery_bindings is None and combined_write:
                 recovery_bindings = invoke("atlas.bindings", self.adapters.atlas_write_bindings, hermes, result)
@@ -913,9 +1090,6 @@ class SequentialWritePlanner:
                         gaia_unit["instructions"] = [*selected_unit.get("instructions", ()), *circe_supplemental["gaia"]]
                         gaia_request = self._unit_request(gaia_unit, user_request, use_unified, operation)
                     recovery_bindings = invoke("gaia", typed_gaia, hermes, recovery_bindings, gaia_request, gaia_unit)
-                if any(row["state"] in {"unresolved", "ambiguous", "clarify"} for row in recovery_bindings):
-                    self._record_skipped_after("gaia", "IDENTITY_CLARIFICATION")
-                    return PlannerClarification("IDENTITY_CLARIFICATION")
             needs_type = not combined_write or any(row["state"] == "unresolved" for row in recovery_bindings)
             atenea = (
                 invoke("atenea", atenea_call, hermes, unit_request) if needs_type and callable(atenea_call) else None
@@ -1018,6 +1192,8 @@ class SequentialWritePlanner:
                 prepared_properties.get("search_criteria", ())
                 if isinstance(prepared_properties, Mapping) else ()
             )
+            self._last_search_criteria = tuple(search_criteria)
+            self._last_temporal_interpretation = prepared.temporal
             if combined_write:
                 bindings = recovery_bindings
             elif callable(atlas_prepared):
@@ -1104,15 +1280,13 @@ class SequentialWritePlanner:
                     bindings = invoke("gaia", self.adapters.gaia, prepared.hermes, bindings, unit_request)
             elif not used_typed_gaia:
                 self._record_trace("gaia", "skipped", {"reason": "NO_UNRESOLVED_REFERENCES"})
-            if any(item.get("state") in {"unresolved", "ambiguous", "clarify"} for item in bindings):
-                self._record_skipped_after("gaia", "IDENTITY_CLARIFICATION")
-                return PlannerClarification("IDENTITY_CLARIFICATION")
             unbound_mentions = tuple(
                 {key: item[key] for key in ("ref", "mention", "description", "state") if key in item}
                 for item in bindings
                 if item.get("state") == "plain"
             )
             bindings = tuple(item for item in bindings if item.get("state") != "plain")
+            self._last_communication_bindings = tuple(bindings)
 
             polaris_call = getattr(self.adapters, "polaris", None)
             destination: Mapping[str, Any] | None = prepared_destination
@@ -1215,8 +1389,54 @@ class SequentialWritePlanner:
                 raise
             self._record_trace("core.lowering", "completed", {"output": lowered})
             if isinstance(lowered, PlannerClarification):
+                atlas_read = getattr(self.adapters, "atlas_read", None)
+                if lowered.code == "WRITE_CLARIFICATION" and callable(atlas_read):
+                    clarification_bindings = tuple(
+                        item for item in bindings
+                        if item.get("state") in {"ambiguous", "unresolved"}
+                    )
+                    candidate_ids = tuple(dict.fromkeys(
+                        str(note_id)
+                        for item in lowered.candidates
+                        for note_id in item.get("candidate_ids", ())
+                    ))
+                    if not candidate_ids:
+                        candidate_ids = tuple(dict.fromkeys(
+                            str(note_id)
+                            for item in clarification_bindings
+                            for note_id in item.get("candidate_ids", ())
+                        ))
+                    if candidate_ids:
+                        knowledge = invoke("atlas.clarification_context", atlas_read, bindings, user_request)
+                        self._last_communication_knowledge = knowledge
+                        note_by_id = {
+                            item.id: item for item in getattr(knowledge, "items", ())
+                            if getattr(item, "id", None) in candidate_ids
+                        }
+                        options = tuple(
+                            {
+                                "id": note_id,
+                                "label": note_by_id[note_id].primary_name,
+                                "note_type": note_by_id[note_id].type,
+                                "evidence": note_by_id[note_id].content[:320].strip(),
+                            }
+                            for note_id in candidate_ids
+                            if note_id in note_by_id
+                            and note_by_id[note_id].primary_name
+                            and note_by_id[note_id].type
+                        )
+                        requested_reference = lowered.requested_reference or next(
+                            (item.get("mention") for item in clarification_bindings
+                             if isinstance(item.get("mention"), str)),
+                            None,
+                        )
+                        lowered = PlannerClarification(
+                            lowered.code, lowered.message, lowered.resume_plan,
+                            options or lowered.candidates, requested_reference,
+                        )
                 return lowered
             planned_actions.extend(lowered.actions)
+            plan_limitations.extend(item for item in lowered.limitations if item not in plan_limitations)
 
         if not planned_actions and no_op_messages:
             return RequestPlan((), (), no_op=True, no_op_message="\n".join(no_op_messages))
@@ -1228,7 +1448,7 @@ class SequentialWritePlanner:
         )
         return RequestPlan(
             actions=tuple(planned_actions),
-            limitations=(),
+            limitations=tuple(plan_limitations),
             presentation_intent=presentation_intent,
         )
 

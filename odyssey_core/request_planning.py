@@ -421,6 +421,9 @@ class PlannerClarification:
 
     code: str
     message: str | None = None
+    resume_plan: RequestPlan | None = None
+    candidates: tuple[Mapping[str, Any], ...] = ()
+    requested_reference: str | None = None
 
 
 PlannerResult = RequestPlan | PlannerClarification

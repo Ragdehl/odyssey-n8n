@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from odyssey_core.write_proposals import lower_write_proposal
+import json
+from pathlib import Path
+
+import pytest
+
+from odyssey_core.write_proposals import WriteProposalError, lower_write_proposal
 
 
 def test_lowering_preserves_fact_owner_links_property_target_and_identity_bindings() -> None:
@@ -25,6 +30,30 @@ def test_lowering_preserves_fact_owner_links_property_target_and_identity_bindin
     assert action.authorized_new_targets == ((0, "Ada", "person"),)
 
 
+def test_lowering_preserves_each_visible_alias_for_repeated_identity_reference() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            {"ref": "r0", "state": "self", "type": "person", "mention": "Mi",
+             "name": "Alex Test", "stable_id": "alex-test"},
+            {"ref": "r1", "state": "new", "type": "person", "mention": "mi padre; Juan",
+             "name": "Juan"},
+        ),
+        fact_result={"fact": {
+            "destination": "r0",
+            "text": "{r0|Mi} {r1|padre} se llama {r1|Juan}.",
+        }},
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    owner = plan.actions[0].units[0]
+    assert owner.facts == ("{{ref:0}} {{ref:1}} se llama {{ref:2}}.",)
+    assert [(row.target_index, row.mention) for row in owner.references] == [
+        (0, "Mi"), (1, "padre"), (1, "Juan"),
+    ]
+
+
 def test_lowering_returns_clarification_without_constructing_a_write() -> None:
     result = lower_write_proposal(
         bindings=(), fact_result={"clarification": {"reason": "ambiguous"}},
@@ -32,6 +61,174 @@ def test_lowering_returns_clarification_without_constructing_a_write() -> None:
         schema={"types": []}, occurrence_date=None,
     )
     assert result.code == "WRITE_CLARIFICATION"
+
+
+def test_invalid_optional_property_does_not_discard_an_independent_fact() -> None:
+    schema = json.loads((Path(__file__).resolve().parents[2] / "config/note-schema.json").read_text())
+    plan = lower_write_proposal(
+        bindings=({"ref": "r0", "state": "existing", "type": "person",
+                   "mention": "Juan", "name": "Juan", "stable_id": "juan-id"},),
+        fact_result={"fact": {"destination": "r0", "text": "Juan es mi padre."},
+                     "clarification": None},
+        property_result={"properties": [
+            {"target_ref": "r0", "field": "relationship_to_user", "op": "set", "value": "padre"}
+        ]},
+        schema=schema,
+        occurrence_date=None,
+    )
+
+    assert plan.actions[0].units[0].facts == ("Juan es mi padre.",)
+    assert plan.actions[0].units[0].properties == ()
+    assert plan.limitations == ("optional_property_not_applied",)
+
+
+def test_vesta_clarification_keeps_fact_and_applies_usable_property_rows() -> None:
+    plan = lower_write_proposal(
+        bindings=({"ref": "r0", "state": "existing", "type": "person",
+                   "mention": "Ada", "name": "Ada", "stable_id": "ada-id"},),
+        fact_result={"fact": {"destination": "r0", "text": "Ada volvió a casa."},
+                     "clarification": None},
+        property_result={"clarification": "No estoy seguro del cambio opcional", "properties": [
+            {"target_ref": "r0", "field": "nickname", "op": "set", "value": "Addie"}
+        ]},
+        schema={"types": [{"id": "person", "properties": [
+            {"id": "nickname", "value_type": "string"}
+        ]}]},
+        occurrence_date=None,
+    )
+
+    assert plan.actions[0].units[0].facts == ("Ada volvió a casa.",)
+    assert [(row.field, row.value) for row in plan.actions[0].units[0].properties] == [
+        ("nickname", "Addie")
+    ]
+    assert plan.limitations == ("optional_property_not_applied",)
+
+
+def test_unrelated_unresolved_identity_does_not_cancel_valid_fact() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            {"ref": "r0", "state": "existing", "type": "person",
+             "mention": "Ada", "name": "Ada", "stable_id": "ada-id"},
+            {"ref": "r1", "state": "ambiguous", "mention": "el abrigo",
+             "candidate_ids": ["abrigo-a", "abrigo-b"]},
+        ),
+        fact_result={"fact": {"destination": "r0", "text": "Ada volvió a casa."}},
+        property_result={"properties": [
+            {"target_ref": "r1", "field": "color", "op": "set", "value": "rojo"}
+        ]},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    assert len(plan.actions) == 1
+    assert plan.actions[0].units[0].facts == ("Ada volvió a casa.",)
+    assert plan.actions[0].units[0].properties == ()
+    assert plan.limitations == ("optional_property_not_applied",)
+
+
+def test_ambiguous_identity_required_by_fact_returns_clarification() -> None:
+    result = lower_write_proposal(
+        bindings=(
+            {"ref": "r0", "state": "existing", "type": "person",
+             "mention": "Ada", "name": "Ada", "stable_id": "ada-id"},
+            {"ref": "r1", "state": "ambiguous", "mention": "Noa",
+             "candidate_ids": ["noa-a", "noa-b"],
+             "evidence": "Hay dos identidades posibles para Noa."},
+        ),
+        fact_result={"fact": {"destination": "r0", "text": "Ada conoce {r1|Noa}."}},
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    assert result.code == "WRITE_CLARIFICATION"
+    assert "Noa" in result.message
+    assert "dos identidades" in result.message
+
+
+def test_ambiguous_fact_destination_returns_clarification_without_a_write() -> None:
+    result = lower_write_proposal(
+        bindings=({"ref": "r0", "state": "ambiguous", "mention": "Carmen",
+                   "candidate_ids": ["carmen-a", "carmen-b"],
+                   "evidence": "Dos notas de persona coinciden con este nombre."},),
+        fact_result={"fact": {"destination": "r0", "text": "Carmen llamó por la tarde."}},
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    assert result.code == "WRITE_CLARIFICATION"
+    assert "Carmen" in result.message
+    assert "Dos notas" in result.message
+
+
+def test_unbound_fact_destination_returns_clarification_instead_of_operational_error() -> None:
+    result = lower_write_proposal(
+        bindings=(),
+        fact_result={"fact": {"destination": "r0", "text": "La fecha del estreno fue el 13 de noviembre."}},
+        property_result={"properties": []},
+        schema={"types": []},
+        occurrence_date=None,
+        plain_refs=frozenset({"r0"}),
+    )
+
+    assert result.code == "WRITE_DESTINATION_UNRESOLVED"
+    assert "nota de destino" in result.message
+
+
+def test_ambiguous_property_target_keeps_the_change_pending_for_clarification() -> None:
+    result = lower_write_proposal(
+        bindings=({"ref": "r0", "state": "ambiguous", "type": "person",
+                   "mention": "Nora", "candidate_ids": ["nora-a", "nora-b"]},),
+        fact_result={"fact": None, "clarification": None},
+        property_result={"properties": [{
+            "target_ref": "r0", "field": "description", "op": "set", "value": "Geóloga",
+        }]},
+        schema={"types": [{"id": "person", "properties": [{"id": "description", "value_type": "string"}]}]},
+        occurrence_date=None,
+    )
+
+    assert result.code == "WRITE_CLARIFICATION"
+    assert result.resume_plan is not None
+    unit = result.resume_plan.actions[0].units[0]
+    assert unit.target.entity == "Nora"
+    assert unit.properties[0].value == "Geóloga"
+
+
+def test_unknown_fact_reference_remains_a_proposal_error() -> None:
+    with pytest.raises(WriteProposalError, match="approved binding"):
+        lower_write_proposal(
+            bindings=({"ref": "r0", "state": "existing", "type": "person",
+                       "mention": "Ada", "name": "Ada", "stable_id": "ada-id"},),
+            fact_result={"fact": {"destination": "r0", "text": "Ada conoce {r9|Noa}."}},
+            property_result={"properties": []},
+            schema={"types": [{"id": "person", "properties": []}]},
+            occurrence_date=None,
+        )
+
+
+def test_invalid_optional_property_does_not_discard_other_usable_property_rows() -> None:
+    plan = lower_write_proposal(
+        bindings=({"ref": "r0", "state": "existing", "type": "person",
+                   "mention": "Juan", "name": "Juan", "stable_id": "juan-id"},),
+        fact_result={"fact": {"destination": "r0", "text": "Juan es mi padre."},
+                     "clarification": None},
+        property_result={"properties": [
+            {"target_ref": "r0", "field": "description", "op": "set", "value": "Mi padre"},
+            {"target_ref": "r0", "field": "relationship_to_user", "op": "set", "value": "padre"},
+        ]},
+        schema={"types": [{"id": "person", "properties": [
+            {"id": "description", "value_type": "string"},
+            {"id": "relationship_to_user", "value_type": "array[string]"},
+        ]}]},
+        occurrence_date=None,
+    )
+
+    assert plan.actions[0].units[0].facts == ("Juan es mi padre.",)
+    assert [(row.field, row.value) for row in plan.actions[0].units[0].properties] == [
+        ("description", "Mi padre")
+    ]
+    assert plan.limitations == ("optional_property_not_applied",)
 
 
 def test_calendar_lowering_reuses_exact_date_validation_for_the_operation_argument() -> None:

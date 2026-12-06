@@ -17,7 +17,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   const next = root.querySelector("#calendar-next");
   setIconOnly(previous, "chevron-left", "Mes anterior");
   setIconOnly(next, "chevron-right", "Mes siguiente");
-  const state = {month: localMonth(), monthValue: null, dayValue: null, loading: false};
+  const state = {month: localMonth(), monthValue: null, dayValue: null, dayCache: new Map(), loading: false};
   let dayRequestGeneration = 0;
   const inFlightDays = new Map();
 
@@ -72,6 +72,31 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     value.dataset.date = day.date;
     if (day.date === localDate()) value.className += " calendar-day-today";
     if (day.materialized) value.className += " calendar-day-materialized";
+    const number = document.createElement("span");
+    number.className = "calendar-day-number";
+    number.textContent = String(Number(day.date.slice(-2)));
+    value.replaceChildren(number);
+    const cachedDay = state.dayCache.get(day.date);
+    if (cachedDay) {
+      const previews = calendarPreviews(cachedDay);
+      if (previews.length) {
+        const previewList = document.createElement("span");
+        previewList.className = "calendar-day-previews";
+        for (const preview of previews.slice(0, 3)) {
+          const item = document.createElement("span");
+          item.className = "calendar-day-preview";
+          item.textContent = preview;
+          previewList.append(item);
+        }
+        if (previews.length > 3) {
+          const more = document.createElement("span");
+          more.className = "calendar-day-preview-more";
+          more.textContent = `+${previews.length - 3} más`;
+          previewList.append(more);
+        }
+        value.append(previewList);
+      }
+    }
     const indicators = document.createElement("span");
     indicators.className = "calendar-day-indicators";
     if (day.has_content) indicators.append(indicator("contenido"));
@@ -97,6 +122,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     try {
       const day = await requestDay(value);
       if (generation !== dayRequestGeneration) return;
+      state.dayCache.set(value, day);
       state.dayValue = day;
       if (state.month !== value.slice(0, 7)) {
         state.month = value.slice(0, 7);
@@ -263,6 +289,24 @@ function sectionWithHeading(label) {
   heading.textContent = label;
   section.append(heading);
   return section;
+}
+function calendarPreviews(day) {
+  const previews = [];
+  const firstText = (blocks) => blocks
+    .filter((block) => block.kind !== "heading")
+    .map((block) => block.segments.map((segment) => segment.text).join("").replace(/\s+/g, " ").trim())
+    .find(Boolean);
+  const content = firstText(day.content);
+  if (content) previews.push(content);
+  for (const capture of day.captures) {
+    const text = firstText(capture.facts);
+    if (text) previews.push(text);
+  }
+  for (const reference of day.references) {
+    const text = firstText(reference.blocks);
+    if (text) previews.push(text);
+  }
+  return previews;
 }
 function indicator(kind) {
   const value = document.createElement("span");

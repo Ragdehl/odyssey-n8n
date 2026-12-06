@@ -583,6 +583,7 @@ class GuardedWriteStageAdapters:
         bindings: Sequence[Mapping[str, Any]],
         search_criteria: Sequence[Mapping[str, Any]],
         temporal_interpretation: Mapping[str, Any] | None,
+        cycle_outcome: Mapping[str, Any] | None = None,
     ) -> Mapping[str, Any]:
         references = []
         for binding in bindings:
@@ -607,6 +608,7 @@ class GuardedWriteStageAdapters:
                  "direction": item.direction, "content": item.content}
                 for item in knowledge.related_items
             ],
+            **({"cycle_outcome": dict(cycle_outcome)} if cycle_outcome is not None else {}),
         }
         return self._structured_stage(
             "apolo", _APOLO_PROMPT, input_value, "apolo_answer",

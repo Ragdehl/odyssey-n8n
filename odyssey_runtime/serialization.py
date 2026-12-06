@@ -208,7 +208,9 @@ def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:
         },
         "operational": operational_to_response(result.operational, result.request_id),
     }
-    if result.action_results and all(action.apolo is not None for action in result.action_results):
+    if result.message is not None:
+        response["message"] = result.message
+    elif result.action_results and all(action.apolo is not None for action in result.action_results):
         response["message"] = "\n\n".join(action.apolo["answer"] for action in result.action_results)
     elif result.no_op_message is not None:
         response["message"] = result.no_op_message
