@@ -226,6 +226,32 @@ function enterEditMode(mounted) {
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
 }
 
+test("Notes refreshes grouped results after a completed write when the surface is revisited", async () => {
+  let writeCompleted = false;
+  const calls = [];
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return capabilities();
+      if (!writeCompleted) return page({items: ["Ana", "Bruno", "Cleo", "Diego"].map((name) => pageItem(name.toLowerCase(), name)), total: 4});
+      return page({items: ["Ana", "Bruno", "Cleo", "Diego", "Laura"].map((name) => pageItem(name.toLowerCase(), name)), total: 5});
+    },
+  });
+  const group = () => mounted.elements.list.children[0];
+  assert.equal(group().querySelector(".notes-type-count").textContent, "4");
+  assert.equal(group().textContent.includes("Laura"), false);
+
+  writeCompleted = true;
+  mounted.controller.markStale();
+  mounted.controller.refreshIfStale();
+  await flush();
+
+  assert.equal(group().querySelector(".notes-type-count").textContent, "5");
+  assert.equal(group().textContent.includes("Laura"), true);
+  assert.equal(calls.filter(({operation}) => operation === "query").length, 2);
+  assert.equal(mounted.controller.state.refreshNeeded, false);
+});
+
 test("Notes groups and counts come from capabilities and paginate within one type", async () => {
   const calls = [];
   const mounted = await mountNotes({
@@ -545,9 +571,36 @@ test("Calendar Day inline links hand navigation to Calendar instead of opening m
   });
   clickFirstNote(mounted);
   await flush();
-  const dateLink = mounted.elements.detail.querySelector("a");
-  assert.equal(dateLink.textContent.includes("01-10-2026"), true);
+  const dateLink = mounted.elements.detail.querySelector(".note-fact-heading")?.querySelector("a");
+  assert.equal(dateLink.textContent, "1 oct 2026");
   dateLink.click();
   assert.equal(mounted.document.events.at(-1).type, "odyssey:open-calendar-day");
   assert.deepEqual(mounted.document.events.at(-1).detail, {date: "2026-10-01"});
+});
+
+test("dated note facts and incoming backlinks share one timeline and keep fact deletion available", async () => {
+  const operations = [];
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      operations.push(operation);
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return detail(payload.note_id, "Marta", {revision: 2, source_hash: "a".repeat(64)}, [
+        {kind: "heading", segments: [{text: "Added 01-10-2026"}]},
+        {kind: "list_item", deletable: true, fact_locator: "r1:0", segments: [{text: "Hecho local"}]},
+      ]);
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 1, items: [{
+        source: {id: "date-source", name: "2026-10-01", type: "calendar_day"}, occurrences: 1,
+        snippets: [{heading: [{text: "Added 01-10-2026"}], block: {segments: [{text: "Hecho entrante"}]}}],
+      }]};
+      return page({items: [pageItem("marta", "Marta")]});
+    },
+  });
+  clickFirstNote(mounted);
+  await flush();
+  const group = mounted.elements.detail.querySelector(".note-fact-group");
+  assert.equal(group.dataset.date, "2026-10-01");
+  assert.equal(group.querySelector(".note-fact-list").children.length, 2);
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+  assert.equal(mounted.elements.detail.querySelector(".note-fact-delete")["aria-label"], "Eliminar esta información");
+  assert.equal(operations.includes("backlinks"), true);
 });

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import test from "node:test";
 
 import {
@@ -325,7 +326,7 @@ test("request detail retains only validated bounded operational evidence", () =>
             error_category: null,
             response_id: "resp-safe-1",
             output_text_chars: 8,
-            input_sizes: {fixed_instructions_bytes: 20},
+            input_sizes: {request_bytes: 247},
             provider_calls: [],
           }],
         }],
@@ -342,8 +343,27 @@ test("request detail retains only validated bounded operational evidence", () =>
   assert.equal(result.request_detail.operational.stages[0].usage.output_tokens, 2);
   assert.equal(result.request_detail.operational.stages[0].estimated_cost_usd, 0.00002);
   assert.equal(result.request_detail.operational.stages[0].provider_calls[0].response_id, "resp-safe-1");
-  assert.equal(result.request_detail.operational.stages[0].provider_calls[0].input_sizes.fixed_instructions_bytes, 20);
+  assert.equal(result.request_detail.operational.stages[0].provider_calls[0].input_sizes.request_bytes, 247);
   assert.equal(result.request_detail.estimated_cost.amount_usd, null);
+});
+
+test("the live request_bytes provider-call fixture is allowed through the n8n projection", async () => {
+  const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  assert.match(workflow, /'structured_output_schema_bytes', 'request_bytes'/);
+  assert.match(workflow, /'turn', 'progress'/);
+  assert.match(workflow, /operation === 'progress' && \(!request_id \|\| !safeId\(request_id\)\)/);
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst routeCode =/u)?.[1];
+  assert.equal(typeof helperSource, "string");
+  const {safeOperational} = new Function(`${helperSource}; return {safeOperational};`)();
+  const projected = safeOperational({total_duration_ms: null, queue_wait_duration_ms: 17, stages: [{
+    name: "planner.preparation", outcome: "completed", duration_ms: 4, provider_calls: [{
+      name: "orfeo", outcome: "completed", duration_ms: 3, model: "model-orfeo",
+      input_sizes: {request_bytes: 247}, provider_calls: [],
+    }],
+  }]});
+  assert.equal(projected.stages.length, 1);
+  assert.equal(projected.stages[0].provider_calls[0].input_sizes.request_bytes, 247);
+  assert.equal(projected.queue_wait_duration_ms, 17);
 });
 
 test("transport sends only request and request_id through same-origin JSON", async () => {

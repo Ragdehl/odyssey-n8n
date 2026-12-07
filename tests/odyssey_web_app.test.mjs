@@ -212,7 +212,7 @@ function createPage() {
   return {document, elements};
 }
 
-async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission}) {
+async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission, notesController = {}}) {
   const {document, elements} = createPage();
   const persisted = [];
   const createdThreads = [];
@@ -264,13 +264,44 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
       await persistAssistantTurn();
     },
   };
-  globalThis.__odysseyTestNotes = {mountNotes() {}};
+  globalThis.__odysseyTestNotes = {
+    mountNotes() { return notesController; },
+    typeIcon() { return createIcon("notes"); },
+    appendBodySegments(parent, segments, open) {
+      for (const segment of segments) {
+        if (!segment.target_id || !segment.target_type) {
+          const text = document.createElement("span"); text.textContent = segment.text; parent.append(text); continue;
+        }
+        const link = document.createElement("a");
+        link.className = `note-inline-link type-${segment.target_type}`;
+        link.append(globalThis.__odysseyTestNotes.typeIcon(segment.target_type));
+        const label = document.createElement("span"); label.textContent = segment.text; link.append(label);
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          if (segment.target_type === "calendar_day") document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: segment.target_id.slice(5)}}));
+          else open(segment.target_id);
+        });
+        parent.append(link);
+      }
+    },
+    requestNotes: notesController.requestNotes ?? (async () => { throw new Error("detail is unavailable in this fixture"); }),
+  };
   globalThis.__odysseyTestCalendar = {mountCalendar() {}};
   globalThis.__odysseyTestIcons = {createIcon};
+  globalThis.__odysseyTestProgress = {
+    createProcessingIndicator(doc) {
+      const element = doc.createElement("section"); element.className = "live-progress";
+      return {element, update(snapshot) { element.textContent = `${snapshot.progress ?? ""}${snapshot.stage ?? ""}`; }, complete() {}};
+    },
+    renderExecutionFlow(doc, operational) { if (!operational?.stages?.length) { const empty = doc.createElement("p"); empty.className = "execution-flow-empty"; empty.textContent = "El detalle recibido no incluye etapas; no se puede reconstruir el flujo a partir de las métricas de cola."; return empty; } const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.className = "execution-graph"; const count = operational.stages.length; svg.setAttribute("aria-label", `Ejecución observada: ${count} etapa${count === 1 ? "" : "s"}`); return svg; },
+    startProgressPolling() { return () => {}; },
+  };
   const source = await readFile(new URL("../odyssey_web/app.js", import.meta.url), "utf8");
   const testable = source
     .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
-    .replace('import {mountNotes} from "./notes.js";', "const {mountNotes} = globalThis.__odysseyTestNotes;")
+    .replace('import {appendBodySegments, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
+    .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
+    .replace('import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
     .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
     .replace("void (async () => {", "globalThis.__odysseyAppReady = (async () => {");
@@ -395,10 +426,21 @@ test("diagnostic graph keeps every persisted provider attempt under its recorded
   }]}};
   const page = await mountApp({turns: [], conversations: [{conversation_id: "main", initial_message: "Consulta", request_detail}]});
   page.elements.feed.children[0].querySelector(".feed-detail").click();
-  const graph = page.elements.detailContent.querySelector(".call-graph");
-  assert.equal(graph.children.length, 1);
-  assert.equal(graph.children[0].querySelector(".call-graph-calls").children.length, 2);
+  assert.match(page.elements.feed.children[0].querySelector(".observed-milestone").textContent, /1 etapa observada/);
+  const graph = page.elements.detailContent.querySelector(".execution-graph");
+  assert.equal(graph.tagName, "svg");
+  assert.equal(graph.getAttribute("aria-label"), "Ejecución observada: 1 etapa");
   assert.equal(page.elements.detailContent.textContent.includes("No disponible"), true);
+});
+
+test("request details explain when the runtime omits stages while retaining observed queue wait", async () => {
+  const page = await mountApp({turns: [], conversations: [{conversation_id: "empty-stages", initial_message: "Consulta", request_detail: {
+    request_id: "req-empty", operational: {queue_wait_duration_ms: 12, stages: []},
+  }}]});
+  page.elements.feed.children[0].querySelector(".feed-detail").click();
+  assert.equal(page.elements.detailContent.querySelector(".execution-graph"), null);
+  assert.match(page.elements.detailContent.textContent, /detalle recibido no incluye etapas/);
+  assert.match(page.elements.detailContent.textContent, /12 ms/);
 });
 
 test("five messages keep distinct threads across out-of-order replies and reload", async () => {
@@ -556,17 +598,115 @@ test("conversation shows persisted facts beside each affected note", async () =>
       {request_id: "web-note-effects", role: "assistant", text: "Guardado.", note_result_snapshot: {
         version: 3, kind: "affected_notes", executed_at: "2026-09-21T10:00:00Z",
         note_ids: ["ana"], total: 1, truncated: false,
-        notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Ana vive en Lisboa."]}],
+        notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Ana vive en [[person-uuid|Lisboa]].", "[Documento](document-uuid)", "[[bare-uuid]]"]}],
       }},
     ],
     requestProductResult: async () => { throw new Error("not exercised"); },
   });
   await openConversation(page);
   const bubble = page.elements.conversation.children[1].querySelector(".message-note-effect");
-  assert.equal(bubble.textContent, "AnaAna vive en Lisboa.");
+  assert.equal(bubble.textContent, "AnaAna vive en Lisboa.DocumentoNota enlazada");
+  assert.equal(bubble.textContent.includes("uuid"), false);
+  assert.equal(bubble.querySelector(".message-note-effect-type").tagName, "svg");
   bubble.querySelector(".message-note-effect-name").click();
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "ana");
+});
+
+test("Calendar Day note bubbles navigate through the existing date event", async () => {
+  const page = await mountApp({
+    turns: [
+      {request_id: "day-link", role: "user", text: "Abre ese día"},
+      {request_id: "day-link", role: "assistant", text: "Hecho.", note_result_snapshot: {
+        version: 3, kind: "affected_notes", executed_at: "2026-10-01T10:00:00Z",
+        note_ids: ["date:2026-10-01"], total: 1, truncated: false,
+        notes: [{note_id: "date:2026-10-01", name: "01-10-2026", type: "calendar_day", facts: ["Compré una bici."]}],
+      }},
+    ],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+  });
+  await openConversation(page);
+  page.elements.conversation.querySelector(".message-note-effect-name").click();
+  assert.equal(page.document.events.at(-1).type, "odyssey:open-calendar-day");
+  assert.deepEqual(page.document.events.at(-1).detail, {date: "2026-10-01"});
+  assert.equal(page.elements.calendar.hidden, false);
+  assert.equal(page.elements.notes.hidden, true);
+});
+
+test("persisted fact links hydrate from canonical Notes detail and open typed targets", async () => {
+  const detailsRequested = [];
+  const resolvedSegments = [
+    {text: "SELF "}, {text: "yo", target_id: "self-note", target_type: "person"},
+    {text: " conoce a "}, {text: "Laura", target_id: "laura-note", target_type: "person"},
+    {text: " desde "}, {text: "17-11-1995", target_id: "date:1995-11-17", target_type: "calendar_day"},
+    {text: "."},
+  ];
+  const page = await mountApp({
+    turns: [
+      {request_id: "linked-effect", role: "user", text: "Guarda este hecho"},
+      {request_id: "linked-effect", role: "assistant", text: "Guardado.", note_result_snapshot: {
+        version: 3, kind: "affected_notes", executed_at: "2026-12-07T10:00:00Z",
+        note_ids: ["laura-note"], total: 1, truncated: false,
+        notes: [{note_id: "laura-note", name: "Laura", type: "person", facts: [
+          "SELF [[self-key|yo]] conoce a [[laura-key|Laura]] desde [[date-key|17-11-1995]].",
+          "Referencia [Laura](laura-key).",
+        ]}],
+      }},
+    ],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+    notesController: {requestNotes: async ({operation, payload}) => {
+      detailsRequested.push({operation, payload});
+      assert.equal(operation, "detail");
+      assert.equal(payload.note_id, "laura-note");
+      return {kind: "detail", note: {id: "laura-note"}, body_blocks: [
+        {kind: "list_item", segments: resolvedSegments},
+        {kind: "list_item", segments: [{text: "Referencia "}, {text: "Laura", target_id: "laura-note", target_type: "person"}, {text: "."}]},
+      ]};
+    }},
+  });
+  await openConversation(page);
+  await flush();
+  assert.deepEqual(detailsRequested, [{operation: "detail", payload: {note_id: "laura-note"}}]);
+  const fact = page.elements.conversation.children[1].querySelector(".message-note-effect-facts").children[0];
+  const [self, laura, calendarDay] = fact.children.filter((child) => child.tagName === "a");
+  assert.equal(self.children[0].tagName, "svg");
+  assert.equal(self.textContent.includes("yo"), true);
+  assert.equal(laura.children[0].tagName, "svg");
+  assert.equal(laura.textContent.includes("Laura"), true);
+  assert.equal(calendarDay.children[0].tagName, "svg");
+  const markdownFact = page.elements.conversation.children[1].querySelector(".message-note-effect-facts").children[1];
+  const markdownLink = markdownFact.children.find((child) => child.tagName === "a");
+  assert.equal(markdownLink.children[0].tagName, "svg");
+  assert.equal(markdownLink.textContent.includes("Laura"), true);
+
+  self.click();
+  assert.deepEqual(page.document.events.at(-1).detail, {note_id: "self-note"});
+  laura.click();
+  assert.deepEqual(page.document.events.at(-1).detail, {note_id: "laura-note"});
+  calendarDay.click();
+  assert.equal(page.document.events.at(-1).type, "odyssey:open-calendar-day");
+  assert.deepEqual(page.document.events.at(-1).detail, {date: "1995-11-17"});
+});
+
+test("a successful write marks Notes stale and refreshes it when selected again", async () => {
+  const notesCalls = [];
+  const notesController = {
+    markStale() { notesCalls.push("stale"); },
+    refreshIfStale() { notesCalls.push("refresh-if-stale"); },
+  };
+  const page = await mountApp({
+    turns: [],
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "write-refresh", conversationId}),
+    requestProductResult: async () => ({request_id: "write-refresh", status: "completed", kind: "acknowledgement", message: "Guardado.",
+      note_result_snapshot: {version: 2, kind: "affected_notes", executed_at: "2026-10-01T10:00:00Z", note_ids: ["laura"], total: 1, truncated: false}}),
+    notesController,
+  });
+  page.elements.input.value = "Laura nació en 1995";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.deepEqual(notesCalls, ["stale"]);
+  page.elements.notesTab.click();
+  assert.deepEqual(notesCalls, ["stale", "refresh-if-stale"]);
 });
 
 test("older conversation pagination preserves an affected-note affordance", async () => {

@@ -34,7 +34,6 @@ from odyssey_core.clarification import (
     LocalClarificationStore,
     OpenAILunaClarificationClassifier,
     PendingClarification,
-    resolve_clarification_reply,
 )
 from odyssey_core.context import (
     ContextFilter,
@@ -535,6 +534,89 @@ class RuntimeComposition:
                 queue.fail_operation(workspace, operation.request_id, operation.unit_id,
                                      type(error).__name__, result=response, index_uncertain=True)
 
+    def product_progress(
+        self,
+        request_id: str,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+    ) -> dict[str, Any]:
+        """Project only the current authenticated request's observed durable queue milestones."""
+        if not isinstance(request_id, str) or not request_id:
+            raise ValueError("request_id must be non-empty")
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        empty = {
+            "version": 1, "request_id": request_id, "stage": "starting", "progress": 0,
+            "details": [], "sequence": 0, "complete": False, "available": False,
+            "observed_stages": [],
+        }
+        queue = self.operation_queue
+        if queue is None:
+            return empty
+        queue_id = hashlib.sha256(json.dumps([actor, request_id], ensure_ascii=False).encode()).hexdigest()
+        try:
+            state = queue.status(self.queue_workspace, queue_id)
+            receipt = queue.receipt(self.queue_workspace, queue_id)
+        except OperationQueueError:
+            return empty
+
+        observed: list[dict[str, Any]] = []
+        sources = [(state.get("preparation_evidence"), None)]
+        sources.extend((item.get("result", {}).get("operational"), item.get("unit_id"))
+                       for item in state.get("operations", ()) if item.get("result"))
+        for evidence, unit_id in sources:
+            if not isinstance(evidence, Mapping):
+                continue
+            for stage in evidence.get("stages", ()):
+                if not isinstance(stage, Mapping):
+                    continue
+                calls = stage.get("provider_calls", ())
+                observed.append({
+                    "name": stage.get("name"), "outcome": stage.get("outcome"),
+                    "duration_ms": stage.get("duration_ms"),
+                    "unit_id": unit_id,
+                    "provider_calls": [
+                        {key: call[key] for key in ("name", "outcome", "model", "duration_ms") if key in call}
+                        for call in calls if isinstance(call, Mapping)
+                    ],
+                })
+
+        status = str(state.get("status", "received"))
+        status_progress = {
+            QueueStatus.RECEIVED: ("received", 0),
+            QueueStatus.PREPARING: ("planner.started", 50),
+            QueueStatus.PREPARED: ("planner.ready", 68),
+            QueueStatus.EXECUTING: ("action.write.started", 84),
+            QueueStatus.COMPLETED: ("finalizing", 94),
+            QueueStatus.CLARIFICATION: ("finalizing", 94),
+            QueueStatus.ERROR: ("finalizing", 94),
+        }
+        stage, progress = status_progress.get(status, ("starting", 0))
+        if status == QueueStatus.EXECUTING:
+            active_operation = next((item for item in state.get("operations", ())
+                                     if item.get("status") == "executing"), None)
+            if active_operation is not None:
+                operation = str(active_operation.get("operation") or "operation")
+                stage = f"action.{operation}.started"
+                progress = {"write": 84, "retrieve": 76, "delegate": 78}.get(operation, 68)
+        completed_units = sum(item.get("status") == "completed" for item in state.get("operations", ()))
+        call_count = sum(len(item["provider_calls"]) for item in observed)
+        sequence = (list(status_progress).index(status) + 1) * 1000 + completed_units * 100 + call_count
+        complete = False
+        if status in {QueueStatus.COMPLETED, QueueStatus.CLARIFICATION, QueueStatus.ERROR} and self.conversation_root_resolver:
+            conversation_id = receipt.get("conversation_id") or MAIN_CONVERSATION_ID
+            store = LocalDeliveryResultStore(self.conversation_root_resolver.resolve(actor) / "delivery-results")
+            fingerprint = store.fingerprint(receipt["message"], conversation_id)
+            complete = store.load(request_id, fingerprint) is not None
+            if complete:
+                stage, progress = "complete", 100
+                sequence += 1_000_000
+        details = [call.get("name", "") for item in observed for call in item["provider_calls"] if call.get("name")]
+        return {
+            "version": 1, "request_id": request_id, "stage": stage, "progress": progress,
+            "details": details[-6:], "sequence": sequence, "complete": complete,
+            "available": True, "observed_stages": observed,
+        }
+
     def _queued_response(self, request_id: str, state: Mapping[str, Any], *,
                          queue_wait_duration_ms: float | None = None) -> dict[str, Any]:
         """Project durable per-unit results onto the existing product response envelope."""
@@ -546,7 +628,7 @@ class RuntimeComposition:
             response = application_result_to_response(ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ()))
             actions = []
             affected = []
-            for op, result in results:
+            for _op, result in results:
                 for action in result["actions"]:
                     actions.append({**action, "action_index": len(actions)})
                 affected.extend(result["affected_stable_note_ids"])

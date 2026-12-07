@@ -26,6 +26,7 @@ Environment=ODYSSEY_CONTEXTUAL_MODEL=gpt-6-luna
 Environment=ODYSSEY_SEMANTIC_SET_MODEL=gpt-6-luna
 Environment=ODYSSEY_WRITE_PIPELINE=sequential
 Environment=ODYSSEY_WRITE_MODEL=gpt-6-luna
+Environment=ODYSSEY_OBSERVABILITY_MODE=deep
 Environment=TZ=Europe/Paris
 
 [Install]

@@ -7,9 +7,11 @@ import {
   requestProductResult,
   requestConversation,
 } from "./client.js";
-import {mountNotes} from "./notes.js";
+import {appendBodySegments, mountNotes, typeIcon} from "./notes.js";
+import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {createIcon} from "./icons.js";
+import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "./progress.js";
 
 const form = document.querySelector("#odyssey-form");
 const input = document.querySelector("#request-input");
@@ -83,6 +85,9 @@ let conversationLoadVersion = 0;
 let feedConversations = [];
 let chatView = "feed";
 const localConversations = new Map();
+const activeProgressByConversation = new Map();
+const activeSubmissionsByConversation = new Map();
+const progressViewsByRequest = new Map();
 const submissionErrors = new Map();
 
 function showFeed() {
@@ -93,6 +98,7 @@ function showFeed() {
   if (feed) feed.hidden = false;
   if (chatSurface) chatSurface.dataset.chatView = "feed";
   if (clarificationStatus) clarificationStatus.hidden = true;
+  renderFeed(feedConversations);
 }
 
 function showThread() {
@@ -174,6 +180,11 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     meta.textContent = `${dateText} · ${state} · ${Number.isInteger(item.response_count) ? item.response_count : 0} respuestas`;
     heading.append(open, donut);
     card.append(heading, meta);
+    const activeProgress = activeProgressByConversation.get(item.conversation_id);
+    if (activeProgress?.size) {
+      for (const snapshot of activeProgress.values()) appendLiveProgress(card, snapshot);
+    }
+    else appendObservedMilestone(card, item.request_detail);
     const deliveryError = submissionErrors.get(item.conversation_id);
     if (typeof item.summary === "string" && item.summary && item.summary !== item.initial_message && item.summary !== deliveryError?.message) {
       const summary = document.createElement("p");
@@ -253,8 +264,9 @@ async function refreshFeed() {
 }
 
 // Application controllers remain mounted for the page lifetime so each surface keeps its local state.
+let notesController = null;
 if (notesSurface) {
-  mountNotes(notesSurface, {endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes"});
+  notesController = mountNotes(notesSurface, {endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes"});
 }
 if (calendarSurface) {
   mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar"});
@@ -268,6 +280,7 @@ function selectSurface(surface) {
   chatTab?.setAttribute("aria-current", active === "chat" ? "page" : "false");
   notesTab?.setAttribute("aria-current", active === "notes" ? "page" : "false");
   calendarTab?.setAttribute("aria-current", active === "calendar" ? "page" : "false");
+  if (active === "notes") notesController?.refreshIfStale?.();
 }
 chatTab?.addEventListener("click", () => selectSurface("chat"));
 notesTab?.addEventListener("click", () => selectSurface("notes"));
@@ -318,6 +331,8 @@ async function displayConversation(requestedId) {
       appendNoteSetAffordance(message, turn.note_result_snapshot);
     }
   }
+  const active = activeSubmissionsByConversation.get(requestedId);
+  if (active) for (const submission of active.values()) appendLoading(requestedId, submission.requestId);
   const recoverable = findRecoverableSubmission(data.turns, conversationId);
   if (recoverable) {
     retrySubmissions.set(recoverable.requestId, recoverable);
@@ -419,6 +434,42 @@ function appendDetailButton(article, detail) {
   button.append(createIcon("info"));
   button.addEventListener("click", () => openRequestDetail(detail));
   article.querySelector(".message-header")?.append(button);
+  appendObservedMilestone(article, detail);
+}
+
+function appendObservedMilestone(parent, detail) {
+  if (!detail || parent.querySelector(".observed-milestone")) return;
+  const stages = detail.operational?.stages;
+  if (!Array.isArray(stages) || !stages.length) return;
+  const line = document.createElement("p");
+  line.className = "observed-milestone";
+  line.textContent = `Estimación de finalización: no disponible · ${stages.length} etapa${stages.length === 1 ? "" : "s"} observada${stages.length === 1 ? "" : "s"} en los datos recibidos`;
+  parent.append(line);
+}
+
+function appendLiveProgress(parent, snapshot) {
+  const progress = createProcessingIndicator(document);
+  progress.update(snapshot);
+  parent.append(progress.element);
+}
+
+function appendVisibleFact(parent, value) {
+  const text = String(value);
+  const pattern = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\(([^)]+)\)/g;
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    if (index > cursor) appendTextSpan(parent, text.slice(cursor, index));
+    appendTextSpan(parent, match[2] ?? match[3] ?? "Nota enlazada");
+    cursor = index + match[0].length;
+  }
+  if (cursor < text.length) appendTextSpan(parent, text.slice(cursor));
+}
+
+function appendTextSpan(parent, text) {
+  const span = document.createElement("span");
+  span.textContent = text;
+  parent.append(span);
 }
 
 function appendNoteSetAffordance(article, snapshot) {
@@ -435,11 +486,18 @@ function appendNoteSetAffordance(article, snapshot) {
       const open = document.createElement("button");
       open.type = "button";
       open.className = "message-note-effect-name";
-      open.textContent = note.name;
+      const icon = typeIcon(note.type);
+      icon.classList.add("message-note-effect-type");
+      open.append(icon);
+      appendTextSpan(open, note.name);
       open.title = `Abrir nota ${note.name}`;
       open.addEventListener("click", () => {
-        selectSurface("notes");
-        document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: note.note_id}}));
+        if (note.type === "calendar_day" && /^date:\d{4}-\d{2}-\d{2}$/.test(note.note_id)) {
+          document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: note.note_id.slice(5)}}));
+        } else {
+          selectSurface("notes");
+          document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: note.note_id}}));
+        }
       });
       bubble.append(open);
       if (note.facts.length) {
@@ -447,10 +505,13 @@ function appendNoteSetAffordance(article, snapshot) {
         facts.className = "message-note-effect-facts";
         for (const fact of note.facts) {
           const item = document.createElement("li");
-          item.textContent = fact;
+          appendVisibleFact(item, fact);
           facts.append(item);
         }
         bubble.append(facts);
+        if (note.facts.some((fact) => /\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)/u.test(fact))) {
+          void hydrateNoteEffectFacts(note, facts);
+        }
       }
       article.append(bubble);
     }
@@ -467,6 +528,41 @@ function appendNoteSetAffordance(article, snapshot) {
     document.dispatchEvent(new CustomEvent("odyssey:open-note-snapshot", {detail: snapshot}));
   });
   article.append(button);
+}
+
+async function hydrateNoteEffectFacts(note, list) {
+  try {
+    const detail = await requestNotes({
+      endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes",
+      operation: "detail",
+      payload: {note_id: note.note_id},
+    });
+    if (detail.kind !== "detail" || detail.note.id !== note.note_id) return;
+    const blocks = detail.body_blocks;
+    for (let index = 0; index < note.facts.length; index += 1) {
+      const item = list.children[index];
+      const skeleton = factLinkSkeleton(note.facts[index]);
+      const block = blocks.find((candidate) => factLinkSkeleton(
+        candidate.segments.map((segment) => segment.target_id ? "[[resolved]]" : segment.text).join(""),
+      ) === skeleton);
+      if (!item || !block || !block.segments.some((segment) => segment.target_id && segment.target_type)) continue;
+      item.replaceChildren();
+      appendBodySegments(item, block.segments, (targetId) => {
+        selectSurface("notes");
+        document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: targetId}}));
+      });
+    }
+  } catch {
+    // Older snapshots remain readable when the canonical Notes detail is unavailable.
+  }
+}
+
+function factLinkSkeleton(value) {
+  return String(value)
+    .replace(/\[\[[^\]]+\]\]/gu, "[[resolved]]")
+    .replace(/\[[^\]]+\]\([^)]+\)/gu, "[[resolved]]")
+    .replace(/\s+/gu, " ")
+    .trim();
 }
 
 function appendDetailLine(parent, label, value) {
@@ -569,31 +665,8 @@ function appendOperationalGraph(parent, operational) {
   heading.textContent = "Ejecución observada";
   const note = document.createElement("p");
   note.className = "detail-muted";
-  note.textContent = "Etapas y llamadas reales; se conservan intentos repetidos y sus tiempos relativos cuando están registrados. Cada llamada queda agrupada bajo su etapa fuente.";
-  const graph = document.createElement("ol");
-  graph.className = "call-graph";
-  for (const [stageIndex, stage] of operational.stages.entries()) {
-    const node = document.createElement("li");
-    node.className = "call-graph-stage";
-    node.dataset.stageIndex = String(stageIndex);
-    const label = document.createElement("span");
-    label.className = "call-graph-label";
-    label.textContent = `${stage.name} · ${stage.outcome} · ${formatDuration(stage.duration_ms)}${stage.start_offset_ms === undefined ? "" : ` · +${formatDuration(stage.start_offset_ms)}`}`;
-    node.append(label);
-    if (stage.provider_calls.length) {
-      const calls = document.createElement("ol");
-      calls.className = "call-graph-calls";
-      for (const [callIndex, call] of stage.provider_calls.entries()) {
-        const child = document.createElement("li");
-        child.dataset.callIndex = String(callIndex);
-        child.textContent = `${call.name} · ${call.outcome} · ${call.model || "modelo no disponible"} · ${formatDuration(call.duration_ms)}${call.start_offset_ms === undefined ? "" : ` · +${formatDuration(call.start_offset_ms)}`}`;
-        calls.append(child);
-      }
-      node.append(calls);
-    }
-    graph.append(node);
-  }
-  section.append(heading, note, graph);
+  note.textContent = "Etapas y llamadas reales en el orden registrado. Los intentos repetidos se conservan; no se infieren ramas ni duraciones ausentes.";
+  section.append(heading, note, renderExecutionFlow(document, operational));
   parent.append(section);
 }
 
@@ -601,14 +674,15 @@ function formatUsage(usage) {
   return Object.entries(usage).map(([key, value]) => `${key}: ${value}`).join(" · ");
 }
 
-function appendLoading(threadId = conversationId) {
+function appendLoading(threadId = conversationId, requestId = null) {
   const loading = appendMessage("odyssey", "Odyssey está trabajando…", "", {conversationId: threadId});
   loading.classList.add("message-loading");
-  const indicator = document.createElement("span");
-  indicator.className = "loading-donut is-indeterminate";
-  indicator.setAttribute("role", "img");
-  indicator.setAttribute("aria-label", "Odyssey está procesando la solicitud");
-  loading.querySelector(".message-header")?.append(indicator);
+  const indicator = createProcessingIndicator(document);
+  const snapshot = activeProgressByConversation.get(threadId)?.get(requestId);
+  if (snapshot) indicator.update(snapshot);
+  loading.append(indicator.element);
+  if (requestId) progressViewsByRequest.set(requestId, indicator);
+  loading.dataset.requestId = requestId ?? "";
   return loading;
 }
 
@@ -761,6 +835,23 @@ function resultLabel(result) {
 async function sendSubmission(submission, isRetry = false, activeRecoveryControl = null) {
   const targetConversationId = submission.conversationId || conversationId;
   const isVisibleThread = () => chatView === "thread" && conversationId === targetConversationId;
+  let stopProgress = null;
+  const clearActiveProgress = () => {
+    stopProgress?.();
+    stopProgress = null;
+    const active = activeSubmissionsByConversation.get(targetConversationId);
+    active?.delete(submission.requestId);
+    if (active && !active.size) activeSubmissionsByConversation.delete(targetConversationId);
+    const progress = activeProgressByConversation.get(targetConversationId);
+    progress?.delete(submission.requestId);
+    if (progress && !progress.size) activeProgressByConversation.delete(targetConversationId);
+    progressViewsByRequest.delete(submission.requestId);
+  };
+  if (targetConversationId) {
+    const active = activeSubmissionsByConversation.get(targetConversationId) ?? new Map();
+    active.set(submission.requestId, submission);
+    activeSubmissionsByConversation.set(targetConversationId, active);
+  }
   if (!localConversations.has(targetConversationId)) {
     localConversations.set(targetConversationId, {
       conversation_id: targetConversationId,
@@ -772,7 +863,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
   }
   renderFeed(feedConversations);
   if (!isRetry && isVisibleThread()) appendMessage("user", submission.request, "", {conversationId: targetConversationId});
-  const loading = isVisibleThread() ? appendLoading(targetConversationId) : null;
+  const loading = isVisibleThread() ? appendLoading(targetConversationId, submission.requestId) : null;
   setBusy(true);
   try {
     if (!targetConversationId) throw new ProductRequestError("No se pudo crear el hilo de conversación.", true);
@@ -782,9 +873,32 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
       payload: {conversation_id: targetConversationId},
     });
     void refreshFeed().catch(() => {});
-    const result = await requestProductResult({endpoint, submission, conversationId: targetConversationId});
+    const pendingResult = requestProductResult({endpoint, submission, conversationId: targetConversationId});
+    if (targetConversationId) {
+      stopProgress = startProgressPolling({
+        requestId: submission.requestId,
+        requestProgress: (requestId) => requestConversation({
+          endpoint: conversationEndpoint, operation: "progress", payload: {request_id: requestId},
+        }),
+        onProgress: (snapshot) => {
+          const progress = activeProgressByConversation.get(targetConversationId) ?? new Map();
+          const previous = progress.get(submission.requestId);
+          if (Number.isSafeInteger(snapshot.sequence) && Number.isSafeInteger(previous?.sequence) && snapshot.sequence <= previous.sequence) return;
+          progress.set(submission.requestId, snapshot);
+          activeProgressByConversation.set(targetConversationId, progress);
+          progressViewsByRequest.get(submission.requestId)?.update(snapshot);
+          if (feed && !feed.hidden) renderFeed(feedConversations);
+        },
+      });
+    }
+    const result = await pendingResult;
+    clearActiveProgress();
     submissionErrors.delete(targetConversationId);
     retrySubmissions.delete(submission.requestId);
+    if (result.note_result_snapshot?.kind === "affected_notes") {
+      notesController?.markStale?.();
+      if (notesSurface && !notesSurface.hidden) notesController?.refreshIfStale?.();
+    }
     localConversations.set(targetConversationId, {
       ...(localConversations.get(targetConversationId) ?? {}),
       conversation_id: targetConversationId,
@@ -821,6 +935,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     });
     void refreshFeed().catch(() => {});
   } catch (error) {
+    clearActiveProgress();
     const retryable = error instanceof ProductRequestError && error.retryable;
     if (retryable) retrySubmissions.set(submission.requestId, submission);
     else retrySubmissions.delete(submission.requestId);
@@ -856,6 +971,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     renderFeed(feedConversations);
     void refreshFeed().catch(() => {});
   } finally {
+    clearActiveProgress();
     setBusy(false);
     input.focus();
   }

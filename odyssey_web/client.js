@@ -360,7 +360,7 @@ function validateSpans(value) {
 
 function validateInputSizes(value) {
   const allowed = new Set(["fixed_instructions_bytes", "retrieval_capabilities_bytes", "write_capabilities_bytes",
-    "recent_context_bytes", "luna_rules_examples_bytes", "user_request_bytes", "structured_output_schema_bytes"]);
+    "recent_context_bytes", "luna_rules_examples_bytes", "user_request_bytes", "structured_output_schema_bytes", "request_bytes"]);
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 12 ||
       Object.entries(value).some(([key, size]) => !allowed.has(key) || !Number.isInteger(size) || size < 0)) {
     throw new ProductRequestError("Odyssey returned invalid input-size evidence.");

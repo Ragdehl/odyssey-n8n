@@ -25,7 +25,7 @@ export function mountNotes(root, {
     query: "", filters: [], sort: "relevance", items: [], cursor: null, loading: false,
     current: null, back: [], forward: [], feedScroll: 0, historical: false, mode: "feed",
     snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false,
-    groups: new Map(), collapsedTypes: new Set(), pendingGroupRefresh: false,
+    groups: new Map(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false,
   };
   const search = root.querySelector("#notes-search");
   const searchForm = root.querySelector("#notes-search-form");
@@ -343,7 +343,17 @@ export function mountNotes(root, {
   async function refreshCurrentList() {
     state.current = null;
     showList();
-    await load({reset: true, mode: state.query.trim() ? "local" : "feed"});
+    try {
+      await load({reset: true, mode: state.query.trim() ? "local" : "feed", throwOnError: true});
+      state.refreshNeeded = false;
+    } catch {
+      // Keep the stale marker so the next Notes visit can refresh again.
+    }
+  }
+
+  function refreshIfStale() {
+    if (!state.refreshNeeded || state.current || state.historical || listView.hidden) return;
+    void refreshCurrentList();
   }
 
   async function open(id, {history = true} = {}) {
@@ -382,6 +392,10 @@ export function mountNotes(root, {
       state.current = null;
       state.back = [];
       state.forward = [];
+      if (state.refreshNeeded) {
+        void refreshCurrentList();
+        return;
+      }
       showList();
       renderList();
       renderStatus();
@@ -436,15 +450,16 @@ export function mountNotes(root, {
     tags.textContent = value.note.tags.map((tag) => `#${tag}`).join(" ");
     const body = document.createElement("article");
     body.className = "note-body";
+    const timeline = createFactTimeline(body, open);
     renderBody(body, value.body_blocks, open, state.editing && value.mutation
       ? (locator, control) => void deleteFact(value, locator, control)
-      : null);
+      : null, timeline);
     const backlinks = document.createElement("section");
     backlinks.className = "note-backlinks";
     const backlinksHeading = document.createElement("h3");
     backlinksHeading.textContent = "Enlazada desde";
     backlinks.append(backlinksHeading);
-    void appendBacklinks(backlinks, value.note.id);
+    void appendBacklinks(backlinks, value.note.id, timeline);
     detail.replaceChildren(header, controls, properties, tags, body, backlinks);
   }
 
@@ -494,7 +509,7 @@ export function mountNotes(root, {
     return "No se ha podido actualizar la nota.";
   }
 
-  async function appendBacklinks(target, id) {
+  async function appendBacklinks(target, id, timeline) {
     try {
       const value = await requestNotes({endpoint, operation: "backlinks", payload: {note_id: id}});
       if (!value.items.length) {
@@ -508,19 +523,15 @@ export function mountNotes(root, {
         row.append(typeIcon(item.source.type), document.createTextNode(`${item.source.name} · ${item.occurrences}`));
         target.append(row);
         for (const snippet of item.snippets) {
-          const occurrence = document.createElement("section");
-          occurrence.className = "backlink-occurrence";
-          if (snippet.heading) {
-            const heading = document.createElement("p");
-            heading.className = "backlink-heading";
-            appendBodySegments(heading, humanizeBacklinkHeading(snippet.heading), open);
-            occurrence.append(heading);
-          }
-          const context = document.createElement("p");
-          context.className = "backlink-context";
-          appendBodySegments(context, snippet.block.segments, open);
-          occurrence.append(context);
-          target.append(occurrence);
+          const entry = document.createElement("li");
+          entry.className = "note-fact-incoming";
+          appendBodySegments(entry, snippet.block.segments, open);
+          const origin = button("", () => void open(item.source.id));
+          origin.className = "note-fact-origin";
+          origin.setAttribute("aria-label", `Abrir nota de origen: ${item.source.name}`);
+          origin.textContent = `Desde: ${incomingSourceLabel(item.source)}`;
+          entry.append(origin);
+          timeline.ensure(snippet.heading).list.append(entry);
         }
         if (item.snippets_truncated) {
           const more = document.createElement("p");
@@ -732,7 +743,12 @@ export function mountNotes(root, {
     renderFilterFields();
     await load({reset: true});
   })();
-  return {state, refresh: () => refreshCurrentList()};
+  return {
+    state,
+    refresh: () => refreshCurrentList(),
+    markStale: () => { state.refreshNeeded = true; },
+    refreshIfStale,
+  };
 }
 
 function noteRow(note, action) {
@@ -756,7 +772,59 @@ function unavailableRow(id) {
   row.dataset.noteId = id;
   return row;
 }
-function renderBody(parent, blocks, open, removeFact = null) {
+function captureDate(segments) {
+  if (!Array.isArray(segments)) return null;
+  const raw = segments.map((segment) => segment.text).join("");
+  const match = /^Added (\d{2})-(\d{2})-(\d{4})$/.exec(raw);
+  if (!match) return null;
+  const value = `${match[3]}-${match[2]}-${match[1]}`;
+  const date = new Date(`${value}T12:00:00Z`);
+  return Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== value ? null : value;
+}
+
+function incomingSourceLabel(source) {
+  const match = source.type === "calendar_day" && /^(?:date:)?(\d{4})-(\d{2})-(\d{2})$/.exec(source.name);
+  if (!match) return source.name;
+  const date = new Date(`${match[1]}-${match[2]}-${match[3]}T12:00:00Z`);
+  return Number.isNaN(date.valueOf()) ? source.name
+    : `Día ${new Intl.DateTimeFormat("es-ES", {day: "numeric", month: "short", timeZone: "UTC"}).format(date)}`;
+}
+
+function createFactTimeline(parent, open) {
+  const groups = new Map();
+  const root = document.createElement("section");
+  root.className = "note-timeline";
+  return {
+    ensure(segments) {
+      parent.querySelector(".note-empty-body")?.remove();
+      if (!root.parentNode) parent.append(root);
+      const date = captureDate(segments);
+      const key = date ?? "undated";
+      if (groups.has(key)) return groups.get(key);
+      const section = document.createElement("section");
+      section.className = "note-fact-group";
+      section.dataset.date = key;
+      const heading = document.createElement("h3");
+      heading.className = "note-fact-heading";
+      if (date) {
+        const label = new Intl.DateTimeFormat("es-ES", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"}).format(new Date(`${date}T12:00:00Z`));
+        const target = segments?.find((segment) => segment.target_type === "calendar_day" && segment.target_id === `date:${date}`);
+        if (target) appendBodySegments(heading, [{text: label, target_type: "calendar_day", target_id: target.target_id}], open);
+        else heading.textContent = label;
+      } else heading.textContent = "Sin fecha de registro";
+      const list = document.createElement("ul");
+      list.className = "note-fact-list";
+      section.append(heading, list);
+      const group = {section, list};
+      groups.set(key, group);
+      const ordered = [...groups.keys()].sort((a, b) => a === "undated" ? 1 : b === "undated" ? -1 : b.localeCompare(a));
+      root.replaceChildren(...ordered.map((groupKey) => groups.get(groupKey).section));
+      return group;
+    },
+  };
+}
+
+function renderBody(parent, blocks, open, removeFact = null, timeline = null) {
   if (!blocks.length) {
     const empty = document.createElement("p");
     empty.className = "note-empty-body";
@@ -765,8 +833,31 @@ function renderBody(parent, blocks, open, removeFact = null) {
     return;
   }
   let list = null;
+  let captureHeading = null;
   for (const block of blocks) {
+    if (block.kind === "heading" && captureDate(block.segments)) {
+      captureHeading = block.segments;
+      timeline.ensure(captureHeading);
+      list = null;
+      continue;
+    }
     if (block.kind === "list_item") {
+      if (captureHeading) {
+        const group = timeline.ensure(captureHeading);
+        const item = document.createElement("li");
+        if (removeFact && block.deletable) {
+          item.className = "note-editable-fact";
+          const content = document.createElement("span");
+          content.className = "note-fact-content";
+          appendBodySegments(content, block.segments, open);
+          const remove = iconButton("trash", "Eliminar esta información", () => removeFact(block.fact_locator, remove));
+          remove.className = "note-fact-delete note-danger-button";
+          remove.setAttribute("aria-label", "Eliminar esta información");
+          item.append(content, remove);
+        } else appendBodySegments(item, block.segments, open);
+        group.list.append(item);
+        continue;
+      }
       if (!list) {
         list = document.createElement("ul");
         parent.append(list);
@@ -787,13 +878,14 @@ function renderBody(parent, blocks, open, removeFact = null) {
       list.append(item);
       continue;
     }
+    captureHeading = null;
     list = null;
     const element = document.createElement(block.kind === "heading" ? "h3" : "p");
     appendBodySegments(element, block.segments, open);
     parent.append(element);
   }
 }
-function appendBodySegments(parent, segments, open) {
+export function appendBodySegments(parent, segments, open) {
   for (const segment of segments) {
     if (!segment.target_id) {
       parent.append(document.createTextNode(segment.text));
