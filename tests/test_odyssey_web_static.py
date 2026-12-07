@@ -73,7 +73,8 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert "renderFeedStatus(" in app
     assert "showFeed()" in app
     assert "findRecoverableSubmission(data.turns, conversationId)" in app
-    assert 'action.textContent = "Recuperar resultado"' in app
+    assert 'action.setAttribute("aria-label", "Recuperando el resultado")' in app
+    assert 'text.textContent = "Recuperando el resultado…"' in app
     assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
     assert "removeRecoveryControl(activeRecoveryControl)" in app
     assert "restoreRecoveryControl(activeRecoveryControl)" in app
@@ -192,7 +193,7 @@ def test_notes_mobile_controls_keep_filtering_sorting_and_search_in_separate_rol
     assert 'searchForm?.addEventListener("submit"' in notes
     assert "runIntelligentSearch" not in notes
     assert 'operation: "intelligent"' not in notes
-    assert 'button("Ver todas", () => void leaveSnapshot())' in notes
+    assert 'iconButton("notes", "Ver todas las notas", () => void leaveSnapshot())' in notes
     assert "async function leaveSnapshot()" in notes
     assert "state.snapshot = null" in notes
     assert "state.items = []" in notes

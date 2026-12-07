@@ -21,6 +21,7 @@ from .clarification_presentation import ClarificationPresentation
 from .context import ContextPackage, get_context
 from .direct_note_mutations import DirectNoteMutationError, DirectNoteMutationService
 from .note_queries import NotesQueryService
+from .notes.codec import parse_note
 from .fact_selection import AtomicFactSelector
 from .git_history import GitHistoryResult, GitHistorySnapshot, HistoryRecorder, HistoryStatus
 from .identity_boundary import AuthenticatedActorContext, SelfBindingError, SelfBindingRepository
@@ -175,6 +176,9 @@ class UnitResult:
     dependencies: tuple[DependencyEvidence, ...] = ()
     materially_affected: bool = True
     clarification: ClarificationPresentation | None = None
+    persisted_note_name: str | None = None
+    persisted_note_type: str | None = None
+    persisted_facts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1648,9 +1652,19 @@ def _execute_single_units(
                 stable_note_id=None,
                 reason="ATOMIC_WRITE_ROLLED_BACK",
                 materially_affected=False,
+                persisted_note_name=None,
+                persisted_note_type=None,
+                persisted_facts=(),
             )
             if result.status is UnitStatus.SUCCEEDED and result.materially_affected
-            else replace(result, stable_note_id=None, materially_affected=False)
+            else replace(
+                result,
+                stable_note_id=None,
+                materially_affected=False,
+                persisted_note_name=None,
+                persisted_note_type=None,
+                persisted_facts=(),
+            )
             if result.status is UnitStatus.FAILED
             else result
             for result in abort.results
@@ -1873,19 +1887,29 @@ def _execute_single_units_inner(
                 stable_note_id=persisted.id,
             )
             persisted_facts: tuple[str, ...] = ()
+            persisted_note_name: str | None = None
+            persisted_note_type: str | None = None
             persisted_markdown: str | None = None
-            # Deep comparisons are opt-in and accepted only behind the existing synthetic guard.
-            # Their bounded read is telemetry-only and any read/parse failure is ignored.
-            if observability_mode() == "deep":
-                try:
-                    persisted_markdown = repository.read_text(persisted.path)
-                    persisted_facts = tuple(
-                        fact.text
-                        for fact in parse_atomic_facts(persisted_markdown)
-                        if fact.request_id == request_id
-                    )
-                except Exception:
-                    persisted_facts = ()
+            try:
+                persisted_markdown = repository.read_text(persisted.path)
+                persisted_note = parse_note(persisted_markdown)
+                persisted_note_name = str(persisted_note.metadata.get("name") or "") or None
+                persisted_note_type = str(persisted_note.metadata.get("type") or "") or None
+                persisted_facts = tuple(
+                    fact.text
+                    for fact in parse_atomic_facts(persisted_markdown)
+                    if fact.request_id == request_id
+                )
+            except Exception:
+                # The durable effect remains successful; omit presentation evidence if it cannot
+                # be read back rather than substituting planned or generated text.
+                persisted_facts = ()
+            results[index] = replace(
+                results[index],
+                persisted_note_name=persisted_note_name,
+                persisted_note_type=persisted_note_type,
+                persisted_facts=persisted_facts,
+            )
             _append_decision(
                 decisions if decisions is not None else [],
                 make_decision(
@@ -1897,19 +1921,15 @@ def _execute_single_units_inner(
                     counts={
                         "planned_fact_count": len(unit.facts),
                         "rendered_fact_count": len(rendered_facts[index]),
-                        **(
-                            {"persisted_fact_count": len(persisted_facts)}
-                            if observability_mode() == "deep"
-                            else {}
-                        ),
+                        "persisted_fact_count": len(persisted_facts),
                     },
                     attributes={"intent": unit.intent, "target_type": unit.target.type or "unspecified"},
                     details={
                         "planned_fact": "\n".join(unit.facts),
                         "rendered_fact": "\n".join(rendered_facts[index]),
                         "writer_output": writer_output_markdown or "",
-                        "persisted_fact": "\n".join(persisted_facts),
-                        "persisted_markdown": persisted_markdown or "",
+                        "persisted_fact": "\n".join(persisted_facts) if observability_mode() == "deep" else "",
+                        "persisted_markdown": (persisted_markdown or "") if observability_mode() == "deep" else "",
                     },
                 ),
             )

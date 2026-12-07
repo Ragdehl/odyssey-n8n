@@ -101,7 +101,7 @@ from odyssey_core.storage import VaultRepository
 from odyssey_core.temporal import CalendarDayRepository, calendar_day_id, calendar_day_path
 from odyssey_core.write_pipeline import SequentialWritePlanner
 
-from .delivery_results import LocalDeliveryResultStore
+from .delivery_results import DeliveryResultError, LocalDeliveryResultStore
 from .serialization import application_result_to_response, operational_to_response
 
 _VAULT_REPOSITORY_TYPE = VaultRepository
@@ -1392,8 +1392,40 @@ class RuntimeComposition:
         """
         if result.affected_stable_note_ids:
             try:
+                affected = set(result.affected_stable_note_ids)
+                effects_by_id: dict[str, dict[str, object]] = {}
+                for action in result.action_results:
+                    for unit in action.unit_results:
+                        if (
+                            unit.status.value != "succeeded"
+                            or not unit.materially_affected
+                            or unit.stable_note_id not in affected
+                            or not unit.persisted_note_name
+                            or not unit.persisted_note_type
+                        ):
+                            continue
+                        note_id = cast(str, unit.stable_note_id)
+                        prior = effects_by_id.get(note_id)
+                        facts = list(dict.fromkeys([
+                            *(prior.get("facts", []) if prior else []),
+                            *unit.persisted_facts,
+                        ]))
+                        effects_by_id[note_id] = {
+                            "note_id": note_id,
+                            "name": unit.persisted_note_name,
+                            "type": unit.persisted_note_type,
+                            "facts": facts,
+                        }
+                note_effects = tuple(
+                    effects_by_id[note_id]
+                    for note_id in result.affected_stable_note_ids
+                    if note_id in effects_by_id
+                )
+                effect_ids = {effect["note_id"] for effect in note_effects}
                 snapshot = affected_notes_snapshot(
-                    result.affected_stable_note_ids, _current_time()["timestamp"]
+                    result.affected_stable_note_ids,
+                    _current_time()["timestamp"],
+                    note_effects if effect_ids == affected else None,
                 )
             except ValueError:
                 return result
@@ -1501,9 +1533,48 @@ class RuntimeComposition:
         if self.conversation_root_resolver is None:
             raise ValueError("conversation root resolver is unavailable")
         with self._conversation_lock:
-            return LocalConversationStore.list_conversations(
-                self.conversation_root_resolver.resolve(actor)
-            )
+            state_root = self.conversation_root_resolver.resolve(actor)
+            conversations = LocalConversationStore.list_conversations(state_root)
+            for item in conversations:
+                pending = item.pop("_pending_request", None)
+                if not isinstance(pending, Mapping) or self.operation_queue is None:
+                    continue
+                request_id = pending.get("request_id")
+                message = pending.get("message")
+                if not isinstance(request_id, str) or not isinstance(message, str):
+                    continue
+                queue_id = hashlib.sha256(
+                    json.dumps([actor, request_id], ensure_ascii=False).encode()
+                ).hexdigest()
+                try:
+                    queued = self.operation_queue.status(self.queue_workspace, queue_id)
+                except OperationQueueError:
+                    continue
+                status = {
+                    "received": "queued",
+                    "preparing": "preparing",
+                    "prepared": "prepared",
+                    "executing": "executing",
+                    "completed": "completed",
+                    "clarification": "needs_attention",
+                    "error": "failed",
+                }.get(str(queued.get("status")))
+                if status is None:
+                    continue
+                item["status"] = status
+                if status in {"completed", "needs_attention", "failed"}:
+                    delivery_store = LocalDeliveryResultStore(state_root / "delivery-results")
+                    try:
+                        result = delivery_store.load(
+                            request_id,
+                            delivery_store.fingerprint(message, str(item["conversation_id"])),
+                        )
+                    except (DeliveryResultError, OSError):
+                        result = None
+                    if result is not None:
+                        item["summary"] = str(result.get("message") or "")[:240]
+                        item["note_result_snapshot"] = result.get("note_result_snapshot")
+            return conversations
 
     def load_conversation(
         self,

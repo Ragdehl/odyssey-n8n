@@ -1,0 +1,442 @@
+{
+  "version": 1,
+  "request_id": "father-1",
+  "request_fingerprint": "3701f13afb4412140353c318a7c6fbd08e4cb59500768aeed4221daf884417d8",
+  "trace": {
+    "format_version": 1,
+    "stages": [
+      {
+        "stage": "request",
+        "outcome": "received",
+        "evidence": {
+          "message": "Mi padre se llama Juan",
+          "conversation_context": [],
+          "reference_time": {
+            "date": "2026-12-07",
+            "time": "10:55:06",
+            "timezone": "Europe/Paris",
+            "timestamp": "2026-12-07T10:55:06+01:00"
+          }
+        }
+      },
+      {
+        "stage": "orfeo",
+        "outcome": "completed",
+        "evidence": {
+          "input": [
+            "Mi padre se llama Juan",
+            []
+          ],
+          "output": {
+            "units": [
+              {
+                "fact": "Mi padre se llama Juan",
+                "instructions": []
+              }
+            ],
+            "operations": [
+              {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": false
+              }
+            ],
+            "explanation": "La afirmación aporta un dato nuevo sobre el nombre del padre."
+          }
+        }
+      },
+      {
+        "stage": "kronos",
+        "outcome": "completed",
+        "evidence": {
+          "input": [
+            "Mi padre se llama Juan",
+            [],
+            {
+              "date": "2026-12-07",
+              "time": "10:55:06",
+              "timezone": "Europe/Paris",
+              "timestamp": "2026-12-07T10:55:06+01:00"
+            }
+          ],
+          "output": {
+            "expressions": [],
+            "explanation": "El mensaje afirma que el padre del usuario se llama Juan, pero no expresa cuándo. La fecha y hora proporcionadas como referencia sirven de contexto temporal y no forman parte de la afirmación."
+          }
+        }
+      },
+      {
+        "stage": "luna",
+        "outcome": "completed",
+        "evidence": {
+          "input": [
+            "Mi padre se llama Juan",
+            [],
+            {
+              "date": "2026-12-07",
+              "time": "10:55:06",
+              "timezone": "Europe/Paris",
+              "timestamp": "2026-12-07T10:55:06+01:00"
+            }
+          ],
+          "output": {
+            "proposition": "Mi padre se llama Juan",
+            "references": [
+              {
+                "mention": "Mi",
+                "description": "Mi",
+                "self_claim": "Mi",
+                "cardinality": "single"
+              },
+              {
+                "mention": "Mi padre",
+                "description": "Mi padre se llama Juan",
+                "self_claim": null,
+                "cardinality": "single"
+              }
+            ],
+            "explanation": "The message states that the speaker’s father is named Juan. “Mi” refers to the speaker, and Juan identifies the father."
+          }
+        }
+      }
+    ],
+    "provider_calls": [],
+    "adapter": {
+      "provider_calls": [
+        {
+          "name": "orfeo",
+          "outcome": "completed",
+          "input": {
+            "model": "gpt-6-luna",
+            "reasoning": {
+              "effort": "medium"
+            },
+            "store": false,
+            "max_output_tokens": 1200,
+            "instructions": "DECOMPOSITION\nInterpret the complete message and preserve all information necessary to understand and process each independent unit. Return every unit with a faithful factual proposition or null when it is not a fact, plus all instructions that apply to it. Preserve all facts, ordering, dependencies, qualifiers, uncertainty and temporal wording. Keep facts and instructions in the user's original language and retain the original wording and order of entity mentions wherever possible. For an already autonomous factual assertion, return its original factual wording rather than paraphrasing or translating it. For a correction, retain the previous and replacement information together in the same factual unit, separating the directive to correct into instructions and the corrected or superseded assertions into fact. Preserve the polarity and roles of contrasted values exactly as the user states them: the corrected value is the one the user affirms, and the superseded value is the one identified as old or incorrect. Never reverse an affirmed and a negated value or turn a negated value into an affirmed fact. If the message itself does not establish which value is corrected, keep that uncertainty instead of choosing one. Do not copy the command into the fact or invent facts from instructions, questions or identifying criteria. Resolve a continuation only from supplied conversational evidence when necessary. Keep general instructions applicable to every relevant unit. During decomposition do not decide operation, search for identities, infer an unstated destination, normalize dates, or invent missing context. For a non-factual unit, preserve its actual question or requested action in instructions, so that each unit can be processed independently of the rest of the message.\n\nOPERATION PLANNING\nThen plan the authorized operation for the complete request from the original message and the units you have just decomposed. Return `operations` as an ordered list containing exactly one operation for every unit, each with its `unit_index`. Preserve every unit and its instructions. Set `depends_on` to the earlier unit indexes that this operation depends on; use an empty list when independent. Set `requires_prior_result` true only when the operation needs the actual result of an earlier physical write to be planned. Dependencies that only constrain order do not require a prior result. Units are parallelizable only when independent; otherwise preserve their order. Choose only WRITE, READ, CLARIFY, or UNSUPPORTED. WRITE for new knowledge (including ordinary statements) or requested creation, change, correction, retraction, deletion or reclassification within the supported composition; a lookup needed before recording knowledge is still WRITE. READ for retrieval of existing knowledge, including identities, note contents, links and collections; identifying information supplied with a question is not a new fact. CLARIFY only when the meaning or requested action itself is genuinely unclear, not because a matching identity, type, note, catalogue or answer is unknown. The search and its result belong downstream. UNSUPPORTED for a request outside the supplied supported operations or when no actionable request or knowledge is expressed. Keep a correction with old and replacement knowledge together. Respect explicit resolved destinations supplied in the message so Polaris may be omitted where its destination decision is unnecessary; this never omits deterministic schema, permission, identity, or persistence controls. Do not reinterpret facts, search identities, choose destinations, grant permissions, or invent tools. Use existing high-level operation compositions and never reimplement their stages. Return a brief, evidence-based top-level `explanation`, including when there are no operations or the request must be clarified; it is diagnostic and does not control later stages.\n",
+            "input": "{\"message\":\"Mi padre se llama Juan\",\"conversation_context\":[]}",
+            "text": {
+              "format": {
+                "type": "json_schema",
+                "name": "orfeo_unified",
+                "strict": true,
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "units": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "fact": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "instructions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "fact",
+                          "instructions"
+                        ]
+                      }
+                    },
+                    "operations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "operation": {
+                            "type": "string",
+                            "enum": [
+                              "WRITE",
+                              "READ",
+                              "CLARIFY",
+                              "UNSUPPORTED"
+                            ]
+                          },
+                          "unit_index": {
+                            "type": "integer"
+                          },
+                          "depends_on": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "requires_prior_result": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "operation",
+                          "unit_index",
+                          "depends_on",
+                          "requires_prior_result"
+                        ]
+                      }
+                    },
+                    "explanation": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "units",
+                    "operations",
+                    "explanation"
+                  ]
+                }
+              }
+            }
+          },
+          "model": "gpt-6-luna",
+          "reasoning_effort": "medium",
+          "raw_output": "{\"units\":[{\"fact\":\"Mi padre se llama Juan\",\"instructions\":[]}],\"operations\":[{\"operation\":\"WRITE\",\"unit_index\":0,\"depends_on\":[],\"requires_prior_result\":false}],\"explanation\":\"La afirmación aporta un dato nuevo sobre el nombre del padre.\"}",
+          "parsed_output": {
+            "units": [
+              {
+                "fact": "Mi padre se llama Juan",
+                "instructions": []
+              }
+            ],
+            "operations": [
+              {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": false
+              }
+            ],
+            "explanation": "La afirmación aporta un dato nuevo sobre el nombre del padre."
+          },
+          "response_id": "resp_09569c56692b0c73016b16827dc55087d2bd53ffe5e08cc98c",
+          "usage": {
+            "input_tokens": 849,
+            "output_tokens": 106,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 38
+          },
+          "duration_ms": 4228.549283987377
+        },
+        {
+          "name": "kronos",
+          "outcome": "completed",
+          "input": {
+            "model": "gpt-6-luna",
+            "reasoning": {
+              "effort": "low"
+            },
+            "store": false,
+            "max_output_tokens": 2048,
+            "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant. When the message separates fact and instructions, identify in meaning whether each expression concerns the assertion, identification criteria, or an instruction (including a requested storage destination); distinguish these roles without transferring dates between them.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+            "input": "{\"message\":\"Mi padre se llama Juan\",\"reference_time\":{\"date\":\"2026-12-07\",\"time\":\"10:55:06\",\"timezone\":\"Europe/Paris\",\"timestamp\":\"2026-12-07T10:55:06+01:00\"},\"conversation_context\":[]}",
+            "text": {
+              "format": {
+                "type": "json_schema",
+                "name": "kronos_temporal_interpretation",
+                "strict": true,
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "expressions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "meaning": {
+                            "type": "string"
+                          },
+                          "normalized": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "start": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "end": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "start",
+                                  "end"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "precision": {
+                            "type": "string"
+                          },
+                          "uncertainty": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "meaning",
+                          "normalized",
+                          "precision",
+                          "uncertainty"
+                        ]
+                      }
+                    },
+                    "explanation": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "expressions",
+                    "explanation"
+                  ]
+                }
+              }
+            }
+          },
+          "model": "gpt-6-luna",
+          "reasoning_effort": "low",
+          "raw_output": "{\"expressions\":[],\"explanation\":\"El mensaje afirma que el padre del usuario se llama Juan, pero no expresa cuándo. La fecha y hora proporcionadas como referencia sirven de contexto temporal y no forman parte de la afirmación.\"}",
+          "parsed_output": {
+            "expressions": [],
+            "explanation": "El mensaje afirma que el padre del usuario se llama Juan, pero no expresa cuándo. La fecha y hora proporcionadas como referencia sirven de contexto temporal y no forman parte de la afirmación."
+          },
+          "response_id": "resp_0fb3e3c7e760f8c4016b16828094b487d2b6925d1aedd59daf",
+          "usage": {
+            "input_tokens": 614,
+            "output_tokens": 202,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 139
+          },
+          "duration_ms": 3174.8738210008014
+        },
+        {
+          "name": "luna",
+          "outcome": "completed",
+          "input": {
+            "model": "gpt-6-luna",
+            "reasoning": {
+              "effort": "low"
+            },
+            "store": false,
+            "max_output_tokens": 4096,
+            "instructions": "OBJECTIVE\nInterpret the user's request to Odyssey. Do not resolve notes or plan execution.\n\nINPUT\nThe supplied autonomous Atom unit (its factual assertion and applicable instructions) and the trusted reference clock and timezone; relevant prior conversational evidence when supplied. No vault or NoteSchema is provided to Luna.\n\nOUTPUT FIELDS\nReturn the supplied JSON, preserving the user's meaning and the evidence needed to find referenced entities, with a concise evidence-based explanation at the top level. Do not provide hidden reasoning.\n\nProposition: retain the complete request in the user's language, using its original wording wherever possible. When the input separates fact and instructions, preserve that distinction in the proposition and keep reference descriptions grounded in the part of the request they serve. Instructions are processing directions, not assertions; still include identities needed to apply them. Preserve shared referents without duplicating them. Preserve the requested action, predicate, roles, polarity, attribution, modality, conditions, logical scope, quantities and constraints, comparisons, dates, and whether the user requests one identity, a class, a complete set, a note itself or knowledge about it. Keep explicit corrections and superseded/replacement information distinct; a contradiction alone does not authorize removal. Preserve requested tags, note creation, and type changes. Do not answer, invent inverse or additional facts, or turn uncertainty into certainty. Keep the original wording and mention order of the supplied unit wherever possible; do not reorder its participants by grammatical role. Do not recast an ordinary assertion as reported speech or introduce the speaker merely because they made a request.\n\nReferences: include each distinct identity actually mentioned or clearly referred to in the request that is needed to interpret or retrieve it: participants, objects, destinations, and identifying anchors. Keep the proposition's original wording and mention order. Use the shortest exact source phrase as mention. Description contains only exact source wording that identifies the referent; if more evidence is needed, combine exact source phrases without adding explanatory prose. Do not translate, normalize, paraphrase, characterize, or add words. Do not add an inferred category or relation, or reverse a stated relationship. Combine mentions when the request establishes that they refer to the same identity; a name given for a referred person or thing is evidence for that identity, not another reference, unless the request distinguishes them. Keep distinct identities separate and preserve unresolved ambiguity. A role, attribute, scalar, date or unknown answer is not an identity by itself. A relational phrase may be evidence for an identity without creating a separate identity for every word in that phrase. Represent an explicitly requested collection as one reference with cardinality \"set\", preserving its original criteria and quantifiers; otherwise use \"single\". Do not enumerate unknown members, convert search criteria into facts, infer note existence or permission, or choose a type. Keep identifying evidence separate from the asserted proposition: the proposition retains every stated fact and relation, while references identify the entities it concerns. Use no artificial markers, offsets or canonical IDs.\nSELF: include a reference when the authenticated speaker is explicitly or implicitly referred to, including by first-person grammar or a possessive. Preserve the original mention as evidence. Set self_claim to the exact first-person source phrase that refers to the speaker; do not explain or infer a family or other relation, especially an inverse role. Use JSON null for all other references. Making a request alone does not make its author a participant. Keep a singular speaker distinct from any related person or group, and place the reference at its original semantic mention position; do not move it to the front solely because it is SELF. This is semantic evidence, not authentication.\n\nTemporal meaning: preserve each temporal expression and its scope in the complete proposition, using the user's wording where possible and keeping it associated with the fact or referent it modifies. Do not calculate dates, normalize them, assign a temporal role, move them to a separate field, paraphrase away or omit temporal meaning. Do not fill in absent date or time components. Kronos separately interprets and normalizes temporal expressions; downstream consumers decide whether a normalized value is needed for an operation.\n\nCONSTRAINTS\nIf prior conversational evidence is supplied, use it for interpreting references and explicit continuations, not as authoritative stored facts or permission to mutate. Preserve uncertainty. Leave unsupported optional values null. Do not decide the operation or destination, select technical filters, canonical types, paths, IDs, note operations, storage, apps, SQL, links or Markdown. Later stages resolve and validate identity, schema, ambiguity, authorization, ownership and persistence.\n",
+            "input": "Fixed reference time: 2026-11-14T12:00:00+01:00 (Europe/Paris).\nUser message:\nMi padre se llama Juan",
+            "text": {
+              "format": {
+                "type": "json_schema",
+                "name": "semantic_interpretation",
+                "strict": true,
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "proposition": {
+                      "type": "string"
+                    },
+                    "references": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "mention": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "self_claim": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "cardinality": {
+                            "type": "string",
+                            "enum": [
+                              "single",
+                              "set"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "mention",
+                          "description",
+                          "self_claim",
+                          "cardinality"
+                        ]
+                      }
+                    },
+                    "explanation": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "proposition",
+                    "references",
+                    "explanation"
+                  ]
+                }
+              }
+            }
+          },
+          "model": "gpt-6-luna",
+          "reasoning_effort": "low",
+          "raw_output": "{\"proposition\":\"Mi padre se llama Juan\",\"references\":[{\"mention\":\"Mi\",\"description\":\"Mi\",\"self_claim\":\"Mi\",\"cardinality\":\"single\"},{\"mention\":\"Mi padre\",\"description\":\"Mi padre se llama Juan\",\"self_claim\":null,\"cardinality\":\"single\"}],\"explanation\":\"The message states that the speaker’s father is named Juan. “Mi” refers to the speaker, and Juan identifies the father.\"}",
+          "parsed_output": {
+            "proposition": "Mi padre se llama Juan",
+            "references": [
+              {
+                "mention": "Mi",
+                "description": "Mi",
+                "self_claim": "Mi",
+                "cardinality": "single"
+              },
+              {
+                "mention": "Mi padre",
+                "description": "Mi padre se llama Juan",
+                "self_claim": null,
+                "cardinality": "single"
+              }
+            ],
+            "explanation": "The message states that the speaker’s father is named Juan. “Mi” refers to the speaker, and Juan identifies the father."
+          },
+          "response_id": "resp_0c6f04493602f4b2016b168284cd0487d2b40cf27de81b034a",
+          "usage": {
+            "input_tokens": 1038,
+            "output_tokens": 288,
+            "cached_input_tokens": 0,
+            "reasoning_tokens": 191
+          },
+          "duration_ms": 8588.27709101024
+        }
+      ],
+      "atlas_resolutions": [],
+      "atlas_contextual": []
+    }
+  }
+}

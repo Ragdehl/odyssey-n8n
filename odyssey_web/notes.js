@@ -196,7 +196,7 @@ export function mountNotes(root, {
   }
 
   function appendSnapshotExit() {
-    const all = button("Ver todas", () => void leaveSnapshot());
+    const all = iconButton("notes", "Ver todas las notas", () => void leaveSnapshot());
     all.className = "notes-show-all";
     status.append(all);
   }
@@ -225,7 +225,7 @@ export function mountNotes(root, {
     const nodes = state.historical ? historicalGroupNodes() : groupedResultNodes();
     list.replaceChildren(...nodes);
     if (state.cursor) {
-      const more = button("Cargar más", () => void load());
+      const more = iconButton("chevron-down", "Cargar más notas", () => void load());
       more.className = "notes-more";
       list.append(more);
     }
@@ -287,7 +287,11 @@ export function mountNotes(root, {
     });
     toggle.className = "notes-type-toggle";
     toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.append(typeBadge(type.id), document.createTextNode(type.name || typeLabel(type.id)));
+    toggle.append(
+      typeBadge(type.id),
+      document.createTextNode(type.name || typeLabel(type.id)),
+      createIcon("chevron-down"),
+    );
     const count = document.createElement("span");
     count.className = "notes-type-count";
     count.textContent = String(group.total ?? 0);
@@ -303,7 +307,7 @@ export function mountNotes(root, {
       body.append(error);
     }
     if (group.cursor) {
-      const more = button("Ver más", () => void loadGroup(type.id));
+      const more = iconButton("chevron-down", "Cargar más notas de este tipo", () => void loadGroup(type.id));
       more.className = "notes-group-more";
       body.append(more);
     }
@@ -374,7 +378,7 @@ export function mountNotes(root, {
     searchDock.hidden = true;
     const header = document.createElement("header");
     header.className = "note-view-header";
-    const back = button("Notas", () => {
+    const back = iconButton("chevron-left", "Volver a notas", () => {
       state.current = null;
       state.back = [];
       state.forward = [];
@@ -382,20 +386,18 @@ export function mountNotes(root, {
       renderList();
       renderStatus();
     });
-    back.prepend(createIcon("chevron-left"));
-    back.setAttribute("aria-label", "Volver a resultados de notas");
     const title = document.createElement("h2");
     title.append(typeBadge(value.note.type), document.createTextNode(value.note.name));
     const headerControls = document.createElement("div");
     headerControls.className = "note-edit-controls";
-    const edit = button(state.editing ? "Hecho" : "Editar", () => {
+    const edit = iconButton(state.editing ? "check" : "edit", state.editing ? "Terminar edición" : "Editar nota", () => {
       state.editing = !state.editing;
       renderDetail();
     });
     edit.className = "note-edit-toggle";
     headerControls.append(edit);
     if (state.editing && value.mutation) {
-      const removeNote = button("Eliminar nota", () => void deleteNote(value, removeNote));
+      const removeNote = iconButton("trash", "Eliminar nota", () => void deleteNote(value, removeNote));
       removeNote.className = "note-danger-button note-delete-button";
       headerControls.append(removeNote);
     }
@@ -775,7 +777,7 @@ function renderBody(parent, blocks, open, removeFact = null) {
         const content = document.createElement("span");
         content.className = "note-fact-content";
         appendBodySegments(content, block.segments, open);
-        const remove = button("Eliminar", () => removeFact(block.fact_locator, remove));
+        const remove = iconButton("trash", "Eliminar esta información", () => removeFact(block.fact_locator, remove));
         remove.className = "note-fact-delete note-danger-button";
         remove.setAttribute("aria-label", "Eliminar esta información");
         item.append(content, remove);

@@ -1,0 +1,934 @@
+{
+  "request_id": "father-1",
+  "message": "Mi padre se llama Juan",
+  "response": {
+    "actions": [
+      {
+        "action_index": 0,
+        "candidate_note_ids": [],
+        "kind": "write",
+        "reason": null,
+        "status": "completed",
+        "units": [
+          {
+            "candidates": [],
+            "dependencies": [],
+            "operation": "UPDATED",
+            "reason": null,
+            "stable_note_id": "odyssey-dev-synthetic-person",
+            "status": "succeeded",
+            "unit_index": 0
+          },
+          {
+            "candidates": [],
+            "dependencies": [],
+            "operation": "CREATED",
+            "reason": null,
+            "stable_note_id": "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2",
+            "status": "succeeded",
+            "unit_index": 1
+          }
+        ]
+      }
+    ],
+    "affected_stable_note_ids": [
+      "odyssey-dev-synthetic-person",
+      "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2"
+    ],
+    "clarification_code": null,
+    "history": {
+      "commit_sha": "537b1bbc4234a034f011e728a7ff06dbef4e4558",
+      "reason": null,
+      "status": "COMMITTED"
+    },
+    "note_result_snapshot": {
+      "executed_at": "2026-12-07T10:55:39+01:00",
+      "kind": "affected_notes",
+      "note_ids": [
+        "odyssey-dev-synthetic-person",
+        "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2"
+      ],
+      "notes": [
+        {
+          "facts": [
+            "Mi padre se llama [[Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2|Juan]]"
+          ],
+          "name": "Odyssey DEV Synthetic User",
+          "note_id": "odyssey-dev-synthetic-person",
+          "type": "person"
+        },
+        {
+          "facts": [],
+          "name": "Juan",
+          "note_id": "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2",
+          "type": "person"
+        }
+      ],
+      "total": 2,
+      "truncated": false,
+      "version": 3
+    },
+    "operational": {
+      "request_id": "father-1",
+      "total_duration_ms": null,
+      "stages": [
+        {
+          "name": "planner.preparation",
+          "outcome": "completed",
+          "duration_ms": 13842.04272799252,
+          "model": null,
+          "reasoning_effort": null,
+          "usage": null,
+          "estimated_cost_usd": null,
+          "error_category": null,
+          "provider_calls": [
+            {
+              "name": "orfeo",
+              "outcome": "completed",
+              "duration_ms": 4228.549283987377,
+              "model": "gpt-6-luna",
+              "reasoning_effort": "medium",
+              "usage": {
+                "input_tokens": 849,
+                "output_tokens": 106,
+                "cached_input_tokens": 0,
+                "reasoning_tokens": 38
+              },
+              "error_category": null,
+              "validation_stage": null,
+              "validation_code": null,
+              "attempt_count": 1,
+              "response_id": "resp_09569c56692b0c73016b16827dc55087d2bd53ffe5e08cc98c",
+              "provider_status": null,
+              "incomplete_reason": null,
+              "output_text_chars": 239,
+              "output_text_bytes": 240,
+              "parse_status": "provider_response",
+              "result_kind": null,
+              "result_counts": null,
+              "result_metadata": null,
+              "input_sizes": {
+                "request_bytes": 5036
+              },
+              "request_id": "father-1"
+            },
+            {
+              "name": "kronos",
+              "outcome": "completed",
+              "duration_ms": 3174.8738210008014,
+              "model": "gpt-6-luna",
+              "reasoning_effort": "low",
+              "usage": {
+                "input_tokens": 614,
+                "output_tokens": 202,
+                "cached_input_tokens": 0,
+                "reasoning_tokens": 139
+              },
+              "error_category": null,
+              "validation_stage": null,
+              "validation_code": null,
+              "attempt_count": 1,
+              "response_id": "resp_0fb3e3c7e760f8c4016b16828094b487d2b6925d1aedd59daf",
+              "provider_status": null,
+              "incomplete_reason": null,
+              "output_text_chars": 227,
+              "output_text_bytes": 229,
+              "parse_status": "provider_response",
+              "result_kind": null,
+              "result_counts": null,
+              "result_metadata": null,
+              "input_sizes": {
+                "request_bytes": 3604
+              },
+              "request_id": "father-1"
+            },
+            {
+              "name": "luna",
+              "outcome": "completed",
+              "duration_ms": 8588.27709101024,
+              "model": "gpt-6-luna",
+              "reasoning_effort": "low",
+              "usage": {
+                "input_tokens": 1038,
+                "output_tokens": 288,
+                "cached_input_tokens": 0,
+                "reasoning_tokens": 191
+              },
+              "error_category": null,
+              "validation_stage": null,
+              "validation_code": null,
+              "attempt_count": 1,
+              "response_id": "resp_0c6f04493602f4b2016b168284cd0487d2b40cf27de81b034a",
+              "provider_status": null,
+              "incomplete_reason": null,
+              "output_text_chars": 371,
+              "output_text_bytes": 377,
+              "parse_status": "provider_response",
+              "result_kind": null,
+              "result_counts": null,
+              "result_metadata": null,
+              "input_sizes": {
+                "request_bytes": 6040
+              },
+              "request_id": "father-1"
+            }
+          ],
+          "substeps": [
+            {
+              "name": "orfeo",
+              "outcome": "completed",
+              "start_offset_ms": 0.0034999975468963385,
+              "duration_ms": 4230.662227011635,
+              "error_category": null
+            },
+            {
+              "name": "kronos",
+              "outcome": "completed",
+              "start_offset_ms": 4232.030511004268,
+              "duration_ms": 3177.98753399984,
+              "error_category": null
+            },
+            {
+              "name": "luna",
+              "outcome": "completed",
+              "start_offset_ms": 4231.820532004349,
+              "duration_ms": 8594.507885994972,
+              "error_category": null
+            }
+          ],
+          "request_id": "father-1",
+          "execution_request_id": "father-1",
+          "unit_id": null
+        },
+        {
+          "duration_ms": 18291.736529004993,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": "gpt-5.6-luna",
+          "name": "planner",
+          "outcome": "completed",
+          "provider_calls": [
+            {
+              "attempt_count": 1,
+              "duration_ms": 3367.5297599984333,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 31322
+              },
+              "model": "gpt-6-luna",
+              "name": "atlas_recovery",
+              "outcome": "completed",
+              "output_text_bytes": 0,
+              "output_text_chars": 0,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "father-1",
+              "response_id": "resp_0a492a2e183f3977016b16828863ac87d2bd650d04336e336d",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 0,
+                "input_tokens": 5704,
+                "output_tokens": 294,
+                "reasoning_tokens": 129
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 2059.73472999176,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 36854
+              },
+              "model": "gpt-6-luna",
+              "name": "atlas_recovery",
+              "outcome": "completed",
+              "output_text_bytes": 0,
+              "output_text_chars": 0,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "father-1",
+              "response_id": "resp_0a492a2e183f3977016b16828bb73887d2af4adead9dfb2341",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 5701,
+                "input_tokens": 6052,
+                "output_tokens": 66,
+                "reasoning_tokens": 0
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 3495.059246997698,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 37685
+              },
+              "model": "gpt-6-luna",
+              "name": "atlas_recovery",
+              "outcome": "completed",
+              "output_text_bytes": 0,
+              "output_text_chars": 0,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "father-1",
+              "response_id": "resp_0a492a2e183f3977016b16828de17c87d29d616a453a25682c",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 6049,
+                "input_tokens": 6203,
+                "output_tokens": 403,
+                "reasoning_tokens": 291
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 2178.403312995215,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 45883
+              },
+              "model": "gpt-6-luna",
+              "name": "atlas_recovery",
+              "outcome": "completed",
+              "output_text_bytes": 696,
+              "output_text_chars": 696,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "father-1",
+              "response_id": "resp_0a492a2e183f3977016b168291630087d2ae418c2dcdf31a1a",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 6200,
+                "input_tokens": 6711,
+                "output_tokens": 249,
+                "reasoning_tokens": 94
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 1599.401426006807,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 10633
+              },
+              "model": "gpt-6-luna",
+              "name": "gaia",
+              "outcome": "completed",
+              "output_text_bytes": 421,
+              "output_text_chars": 421,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "low",
+              "request_id": "father-1",
+              "response_id": "resp_004b6eb21c2d17b4016b1682939d3c87d290120f6261317347",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 0,
+                "input_tokens": 1939,
+                "output_tokens": 153,
+                "reasoning_tokens": 53
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 1119.5876429992495,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 5150
+              },
+              "model": "gpt-6-luna",
+              "name": "polaris",
+              "outcome": "completed",
+              "output_text_bytes": 233,
+              "output_text_chars": 229,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "father-1",
+              "response_id": "resp_02f8962e24e56289016b1682953bc087d2a5cd176600d15be9",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 0,
+                "input_tokens": 890,
+                "output_tokens": 94,
+                "reasoning_tokens": 33
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 1949.7602109913714,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 9237
+              },
+              "model": "gpt-6-luna",
+              "name": "vesta_properties",
+              "outcome": "completed",
+              "output_text_bytes": 247,
+              "output_text_chars": 247,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "low",
+              "request_id": "father-1",
+              "response_id": "resp_06995e9bbf6da18b016b1682954edc87d29934f6ab67063c13",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 0,
+                "input_tokens": 1657,
+                "output_tokens": 229,
+                "reasoning_tokens": 162
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 4174.960054006078,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 8182
+              },
+              "model": "gpt-6-luna",
+              "name": "nova_facts",
+              "outcome": "completed",
+              "output_text_bytes": 181,
+              "output_text_chars": 179,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "father-1",
+              "response_id": "resp_0133ab7731efac75016b168296610087d2b1b409085646996b",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 0,
+                "input_tokens": 1413,
+                "output_tokens": 614,
+                "reasoning_tokens": 555
+              },
+              "validation_code": null,
+              "validation_stage": null
+            }
+          ],
+          "reasoning_effort": "low",
+          "request_id": "father-1",
+          "substeps": [
+            {
+              "duration_ms": 11230.497397002182,
+              "error_category": null,
+              "name": "atlas",
+              "outcome": "completed",
+              "start_offset_ms": 0.06557400047313422
+            },
+            {
+              "duration_ms": 2.52597700455226,
+              "error_category": null,
+              "name": "atlas.bindings",
+              "outcome": "completed",
+              "start_offset_ms": 11254.46547800675
+            },
+            {
+              "duration_ms": 1612.9103769926587,
+              "error_category": null,
+              "name": "gaia",
+              "outcome": "completed",
+              "start_offset_ms": 11279.795787006151
+            },
+            {
+              "duration_ms": 1132.8463009995176,
+              "error_category": null,
+              "name": "polaris",
+              "outcome": "completed",
+              "start_offset_ms": 12910.476745004416
+            },
+            {
+              "duration_ms": 1977.9124569904525,
+              "error_category": null,
+              "name": "vesta_properties",
+              "outcome": "completed",
+              "start_offset_ms": 12910.774076008238
+            },
+            {
+              "duration_ms": 4196.17054698756,
+              "error_category": null,
+              "name": "nova_facts",
+              "outcome": "completed",
+              "start_offset_ms": 14062.492670011125
+            }
+          ],
+          "usage": {
+            "input_tokens": 30569,
+            "output_tokens": 2102
+          },
+          "execution_request_id": "unit-67b5d9f5b5d4a588f0fb1bd0b363014ea04f213d3571622499b2c865d3236b08",
+          "unit_id": "0"
+        },
+        {
+          "coverage": {
+            "attributed_ms": 8.362386986846104,
+            "coverage_pct": 84.71493895620952,
+            "overlapping_ms": 0.0,
+            "unattributed_ms": 1.5088200161699206
+          },
+          "duration_ms": 9.871207003016025,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": null,
+          "name": "action.write",
+          "outcome": "completed",
+          "provider_calls": [],
+          "reasoning_effort": null,
+          "request_id": "father-1",
+          "substeps": [
+            {
+              "duration_ms": 3.7458919978234917,
+              "error_category": null,
+              "name": "preflight",
+              "outcome": "completed",
+              "start_offset_ms": 0.08320300548803061
+            },
+            {
+              "duration_ms": 0.08114799857139587,
+              "error_category": null,
+              "name": "reference_render",
+              "outcome": "completed",
+              "start_offset_ms": 3.843724000034854
+            },
+            {
+              "duration_ms": 1.4489679888356477,
+              "error_category": null,
+              "name": "unit[1].materialize",
+              "outcome": "completed",
+              "start_offset_ms": 4.098111006896943
+            },
+            {
+              "duration_ms": 3.086379001615569,
+              "error_category": null,
+              "name": "unit[0].materialize",
+              "outcome": "completed",
+              "start_offset_ms": 6.0849449946545064
+            }
+          ],
+          "usage": null,
+          "execution_request_id": "unit-67b5d9f5b5d4a588f0fb1bd0b363014ea04f213d3571622499b2c865d3236b08",
+          "unit_id": "0"
+        },
+        {
+          "duration_ms": 22.592462992179208,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": null,
+          "name": "git",
+          "outcome": "completed",
+          "provider_calls": [],
+          "reasoning_effort": null,
+          "request_id": "father-1",
+          "usage": null,
+          "execution_request_id": "unit-67b5d9f5b5d4a588f0fb1bd0b363014ea04f213d3571622499b2c865d3236b08",
+          "unit_id": "0"
+        },
+        {
+          "duration_ms": null,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": null,
+          "name": "pending",
+          "outcome": "skipped",
+          "provider_calls": [],
+          "reasoning_effort": null,
+          "request_id": "father-1",
+          "usage": null,
+          "execution_request_id": "unit-67b5d9f5b5d4a588f0fb1bd0b363014ea04f213d3571622499b2c865d3236b08",
+          "unit_id": "0"
+        },
+        {
+          "duration_ms": 465.14360200671945,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": null,
+          "name": "index_refresh",
+          "outcome": "completed",
+          "provider_calls": [],
+          "reasoning_effort": null,
+          "request_id": "father-1",
+          "usage": null,
+          "execution_request_id": "unit-67b5d9f5b5d4a588f0fb1bd0b363014ea04f213d3571622499b2c865d3236b08",
+          "unit_id": "0"
+        }
+      ],
+      "queue_wait_duration_ms": 5.690394013072364,
+      "decisions": [
+        {
+          "action_index": null,
+          "attributes": {
+            "presentation_intent": "answer"
+          },
+          "counts": {
+            "action_count": 1
+          },
+          "decision": "request_plan",
+          "details": {},
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "planner.normalized",
+          "unit_index": null,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "reference_roles": "reference",
+            "selector": "self",
+            "target_type": "person",
+            "target_type_explicit": false
+          },
+          "counts": {
+            "fact_count": 1,
+            "filter_count": 0,
+            "property_count": 0,
+            "reference_count": 2,
+            "self_reference_count": 1
+          },
+          "decision": "write_unit",
+          "details": {
+            "planned_fact": "{{ref:0}} padre se llama {{ref:1}}"
+          },
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "planner.normalized.unit",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "reference_roles": "",
+            "selector": "entity",
+            "target_type": "person",
+            "target_type_explicit": false
+          },
+          "counts": {
+            "fact_count": 0,
+            "filter_count": 0,
+            "property_count": 1,
+            "reference_count": 0,
+            "self_reference_count": 0
+          },
+          "decision": "write_unit",
+          "details": {
+            "planned_fact": ""
+          },
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "planner.normalized.unit",
+          "unit_index": 1,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "filter_fields": "",
+            "relational": false,
+            "selector": "self",
+            "self_target": "self",
+            "semantic_set": false,
+            "type": "person",
+            "type_explicit": false
+          },
+          "counts": {
+            "filter_count": 0
+          },
+          "decision": "selector",
+          "details": {},
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "planner.normalized.selector",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "filter_fields": "",
+            "relational": false,
+            "selector": "entity",
+            "self_target": "none",
+            "semantic_set": false,
+            "type": "person",
+            "type_explicit": false
+          },
+          "counts": {
+            "filter_count": 0
+          },
+          "decision": "selector",
+          "details": {},
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "planner.normalized.selector",
+          "unit_index": 1,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "reference_only": false,
+            "reference_roles": "reference",
+            "target_type": "person"
+          },
+          "counts": {
+            "candidate_count": 0,
+            "selected_count": 1
+          },
+          "decision": "target_resolution",
+          "details": {},
+          "outcome": "update",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "core.write_target",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "reference_only": false,
+            "reference_roles": "",
+            "target_type": "person"
+          },
+          "counts": {
+            "candidate_count": 0,
+            "selected_count": 0
+          },
+          "decision": "target_resolution",
+          "details": {},
+          "outcome": "create",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "core.write_target",
+          "unit_index": 1,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "target_type": "person"
+          },
+          "counts": {
+            "persisted_fact_count": 0,
+            "planned_fact_count": 0,
+            "rendered_fact_count": 0
+          },
+          "decision": "markdown_persist",
+          "details": {
+            "persisted_fact": "",
+            "persisted_markdown": "---\ncreated_at: \"2026-12-07T10:55:20+01:00\"\ncreated_by: {\"app\": \"odyssey-runtime\", \"human\": \"ab7a2e28-07b1-4389-9529-3373cb25b72d\"}\nid: \"b3e7b9c0-d5f6-4763-b6d0-68f690659ca2\"\nname: \"Juan\"\nrelationship_to_user: [\"father\"]\nrevision: 1\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-07T10:55:20+01:00\"\nupdated_by: {\"app\": \"odyssey-runtime\", \"human\": \"ab7a2e28-07b1-4389-9529-3373cb25b72d\"}\n---\n\n",
+            "planned_fact": "",
+            "rendered_fact": "",
+            "writer_output": ""
+          },
+          "outcome": "created",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "core.materialization",
+          "unit_index": 1,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "target_type": "person"
+          },
+          "counts": {
+            "persisted_fact_count": 1,
+            "planned_fact_count": 1,
+            "rendered_fact_count": 1
+          },
+          "decision": "markdown_persist",
+          "details": {
+            "persisted_fact": "Mi padre se llama [[Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2|Juan]]",
+            "persisted_markdown": "---\ncreated_at: \"2026-12-07T09:52:02.254139+00:00\"\ncreated_by: {\"app\": \"odyssey-dev-fixture\", \"human\": null}\nid: \"odyssey-dev-synthetic-person\"\nname: \"Odyssey DEV Synthetic User\"\nrevision: 2\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-07T10:55:20+01:00\"\nupdated_by: {\"app\": \"odyssey-runtime\", \"human\": \"ab7a2e28-07b1-4389-9529-3373cb25b72d\"}\n---\n\n# Synthetic DEV identity\n\n- Works at Synthetic Systems.\n\n# Added 07-12-2026\n- Mi padre se llama [[Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2|Juan]]\n  <!-- odyssey:fact request=unit-67b5d9f5b5d4a588f0fb1bd0b363014ea04f213d3571622499b2c865d3236b08 ordinal=0 -->",
+            "planned_fact": "{{ref:0}} padre se llama {{ref:1}}",
+            "rendered_fact": "Mi padre se llama [[Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2|Juan]]",
+            "writer_output": ""
+          },
+          "outcome": "updated",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "core.materialization",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "presentation_intent": "answer"
+          },
+          "counts": {
+            "affected_count": 2,
+            "candidate_count": 0,
+            "related_evidence_count": 0,
+            "selected_note_count": 0,
+            "unit_count": 2
+          },
+          "decision": "write",
+          "details": {},
+          "outcome": "completed",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "core.action[0]",
+          "unit_index": null,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "fact_count": 1,
+            "operation": "UPDATED",
+            "property_count": 0,
+            "reference_roles": "reference",
+            "target_type": "person"
+          },
+          "counts": {
+            "candidate_count": 0
+          },
+          "decision": "record",
+          "details": {
+            "planned_fact": "{{ref:0}} padre se llama {{ref:1}}"
+          },
+          "outcome": "succeeded",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "core.action[0].unit[0]",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "fact_count": 0,
+            "operation": "CREATED",
+            "property_count": 1,
+            "reference_roles": "",
+            "target_type": "person"
+          },
+          "counts": {
+            "candidate_count": 0
+          },
+          "decision": "record",
+          "details": {
+            "planned_fact": ""
+          },
+          "outcome": "succeeded",
+          "reason_code": null,
+          "request_id": "father-1",
+          "stage": "core.action[0].unit[1]",
+          "unit_index": 1,
+          "unit_id": "0"
+        }
+      ]
+    },
+    "pending_work": {
+      "error": null,
+      "persisted": false,
+      "record_id": null,
+      "required": false
+    },
+    "planning_error": null,
+    "presentation_intent": "answer",
+    "product_outcome": "ANSWER",
+    "product_reason": null,
+    "request_id": "father-1",
+    "status": "completed",
+    "queue_operations": [
+      {
+        "unit_id": "0",
+        "operation": "WRITE",
+        "status": "completed",
+        "error": null,
+        "request_id": "unit-67b5d9f5b5d4a588f0fb1bd0b363014ea04f213d3571622499b2c865d3236b08",
+        "history": {
+          "commit_sha": "537b1bbc4234a034f011e728a7ff06dbef4e4558",
+          "reason": null,
+          "status": "COMMITTED"
+        },
+        "pending_work": {
+          "error": null,
+          "persisted": false,
+          "record_id": null,
+          "required": false
+        },
+        "product_outcome": "ANSWER"
+      }
+    ],
+    "queue_preparation": {
+      "explanation": "La afirmación aporta un dato nuevo sobre el nombre del padre."
+    }
+  },
+  "juan_notes": [
+    {
+      "path": "Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2.md",
+      "id": "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2",
+      "name": "Juan",
+      "type": "person",
+      "relationship_to_user": [
+        "father"
+      ],
+      "birth_date": null,
+      "content": ""
+    }
+  ],
+  "paths": [
+    "Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2.md",
+    "people/odyssey-dev-synthetic-person.md"
+  ]
+}

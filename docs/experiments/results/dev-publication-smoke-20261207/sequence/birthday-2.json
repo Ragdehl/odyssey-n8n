@@ -1,0 +1,948 @@
+{
+  "request_id": "birthday-2",
+  "message": "Mi padre nació el 23 de octubre de 1956",
+  "response": {
+    "actions": [
+      {
+        "action_index": 0,
+        "candidate_note_ids": [],
+        "kind": "write",
+        "reason": null,
+        "status": "completed",
+        "units": [
+          {
+            "candidates": [],
+            "dependencies": [],
+            "operation": "UPDATED",
+            "reason": null,
+            "stable_note_id": "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2",
+            "status": "succeeded",
+            "unit_index": 0
+          },
+          {
+            "candidates": [],
+            "dependencies": [],
+            "operation": "REFERENCE_BOUND",
+            "reason": null,
+            "stable_note_id": "odyssey-dev-synthetic-person",
+            "status": "succeeded",
+            "unit_index": 1
+          },
+          {
+            "candidates": [],
+            "dependencies": [],
+            "operation": "CREATED",
+            "reason": null,
+            "stable_note_id": "date:1956-10-23",
+            "status": "succeeded",
+            "unit_index": 2
+          }
+        ]
+      }
+    ],
+    "affected_stable_note_ids": [
+      "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2",
+      "date:1956-10-23"
+    ],
+    "clarification_code": null,
+    "history": {
+      "commit_sha": "8e2ba46f2ba20f92adbc41667157691f2033065f",
+      "reason": null,
+      "status": "COMMITTED"
+    },
+    "note_result_snapshot": {
+      "executed_at": "2026-12-07T10:55:54+01:00",
+      "kind": "affected_notes",
+      "note_ids": [
+        "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2",
+        "date:1956-10-23"
+      ],
+      "notes": [
+        {
+          "facts": [],
+          "name": "Juan",
+          "note_id": "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2",
+          "type": "person"
+        },
+        {
+          "facts": [
+            "El padre de [[people/odyssey-dev-synthetic-person|mí]] ([[Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2|Juan]]) nació."
+          ],
+          "name": "1956-10-23",
+          "note_id": "date:1956-10-23",
+          "type": "calendar_day"
+        }
+      ],
+      "total": 2,
+      "truncated": false,
+      "version": 3
+    },
+    "operational": {
+      "request_id": "birthday-2",
+      "total_duration_ms": null,
+      "stages": [
+        {
+          "name": "planner.preparation",
+          "outcome": "completed",
+          "duration_ms": 4116.534105996834,
+          "model": null,
+          "reasoning_effort": null,
+          "usage": null,
+          "estimated_cost_usd": null,
+          "error_category": null,
+          "provider_calls": [
+            {
+              "name": "orfeo",
+              "outcome": "completed",
+              "duration_ms": 2056.029054001556,
+              "model": "gpt-6-luna",
+              "reasoning_effort": "medium",
+              "usage": {
+                "input_tokens": 869,
+                "output_tokens": 204,
+                "cached_input_tokens": 0,
+                "reasoning_tokens": 129
+              },
+              "error_category": null,
+              "validation_stage": null,
+              "validation_code": null,
+              "attempt_count": 1,
+              "response_id": "resp_0ca9253e9bdd485c016b16829b478487d28f991f3f35f14b80",
+              "provider_status": null,
+              "incomplete_reason": null,
+              "output_text_chars": 257,
+              "output_text_bytes": 259,
+              "parse_status": "provider_response",
+              "result_kind": null,
+              "result_counts": null,
+              "result_metadata": null,
+              "input_sizes": {
+                "request_bytes": 5109
+              },
+              "request_id": "birthday-2"
+            },
+            {
+              "name": "kronos",
+              "outcome": "completed",
+              "duration_ms": 1214.9026760016568,
+              "model": "gpt-6-luna",
+              "reasoning_effort": "low",
+              "usage": {
+                "input_tokens": 634,
+                "output_tokens": 83,
+                "cached_input_tokens": 0,
+                "reasoning_tokens": 0
+              },
+              "error_category": null,
+              "validation_stage": null,
+              "validation_code": null,
+              "attempt_count": 1,
+              "response_id": "resp_0f76218b8e7e77ff016b16829d34d887d2b20b8b5a1ad63679",
+              "provider_status": null,
+              "incomplete_reason": null,
+              "output_text_chars": 268,
+              "output_text_bytes": 272,
+              "parse_status": "provider_response",
+              "result_kind": null,
+              "result_counts": null,
+              "result_metadata": null,
+              "input_sizes": {
+                "request_bytes": 3677
+              },
+              "request_id": "birthday-2"
+            },
+            {
+              "name": "luna",
+              "outcome": "completed",
+              "duration_ms": 2051.6686140035745,
+              "model": "gpt-6-luna",
+              "reasoning_effort": "low",
+              "usage": {
+                "input_tokens": 1045,
+                "output_tokens": 224,
+                "cached_input_tokens": 0,
+                "reasoning_tokens": 128
+              },
+              "error_category": null,
+              "validation_stage": null,
+              "validation_code": null,
+              "attempt_count": 1,
+              "response_id": "resp_0cb5a0a737542e2e016b16829d431487d28df7ce70c433211f",
+              "provider_status": null,
+              "incomplete_reason": null,
+              "output_text_chars": 341,
+              "output_text_bytes": 346,
+              "parse_status": "provider_response",
+              "result_kind": null,
+              "result_counts": null,
+              "result_metadata": null,
+              "input_sizes": {
+                "request_bytes": 6058
+              },
+              "request_id": "birthday-2"
+            }
+          ],
+          "substeps": [
+            {
+              "name": "orfeo",
+              "outcome": "completed",
+              "start_offset_ms": 0.004832996637560427,
+              "duration_ms": 2057.187155005522,
+              "error_category": null
+            },
+            {
+              "name": "kronos",
+              "outcome": "completed",
+              "start_offset_ms": 2058.1895530049223,
+              "duration_ms": 1217.0026940002572,
+              "error_category": null
+            },
+            {
+              "name": "luna",
+              "outcome": "completed",
+              "start_offset_ms": 2058.088998994208,
+              "duration_ms": 2055.1822109991917,
+              "error_category": null
+            }
+          ],
+          "request_id": "birthday-2",
+          "execution_request_id": "birthday-2",
+          "unit_id": null
+        },
+        {
+          "duration_ms": 10509.304293009336,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": "gpt-5.6-luna",
+          "name": "planner",
+          "outcome": "completed",
+          "provider_calls": [
+            {
+              "attempt_count": 1,
+              "duration_ms": 2304.054357999121,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 31590
+              },
+              "model": "gpt-6-luna",
+              "name": "atlas_recovery",
+              "outcome": "completed",
+              "output_text_bytes": 0,
+              "output_text_chars": 0,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "birthday-2",
+              "response_id": "resp_0ca4ec2de17ea463016b16829f56b887d28edc9aecc8518f2b",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 2746,
+                "input_tokens": 5845,
+                "output_tokens": 214,
+                "reasoning_tokens": 131
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 1807.999925003969,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 37107
+              },
+              "model": "gpt-6-luna",
+              "name": "atlas_recovery",
+              "outcome": "completed",
+              "output_text_bytes": 609,
+              "output_text_chars": 606,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "birthday-2",
+              "response_id": "resp_0ca4ec2de17ea463016b1682a1990487d2b5dc921a4d7f3025",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 5842,
+                "input_tokens": 6257,
+                "output_tokens": 236,
+                "reasoning_tokens": 70
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 1358.0350559932413,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 9381
+              },
+              "model": "gpt-6-luna",
+              "name": "vesta_properties",
+              "outcome": "completed",
+              "output_text_bytes": 235,
+              "output_text_chars": 234,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "low",
+              "request_id": "birthday-2",
+              "response_id": "resp_0270c774f8147b77016b1682a3810087d2877b5fc40c434ce7",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 1277,
+                "input_tokens": 1701,
+                "output_tokens": 123,
+                "reasoning_tokens": 52
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 1603.2714000029955,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 5198
+              },
+              "model": "gpt-6-luna",
+              "name": "polaris",
+              "outcome": "completed",
+              "output_text_bytes": 193,
+              "output_text_chars": 191,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "birthday-2",
+              "response_id": "resp_07971b0de3e547f9016b1682a36ef887d2948c50bc29b74e77",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 0,
+                "input_tokens": 919,
+                "output_tokens": 108,
+                "reasoning_tokens": 49
+              },
+              "validation_code": null,
+              "validation_stage": null
+            },
+            {
+              "attempt_count": 1,
+              "duration_ms": 4693.9681040094,
+              "error_category": null,
+              "incomplete_reason": null,
+              "input_sizes": {
+                "request_bytes": 8232
+              },
+              "model": "gpt-6-luna",
+              "name": "nova_facts",
+              "outcome": "completed",
+              "output_text_bytes": 202,
+              "output_text_chars": 200,
+              "parse_status": "provider_response",
+              "provider_status": null,
+              "reasoning_effort": "medium",
+              "request_id": "birthday-2",
+              "response_id": "resp_0b979bb8e0809315016b1682a5101887d287721da837715007",
+              "result_counts": null,
+              "result_kind": null,
+              "result_metadata": null,
+              "usage": {
+                "cached_input_tokens": 1209,
+                "input_tokens": 1445,
+                "output_tokens": 689,
+                "reasoning_tokens": 622
+              },
+              "validation_code": null,
+              "validation_stage": null
+            }
+          ],
+          "reasoning_effort": "low",
+          "request_id": "birthday-2",
+          "substeps": [
+            {
+              "duration_ms": 4132.606004990521,
+              "error_category": null,
+              "name": "atlas",
+              "outcome": "completed",
+              "start_offset_ms": 0.04503701347857714
+            },
+            {
+              "duration_ms": 4.343794003943913,
+              "error_category": null,
+              "name": "atlas.bindings",
+              "outcome": "completed",
+              "start_offset_ms": 4145.0136530038435
+            },
+            {
+              "duration_ms": 1388.1828949961346,
+              "error_category": null,
+              "name": "vesta_properties",
+              "outcome": "completed",
+              "start_offset_ms": 4162.487069013878
+            },
+            {
+              "duration_ms": 1612.9807209945284,
+              "error_category": null,
+              "name": "polaris",
+              "outcome": "completed",
+              "start_offset_ms": 4162.143183013541
+            },
+            {
+              "duration_ms": 4704.657376991236,
+              "error_category": null,
+              "name": "nova_facts",
+              "outcome": "completed",
+              "start_offset_ms": 5788.42676601198
+            }
+          ],
+          "usage": {
+            "input_tokens": 16167,
+            "output_tokens": 1370
+          },
+          "execution_request_id": "unit-747c34725c26d7cb1d91cf19b57e908819bf01389ee4293c664280efa29b7ab5",
+          "unit_id": "0"
+        },
+        {
+          "coverage": {
+            "attributed_ms": 13.368749016080983,
+            "coverage_pct": 90.9222412632128,
+            "overlapping_ms": 0.9664350072853267,
+            "unattributed_ms": 1.3347479834919795
+          },
+          "duration_ms": 14.703496999572963,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": null,
+          "name": "action.write",
+          "outcome": "completed",
+          "provider_calls": [],
+          "reasoning_effort": null,
+          "request_id": "birthday-2",
+          "substeps": [
+            {
+              "duration_ms": 0.9664350072853267,
+              "error_category": null,
+              "name": "preflight.unit[2].target",
+              "outcome": "completed",
+              "start_offset_ms": 5.978594999760389
+            },
+            {
+              "duration_ms": 7.820355007424951,
+              "error_category": null,
+              "name": "preflight",
+              "outcome": "completed",
+              "start_offset_ms": 0.06753699562978
+            },
+            {
+              "duration_ms": 0.07788800576236099,
+              "error_category": null,
+              "name": "reference_render",
+              "outcome": "completed",
+              "start_offset_ms": 7.897243995103054
+            },
+            {
+              "duration_ms": 2.2048500104574487,
+              "error_category": null,
+              "name": "unit[0].materialize",
+              "outcome": "completed",
+              "start_offset_ms": 8.139815996401012
+            },
+            {
+              "duration_ms": 3.2656559924362227,
+              "error_category": null,
+              "name": "unit[2].materialize",
+              "outcome": "completed",
+              "start_offset_ms": 10.80408800044097
+            }
+          ],
+          "usage": null,
+          "execution_request_id": "unit-747c34725c26d7cb1d91cf19b57e908819bf01389ee4293c664280efa29b7ab5",
+          "unit_id": "0"
+        },
+        {
+          "duration_ms": 18.631906001246534,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": null,
+          "name": "git",
+          "outcome": "completed",
+          "provider_calls": [],
+          "reasoning_effort": null,
+          "request_id": "birthday-2",
+          "usage": null,
+          "execution_request_id": "unit-747c34725c26d7cb1d91cf19b57e908819bf01389ee4293c664280efa29b7ab5",
+          "unit_id": "0"
+        },
+        {
+          "duration_ms": null,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": null,
+          "name": "pending",
+          "outcome": "skipped",
+          "provider_calls": [],
+          "reasoning_effort": null,
+          "request_id": "birthday-2",
+          "usage": null,
+          "execution_request_id": "unit-747c34725c26d7cb1d91cf19b57e908819bf01389ee4293c664280efa29b7ab5",
+          "unit_id": "0"
+        },
+        {
+          "duration_ms": 468.5340930009261,
+          "error_category": null,
+          "estimated_cost_usd": null,
+          "model": null,
+          "name": "index_refresh",
+          "outcome": "completed",
+          "provider_calls": [],
+          "reasoning_effort": null,
+          "request_id": "birthday-2",
+          "usage": null,
+          "execution_request_id": "unit-747c34725c26d7cb1d91cf19b57e908819bf01389ee4293c664280efa29b7ab5",
+          "unit_id": "0"
+        }
+      ],
+      "queue_wait_duration_ms": 4.2124619940295815,
+      "decisions": [
+        {
+          "action_index": null,
+          "attributes": {
+            "presentation_intent": "answer"
+          },
+          "counts": {
+            "action_count": 1
+          },
+          "decision": "request_plan",
+          "details": {},
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "planner.normalized",
+          "unit_index": null,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "amend",
+            "reference_roles": "",
+            "selector": "entity",
+            "target_type": "person",
+            "target_type_explicit": false
+          },
+          "counts": {
+            "fact_count": 0,
+            "filter_count": 0,
+            "property_count": 1,
+            "reference_count": 0,
+            "self_reference_count": 0
+          },
+          "decision": "write_unit",
+          "details": {
+            "planned_fact": ""
+          },
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "planner.normalized.unit",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "reference_roles": "",
+            "selector": "self",
+            "target_type": "person",
+            "target_type_explicit": false
+          },
+          "counts": {
+            "fact_count": 0,
+            "filter_count": 0,
+            "property_count": 0,
+            "reference_count": 0,
+            "self_reference_count": 0
+          },
+          "decision": "write_unit",
+          "details": {
+            "planned_fact": ""
+          },
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "planner.normalized.unit",
+          "unit_index": 1,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "reference_roles": "reference",
+            "selector": "query",
+            "target_type": "calendar_day",
+            "target_type_explicit": false
+          },
+          "counts": {
+            "fact_count": 1,
+            "filter_count": 0,
+            "property_count": 0,
+            "reference_count": 2,
+            "self_reference_count": 1
+          },
+          "decision": "write_unit",
+          "details": {
+            "planned_fact": "El padre de {{ref:0}} ({{ref:1}}) nació."
+          },
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "planner.normalized.unit",
+          "unit_index": 2,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "filter_fields": "",
+            "relational": false,
+            "selector": "entity",
+            "self_target": "none",
+            "semantic_set": false,
+            "type": "person",
+            "type_explicit": false
+          },
+          "counts": {
+            "filter_count": 0
+          },
+          "decision": "selector",
+          "details": {},
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "planner.normalized.selector",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "filter_fields": "",
+            "relational": false,
+            "selector": "self",
+            "self_target": "self",
+            "semantic_set": false,
+            "type": "person",
+            "type_explicit": false
+          },
+          "counts": {
+            "filter_count": 0
+          },
+          "decision": "selector",
+          "details": {},
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "planner.normalized.selector",
+          "unit_index": 1,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "filter_fields": "",
+            "relational": false,
+            "selector": "query",
+            "self_target": "none",
+            "semantic_set": false,
+            "type": "calendar_day",
+            "type_explicit": false
+          },
+          "counts": {
+            "filter_count": 0
+          },
+          "decision": "selector",
+          "details": {},
+          "outcome": "accepted",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "planner.normalized.selector",
+          "unit_index": 2,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "amend",
+            "reference_only": false,
+            "reference_roles": "",
+            "target_type": "person"
+          },
+          "counts": {
+            "candidate_count": 0,
+            "selected_count": 1
+          },
+          "decision": "target_resolution",
+          "details": {},
+          "outcome": "update",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.write_target",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "reference_only": true,
+            "reference_roles": "",
+            "target_type": "person"
+          },
+          "counts": {
+            "candidate_count": 0,
+            "selected_count": 1
+          },
+          "decision": "target_resolution",
+          "details": {},
+          "outcome": "update",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.write_target",
+          "unit_index": 1,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "reference_only": false,
+            "reference_roles": "reference",
+            "target_type": "calendar_day"
+          },
+          "counts": {
+            "candidate_count": 0,
+            "selected_count": 0
+          },
+          "decision": "target_resolution",
+          "details": {},
+          "outcome": "create",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.write_target",
+          "unit_index": 2,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "amend",
+            "target_type": "person"
+          },
+          "counts": {
+            "persisted_fact_count": 0,
+            "planned_fact_count": 0,
+            "rendered_fact_count": 0
+          },
+          "decision": "markdown_persist",
+          "details": {
+            "persisted_fact": "",
+            "persisted_markdown": "---\nbirth_date: \"1956-10-23\"\ncreated_at: \"2026-12-07T10:55:20+01:00\"\ncreated_by: {\"app\": \"odyssey-runtime\", \"human\": \"ab7a2e28-07b1-4389-9529-3373cb25b72d\"}\nid: \"b3e7b9c0-d5f6-4763-b6d0-68f690659ca2\"\nname: \"Juan\"\nrelationship_to_user: [\"father\"]\nrevision: 2\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-07T10:55:43+01:00\"\nupdated_by: {\"app\": \"odyssey-runtime\", \"human\": \"ab7a2e28-07b1-4389-9529-3373cb25b72d\"}\n---\n\n",
+            "planned_fact": "",
+            "rendered_fact": "",
+            "writer_output": ""
+          },
+          "outcome": "updated",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.materialization",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "intent": "record",
+            "target_type": "calendar_day"
+          },
+          "counts": {
+            "persisted_fact_count": 1,
+            "planned_fact_count": 1,
+            "rendered_fact_count": 1
+          },
+          "decision": "markdown_persist",
+          "details": {
+            "persisted_fact": "El padre de [[people/odyssey-dev-synthetic-person|mí]] ([[Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2|Juan]]) nació.",
+            "persisted_markdown": "---\ncreated_at: \"2026-12-07T10:55:43+01:00\"\ncreated_by: {\"app\": \"odyssey-runtime\", \"human\": \"ab7a2e28-07b1-4389-9529-3373cb25b72d\"}\ndate: \"1956-10-23\"\nid: \"date:1956-10-23\"\nname: \"1956-10-23\"\nrevision: 1\nschema_version: 3\ntype: \"calendar_day\"\nupdated_at: \"2026-12-07T10:55:43+01:00\"\nupdated_by: {\"app\": \"odyssey-runtime\", \"human\": \"ab7a2e28-07b1-4389-9529-3373cb25b72d\"}\n---\n\n- El padre de [[people/odyssey-dev-synthetic-person|mí]] ([[Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2|Juan]]) nació.\n  <!-- odyssey:fact request=unit-747c34725c26d7cb1d91cf19b57e908819bf01389ee4293c664280efa29b7ab5 ordinal=0 -->",
+            "planned_fact": "El padre de {{ref:0}} ({{ref:1}}) nació.",
+            "rendered_fact": "El padre de [[people/odyssey-dev-synthetic-person|mí]] ([[Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2|Juan]]) nació.",
+            "writer_output": ""
+          },
+          "outcome": "created",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.materialization",
+          "unit_index": 2,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "presentation_intent": "answer"
+          },
+          "counts": {
+            "affected_count": 2,
+            "candidate_count": 0,
+            "related_evidence_count": 0,
+            "selected_note_count": 0,
+            "unit_count": 3
+          },
+          "decision": "write",
+          "details": {},
+          "outcome": "completed",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.action[0]",
+          "unit_index": null,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "fact_count": 0,
+            "operation": "UPDATED",
+            "property_count": 1,
+            "reference_roles": "",
+            "target_type": "person"
+          },
+          "counts": {
+            "candidate_count": 0
+          },
+          "decision": "amend",
+          "details": {
+            "planned_fact": ""
+          },
+          "outcome": "succeeded",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.action[0].unit[0]",
+          "unit_index": 0,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "fact_count": 0,
+            "operation": "REFERENCE_BOUND",
+            "property_count": 0,
+            "reference_roles": "",
+            "target_type": "person"
+          },
+          "counts": {
+            "candidate_count": 0
+          },
+          "decision": "record",
+          "details": {
+            "planned_fact": ""
+          },
+          "outcome": "succeeded",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.action[0].unit[1]",
+          "unit_index": 1,
+          "unit_id": "0"
+        },
+        {
+          "action_index": 0,
+          "attributes": {
+            "fact_count": 1,
+            "operation": "CREATED",
+            "property_count": 0,
+            "reference_roles": "reference",
+            "target_type": "calendar_day"
+          },
+          "counts": {
+            "candidate_count": 0
+          },
+          "decision": "record",
+          "details": {
+            "planned_fact": "El padre de {{ref:0}} ({{ref:1}}) nació."
+          },
+          "outcome": "succeeded",
+          "reason_code": null,
+          "request_id": "birthday-2",
+          "stage": "core.action[0].unit[2]",
+          "unit_index": 2,
+          "unit_id": "0"
+        }
+      ]
+    },
+    "pending_work": {
+      "error": null,
+      "persisted": false,
+      "record_id": null,
+      "required": false
+    },
+    "planning_error": null,
+    "presentation_intent": "answer",
+    "product_outcome": "ANSWER",
+    "product_reason": null,
+    "request_id": "birthday-2",
+    "status": "completed",
+    "queue_operations": [
+      {
+        "unit_id": "0",
+        "operation": "WRITE",
+        "status": "completed",
+        "error": null,
+        "request_id": "unit-747c34725c26d7cb1d91cf19b57e908819bf01389ee4293c664280efa29b7ab5",
+        "history": {
+          "commit_sha": "8e2ba46f2ba20f92adbc41667157691f2033065f",
+          "reason": null,
+          "status": "COMMITTED"
+        },
+        "pending_work": {
+          "error": null,
+          "persisted": false,
+          "record_id": null,
+          "required": false
+        },
+        "product_outcome": "ANSWER"
+      }
+    ],
+    "queue_preparation": {
+      "explanation": "La afirmación aporta un dato nuevo sobre el padre del usuario."
+    }
+  },
+  "juan_notes": [
+    {
+      "path": "Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2.md",
+      "id": "b3e7b9c0-d5f6-4763-b6d0-68f690659ca2",
+      "name": "Juan",
+      "type": "person",
+      "relationship_to_user": [
+        "father"
+      ],
+      "birth_date": "1956-10-23",
+      "content": ""
+    }
+  ],
+  "paths": [
+    "Juan - b3e7b9c0-d5f6-4763-b6d0-68f690659ca2.md",
+    "calendar/days/1956-10-23.md",
+    "people/odyssey-dev-synthetic-person.md"
+  ]
+}

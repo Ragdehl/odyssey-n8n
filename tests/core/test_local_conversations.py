@@ -453,3 +453,30 @@ def test_affected_note_snapshot_is_durable_and_excluded_from_recent_context(tmp_
     assert store.recent_context() == [
         {"role": "assistant", "text": "La información se ha guardado."}
     ]
+
+
+def test_detailed_affected_note_snapshot_is_durable_across_reload(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    snapshot = {
+        "version": 3,
+        "kind": "affected_notes",
+        "executed_at": NOW,
+        "note_ids": ["person-1"],
+        "total": 1,
+        "truncated": False,
+        "notes": [{
+            "note_id": "person-1",
+            "name": "Ana",
+            "type": "person",
+            "facts": ["Ana vive en Lisboa."],
+        }],
+    }
+    store.append_turn(
+        request_id="affected-detailed-1",
+        role="assistant",
+        text="La información se ha guardado.",
+        created_at=NOW,
+        note_result_snapshot=snapshot,
+    )
+
+    assert store.load_main_page()["turns"][0]["note_result_snapshot"] == snapshot

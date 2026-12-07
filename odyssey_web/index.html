@@ -31,8 +31,8 @@
         <section id="odyssey-feed" class="odyssey-feed" aria-label="Feed de solicitudes" aria-live="polite"></section>
         <section id="thread-view" class="thread-view" hidden>
           <nav id="thread-controls" class="thread-controls" aria-label="Navegación de conversación">
-            <button id="back-to-feed" class="thread-nav-button" type="button">Volver al feed</button>
-            <button id="new-request" class="thread-nav-button" type="button">Nuevo mensaje</button>
+            <button id="back-to-feed" class="thread-nav-button" type="button" aria-label="Volver al feed" title="Volver al feed"></button>
+            <button id="new-request" class="thread-nav-button" type="button" aria-label="Nuevo mensaje" title="Nuevo mensaje"></button>
           </nav>
           <section id="interaction" class="conversation" aria-label="Mensajes del hilo" aria-live="polite" aria-atomic="false"></section>
         </section>
@@ -52,14 +52,14 @@
           required
         ></textarea>
         <p id="input-hint" class="hint">Enter para enviar · Mayús+Enter para nueva línea</p>
-        <button id="send-button" class="send-button" type="submit" aria-label="Enviar">Enviar</button>
+        <button id="send-button" class="send-button" type="submit" aria-label="Enviar" title="Enviar"></button>
       </form>
     </section>
     <section id="notes-surface" class="app-view notes-workspace" aria-labelledby="notes-title" hidden>
       <h1 id="notes-title" class="sr-only">Notes</h1>
       <section id="notes-list-view" class="notes-list-view" aria-label="Explorar notas">
         <div class="notes-controls">
-          <button id="notes-filters" class="notes-filter-button" type="button" disabled>Filtros</button>
+          <button id="notes-filters" class="notes-filter-button" type="button" aria-label="Filtrar notas" title="Filtrar notas" disabled></button>
           <label class="notes-sort-label" for="notes-sort">Ordenar
             <select id="notes-sort">
               <option value="relevance">Relevancia</option>
@@ -87,7 +87,7 @@
           <button id="calendar-prev" type="button" aria-label="Mes anterior"></button>
           <h2 id="calendar-month-title"></h2>
           <button id="calendar-next" type="button" aria-label="Mes siguiente"></button>
-          <button id="calendar-today" type="button">Hoy</button>
+          <button id="calendar-today" type="button" aria-label="Ir a hoy" title="Ir a hoy"></button>
         </div>
         <div id="calendar-grid" class="calendar-grid" aria-label="Vista mensual"></div>
       </section>
@@ -103,8 +103,8 @@
     <form id="notes-filter-form" class="notes-filter-form">
       <div id="notes-filter-fields"></div>
       <div class="notes-filter-actions">
-        <button id="notes-filter-clear" class="filter-secondary" type="button">Limpiar</button>
-        <button type="submit">Aplicar filtros</button>
+          <button id="notes-filter-clear" class="filter-secondary" type="button" aria-label="Limpiar filtros" title="Limpiar filtros"></button>
+        <button type="submit" aria-label="Aplicar filtros" title="Aplicar filtros"></button>
       </div>
     </form>
   </dialog>

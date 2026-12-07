@@ -253,7 +253,7 @@ def test_local_conversations_keep_thread_context_and_pagination_isolated(tmp_pat
         created_at="2026-09-16T10:00:02Z",
     )
     first_store.append_turn(
-        request_id="req-first-answer", role="assistant", text="respuesta del primer hilo",
+        request_id="req-first", role="assistant", text="respuesta del primer hilo",
         created_at="2026-09-16T10:00:03Z", status="completed",
     )
     second_store.append_turn(
@@ -276,6 +276,11 @@ def test_local_conversations_keep_thread_context_and_pagination_isolated(tmp_pat
     assert first_summary["response_count"] == 1
     assert first_summary["status"] == "completed"
     assert first_summary["summary"] == "respuesta del primer hilo"
+    second_summary = next(item for item in summaries if item["conversation_id"] == "thread-second")
+    assert second_summary["status"] is None
+    assert second_summary["_pending_request"] == {
+        "request_id": "req-second", "message": "contexto del segundo hilo"
+    }
     reopened = LocalConversationStore(root, "thread-first")
     assert len(reopened.load_main_page()["turns"]) == 2
     reopened.append_turn(
@@ -370,3 +375,26 @@ def test_conversation_normalizes_naive_timestamp_to_utc(tmp_path: Path) -> None:
     repository = ConversationRepository(tmp_path / "state")
     created = repository.create("actor", now="2026-09-16T10:00:00", conversation_id="conv-1")
     assert created["created_at"] == "2026-09-16T10:00:00+00:00"
+
+
+def test_conversation_summary_does_not_match_an_out_of_order_reply_to_newer_request(tmp_path: Path) -> None:
+    root = tmp_path / "actor-state"
+    store = LocalConversationStore.create_conversation(
+        root, now="2026-09-16T10:00:00Z", conversation_id="thread-out-of-order"
+    )
+    conversation = LocalConversationStore(root, store["conversation_id"])
+    conversation.append_turn(
+        request_id="req-old", role="user", text="Petición antigua", created_at="2026-09-16T10:00:01Z"
+    )
+    conversation.append_turn(
+        request_id="req-new", role="user", text="Petición nueva", created_at="2026-09-16T10:00:02Z"
+    )
+    conversation.append_turn(
+        request_id="req-old", role="assistant", text="Respuesta antigua", status="completed",
+        created_at="2026-09-16T10:00:03Z",
+    )
+
+    summary = LocalConversationStore.list_conversations(root)[0]
+    assert summary["status"] is None
+    assert summary["summary"] == ""
+    assert summary["_pending_request"] == {"request_id": "req-new", "message": "Petición nueva"}

@@ -21,9 +21,9 @@ class NoteResultSnapshotError(ValueError):
 class NoteResultSnapshot:
     """Represent bounded body-free Notes membership retained on one assistant turn.
 
-    Version 1 records a historical search. Version 2 records the exact stable identities affected
-    by a mutation. Both forms deliberately contain membership evidence only; Markdown remains the
-    source for current titles, types, and bodies when a user opens the set later.
+    Version 1 records a historical search. Version 2 records affected stable identities. Version 3
+    also retains bounded titles, types, and exact request-linked persisted facts for inline Feed
+    presentation; it never stores full note bodies.
     """
 
     query: str | None
@@ -36,18 +36,22 @@ class NoteResultSnapshot:
     truncated: bool
     version: int = 1
     kind: str = "search"
+    notes: tuple[Mapping[str, Any], ...] = ()
 
     def to_payload(self) -> dict[str, Any]:
         """Serialize the closed, browser-safe snapshot representation."""
-        if self.version == 2:
-            return {
-                "version": 2,
+        if self.version in {2, 3}:
+            payload = {
+                "version": self.version,
                 "kind": "affected_notes",
                 "executed_at": self.executed_at,
                 "note_ids": list(self.note_ids),
                 "total": self.total,
                 "truncated": self.truncated,
             }
+            if self.version == 3:
+                payload["notes"] = [dict(note) for note in self.notes]
+            return payload
         return {
             "version": self.version,
             "query": self.query,
@@ -67,7 +71,7 @@ def validate_note_result_snapshot(value: object) -> NoteResultSnapshot | None:
         return None
     if not isinstance(value, Mapping):
         raise NoteResultSnapshotError("Note result snapshot is invalid")
-    if value.get("version") == 2:
+    if value.get("version") in {2, 3}:
         return _validate_affected_notes_snapshot(value)
     if set(value) != {
         "version",
@@ -123,8 +127,12 @@ def validate_note_result_snapshot(value: object) -> NoteResultSnapshot | None:
     return snapshot
 
 
-def affected_notes_snapshot(note_ids: object, executed_at: str) -> NoteResultSnapshot:
-    """Create the exact bounded v2 membership set from Core mutation evidence.
+def affected_notes_snapshot(
+    note_ids: object,
+    executed_at: str,
+    note_effects: tuple[Mapping[str, Any], ...] | None = None,
+) -> NoteResultSnapshot:
+    """Create a bounded affected-note snapshot from Core mutation evidence.
 
     First-occurrence order is preserved while duplicates are collapsed before the fixed durable
     membership bound is applied. Invalid Core evidence fails closed rather than producing a
@@ -137,25 +145,43 @@ def affected_notes_snapshot(note_ids: object, executed_at: str) -> NoteResultSna
         isinstance(item, str) and item and len(item) <= 128 for item in unique
     ):
         raise NoteResultSnapshotError("Note result snapshot is invalid")
+    unique_ids = unique[:MAX_NOTE_IDS]
+    version = 2
+    notes: tuple[Mapping[str, Any], ...] = ()
+    if note_effects is not None:
+        by_id = {effect.get("note_id"): dict(effect) for effect in note_effects if isinstance(effect, Mapping)}
+        if all(note_id in by_id for note_id in unique_ids):
+            version = 3
+            notes = tuple(by_id[note_id] for note_id in unique_ids)
     snapshot = NoteResultSnapshot(
         None,
         (),
         None,
         None,
         executed_at,
-        unique[:MAX_NOTE_IDS],
+        unique_ids,
         len(unique),
         len(unique) > MAX_NOTE_IDS,
-        version=2,
+        version=version,
         kind="affected_notes",
+        notes=notes,
     )
-    _validate_encoded_size(snapshot)
+    try:
+        validate_note_result_snapshot(snapshot.to_payload())
+    except NoteResultSnapshotError:
+        if version != 3:
+            raise
+        return affected_notes_snapshot(note_ids, executed_at)
     return snapshot
 
 
 def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSnapshot:
     """Validate the closed v2 mutation-membership representation."""
-    if set(value) != {"version", "kind", "executed_at", "note_ids", "total", "truncated"}:
+    version = value.get("version")
+    required = {"version", "kind", "executed_at", "note_ids", "total", "truncated"}
+    if version == 3:
+        required.add("notes")
+    if version not in {2, 3} or set(value) != required:
         raise NoteResultSnapshotError("Note result snapshot is invalid")
     ids = value["note_ids"]
     if (
@@ -172,6 +198,30 @@ def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSna
         or value["truncated"] != (value["total"] > len(ids))
     ):
         raise NoteResultSnapshotError("Note result snapshot is invalid")
+    notes: tuple[Mapping[str, Any], ...] = ()
+    if version == 3:
+        raw_notes = value["notes"]
+        if not isinstance(raw_notes, list) or len(raw_notes) != len(ids):
+            raise NoteResultSnapshotError("Note result snapshot is invalid")
+        normalized: list[Mapping[str, Any]] = []
+        for note_id, note in zip(ids, raw_notes, strict=True):
+            if (
+                not isinstance(note, Mapping)
+                or set(note) != {"note_id", "name", "type", "facts"}
+                or note.get("note_id") != note_id
+                or not isinstance(note.get("name"), str)
+                or not note["name"].strip()
+                or len(note["name"]) > 240
+                or not isinstance(note.get("type"), str)
+                or not note["type"].strip()
+                or len(note["type"]) > 80
+                or not isinstance(note.get("facts"), list)
+                or len(note["facts"]) > 64
+                or any(not isinstance(fact, str) or not fact.strip() or len(fact.encode()) > 4096 for fact in note["facts"])
+            ):
+                raise NoteResultSnapshotError("Note result snapshot is invalid")
+            normalized.append({"note_id": note_id, "name": note["name"], "type": note["type"], "facts": list(note["facts"])})
+        notes = tuple(normalized)
     snapshot = NoteResultSnapshot(
         None,
         (),
@@ -181,8 +231,9 @@ def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSna
         tuple(ids),
         value["total"],
         value["truncated"],
-        version=2,
+        version=version,
         kind="affected_notes",
+        notes=notes,
     )
     _validate_encoded_size(snapshot)
     return snapshot

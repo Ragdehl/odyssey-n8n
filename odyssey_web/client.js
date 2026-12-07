@@ -238,7 +238,7 @@ function validateNoteResultSnapshot(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new ProductRequestError("Odyssey returned an invalid Notes result set.");
   }
-  if (value.version === 2) return validateAffectedNotesSnapshot(value);
+  if (value.version === 2 || value.version === 3) return validateAffectedNotesSnapshot(value);
   if (value.version !== 1 ||
       typeof value.query !== "string" || value.query.length === 0 || !Array.isArray(value.filters) ||
       !Array.isArray(value.note_ids) || !Number.isInteger(value.total) ||
@@ -258,7 +258,8 @@ function validateNoteResultSnapshot(value) {
 }
 
 function validateAffectedNotesSnapshot(value) {
-  if (Object.keys(value).length !== 6 || value.kind !== "affected_notes" ||
+  const isDetailed = value.version === 3;
+  if (Object.keys(value).length !== (isDetailed ? 7 : 6) || value.kind !== "affected_notes" ||
       typeof value.executed_at !== "string" || !Array.isArray(value.note_ids) ||
       !Number.isInteger(value.total) || typeof value.truncated !== "boolean" ||
       value.note_ids.length > 64 || new Set(value.note_ids).size !== value.note_ids.length ||
@@ -268,6 +269,17 @@ function validateAffectedNotesSnapshot(value) {
       value.truncated !== (value.total > value.note_ids.length)) {
     throw new ProductRequestError("Odyssey returned an invalid Notes result set.");
   }
+  if (isDetailed && (!Array.isArray(value.notes) || value.notes.length !== value.note_ids.length ||
+      value.notes.some((note, index) => !note || typeof note !== "object" || Array.isArray(note) ||
+        Object.keys(note).length !== 4 || note.note_id !== value.note_ids[index] ||
+        typeof note.name !== "string" || !note.name.trim() || note.name.length > 240 ||
+        typeof note.type !== "string" || !note.type.trim() || note.type.length > 80 ||
+        !Array.isArray(note.facts) || note.facts.length > 64 ||
+        note.facts.some((fact) => typeof fact !== "string" || !fact.trim() || utf8Bytes(fact) > 4096)))) {
+    throw new ProductRequestError("Odyssey returned an invalid Notes result set.");
+  }
+  if (isDetailed) return {version: 3, kind: "affected_notes", executed_at: value.executed_at,
+    note_ids: value.note_ids, total: value.total, truncated: value.truncated, notes: value.notes};
   return {version: 2, kind: "affected_notes", executed_at: value.executed_at,
     note_ids: value.note_ids, total: value.total, truncated: value.truncated};
 }

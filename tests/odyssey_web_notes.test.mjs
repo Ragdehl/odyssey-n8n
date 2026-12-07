@@ -244,6 +244,7 @@ test("Notes groups and counts come from capabilities and paginate within one typ
   assert.equal(mounted.elements.list.children[0].dataset.type, "person");
   assert.equal(mounted.elements.list.children[1].dataset.type, "project");
   assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-count").textContent, "9");
+  assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-toggle").children.at(-1).tagName, "svg");
   const next = mounted.elements.list.querySelector(".notes-group-more");
   assert.ok(next);
   next.click();
@@ -257,7 +258,8 @@ test("Notes groups and counts come from capabilities and paginate within one typ
 test("read mode renders linked facts once without destructive controls or raw Markdown", async () => {
   const {mounted} = await mountMutationNote({confirmImpl: () => true});
 
-  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "Editar");
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
   assert.equal(mounted.elements.detail.querySelector(".note-delete-button"), null);
   assert.equal(mounted.elements.detail.querySelector(".note-fact-delete"), null);
   assert.equal(mounted.elements.detail.querySelector(".note-actions"), null);
@@ -272,17 +274,21 @@ test("entering and leaving edit mode reveals only safe inline mutation controls"
   const {mounted} = await mountMutationNote({confirmImpl: () => true});
   enterEditMode(mounted);
 
-  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "Hecho");
-  assert.equal(mounted.elements.detail.querySelector(".note-delete-button").textContent, "Eliminar nota");
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Terminar edición");
+  assert.equal(mounted.elements.detail.querySelector(".note-delete-button").textContent, "");
+  assert.equal(mounted.elements.detail.querySelector(".note-delete-button")["aria-label"], "Eliminar nota");
   const factDelete = mounted.elements.detail.querySelector(".note-fact-delete");
-  assert.equal(factDelete.textContent, "Eliminar");
+  assert.equal(factDelete.textContent, "");
+  assert.equal(factDelete["aria-label"], "Eliminar esta información");
   assert.equal(factDelete.parentNode.textContent.includes("Axel"), true);
   assert.equal(factDelete.parentNode.textContent.includes("Denis"), true);
-  assert.equal(mounted.elements.detail.textContent.includes("Contenido de referencia visible una vez.Eliminar"), false);
+  assert.equal(mounted.elements.detail.textContent.includes("Eliminar"), false);
 
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
 
-  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "Editar");
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
   assert.equal(mounted.elements.detail.querySelector(".note-delete-button"), null);
   assert.equal(mounted.elements.detail.querySelector(".note-fact-delete"), null);
 });
@@ -381,7 +387,8 @@ test("affected snapshots expose Ver todas and return only Notes to the normal fe
 
   const all = mounted.elements.status.querySelector(".notes-show-all");
   assert.equal(mounted.elements.status.textContent.includes("2 notas afectadas"), true);
-  assert.equal(all.textContent, "Ver todas");
+  assert.equal(all.textContent, "");
+  assert.equal(all["aria-label"], "Ver todas las notas");
   assert.equal(mounted.controller.state.snapshot, snapshot);
   assert.equal(mounted.elements.filters.disabled, true);
   assert.equal(mounted.elements.sort.disabled, true);
@@ -420,7 +427,7 @@ test("historical search snapshots stay read-only and expose Ver todas", async ()
   await flush();
 
   assert.equal(mounted.elements.status.querySelector(".notes-rerun"), null);
-  assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "Ver todas");
+  assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "");
 });
 
 test("returning from an affected snapshot detail restores status, exit, and exact list", async () => {
@@ -442,7 +449,7 @@ test("returning from an affected snapshot detail restores status, exit, and exac
   await flush();
 
   assert.equal(mounted.elements.status.textContent.includes("2 notas afectadas"), true);
-  assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "Ver todas");
+  assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "");
   assert.equal(mounted.elements.list.textContent.includes("Marta"), true);
   assert.equal(mounted.elements.list.textContent.includes("Elena"), true);
   assert.equal(mounted.elements.filters.disabled, true);
@@ -472,7 +479,7 @@ test("returning from a historical snapshot detail restores its read-only state a
 
   assert.equal(mounted.elements.status.textContent.includes("Resultado histórico · 1 de 4 notas"), true);
   assert.equal(mounted.elements.status.querySelector(".notes-rerun"), null);
-  assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "Ver todas");
+  assert.equal(mounted.elements.status.querySelector(".notes-show-all").textContent, "");
   assert.equal(mounted.elements.filters.disabled, true);
   assert.equal(mounted.elements.sort.disabled, true);
 });

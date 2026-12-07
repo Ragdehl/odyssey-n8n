@@ -617,6 +617,27 @@ test("product transport accepts the closed v2 affected-note snapshot but rejects
   }}), ProductRequestError);
 });
 
+test("product transport accepts per-note effects while keeping their facts attached to the note ID", () => {
+  const response = validateProductResponse({
+    request_id: "web-note-effects", status: "completed", kind: "acknowledgement", message: "Guardado.",
+    note_result_snapshot: {
+      version: 3, kind: "affected_notes", executed_at: "2026-09-21T10:00:00Z",
+      note_ids: ["ana"], total: 1, truncated: false,
+      notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Ana vive en Lisboa."]}],
+    },
+  });
+  assert.equal(response.note_result_snapshot.notes[0].note_id, "ana");
+  assert.deepEqual(response.note_result_snapshot.notes[0].facts, ["Ana vive en Lisboa."]);
+  assert.throws(() => validateProductResponse({
+    request_id: "web-note-effects", status: "completed", kind: "acknowledgement", message: "Guardado.",
+    note_result_snapshot: {
+      version: 3, kind: "affected_notes", executed_at: "2026-09-21T10:00:00Z",
+      note_ids: ["ana"], total: 1, truncated: false,
+      notes: [{note_id: "another-note", name: "Ana", type: "person", facts: ["Ana vive en Lisboa."]}],
+    },
+  }), ProductRequestError);
+});
+
 test("Notes detail accepts an empty canonical body but rejects unsafe presentation blocks", () => {
   const detail = validateNotesResponse({
     kind: "detail",

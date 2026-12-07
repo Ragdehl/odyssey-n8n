@@ -44,6 +44,18 @@ for (const [button, icon, label] of [
   button.title = label;
 }
 
+for (const [button, icon, label] of [
+  [backToFeedButton, "chevron-left", "Volver al feed"],
+  [newRequestButton, "plus", "Nuevo mensaje"],
+  [document.querySelector("#notes-filter-clear"), "close", "Limpiar filtros"],
+  [document.querySelector("#notes-filter-form button[type=submit]"), "check", "Aplicar filtros"],
+]) {
+  if (!button) continue;
+  button.replaceChildren(createIcon(icon));
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
 if (sendButton) {
   sendButton.replaceChildren(createIcon("send"));
   sendButton.setAttribute("aria-label", "Enviar");
@@ -97,11 +109,15 @@ function renderFeedStatus(message = "") {
 }
 
 function feedStatus(status) {
-  return ({completed: "Completada", partial: "Parcial", needs_attention: "Espera aclaración", failed: "Error", cancelled: "Cancelada"})[status] ?? "Recibida";
+  return ({pending: "En curso", queued: "En cola", preparing: "Preparando", prepared: "Lista para ejecutar",
+    executing: "En ejecución", in_progress: "En curso", completed: "Completada", partial: "Parcial",
+    needs_attention: "Espera aclaración", failed: "Error", cancelled: "Cancelada"})[status] ?? "Sin respuesta registrada";
 }
 
-function renderFeed(conversations) {
+function renderFeed(conversations, {scrollToBottom = false} = {}) {
   if (!feed) return;
+  const previousTop = feed.scrollTop;
+  const wasAtBottom = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 48;
   feedConversations = Array.isArray(conversations) ? conversations : [];
   const items = new Map(feedConversations
     .filter((item) => item && typeof item.conversation_id === "string")
@@ -109,7 +125,8 @@ function renderFeed(conversations) {
   for (const [id, local] of localConversations) {
     const persisted = items.get(id);
     items.set(id, persisted
-      ? {...local, ...persisted, initial_message: persisted.initial_message || local.initial_message}
+      ? {...local, ...persisted, initial_message: persisted.initial_message || local.initial_message,
+        status: persisted.status ?? (local.status === "pending" ? local.status : null)}
       : local);
   }
   feed.replaceChildren();
@@ -120,12 +137,24 @@ function renderFeed(conversations) {
     feed.append(empty);
     return;
   }
-  for (const item of items.values()) {
+  const ordered = [...items.values()].filter((item) => item && typeof item.conversation_id === "string")
+    .sort((left, right) => {
+      const leftTime = Date.parse(left.created_at ?? "");
+      const rightTime = Date.parse(right.created_at ?? "");
+      const comparable = (Number.isFinite(leftTime) ? leftTime : 0) - (Number.isFinite(rightTime) ? rightTime : 0);
+      return comparable || left.conversation_id.localeCompare(right.conversation_id);
+    });
+  for (const item of ordered) {
     if (!item || typeof item.conversation_id !== "string") continue;
     const card = document.createElement("article");
     card.dataset.conversationId = item.conversation_id;
     const state = feedStatus(item.status);
-    card.className = `feed-card feed-${item.status === "completed" ? "completed" : item.status === "failed" ? "error" : "pending"}`;
+    const stateClass = item.status === "completed" ? "completed"
+      : item.status === "failed" || item.status === "cancelled" ? "error"
+        : item.status === "needs_attention" ? "attention"
+          : ["pending", "queued", "preparing", "prepared", "executing", "in_progress"].includes(item.status) ? "pending"
+            : "unknown";
+    card.className = `feed-card feed-${stateClass}`;
     const heading = document.createElement("div");
     heading.className = "feed-card-heading";
     const open = document.createElement("button");
@@ -134,7 +163,8 @@ function renderFeed(conversations) {
     open.textContent = item.initial_message || item.latest_message || "Nueva solicitud";
     open.addEventListener("click", () => { void displayConversation(item.conversation_id); });
     const donut = document.createElement("span");
-    donut.className = `feed-donut ${item.status === "completed" ? "is-complete" : ""}`;
+    const active = ["pending", "queued", "preparing", "prepared", "executing", "running", "in_progress"].includes(item.status);
+    donut.className = `feed-donut ${item.status === "completed" ? "is-complete" : active ? "is-indeterminate" : stateClass === "error" ? "is-error" : stateClass === "attention" ? "is-attention" : ""}`;
     donut.setAttribute("role", "img");
     donut.setAttribute("aria-label", `Estado: ${state}`);
     const meta = document.createElement("p");
@@ -160,7 +190,9 @@ function renderFeed(conversations) {
         const retry = document.createElement("button");
         retry.type = "button";
         retry.className = "feed-retry";
-        retry.textContent = "Reintentar esta solicitud";
+      retry.append(createIcon("refresh"));
+      retry.setAttribute("aria-label", "Reintentar esta solicitud");
+      retry.title = "Reintentar esta solicitud";
         retry.addEventListener("click", () => {
           submissionErrors.delete(item.conversation_id);
           void sendSubmission(deliveryError.submission, true);
@@ -174,7 +206,9 @@ function renderFeed(conversations) {
       const detail = document.createElement("button");
       detail.type = "button";
       detail.className = "feed-detail";
-      detail.textContent = "Detalles";
+      detail.append(createIcon("info"));
+      detail.setAttribute("aria-label", "Ver detalles de esta solicitud");
+      detail.title = "Detalles";
       detail.addEventListener("click", () => openRequestDetail(item.request_detail));
       actions.append(detail);
     }
@@ -182,7 +216,9 @@ function renderFeed(conversations) {
       const notes = document.createElement("button");
       notes.type = "button";
       notes.className = "feed-notes";
-      notes.textContent = "Ver notas";
+      notes.append(createIcon("notes"));
+      notes.setAttribute("aria-label", "Ver notas afectadas");
+      notes.title = "Ver notas";
       notes.addEventListener("click", () => {
         selectSurface("notes");
         document.dispatchEvent(new CustomEvent("odyssey:open-note-snapshot", {detail: item.note_result_snapshot}));
@@ -192,6 +228,8 @@ function renderFeed(conversations) {
     if (actions.children.length) card.append(actions);
     feed.append(card);
   }
+  if (scrollToBottom || wasAtBottom) feed.scrollTop = feed.scrollHeight;
+  else feed.scrollTop = previousTop;
 }
 
 async function refreshFeed() {
@@ -200,7 +238,11 @@ async function refreshFeed() {
     const index = await requestConversation({endpoint: conversationEndpoint, operation: "list"});
     if (version === feedRefreshVersion) {
       const items = Array.isArray(index.conversations) ? index.conversations : [];
-      for (const item of items) localConversations.delete(item.conversation_id);
+      for (const item of items) {
+        if (localConversations.get(item.conversation_id)?.status !== "pending") {
+          localConversations.delete(item.conversation_id);
+        }
+      }
       renderFeed(items);
       renderFeedStatus("");
     }
@@ -383,14 +425,43 @@ function appendNoteSetAffordance(article, snapshot) {
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
       !Array.isArray(snapshot.note_ids) || !Number.isInteger(snapshot.total) ||
       typeof snapshot.truncated !== "boolean" ||
-      (snapshot.version !== 1 && snapshot.version !== 2) ||
+      (snapshot.version !== 1 && snapshot.version !== 2 && snapshot.version !== 3) ||
       (snapshot.version === 1 && typeof snapshot.query !== "string") ||
-      (snapshot.version === 2 && (snapshot.kind !== "affected_notes" || snapshot.total < 1))) return;
+      ((snapshot.version === 2 || snapshot.version === 3) && (snapshot.kind !== "affected_notes" || snapshot.total < 1))) return;
+  if (snapshot.version === 3 && Array.isArray(snapshot.notes)) {
+    for (const note of snapshot.notes) {
+      const bubble = document.createElement("section");
+      bubble.className = "message-note-effect";
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "message-note-effect-name";
+      open.textContent = note.name;
+      open.title = `Abrir nota ${note.name}`;
+      open.addEventListener("click", () => {
+        selectSurface("notes");
+        document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: note.note_id}}));
+      });
+      bubble.append(open);
+      if (note.facts.length) {
+        const facts = document.createElement("ul");
+        facts.className = "message-note-effect-facts";
+        for (const fact of note.facts) {
+          const item = document.createElement("li");
+          item.textContent = fact;
+          facts.append(item);
+        }
+        bubble.append(facts);
+      }
+      article.append(bubble);
+    }
+    return;
+  }
   const button = document.createElement("button");
   button.type = "button";
   button.className = "note-set-button";
-  const visible = snapshot.truncated ? `${snapshot.note_ids.length} de ${snapshot.total}` : snapshot.total;
-  button.textContent = snapshot.total === 1 ? "Ver nota" : `Ver ${visible} notas`;
+  button.append(createIcon("notes"));
+  button.setAttribute("aria-label", snapshot.total === 1 ? "Ver nota afectada" : `Ver ${snapshot.total} notas afectadas`);
+  button.title = snapshot.total === 1 ? "Ver nota afectada" : `Ver ${snapshot.total} notas afectadas`;
   button.addEventListener("click", () => {
     selectSurface("notes");
     document.dispatchEvent(new CustomEvent("odyssey:open-note-snapshot", {detail: snapshot}));
@@ -533,6 +604,11 @@ function formatUsage(usage) {
 function appendLoading(threadId = conversationId) {
   const loading = appendMessage("odyssey", "Odyssey está trabajando…", "", {conversationId: threadId});
   loading.classList.add("message-loading");
+  const indicator = document.createElement("span");
+  indicator.className = "loading-donut is-indeterminate";
+  indicator.setAttribute("role", "img");
+  indicator.setAttribute("aria-label", "Odyssey está procesando la solicitud");
+  loading.querySelector(".message-header")?.append(indicator);
   return loading;
 }
 
@@ -540,7 +616,9 @@ function appendRetryControl(submission, label = "Reintentar") {
   const retry = document.createElement("button");
   retry.type = "button";
   retry.className = "retry-button";
-  retry.textContent = label;
+  retry.append(createIcon("refresh"));
+  retry.setAttribute("aria-label", label);
+  retry.title = label;
   retry.addEventListener("click", () => {
     if (retrySubmissions.get(submission.requestId) !== submission) return;
     retrySubmissions.delete(submission.requestId);
@@ -560,11 +638,16 @@ function appendRecoveryControl(submission, userMessage) {
   const action = document.createElement("button");
   action.type = "button";
   action.className = "recovery-action";
-  action.textContent = "Recuperar resultado";
+  action.append(createIcon("refresh"));
+  action.setAttribute("aria-label", "Recuperar resultado");
+  action.title = "Recuperar resultado";
   action.addEventListener("click", () => {
     if (retrySubmissions.get(submission.requestId) !== submission || recoveryControls.get(submission.requestId) !== control) return;
     action.disabled = true;
-    action.textContent = "Recuperando…";
+    action.setAttribute("aria-label", "Recuperando el resultado");
+    action.title = "Recuperando el resultado";
+    const text = control.querySelector("p");
+    if (text) text.textContent = "Recuperando el resultado…";
     control.dataset.state = "recovering";
     void sendSubmission(submission, true, control);
   });
@@ -577,8 +660,12 @@ function appendRecoveryControl(submission, userMessage) {
 function restoreRecoveryControl(control) {
   const action = control.querySelector(".recovery-action");
   if (!action) return;
+  const text = control.querySelector("p");
+  if (text) text.textContent = "Esta solicitud no tiene una respuesta guardada.";
   action.disabled = false;
-  action.textContent = "Recuperar resultado";
+  action.replaceChildren(createIcon("refresh"));
+  action.setAttribute("aria-label", "Recuperar resultado");
+  action.title = "Recuperar resultado";
   control.dataset.state = "retryable";
 }
 
@@ -633,7 +720,9 @@ function appendClarificationCard(article, clarification) {
     controls.className = "clarification-controls";
     const inspect = document.createElement("button");
     inspect.type = "button";
-    inspect.textContent = "Ver nota";
+    inspect.append(createIcon("eye"));
+    inspect.setAttribute("aria-label", `Ver nota ${option.label}`);
+    inspect.title = `Ver nota ${option.label}`;
     inspect.addEventListener("click", () => {
       selectSurface("notes");
       document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: option.id}}));

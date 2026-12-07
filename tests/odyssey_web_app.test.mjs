@@ -242,7 +242,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
       if (operation === "create") {
         createdThreads.push(payload.conversation_id);
         if (!conversationRows.some((item) => item.conversation_id === payload.conversation_id)) {
-          conversationRows = [{conversation_id: payload.conversation_id, initial_message: "Nueva solicitud", status: "pending", response_count: 0}, ...conversationRows];
+          conversationRows = [{conversation_id: payload.conversation_id, initial_message: "Nueva solicitud", status: null, response_count: 0}, ...conversationRows];
         }
         return {conversation_id: payload.conversation_id};
       }
@@ -312,7 +312,11 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
   assert.equal(requests, 0);
   action.click();
   await flush();
-  assert.equal(action.textContent, "Recuperando…");
+  assert.equal(action.textContent, "");
+  assert.equal(action.children.length, 1);
+  assert.equal(action.children[0].tagName, "svg");
+  assert.equal(action.getAttribute("aria-label"), "Recuperando el resultado");
+  assert.equal(recovery.querySelector("p").textContent, "Recuperando el resultado…");
   assert.equal(action.disabled, true);
 
   resolveResult({request_id: "web-recover", status: "completed", kind: "acknowledgement", message: "Guardado."});
@@ -368,6 +372,19 @@ test("feed renders persisted status and response count, then opens the selected 
   assert.equal(page.elements.conversation.children[0].textContent.includes("Primer recuerdo"), true);
 });
 
+test("persisted preparing, prepared, and executing states keep an active donut", async () => {
+  const page = await mountApp({
+    turns: [],
+    conversations: ["preparing", "prepared", "executing"].map((status, index) => ({
+      conversation_id: `thread-${status}`, initial_message: `Request ${status}`,
+      status, created_at: `2026-12-0${index + 1}T10:00:00Z`, response_count: 0,
+    })),
+  });
+  for (const card of page.elements.feed.children) {
+    assert.equal(card.querySelector(".feed-donut").className.includes("is-indeterminate"), true);
+  }
+});
+
 test("diagnostic graph keeps every persisted provider attempt under its recorded stage", async () => {
   const request_detail = {request_id: "req-graph", estimated_cost: {status: "unavailable", pricing_basis: "2026-12-05"}, operational: {total_duration_ms: 20, stages: [{
     name: "planner", outcome: "completed", duration_ms: 20, estimated_cost_usd: null,
@@ -409,6 +426,10 @@ test("five messages keep distinct threads across out-of-order replies and reload
   assert.equal(new Set(requests.map(({conversationId}) => conversationId)).size, 5);
   for (const {submission, conversationId} of requests) assert.notEqual(submission.requestId, conversationId);
   assert.equal(page.elements.input.disabled, false);
+  for (const card of page.elements.feed.children) {
+    assert.equal(card.textContent.includes("En curso"), true);
+    assert.equal(card.querySelector(".feed-donut").className.includes("is-indeterminate"), true);
+  }
 
   for (const index of [3, 0, 4, 1, 2]) {
     const request = requests[index];
@@ -455,7 +476,11 @@ test("retryable recovery failure restores its bounded action without a global er
 
   assert.equal(recovery.parentNode, userTurn);
   assert.equal(recovery.dataset.state, "retryable");
-  assert.equal(action.textContent, "Recuperar resultado");
+  assert.equal(action.textContent, "");
+  assert.equal(action.children.length, 1);
+  assert.equal(action.children[0].tagName, "svg");
+  assert.equal(action.getAttribute("aria-label"), "Recuperar resultado");
+  assert.equal(recovery.querySelector("p").textContent, "Esta solicitud no tiene una respuesta guardada.");
   assert.equal(action.disabled, false);
   assert.equal(page.elements.conversation.children.length, 1);
 });
@@ -518,8 +543,30 @@ test("conversation reload renders the exact durable affected-note affordance", a
   await openConversation(page);
 
   const affordance = page.elements.conversation.children[1].querySelector(".note-set-button");
-  assert.equal(affordance.textContent, "Ver 2 notas");
+  assert.equal(affordance.textContent, "");
+  assert.equal(affordance.getAttribute("aria-label"), "Ver 2 notas afectadas");
+  assert.equal(affordance.children[0].tagName, "svg");
   assert.equal(page.elements.conversation.children[1].textContent.includes("first"), false);
+});
+
+test("conversation shows persisted facts beside each affected note", async () => {
+  const page = await mountApp({
+    turns: [
+      {request_id: "web-note-effects", role: "user", text: "Guarda este dato"},
+      {request_id: "web-note-effects", role: "assistant", text: "Guardado.", note_result_snapshot: {
+        version: 3, kind: "affected_notes", executed_at: "2026-09-21T10:00:00Z",
+        note_ids: ["ana"], total: 1, truncated: false,
+        notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Ana vive en Lisboa."]}],
+      }},
+    ],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+  });
+  await openConversation(page);
+  const bubble = page.elements.conversation.children[1].querySelector(".message-note-effect");
+  assert.equal(bubble.textContent, "AnaAna vive en Lisboa.");
+  bubble.querySelector(".message-note-effect-name").click();
+  assert.equal(page.elements.notes.hidden, false);
+  assert.equal(page.document.events.at(-1).detail.note_id, "ana");
 });
 
 test("older conversation pagination preserves an affected-note affordance", async () => {
@@ -538,7 +585,9 @@ test("older conversation pagination preserves an affected-note affordance", asyn
   await flush();
 
   const affordance = page.elements.conversation.children[0].querySelector(".note-set-button");
-  assert.equal(affordance.textContent, "Ver nota");
+  assert.equal(affordance.textContent, "");
+  assert.equal(affordance.getAttribute("aria-label"), "Ver nota afectada");
+  assert.equal(affordance.children[0].tagName, "svg");
 });
 
 test("Calendar and Notes events switch only the visible application surface", async () => {

@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
 
-from odyssey_core.application import ApplicationResult, ApplicationStatus
+from odyssey_core.application import (
+    ActionResult,
+    ActionStatus,
+    ApplicationResult,
+    ApplicationStatus,
+    UnitResult,
+    UnitStatus,
+)
 from odyssey_core.context import ContextFilter
 from odyssey_core.conversations import MAIN_CONVERSATION_ID
 from odyssey_core.direct_note_mutations import DirectNoteMutationError
@@ -27,6 +36,7 @@ from odyssey_core.note_queries import (
     NotesQueryError,
     NoteSummary,
 )
+from odyssey_core.operation_queue import OperationQueue
 from odyssey_core.observability import (
     OperationalEvidence,
     OperationalOutcome,
@@ -1087,19 +1097,13 @@ def test_runtime_conversation_dependencies_fail_closed(tmp_path: Path) -> None:
             conversation_id="conv-1",
             authenticated_actor=actor,
         )
-
-    resolver = ConversationRootResolver(tmp_path / "state")
     runtime = RuntimeComposition(
         core_execute=lambda *args: _result(),
         refresh_indexes=lambda: None,
-        conversation_root_resolver=resolver,
+        conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
     )
     with pytest.raises(ValueError, match="mutually exclusive"):
-        runtime.execute(
-            "hola",
-            authenticated_actor=actor,
-            external_principal=object(),
-        )
+        runtime.execute("hola", authenticated_actor=actor, external_principal=object())
     with pytest.raises(ValueError, match="external principal mapping"):
         runtime.execute("hola", external_principal=object())
     with pytest.raises(ValueError, match="conversation root resolver"):
@@ -1107,6 +1111,68 @@ def test_runtime_conversation_dependencies_fail_closed(tmp_path: Path) -> None:
             core_execute=lambda *args: _result(), refresh_indexes=lambda: None
         ).main_conversation()
 
+
+def test_feed_projects_durable_queue_state_for_latest_unanswered_turn(tmp_path: Path) -> None:
+    resolver = ConversationRootResolver(tmp_path / "state")
+    queue = OperationQueue(tmp_path / "queue.sqlite")
+    runtime = RuntimeComposition(
+        core_execute=lambda *args: _result(),
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+        operation_queue=queue,
+        queue_workspace="synthetic-vault",
+    )
+    conversation_id = runtime.create_conversation(
+        authenticated_actor=AuthenticatedActorContext(USER_A)
+    )["conversation_id"]
+    request_id = "feed-in-flight"
+    message = "Una solicitud sintética todavía en cola"
+    runtime.append_conversation_turn(
+        conversation_id, request_id, "user", message,
+        authenticated_actor=AuthenticatedActorContext(USER_A),
+    )
+    queue_id = hashlib.sha256(json.dumps([USER_A, request_id], ensure_ascii=False).encode()).hexdigest()
+    queue.receive(
+        "synthetic-vault", queue_id, message, "fingerprint",
+        receipt={"request_id": request_id, "actor": USER_A},
+    )
+
+    listed = runtime.list_conversations(authenticated_actor=AuthenticatedActorContext(USER_A))
+    item = next(row for row in listed if row["conversation_id"] == conversation_id)
+    assert item["initial_message"] == message
+    assert item["status"] == "queued"
+    assert "_pending_request" not in item
+    assert runtime.list_conversations(authenticated_actor=AuthenticatedActorContext(USER_B)) == []
+
+
+def test_runtime_snapshot_carries_only_materialized_facts_per_affected_note() -> None:
+    runtime = RuntimeComposition(core_execute=lambda *args: _result(), refresh_indexes=lambda: None)
+    result = ApplicationResult(
+        "req-effects",
+        ApplicationStatus.COMPLETED,
+        (ActionResult(
+            0,
+            "write",
+            ActionStatus.COMPLETED,
+            unit_results=(UnitResult(
+                0,
+                UnitStatus.SUCCEEDED,
+                operation="UPDATED",
+                stable_note_id="ana",
+                persisted_note_name="Ana",
+                persisted_note_type="person",
+                persisted_facts=("Ana vive en Lisboa.",),
+            ),),
+        ),),
+        ("ana",),
+    )
+
+    attached = runtime._attach_note_result_snapshot(result)
+    assert attached.note_result_snapshot["version"] == 3
+    assert attached.note_result_snapshot["notes"] == [{
+        "note_id": "ana", "name": "Ana", "type": "person",
+        "facts": ["Ana vive en Lisboa."],
+    }]
 
 def test_runtime_external_principal_maps_actor(tmp_path: Path) -> None:
     """External principals resolve to the stable internal actor before state access."""

@@ -79,6 +79,35 @@ def test_affected_note_snapshot_preserves_unique_first_occurrence_order_and_boun
     assert bounded.truncated is True
 
 
+def test_detailed_mutation_snapshot_keeps_only_persisted_facts_per_note():
+    snapshot = affected_notes_snapshot(
+        ("person-1",),
+        "2026-09-21T10:00:00Z",
+        ({
+            "note_id": "person-1",
+            "name": "Ana",
+            "type": "person",
+            "facts": ["Ana vive en Lisboa."],
+        },),
+    )
+    assert snapshot.version == 3
+    assert snapshot.to_payload()["notes"] == [{
+        "note_id": "person-1", "name": "Ana", "type": "person",
+        "facts": ["Ana vive en Lisboa."],
+    }]
+    assert validate_note_result_snapshot(snapshot.to_payload()) == snapshot
+
+
+def test_oversized_detailed_snapshot_keeps_membership_without_inventing_facts():
+    snapshot = affected_notes_snapshot(
+        ("person-1",),
+        "2026-09-21T10:00:00Z",
+        ({"note_id": "person-1", "name": "Ana", "type": "person", "facts": ["x" * 4096] * 5},),
+    )
+    assert snapshot.version == 2
+    assert snapshot.note_ids == ("person-1",)
+
+
 def test_affected_note_snapshot_is_closed_and_rejects_search_or_body_fields():
     """Reject hybrid mutation/search snapshots and any durable knowledge content."""
     payload = affected_notes_snapshot(("a",), "2026-09-21T10:00:00Z").to_payload()

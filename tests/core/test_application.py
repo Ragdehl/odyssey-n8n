@@ -693,7 +693,18 @@ def test_create_dependency_runs_target_first_with_preflighted_identity(
         )
 
     monkeypatch.setattr(application, "materialize_create", create)
-    result = run(RequestPlan((action,), ()), monkeypatch)
+    persisted_markdown = {
+        "Laura - laura-id.md": (
+            "---\nid: laura-id\ntype: person\nname: Laura\n---\n\n"
+            "- Works at [[Airbus - airbus-id|Airbus]].\n"
+            "  <!-- odyssey:fact request=request-17a ordinal=0 -->\n"
+        ),
+        "Airbus - airbus-id.md": "---\nid: airbus-id\ntype: project\nname: Airbus\n---\n\n",
+    }
+    result = run(
+        RequestPlan((action,), ()), monkeypatch,
+        repository=SimpleNamespace(read_text=lambda path: persisted_markdown[path]),
+    )
 
     assert calls == [1, 0]
     assert len(preflight_calls) == 1
@@ -704,6 +715,11 @@ def test_create_dependency_runs_target_first_with_preflighted_identity(
         UnitStatus.SUCCEEDED,
         UnitStatus.SUCCEEDED,
     ]
+    assert result.action_results[0].unit_results[0].persisted_note_name == "Laura"
+    assert result.action_results[0].unit_results[0].persisted_facts == (
+        "Works at [[Airbus - airbus-id|Airbus]].",
+    )
+    assert result.action_results[0].unit_results[1].persisted_facts == ()
 
 
 def test_pending_reference_defers_all_units_without_writing(

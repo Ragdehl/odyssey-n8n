@@ -296,6 +296,72 @@ def test_pre_atlas_vesta_nova_and_atlas_share_provisional_evidence_without_note_
     assert data["instructions"] == ["Create an empty note."]
 
 
+def test_vesta_prepared_schema_accepts_note_schema_string_arrays_and_remove_null(tmp_path: Path) -> None:
+    schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    repository = VaultRepository(tmp_path)
+    (tmp_path / "people").mkdir()
+    actor_id = "synthetic-self"
+    actor_meta = {
+        "id": actor_id,
+        "name": "Alex Test",
+        "type": "person",
+        "aliases": [],
+        "tags": [],
+        "created_at": "2026-11-14T11:00:00+01:00",
+        "updated_at": "2026-11-14T11:00:00+01:00",
+        "created_by": {"app": "mvp-synthetic-fixture", "human": None},
+        "updated_by": {"app": "mvp-synthetic-fixture", "human": None},
+        "revision": 1,
+        "schema_version": schema["schema_version"],
+    }
+    repository.create_text("people/alex-test.md", serialize_note(Note(actor_meta, "")))
+    hermes = {"proposition": "Mi padre se llama Juan.", "references": [
+        {"mention": "Mi", "description": "Mi", "self_claim": "Mi"},
+        {"mention": "Mi padre", "description": "Mi padre se llama Juan", "self_claim": None},
+    ]}
+    atenea = {"classifications": [
+        {"reference_index": 0, "types": ["person"]},
+        {"reference_index": 1, "types": ["person"]},
+    ]}
+    resolved_bindings = [
+        {"ref": "r0", "state": "self", "type": "person", "name": "Alex Test",
+         "stable_id": actor_id},
+        {"ref": "r1", "state": "new", "type": "person", "name": "Juan"},
+    ]
+    expected = {"properties": [{
+        "target_ref": "r1", "field": "relationship_to_user", "op": "set", "value": ["padre"],
+    }], "explanation": "The declared property accepts a string array."}
+    captured = {}
+    adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
+    adapter.schema = schema
+    adapter.repository = repository
+    adapter.last_usage = None
+
+    def fake_call(stage, payload):
+        captured.update(stage=stage, payload=payload)
+        return SimpleNamespace(output_text=json.dumps(expected), usage=None)
+
+    adapter._call = fake_call
+    output = adapter.vesta_prepared(
+        hermes, {"fact": "Mi padre se llama Juan.", "instructions": []}, atenea,
+        "Mi padre se llama Juan.", {"expressions": []}, "WRITE", resolved_bindings,
+    )
+
+    assert captured["stage"] == "vesta_properties"
+    output_schema = captured["payload"]["text"]["format"]["schema"]
+    property_items = output_schema["properties"]["properties"]["items"]["anyOf"]
+    relationship_item = next(
+        row for row in property_items
+        if row["properties"]["target_ref"]["enum"] == ["r1"]
+        and row["properties"]["field"]["enum"] == ["relationship_to_user"]
+    )
+    value_schema = relationship_item["properties"]["value"]
+    assert {"type": "array", "items": {"type": "string"}} in value_schema["anyOf"]
+    assert {"type": "null"} in value_schema["anyOf"]
+    assert relationship_item["properties"]["op"]["enum"] == ["set", "remove"]
+    assert output == expected
+
+
 def test_hermes_payload_has_no_intent_and_keeps_self_identity_separate() -> None:
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
     adapter.last_usage = None

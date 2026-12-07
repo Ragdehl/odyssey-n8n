@@ -133,8 +133,20 @@ class LocalConversationStore:
             first = store._slice(manifest, 0, min(1, manifest["turn_count"]))
             latest = store._slice(manifest, max(0, manifest["turn_count"] - 40), manifest["turn_count"])
             first_user = next((turn["text"] for turn in first if turn["role"] == "user"), "")
-            last_user = next((turn["text"] for turn in reversed(latest) if turn["role"] == "user"), "")
-            last_assistant = next((turn for turn in reversed(latest) if turn["role"] == "assistant"), None)
+            last_user_turn = next(
+                (turn for turn in reversed(latest) if turn["role"] == "user"), None
+            )
+            last_assistant = next(
+                (
+                    turn
+                    for turn in reversed(latest)
+                    if turn["role"] == "assistant"
+                    and last_user_turn is not None
+                    and turn["request_id"] == last_user_turn["request_id"]
+                ),
+                None,
+            )
+            last_user = last_user_turn["text"] if last_user_turn else ""
             response_count = 0
             for chunk in manifest["chunks"]:
                 response_count += sum(
@@ -153,6 +165,11 @@ class LocalConversationStore:
                 "summary": last_assistant["text"][:240] if last_assistant else "",
                 "request_detail": last_assistant.get("request_detail") if last_assistant else None,
                 "note_result_snapshot": last_assistant.get("note_result_snapshot") if last_assistant else None,
+                "_pending_request": (
+                    {"request_id": last_user_turn["request_id"], "message": last_user_turn["text"]}
+                    if last_user_turn is not None and last_assistant is None
+                    else None
+                ),
             })
         return sorted(summaries, key=lambda item: (item["updated_at"], item["conversation_id"]), reverse=True)
 

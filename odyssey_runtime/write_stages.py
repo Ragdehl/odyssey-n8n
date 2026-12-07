@@ -716,15 +716,37 @@ class GuardedWriteStageAdapters:
              "required": ["target_ref", "field", "operator", "value"]}
             for ref in search_fields_by_ref if search_fields_by_ref[ref]
         ]
-        property_items = [
-            {"type": "object", "additionalProperties": False, "properties": {
-                "target_ref": {"type": "string", "enum": [ref]},
-                "field": {"type": "string", "enum": fields_by_ref[ref]},
-                "op": {"type": "string", "enum": ["set", "remove"]},
-                "value": {"type": ["string", "number", "boolean", "null"]}},
-             "required": ["target_ref", "field", "op", "value"]}
-            for ref in fields_by_ref if fields_by_ref[ref]
-        ]
+        property_value_schemas: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
+        for reference in provisional:
+            ref = reference["ref"]
+            eligible_types = set(reference["candidate_types"])
+            properties_by_field: dict[str, dict[str, dict[str, Any]]] = {}
+            for type_row in definitions:
+                if type_row.get("id") not in eligible_types and (
+                    write_only or reference["candidate_types"]
+                ):
+                    continue
+                for prop in type_row.get("properties", ()):
+                    if not isinstance(prop, Mapping) or not isinstance(prop.get("id"), str):
+                        continue
+                    value_schema = _vesta_property_value_schema(prop.get("value_type"))
+                    key = json.dumps(value_schema, sort_keys=True, separators=(",", ":"))
+                    properties_by_field.setdefault(prop["id"], {})[key] = value_schema
+            property_value_schemas[ref] = properties_by_field
+        property_items = []
+        for ref, fields in fields_by_ref.items():
+            for field in fields:
+                schemas = property_value_schemas.get(ref, {}).get(field, {})
+                value_alternatives = [schemas[key] for key in sorted(schemas)]
+                value_alternatives.append({"type": "null"})
+                property_items.append({
+                    "type": "object", "additionalProperties": False, "properties": {
+                        "target_ref": {"type": "string", "enum": [ref]},
+                        "field": {"type": "string", "enum": [field]},
+                        "op": {"type": "string", "enum": ["set", "remove"]},
+                        "value": {"anyOf": value_alternatives},
+                    }, "required": ["target_ref", "field", "op", "value"],
+                })
         output_schema = {
             "type": "object", "additionalProperties": False,
             "properties": {
@@ -2077,6 +2099,26 @@ def _safe_filter_operators(definition: Mapping[str, Any]) -> tuple[str, ...]:
         return supported_filter_operators(definition)
     except ValueError:
         return ()
+
+
+def _vesta_property_value_schema(value_type: Any) -> dict[str, Any]:
+    """Project a NoteSchema property value type into its strict Vesta JSON shape."""
+    scalar_types = {
+        "string": {"type": "string"},
+        "date": {"type": "string"},
+        "integer": {"type": "integer"},
+        "number": {"type": "number"},
+        "boolean": {"type": "boolean"},
+    }
+    if isinstance(value_type, str):
+        if value_type in scalar_types:
+            return scalar_types[value_type]
+        if value_type.startswith("array[") and value_type.endswith("]"):
+            item_schema = scalar_types.get(value_type[6:-1])
+            if item_schema is not None:
+                return {"type": "array", "items": item_schema}
+    # Keep the prior scalar contract for schema types that this stage does not yet model.
+    return {"type": ["string", "number", "boolean"]}
 
 
 def _parse_response(response: Any) -> dict[str, Any]:
