@@ -25,9 +25,9 @@ export function mountNotes(root, {
   const state = {
     query: "", filters: [], sort: "relevance", items: [], cursor: null, loading: false,
     current: null, back: [], forward: [], feedScroll: 0, historical: false, mode: "feed",
-    snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false,
-    groups: new Map(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false,
-    backlinks: new Map(),
+    snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false, metadataEditing: false,
+    groups: new Map(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false, detailRefreshNeeded: false,
+    backlinks: new Map(), backlinkGeneration: 0, detailRequestVersion: 0,
   };
   const search = root.querySelector("#notes-search");
   const searchForm = root.querySelector("#notes-search-form");
@@ -39,9 +39,22 @@ export function mountNotes(root, {
   const status = root.querySelector("#notes-status");
   const chips = root.querySelector("#notes-filter-chips");
   const filterButton = root.querySelector("#notes-filters");
+  const createTypeButton = root.querySelector("#notes-create-type");
+  const schemaInfoButton = root.querySelector("#notes-schema-info");
   const filterSheet = document.querySelector("#notes-filter-sheet");
   const filterForm = document.querySelector("#notes-filter-form");
   const filterFields = document.querySelector("#notes-filter-fields");
+  for (const [control, icon, key] of [
+    [createTypeButton, "plus", "notes.createTypeSoon"],
+    [schemaInfoButton, "info", "notes.schemaInfoSoon"],
+  ]) {
+    if (!control) continue;
+    control.replaceChildren(createIcon(icon));
+    control.disabled = true;
+    control.setAttribute("aria-disabled", "true");
+    control.setAttribute("aria-label", t(key));
+    control.title = t(key);
+  }
 
   function fieldFormat(field) {
     return state.capabilities.fields.find((candidate) => candidate.id === field)?.format ?? null;
@@ -348,33 +361,51 @@ export function mountNotes(root, {
     try {
       await load({reset: true, mode: state.query.trim() ? "local" : "feed", throwOnError: true});
       state.refreshNeeded = false;
+      state.detailRefreshNeeded = false;
     } catch {
       // Keep the stale marker so the next Notes visit can refresh again.
     }
   }
 
+  function invalidateNoteData() {
+    state.backlinks.clear();
+    state.backlinkGeneration += 1;
+    state.detailRequestVersion += 1;
+    state.refreshNeeded = true;
+    state.detailRefreshNeeded = true;
+  }
+
   function refreshIfStale() {
-    if (!state.refreshNeeded || state.current || state.historical || listView.hidden) return;
-    void refreshCurrentList();
+    if (!state.refreshNeeded || state.historical) return;
+    if (state.current && detail && !detail.hidden) {
+      if (state.detailRefreshNeeded) void open(state.current.note.id, {history: false});
+      return;
+    }
+    if (!listView.hidden) void refreshCurrentList();
   }
 
   async function open(id, {history = true} = {}) {
+    const requestVersion = ++state.detailRequestVersion;
     try {
       const value = await requestNotes({endpoint, operation: "detail", payload: {note_id: id}});
+      if (requestVersion !== state.detailRequestVersion) return;
       if (history && state.current) {
         state.back.push(state.current.note.id);
         state.forward = [];
       }
       state.current = value;
+      state.detailRefreshNeeded = false;
       state.editing = false;
       state.feedScroll = list.scrollTop;
       renderDetail();
     } catch {
+      if (requestVersion !== state.detailRequestVersion) return;
       status.textContent = t("notes.openError");
     }
   }
 
   function showList() {
+    state.detailRequestVersion += 1;
     state.editing = false;
     detail.hidden = true;
     listView.hidden = false;
@@ -412,6 +443,14 @@ export function mountNotes(root, {
     });
     edit.className = "note-edit-toggle";
     headerControls.append(edit);
+    if (value.mutation) {
+      const metadataEdit = iconButton("edit", t("notes.editProperties"), () => {
+        state.metadataEditing = !state.metadataEditing;
+        renderDetail();
+      });
+      metadataEdit.className = "note-metadata-edit";
+      headerControls.append(metadataEdit);
+    }
     if (state.editing && value.mutation) {
       const removeNote = iconButton("trash", t("notes.delete"), () => void deleteNote(value, removeNote));
       removeNote.className = "note-danger-button note-delete-button";
@@ -456,16 +495,19 @@ export function mountNotes(root, {
     renderBody(body, value.body_blocks, open, state.editing && value.mutation
       ? (locator, control) => void deleteFact(value, locator, control)
       : null, timeline);
-    const backlinks = document.createElement("section");
-    backlinks.className = "note-backlinks";
-    const backlinksHeading = document.createElement("h3");
-    backlinksHeading.textContent = t("notes.backlinks");
-    backlinks.append(backlinksHeading);
-    void appendBacklinks(backlinks, value.note.id, timeline);
-    detail.replaceChildren(header, controls, properties, tags, body, backlinks);
+    const metadataForm = state.metadataEditing && value.mutation ? createMetadataEditor(value) : null;
+    detail.replaceChildren(header, ...(metadataForm ? [metadataForm] : []), controls, properties, tags, body);
+    if (metadataForm) metadataForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void saveMetadata(value, metadataForm);
+    });
+    void appendBacklinks(timeline, value.note.id);
   }
 
   document.addEventListener("odyssey:interface-language-change", () => {
+    for (const [control, key] of [[createTypeButton, "notes.createTypeSoon"], [schemaInfoButton, "notes.schemaInfoSoon"]]) {
+      if (control) { control.setAttribute("aria-label", t(key)); control.title = t(key); }
+    }
     if (state.current) renderDetail();
     else {
       renderList();
@@ -490,6 +532,7 @@ export function mountNotes(root, {
         note_id: value.note.id, fact_locator: factLocator, expected_revision: value.mutation.revision,
         expected_source_hash: value.mutation.source_hash, request_id: mutationRequestId(),
       }});
+      invalidateNoteData();
       await open(value.note.id, {history: false});
       status.textContent = t("notes.deletedFact");
     } catch (error) {
@@ -506,6 +549,7 @@ export function mountNotes(root, {
         note_id: value.note.id, expected_revision: value.mutation.revision,
         expected_source_hash: value.mutation.source_hash, request_id: mutationRequestId(),
       }});
+      invalidateNoteData();
       state.current = null;
       showList();
       await refreshCurrentList();
@@ -516,48 +560,137 @@ export function mountNotes(root, {
     }
   }
 
+  async function saveMetadata(value, form) {
+    const changes = {};
+    try {
+      for (const field of form.querySelectorAll("[data-metadata-field]")) {
+        const key = field.dataset.metadataField;
+        const valueType = field.dataset.valueType;
+        let next;
+        if (field.type === "checkbox") next = field.checked;
+        else if (valueType === "array[string]" || valueType === "object") next = JSON.parse(field.value);
+        else if (valueType === "integer") next = Number(field.value);
+        else next = field.value;
+        const prior = key === "name" ? value.note.name : value.note.properties?.[key];
+        if (JSON.stringify(next) !== JSON.stringify(prior)) changes[key] = next;
+      }
+    } catch {
+      status.textContent = t("notes.metadataValueInvalid");
+      return;
+    }
+    if (!Object.keys(changes).length) {
+      state.metadataEditing = false;
+      renderDetail();
+      return;
+    }
+    try {
+      await requestNotes({endpoint, operation: "edit_metadata", payload: {
+        note_id: value.note.id, changes,
+        expected_revision: value.mutation.revision,
+        expected_source_hash: value.mutation.source_hash,
+        request_id: mutationRequestId(),
+      }});
+      invalidateNoteData();
+      state.metadataEditing = false;
+      await open(value.note.id, {history: false});
+      status.textContent = t("notes.metadataSaved");
+    } catch (error) {
+      status.textContent = mutationErrorMessage(error);
+    }
+  }
+
+  function createMetadataEditor(value) {
+    const form = document.createElement("form");
+    form.className = "note-metadata-editor";
+    const fields = [
+      {id: "name", value: value.note.name},
+      ...(value.editable_properties ?? []).filter(({id}) => Object.hasOwn(value.note.properties ?? {}, id))
+        .map((definition) => ({...definition, value: value.note.properties[definition.id]})),
+    ];
+    for (const field of fields) {
+      const label = document.createElement("label");
+      label.textContent = field.id === "name" ? t("notes.metadataName") : field.id;
+      let input;
+      if (field.value_type === "boolean") {
+        input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = field.value;
+      } else if (field.value_type === "array[string]" || field.value_type === "object") {
+        input = document.createElement("textarea");
+        input.value = JSON.stringify(field.value);
+      } else if (field.value_type === "date") {
+        input = document.createElement("input");
+        input.type = "date";
+        input.value = String(field.value ?? "");
+      } else {
+        input = document.createElement("input");
+        input.type = field.value_type === "integer" ? "number" : "text";
+        input.value = String(field.value ?? "");
+      }
+      input.dataset.metadataField = field.id;
+      input.dataset.valueType = field.value_type ?? "string";
+      input.setAttribute("aria-label", label.textContent);
+      label.append(input);
+      form.append(label);
+    }
+    const actions = document.createElement("div");
+    actions.className = "note-metadata-actions";
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.textContent = t("notes.saveProperties");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = t("notes.cancelProperties");
+    cancel.addEventListener("click", () => { state.metadataEditing = false; renderDetail(); });
+    actions.append(save, cancel);
+    form.append(actions);
+    return form;
+  }
+
   function mutationErrorMessage(error) {
     if (error instanceof NotesRequestError && ["STALE_NOTE", "FACT_UNAVAILABLE", "NOTE_UNAVAILABLE"].includes(error.code)) return t("notes.staleMutation");
     return t("notes.mutationError");
   }
 
-  async function appendBacklinks(target, id, timeline) {
+  async function appendBacklinks(timeline, id) {
+    const generation = state.backlinkGeneration;
     try {
       let value = state.backlinks.get(id);
       if (!value) {
         value = await requestNotes({endpoint, operation: "backlinks", payload: {note_id: id}});
+        if (generation !== state.backlinkGeneration || state.current?.note?.id !== id) return;
         state.backlinks.set(id, value);
       }
-      if (!value.items.length) {
-      target.append(document.createTextNode(t("notes.noIncomingLinks")));
-        return;
-      }
+      if (generation !== state.backlinkGeneration || state.current?.note?.id !== id) return;
       for (const item of value.items) {
-        const row = button("", () => void open(item.source.id));
-        row.className = "backlink";
-        row.setAttribute("aria-label", t("notes.openSource", {type: typeLabel(item.source.type), name: item.source.name}));
-        row.append(typeIcon(item.source.type), document.createTextNode(`${item.source.name} · ${item.occurrences}`));
-        target.append(row);
         for (const snippet of item.snippets) {
           const entry = document.createElement("li");
           entry.className = "note-fact-incoming";
-          appendBodySegments(entry, snippet.block.segments, open);
+          const content = document.createElement("span");
+          content.className = "note-fact-content";
+          appendBodySegments(content, snippet.block.segments, open);
           const origin = button("", () => void open(item.source.id));
           origin.className = "note-fact-origin";
           origin.setAttribute("aria-label", t("notes.openOrigin", {name: item.source.name}));
-          origin.textContent = t("notes.origin", {name: incomingSourceLabel(item.source)});
-          entry.append(origin);
+          const icon = typeIcon(item.source.type);
+          icon.setAttribute("class", "note-origin-type");
+          origin.append(icon, document.createTextNode(t("notes.origin", {name: incomingSourceLabel(item.source)})));
+          entry.append(content, origin);
           timeline.ensure(snippet.heading).list.append(entry);
         }
         if (item.snippets_truncated) {
           const more = document.createElement("p");
-          more.className = "backlink-more";
+          more.className = "note-fact-more";
           more.textContent = t("notes.mentions", {shown: item.snippets.length, total: item.occurrences});
-          target.append(more);
+          timeline.ensure(null).section.append(more);
         }
       }
     } catch {
-      target.append(document.createTextNode(t("notes.backlinksError")));
+      if (generation !== state.backlinkGeneration || state.current?.note?.id !== id) return;
+      const warning = document.createElement("p");
+      warning.className = "note-fact-more";
+      warning.textContent = t("notes.backlinksError");
+      timeline.ensure(null).section.append(warning);
     }
   }
 
@@ -762,7 +895,7 @@ export function mountNotes(root, {
   return {
     state,
     refresh: () => refreshCurrentList(),
-    markStale: () => { state.refreshNeeded = true; },
+    markStale: invalidateNoteData,
     refreshIfStale,
   };
 }
@@ -938,6 +1071,7 @@ export function typeBadge(type) {
   return badge;
 }
 export function typeIcon(type) {
+  if (type === "calendar_day") return createIcon("calendar");
   const presentation = TYPE_PRESENTATION[type] ?? {paths: ["M5 5h14v14H5z", "M8 8h8M8 12h8M8 16h5"]};
   const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   icon.setAttribute("viewBox", "0 0 24 24");

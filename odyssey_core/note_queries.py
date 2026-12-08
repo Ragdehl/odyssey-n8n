@@ -14,13 +14,15 @@ from typing import Any
 
 from odyssey_core.atomic_facts import AtomicFact, AtomicFactError, parse_atomic_facts
 from odyssey_core.context import (
+    _INDEX_MARKERS as CONTEXT_INDEX_MARKERS,
+)
+from odyssey_core.context import (
     ContextFilter,
     ContextIndex,
     ContextIndexError,
     _filter_definitions,
     _metadata_matches_filters,
     _normalize_filters,
-    _INDEX_MARKERS as CONTEXT_INDEX_MARKERS,
 )
 from odyssey_core.filtering import supported_filter_operators
 from odyssey_core.notes import NoteFormatError, NoteValidationError, parse_note, validate_note
@@ -123,6 +125,7 @@ class NoteDetail:
     revision: int = 1
     source_hash: str = "0" * 64
     atomic_facts: tuple[tuple[str, str], ...] = ()
+    editable_properties: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,7 +207,8 @@ def _decode_cursor(cursor: str) -> Mapping[str, Any]:
 
 
 def _link_resolver(
-    path_map: Mapping[str, _GroundedNote], basenames: Mapping[str, Sequence[_GroundedNote]],
+    path_map: Mapping[str, _GroundedNote],
+    basenames: Mapping[str, Sequence[_GroundedNote]],
     all_paths: Sequence[str] = (),
 ) -> Callable[[str], _GroundedNote | None]:
     """Return the current Core-owned resolver for safe literal wikilink targets."""
@@ -335,9 +339,7 @@ def _presentation_segments(
             display = label or resolved.summary.name
             if not label and segments and segments[-1].text and not segments[-1].text[-1].isspace():
                 segments.append(NoteBodySegment(" "))
-            segments.append(
-                NoteBodySegment(display, resolved.summary.id, resolved.summary.type)
-            )
+            segments.append(NoteBodySegment(display, resolved.summary.id, resolved.summary.type))
         offset = end + 2
     if offset < len(text):
         segments.append(NoteBodySegment(text[offset:]))
@@ -711,6 +713,18 @@ class NotesQueryService:
                 revision,
                 current.source_hash,
                 atomic_facts,
+                tuple(
+                    {
+                        "id": definition["id"],
+                        "value_type": definition["value_type"],
+                        "required": definition.get("required") is True,
+                    }
+                    for definition in next(
+                        item for item in self.schema["types"] if item["id"] == current.summary.type
+                    )["properties"]
+                    if definition["id"] in current.summary.properties
+                    and not is_application_managed_type(self.schema, current.summary.type)
+                ),
             )
         return results
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "../odyssey_web/progress.js";
+import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "../odyssey_web/progress.js";
+import {uiCatalog} from "../odyssey_web/ui-text.js";
 
 globalThis.ODYSSEY_DEPLOYMENT = {environment: "DEV"};
 
@@ -28,6 +29,7 @@ class Element {
 const doc = {
   createElement: (tag) => new Element(tag),
   createElementNS: (_namespace, tag) => new Element(tag),
+  createTextNode: (text) => { const node = new Element("#text"); node.textContent = text; return node; },
 };
 
 test("the live execution graph shows actual provider names, icons, and repeated attempts", () => {
@@ -59,6 +61,26 @@ test("DEV activity graph renders only recorded AI summaries and keeps repeated c
   assert.equal(summaries.children[0].textContent.includes("Ada · individual"), true);
   assert.equal(summaries.children[2].textContent.includes("incomplete"), true);
   assert.equal(summaries.children[3].textContent.includes("Ada joined the studio."), true);
+});
+
+test("Journey omits technical provider labels and keeps persisted AI summaries", () => {
+  const journey = renderJourneyFlow(doc, {
+    stages: [{name: "planner", outcome: "completed", provider_calls: [{name: "planner", outcome: "completed", model: "secret"}]}],
+    activity: [{name: "nova_facts", outcome: "completed", summary: {fact: "Ada estudia música."}}],
+  });
+  assert.match(journey.textContent, /Nova/);
+  assert.match(journey.textContent, /Ada estudia música/);
+  assert.doesNotMatch(journey.textContent, /planner|secret/);
+});
+
+test("Journey presentation names and descriptions are localized in all supported languages", () => {
+  for (const language of ["es", "ca", "fr", "en"]) {
+    const catalog = uiCatalog(language);
+    for (const key of ["journey.title", "journey.empty", "journey.output", "journey.memorySaved", "journey.single", "journey.set", "journey.ai.atenea.description", "journey.ai.iris.description"]) {
+      assert.equal(typeof catalog[key], "string", `${language} is missing ${key}`);
+    }
+    for (const outcome of ["completed", "failed", "skipped", "observed", "started"]) assert.equal(typeof catalog[`journey.outcome.${outcome}`], "string");
+  }
 });
 
 test("the progress donut shows only reported milestone percentages and current queue stage", () => {

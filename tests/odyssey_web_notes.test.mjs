@@ -61,6 +61,12 @@ class FakeElement {
     }
     return null;
   }
+  querySelectorAll(selector) {
+    return this.children.flatMap((child) => [
+      ...(matches(child, selector) ? [child] : []),
+      ...(child.querySelectorAll?.(selector) ?? []),
+    ]);
+  }
   addEventListener(type, listener) { this._listeners.set(type, listener); }
   emit(type, event = {}) { this._listeners.get(type)?.({preventDefault() {}, currentTarget: this, ...event}); }
   click() { this.emit("click"); }
@@ -83,6 +89,7 @@ class FakeDocument {
 }
 
 function matches(element, selector) {
+  if (selector === "[data-metadata-field]") return Boolean(element.dataset?.metadataField);
   if (selector.startsWith(".")) return (element.className ?? "").split(" ").includes(selector.slice(1));
   if (selector.startsWith("#")) return element.id === selector.slice(1);
   return element.tagName === selector;
@@ -125,6 +132,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
     search: new FakeElement("input"), searchForm: new FakeElement("form"), list: new FakeElement("section"),
     listView: new FakeElement("section"), detail: new FakeElement("section"), sort: new FakeElement("select"),
     status: new FakeElement("p"), chips: new FakeElement("div"), filters: new FakeElement("button"),
+    createType: new FakeElement("button"), schemaInfo: new FakeElement("button"),
     filterSheet: new FakeElement("dialog"), filterForm: new FakeElement("form"), filterFields: new FakeElement("div"),
     filterClose: new FakeElement("button"), filterClear: new FakeElement("button"),
   };
@@ -134,6 +142,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
     ["#notes-search", elements.search], ["#notes-search-form", elements.searchForm], ["#notes-list", elements.list],
     ["#notes-list-view", elements.listView], ["#note-detail", elements.detail], ["#notes-sort", elements.sort],
     ["#notes-status", elements.status], ["#notes-filter-chips", elements.chips], ["#notes-filters", elements.filters],
+    ["#notes-create-type", elements.createType], ["#notes-schema-info", elements.schemaInfo],
   ];
   const rootMap = new Map(rootSelectors);
   root.querySelector = (selector) => rootMap.get(selector) ?? null;
@@ -255,6 +264,40 @@ test("Notes refreshes grouped results after a completed write when the surface i
   assert.equal(mounted.controller.state.refreshNeeded, false);
 });
 
+test("a confirmed external write refreshes an open note and refetches backlinks", async () => {
+  let writeNumber = 0;
+  const calls = [];
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return detail("self", "Usuario");
+      if (operation === "backlinks") return {kind: "backlinks", target_id: "self", items: [{
+        source: {id: `source-${writeNumber}`, name: `Origen ${writeNumber}`, type: "person"}, occurrences: 1,
+        snippets: [{block: {segments: [{text: `Fact ${writeNumber}`}]}}], snippets_truncated: false,
+      }], total: 1, next_cursor: null};
+      return page({items: []});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "self"}});
+  await flush();
+  assert.match(mounted.elements.detail.textContent, /Origen 0/);
+  writeNumber = 1;
+
+  mounted.controller.markStale();
+  mounted.controller.refreshIfStale();
+  await flush();
+
+  assert.equal(calls.filter(({operation}) => operation === "detail").length, 2);
+  assert.equal(calls.filter(({operation}) => operation === "backlinks").length, 2);
+  assert.match(mounted.elements.detail.textContent, /Origen 1/);
+  assert.equal(mounted.elements.detail.textContent.includes("Origen 0"), false);
+  assert.equal(mounted.controller.state.refreshNeeded, true);
+  mounted.elements.detail.querySelector(".note-view-header").children[0].click();
+  await flush();
+  assert.equal(mounted.controller.state.refreshNeeded, false);
+});
+
 test("Notes groups and counts come from capabilities and paginate within one type", async () => {
   const calls = [];
   const mounted = await mountNotes({
@@ -274,6 +317,10 @@ test("Notes groups and counts come from capabilities and paginate within one typ
   assert.equal(mounted.elements.list.children[1].dataset.type, "project");
   assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-count").textContent, "9");
   assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-toggle").children.at(-1).tagName, "svg");
+  assert.equal(mounted.elements.createType.disabled, true);
+  assert.equal(mounted.elements.createType["aria-label"], "Crear tipo · próximamente");
+  assert.equal(mounted.elements.schemaInfo.disabled, true);
+  assert.equal(mounted.elements.schemaInfo["aria-label"], "Información del esquema · próximamente");
   const next = mounted.elements.list.querySelector(".notes-group-more");
   assert.ok(next);
   next.click();
@@ -297,6 +344,68 @@ test("read mode renders linked facts once without destructive controls or raw Ma
   assert.equal(mounted.elements.detail.textContent.includes("Ada conoce a Axel y Denis."), true);
   assert.equal(mounted.elements.detail.textContent.split("Contenido de referencia visible una vez.").length, 2);
   assert.equal(mounted.elements.detail.querySelector(".note-body").querySelector("a").textContent, "Axel");
+});
+
+test("a retired link target stays visible as plain fact text", async () => {
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return detail(payload.note_id, "Source", null, [{
+        kind: "list_item", deletable: true, fact_locator: "request-8:0",
+        segments: [{text: "Ada Exact Retired."}],
+      }]);
+      return page({items: []});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "source"}});
+  await flush();
+  assert.equal(mounted.elements.detail.querySelector(".note-body").textContent, "Ada Exact Retired.");
+  assert.equal(mounted.elements.detail.querySelector(".note-body").querySelector("a"), null);
+});
+
+test("manual metadata editing submits only changed name and existing properties, then refreshes SELF", async () => {
+  const calls = [];
+  let name = "Odyssey DEV Synthetic User";
+  let birthDate = "1995-11-17";
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return {
+        ...detail(payload.note_id, name, {revision: calls.filter((call) => call.operation === "detail").length, source_hash: "c".repeat(64)}),
+        note: {...detail(payload.note_id, name).note, properties: {birth_date: birthDate, relationship_to_user: ["parent"]}},
+        editable_properties: [
+          {id: "birth_date", value_type: "date", required: false},
+          {id: "relationship_to_user", value_type: "array[string]", required: false},
+        ],
+      };
+      if (operation === "edit_metadata") {
+        name = payload.changes.name;
+        birthDate = payload.changes.birth_date;
+        return {kind: "mutation", operation: "metadata_updated", note_id: "self"};
+      }
+      if (operation === "backlinks") return {kind: "backlinks", target_id: "self", items: [], total: 0};
+      return page({items: []});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "self"}});
+  await flush();
+  mounted.elements.detail.querySelector(".note-metadata-edit").click();
+  const form = mounted.elements.detail.querySelector(".note-metadata-editor");
+  const fields = form.querySelectorAll("[data-metadata-field]");
+  fields.find((field) => field.dataset.metadataField === "name").value = "Usuario";
+  fields.find((field) => field.dataset.metadataField === "birth_date").value = "1995-11-18";
+  form.emit("submit");
+  await flush();
+
+  const editCall = calls.find((call) => call.operation === "edit_metadata");
+  assert.deepEqual(editCall.payload.changes, {name: "Usuario", birth_date: "1995-11-18"});
+  assert.equal(editCall.payload.note_id, "self");
+  assert.equal(editCall.payload.expected_revision, 1);
+  assert.equal(editCall.payload.expected_source_hash, "c".repeat(64));
+  assert.equal(calls.filter((call) => call.operation === "detail").length, 2);
+  assert.match(mounted.elements.detail.textContent, /Usuario/);
+  assert.equal(mounted.elements.detail.textContent.includes("Odyssey DEV Synthetic User"), false);
 });
 
 test("entering and leaving edit mode reveals only safe inline mutation controls", async () => {
@@ -342,6 +451,7 @@ test("cancel fact deletion keeps the detail open and sends no mutation request",
 
 test("confirm fact deletion sends one bounded request with current stale-state tokens", async () => {
   const {mounted, calls} = await mountMutationNote({confirmImpl: () => true});
+  assert.equal(mounted.controller.state.backlinks.has("ada"), true);
   enterEditMode(mounted);
   mounted.elements.detail.querySelector(".note-fact-delete").click();
   await flush();
@@ -360,6 +470,8 @@ test("confirm fact deletion sends one bounded request with current stale-state t
   assert.strictEqual(mounted.controller.state.current.note.id, "ada");
   assert.equal(mounted.elements.detail.hidden, false);
   assert.equal(calls.filter(({operation}) => operation === "detail").length, 2);
+  assert.equal(calls.filter(({operation}) => operation === "backlinks").length, 2);
+  assert.equal(mounted.controller.state.backlinks.has("ada"), true);
 });
 
 test("cancel Note deletion keeps the detail open and sends no mutation request", async () => {
@@ -583,14 +695,20 @@ test("Calendar Day inline links hand navigation to Calendar instead of opening m
 
 test("dated note facts and incoming backlinks share one timeline and keep fact deletion available", async () => {
   const operations = [];
+  const openedNotes = [];
   const mounted = await mountNotes({
     requestNotes: async ({operation, payload}) => {
       operations.push(operation);
       if (operation === "capabilities") return capabilities();
-      if (operation === "detail") return detail(payload.note_id, "Marta", {revision: 2, source_hash: "a".repeat(64)}, [
-        {kind: "heading", segments: [{text: "Added 01-10-2026"}]},
-        {kind: "list_item", deletable: true, fact_locator: "r1:0", segments: [{text: "Hecho local"}]},
-      ]);
+      if (operation === "detail") {
+        openedNotes.push(payload.note_id);
+        return detail(payload.note_id, "Marta", {revision: 2, source_hash: "a".repeat(64)}, [
+          {kind: "heading", segments: [{text: "Added 01-10-2026"}]},
+          {kind: "list_item", deletable: true, fact_locator: "r1:0", segments: [{text: "Hecho local"}]},
+          {kind: "heading", segments: [{text: "Added 30-09-2026"}]},
+          {kind: "list_item", segments: [{text: "Hecho anterior"}]},
+        ]);
+      }
       if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 1, items: [{
         source: {id: "date-source", name: "2026-10-01", type: "calendar_day"}, occurrences: 1,
         snippets: [{heading: [{text: "Added 01-10-2026"}], block: {segments: [{text: "Hecho entrante"}]}}],
@@ -603,7 +721,80 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   const group = mounted.elements.detail.querySelector(".note-fact-group");
   assert.equal(group.dataset.date, "2026-10-01");
   assert.equal(group.querySelector(".note-fact-list").children.length, 2);
+  assert.deepEqual(mounted.elements.detail.querySelector(".note-timeline").children.map((section) => section.dataset.date), [
+    "2026-10-01", "2026-09-30",
+  ]);
+  assert.equal(mounted.elements.detail.querySelector(".note-backlinks"), null);
+  const incoming = group.querySelector(".note-fact-incoming");
+  assert.equal(incoming.querySelector(".note-fact-content").textContent, "Hecho entrante");
+  const origin = incoming.querySelector(".note-fact-origin");
+  assert.equal(origin.children[0].tagName, "svg");
+  assert.equal(origin.children[0].class, "note-origin-type");
+  assert.equal(origin.children[0].children[0].d, "M5 5h14v14H5z");
+  assert.match(origin.textContent, /2026|oct|10/iu);
+  origin.click();
+  await flush();
+  assert.equal(openedNotes.at(-1), "date-source");
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
   assert.equal(mounted.elements.detail.querySelector(".note-fact-delete")["aria-label"], "Eliminar esta información");
   assert.equal(operations.includes("backlinks"), true);
+});
+
+test("deleting a backlink source invalidates cached SELF backlinks and ignores an obsolete response", async () => {
+  const calls = [];
+  const deleted = new Set();
+  let resolveSourceBacklinks;
+  const mutation = {revision: 4, source_hash: "b".repeat(64)};
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return {types: [{id: "person", name: "Persona"}, {id: "calendar_day", name: "Día calendario"}], fields: []};
+      if (operation === "detail") return payload.note_id === "self"
+        ? detail("self", "Usuario")
+        : detail("ana", "Ana", mutation);
+      if (operation === "backlinks" && payload.note_id === "self") {
+        const items = [{source: {id: "date:1995-11-17", name: "17 nov 1995", type: "calendar_day"}, occurrences: 1,
+          snippets: [{block: {segments: [{text: "Hecho del día"}]}}], snippets_truncated: false}];
+        if (!deleted.has("ana")) items.unshift({source: {id: "ana", name: "Ana", type: "person"}, occurrences: 1,
+          snippets: [{block: {segments: [{text: "Hecho sobre Ana"}]}}], snippets_truncated: false});
+        return {kind: "backlinks", target_id: "self", items, total: items.length, next_cursor: null};
+      }
+      if (operation === "backlinks" && payload.note_id === "ana") return new Promise((resolve) => { resolveSourceBacklinks = resolve; });
+      if (operation === "delete_note") {
+        deleted.add(payload.note_id);
+        return {kind: "mutation", operation: "note_deleted", note_id: payload.note_id, history: {status: "COMMITTED"}};
+      }
+      if (operation === "query") {
+        const items = deleted.has("ana") ? [] : [pageItem("ana", "Ana")];
+        return page({items});
+      }
+      return page({items: []});
+    },
+  });
+
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "self"}});
+  await flush();
+  assert.match(mounted.elements.detail.textContent, /Ana/);
+  assert.match(mounted.elements.detail.textContent, /Hecho del día/);
+  assert.deepEqual(mounted.controller.state.backlinks.get("self").items.map((item) => item.source.type), ["person", "calendar_day"]);
+
+  mounted.elements.detail.querySelector(".note-fact-origin").click();
+  await flush();
+  enterEditMode(mounted);
+  mounted.elements.detail.querySelector(".note-delete-button").click();
+  await flush();
+  assert.equal(deleted.has("ana"), true);
+  assert.equal(mounted.controller.state.backlinks.size, 0);
+
+  resolveSourceBacklinks({kind: "backlinks", target_id: "ana", items: [{source: {id: "self", name: "Usuario", type: "person"}, occurrences: 1,
+    snippets: [{block: {segments: [{text: "obsolete"}]}}], snippets_truncated: false}], total: 1, next_cursor: null});
+  await flush();
+  assert.equal(mounted.controller.state.backlinks.has("ana"), false);
+
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "self"}});
+  await flush();
+  assert.equal(calls.filter(({operation, payload}) => operation === "backlinks" && payload.note_id === "self").length, 2);
+  assert.equal(mounted.elements.detail.textContent.includes("Ana"), false);
+  assert.equal(mounted.elements.detail.textContent.includes("Hecho del día"), true);
+  assert.deepEqual(mounted.controller.state.backlinks.get("self").items.map((item) => item.source.type), ["calendar_day"]);
 });

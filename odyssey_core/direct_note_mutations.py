@@ -7,7 +7,14 @@ import hmac
 from dataclasses import dataclass
 from typing import Any
 
-from odyssey_core.atomic_facts import AtomicFactError, append_atomic_block, capture_heading_for_fact, parse_atomic_facts, remove_atomic_fact, replace_atomic_fact
+from odyssey_core.atomic_facts import (
+    AtomicFactError,
+    append_atomic_block,
+    capture_heading_for_fact,
+    parse_atomic_facts,
+    remove_atomic_fact,
+    replace_atomic_fact,
+)
 from odyssey_core.fact_selection import FactCandidate
 from odyssey_core.git_history import GitHistoryResult, HistoryRecorder, HistoryStatus
 from odyssey_core.identity_boundary import SelfBindingError, SelfBindingRepository
@@ -18,7 +25,14 @@ from odyssey_core.materialization import (
 )
 from odyssey_core.note_queries import NotesQueryService
 from odyssey_core.notes import Note, NoteFormatError, parse_note, serialize_note, validate_note
-from odyssey_core.persistence import ActorInput, EntityRevisionMismatchError, PersistenceOperation, normalize_actor_provenance, update_entity
+from odyssey_core.notes.validation import NoteValidationError, validate_field_value
+from odyssey_core.persistence import (
+    ActorInput,
+    EntityRevisionMismatchError,
+    PersistenceOperation,
+    normalize_actor_provenance,
+    update_entity,
+)
 from odyssey_core.request_planning import KnowledgeUnit, SelectionCriteria
 from odyssey_core.storage import ConcurrentNoteUpdateError, NoteUnavailableError, VaultRepository
 from odyssey_core.write_target import WriteTargetDecision, WriteTargetOutcome
@@ -58,7 +72,7 @@ class _ExactLocatorSelector:
 
 
 class DirectNoteMutationService:
-    """Apply direct selected-note deletes through existing materialization and Git history."""
+    """Apply direct selected-note mutations through canonical persistence and Git history."""
 
     def __init__(
         self,
@@ -75,6 +89,87 @@ class DirectNoteMutationService:
         self.notes = notes
         self.history = history
         self.self_binding_repository = self_binding_repository
+
+    def edit_metadata(
+        self,
+        *,
+        note_id: str,
+        changes: dict[str, Any],
+        expected_revision: int,
+        expected_source_hash: str,
+        request_id: str,
+        actor: ActorInput,
+        now: str,
+    ) -> DirectNoteMutationResult:
+        """Edit an active note's name or populated typed properties in place.
+
+        The stable identity, file path, SELF binding, aliases, facts and links remain unchanged.
+        The caller holds RuntimeComposition's execute lock and refreshes both derived indexes after
+        this revision/hash guarded Markdown update commits.
+        """
+        path, note, source_hash = self._load_current(
+            note_id, expected_revision, expected_source_hash
+        )
+        if not isinstance(changes, dict) or not changes:
+            raise DirectNoteMutationError("INVALID_METADATA_CHANGES")
+        try:
+            metadata_definitions = {item["id"]: item for item in self.schema["metadata_fields"]}
+            type_definitions = {item["id"]: item for item in self.schema["types"]}
+            type_definition = type_definitions[note.metadata["type"]]
+            property_definitions = {item["id"]: item for item in type_definition["properties"]}
+            if type_definition.get("managed_by") and any(
+                field_id != "name" for field_id in changes
+            ):
+                raise DirectNoteMutationError("APP_MANAGED_PROPERTY")
+            allowed = {"name": metadata_definitions["name"]}
+            allowed.update(
+                {
+                    field_id: definition
+                    for field_id, definition in property_definitions.items()
+                    if field_id in note.metadata
+                }
+            )
+            if any(
+                not isinstance(field_id, str) or field_id not in allowed for field_id in changes
+            ):
+                raise DirectNoteMutationError("FIELD_NOT_EDITABLE")
+            for field_id, value in changes.items():
+                validate_field_value(field_id, value, allowed[field_id])
+            if all(note.metadata.get(field_id) == value for field_id, value in changes.items()):
+                return DirectNoteMutationResult(
+                    "metadata_unchanged", note_id, GitHistoryResult.disabled()
+                )
+        except DirectNoteMutationError:
+            raise
+        except (KeyError, TypeError, NoteValidationError) as error:
+            raise DirectNoteMutationError("INVALID_METADATA_VALUE") from error
+
+        history = self._begin_history(request_id)
+        try:
+            result = update_entity(
+                self.repository,
+                self.schema,
+                path=path,
+                expected_id=note_id,
+                expected_revision=expected_revision,
+                expected_source_hash=source_hash,
+                set_metadata=changes,
+                actor=actor,
+                now=now,
+            )
+        except EntityRevisionMismatchError as error:
+            raise DirectNoteMutationError("STALE_NOTE") from error
+        except ConcurrentNoteUpdateError as error:
+            raise DirectNoteMutationError("STALE_NOTE") from error
+        except (ValueError, NoteFormatError, NoteValidationError, NoteUnavailableError) as error:
+            raise DirectNoteMutationError("INVALID_METADATA_VALUE") from error
+        if result.operation is PersistenceOperation.NO_CHANGE:
+            return DirectNoteMutationResult(
+                "metadata_unchanged", note_id, GitHistoryResult.disabled()
+            )
+        return DirectNoteMutationResult(
+            "metadata_updated", note_id, self._record_history(request_id, history, note_id)
+        )
 
     def delete_fact(
         self,
@@ -142,9 +237,13 @@ class DirectNoteMutationService:
         now: str,
     ) -> DirectNoteMutationResult:
         """Apply an explicit, already prepared canonical fact replacement in place."""
-        path, note, source_hash = self._load_current(note_id, expected_revision, expected_source_hash)
+        path, note, source_hash = self._load_current(
+            note_id, expected_revision, expected_source_hash
+        )
         try:
-            matches = [fact for fact in parse_atomic_facts(note.content) if fact.locator == fact_locator]
+            matches = [
+                fact for fact in parse_atomic_facts(note.content) if fact.locator == fact_locator
+            ]
             if len(matches) != 1:
                 raise AtomicFactError("Replacement locator is absent or ambiguous")
             body = replace_atomic_fact(note.content, matches[0], replacement)
@@ -152,36 +251,65 @@ class DirectNoteMutationService:
             raise DirectNoteMutationError("FACT_UNAVAILABLE") from error
         history = self._begin_history(request_id) if body != note.content else None
         try:
-            result = update_entity(self.repository, self.schema, path=path, expected_id=note_id,
-                expected_revision=expected_revision, expected_source_hash=source_hash,
-                set_metadata={}, content=body, actor=actor, now=now)
+            result = update_entity(
+                self.repository,
+                self.schema,
+                path=path,
+                expected_id=note_id,
+                expected_revision=expected_revision,
+                expected_source_hash=source_hash,
+                set_metadata={},
+                content=body,
+                actor=actor,
+                now=now,
+            )
         except (EntityRevisionMismatchError, ConcurrentNoteUpdateError) as error:
             raise DirectNoteMutationError("STALE_NOTE") from error
         except (ValueError, NoteUnavailableError) as error:
             raise DirectNoteMutationError("FACT_UNAVAILABLE") from error
         if result.operation is PersistenceOperation.NO_CHANGE:
             return DirectNoteMutationResult("no_change", note_id, GitHistoryResult.disabled())
-        return DirectNoteMutationResult("fact_replaced", note_id, self._record_history(request_id, history, note_id))
+        return DirectNoteMutationResult(
+            "fact_replaced", note_id, self._record_history(request_id, history, note_id)
+        )
 
-    def move_fact(self, *, source_note_id: str, destination_note_id: str, fact_locator: str,
-                  expected_source_revision: int, expected_source_hash: str,
-                  expected_destination_revision: int, expected_destination_hash: str,
-                  request_id: str, actor: ActorInput, now: str) -> DirectNoteMutationResult:
+    def move_fact(
+        self,
+        *,
+        source_note_id: str,
+        destination_note_id: str,
+        fact_locator: str,
+        expected_source_revision: int,
+        expected_source_hash: str,
+        expected_destination_revision: int,
+        expected_destination_hash: str,
+        request_id: str,
+        actor: ActorInput,
+        now: str,
+    ) -> DirectNoteMutationResult:
         """Move one exact marked occurrence using the repository's durable transaction intent."""
         if source_note_id == destination_note_id:
             raise DirectNoteMutationError("MOVE_DESTINATION_MUST_DIFFER")
-        source_path, source, _ = self._load_current(source_note_id, expected_source_revision, expected_source_hash)
-        destination_path, destination, _ = self._load_current(destination_note_id, expected_destination_revision, expected_destination_hash)
+        source_path, source, _ = self._load_current(
+            source_note_id, expected_source_revision, expected_source_hash
+        )
+        destination_path, destination, _ = self._load_current(
+            destination_note_id, expected_destination_revision, expected_destination_hash
+        )
         try:
-            matches = [fact for fact in parse_atomic_facts(source.content) if fact.locator == fact_locator]
+            matches = [
+                fact for fact in parse_atomic_facts(source.content) if fact.locator == fact_locator
+            ]
             if len(matches) != 1:
                 raise AtomicFactError("Move locator is absent or ambiguous")
             selected = matches[0]
-            block = source.content[selected.start:selected.end]
+            block = source.content[selected.start : selected.end]
             capture_heading = capture_heading_for_fact(source.content, selected)
             source_body = remove_atomic_fact(source.content, selected)
-            if any(fact.request_id == selected.request_id and fact.ordinal == selected.ordinal
-                   for fact in parse_atomic_facts(destination.content)):
+            if any(
+                fact.request_id == selected.request_id and fact.ordinal == selected.ordinal
+                for fact in parse_atomic_facts(destination.content)
+            ):
                 raise AtomicFactError("Destination already contains this fact provenance")
             destination_body = append_atomic_block(destination.content, block, capture_heading)
         except AtomicFactError as error:
@@ -189,21 +317,41 @@ class DirectNoteMutationService:
         provenance = normalize_actor_provenance(actor)
         source_metadata, destination_metadata = dict(source.metadata), dict(destination.metadata)
         for metadata in (source_metadata, destination_metadata):
-            metadata.update({"updated_at": now, "updated_by": provenance.copy(), "revision": metadata["revision"] + 1})
-        source_after, destination_after = Note(source_metadata, source_body), Note(destination_metadata, destination_body)
+            metadata.update(
+                {
+                    "updated_at": now,
+                    "updated_by": provenance.copy(),
+                    "revision": metadata["revision"] + 1,
+                }
+            )
+        source_after, destination_after = (
+            Note(source_metadata, source_body),
+            Note(destination_metadata, destination_body),
+        )
         validate_note(source_after, self.schema)
         validate_note(destination_after, self.schema)
-        source_raw, destination_raw = self.repository.read_text(source_path), self.repository.read_text(destination_path)
-        if (not hmac.compare_digest(hashlib.sha256(source_raw.encode()).hexdigest(), expected_source_hash)
-                or not hmac.compare_digest(hashlib.sha256(destination_raw.encode()).hexdigest(), expected_destination_hash)):
+        source_raw, destination_raw = (
+            self.repository.read_text(source_path),
+            self.repository.read_text(destination_path),
+        )
+        if not hmac.compare_digest(
+            hashlib.sha256(source_raw.encode()).hexdigest(), expected_source_hash
+        ) or not hmac.compare_digest(
+            hashlib.sha256(destination_raw.encode()).hexdigest(), expected_destination_hash
+        ):
             raise DirectNoteMutationError("STALE_NOTE")
         history = self._begin_history(request_id)
-        self.repository.replace_text_batch({
-            source_path: (source_raw, serialize_note(source_after)),
-            destination_path: (destination_raw, serialize_note(destination_after)),
-        })
-        return DirectNoteMutationResult("fact_moved", destination_note_id,
-                                        self._record_history(request_id, history, source_note_id, destination_note_id))
+        self.repository.replace_text_batch(
+            {
+                source_path: (source_raw, serialize_note(source_after)),
+                destination_path: (destination_raw, serialize_note(destination_after)),
+            }
+        )
+        return DirectNoteMutationResult(
+            "fact_moved",
+            destination_note_id,
+            self._record_history(request_id, history, source_note_id, destination_note_id),
+        )
 
     def delete_note(
         self,

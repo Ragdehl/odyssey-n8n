@@ -366,6 +366,15 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
   assert.equal(projected.queue_wait_duration_ms, 17);
 });
 
+test("n8n Notes transport admits and forwards revision-bound metadata edits", async () => {
+  const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  assert.match(workflow, /edit_metadata: new Set\(\['operation', 'note_id', 'changes', 'expected_revision', 'expected_source_hash', 'request_id'\]\)/);
+  assert.match(workflow, /const changes = body\.changes && typeof body\.changes === 'object' && !Array\.isArray\(body\.changes\)/);
+  assert.match(workflow, /const mutation = \['delete_fact', 'delete_note', 'edit_metadata'\]\.includes\(operation\)/);
+  assert.match(workflow, /operation !== 'edit_metadata' \|\| \(changes && Object\.keys\(changes\)\.length > 0 && Object\.keys\(changes\)\.length <= 16\)/);
+  assert.match(workflow, /operation === 'edit_metadata' \? \{ changes \} : \{\}/);
+});
+
 test("clarification route keeps the runtime message and separates resumable choices from a new request", async () => {
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
   const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst routeCode =/u)?.[1];

@@ -122,13 +122,23 @@ async function mountCalendar(requestCalendar) {
     monthView: new FakeElement("section"), dayView: new FakeElement("article"),
     title: new FakeElement("h2"), grid: new FakeElement("div"), status: new FakeElement("p"),
     today: new FakeElement("button"), previous: new FakeElement("button"), next: new FakeElement("button"),
+    rangeView: new FakeElement("section"), rangeGrid: new FakeElement("div"), rangeTitle: new FakeElement("h2"),
+    rangePrevious: new FakeElement("button"), rangeNext: new FakeElement("button"), rangeToday: new FakeElement("button"),
+    expand: new FakeElement("button"), viewMonth: new FakeElement("button"), view7: new FakeElement("button"),
+    view3: new FakeElement("button"), view1: new FakeElement("button"),
   };
   elements.dayView.hidden = true;
+  elements.rangeView.hidden = true;
   const map = new Map([
     ["#calendar-month-view", elements.monthView], ["#calendar-day-view", elements.dayView],
     ["#calendar-month-title", elements.title], ["#calendar-grid", elements.grid],
     ["#calendar-status", elements.status], ["#calendar-today", elements.today],
     ["#calendar-prev", elements.previous], ["#calendar-next", elements.next],
+    ["#calendar-range-view", elements.rangeView], ["#calendar-range-grid", elements.rangeGrid],
+    ["#calendar-range-title", elements.rangeTitle], ["#calendar-range-prev", elements.rangePrevious],
+    ["#calendar-range-next", elements.rangeNext], ["#calendar-range-today", elements.rangeToday],
+    ["#calendar-expand", elements.expand], ["#calendar-view-month", elements.viewMonth],
+    ["#calendar-view-7", elements.view7], ["#calendar-view-3", elements.view3], ["#calendar-view-1", elements.view1],
   ]);
   root.querySelector = (selector) => map.get(selector) ?? null;
   globalThis.document = document;
@@ -350,4 +360,53 @@ test("only the newest Day request may update the visible state", async () => {
   await first;
   assert.equal(mounted.controller.state.dayValue.date, "2026-09-24");
   assert.equal(mounted.elements.status.textContent, "");
+});
+
+test("Calendar 7/3/1 views use month summaries, keep day details on demand, and return to the selected range", async () => {
+  const calls = [];
+  const monthFor = (month) => {
+    const [year, monthNumber] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+    return {
+      kind: "calendar_month", month,
+      days: Array.from({length: last}, (_, index) => {
+        const date = `${month}-${String(index + 1).padStart(2, "0")}`;
+        return {date, materialized: index === 30, has_content: index === 30, captured_fact_count: index === 30 ? 2 : 0, reference_count: 0};
+      }),
+    };
+  };
+  const mounted = await mountCalendar(async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "month") return monthFor(payload.month);
+    return {kind: "calendar_day", date: payload.date, materialized: true, content: [block("Dato real del día")], captures: [], references: []};
+  });
+
+  mounted.controller.state.rangeStart = "2026-10-30";
+  mounted.elements.view7.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
+  assert.equal(mounted.elements.rangeView.hidden, false);
+  assert.equal(mounted.elements.rangeGrid.children.length, 7);
+  assert.equal(mounted.elements.rangeGrid.children[0].dataset.date, "2026-10-30");
+  assert.equal(mounted.elements.rangeGrid.children[0].textContent.includes("Dato real del día"), false);
+  assert.deepEqual(calls.filter((item) => item.operation === "month").slice(-2).map((item) => item.payload.month), ["2026-10", "2026-11"]);
+
+  mounted.elements.rangeGrid.children[1].click();
+  await flush();
+  assert.deepEqual(calls.at(-1), {operation: "day", payload: {date: "2026-10-31"}});
+  assert.equal(mounted.elements.dayView.textContent.includes("Dato real del día"), true);
+  mounted.elements.dayView.querySelector(".calendar-day-header").querySelector("button").click();
+  await flush();
+  assert.equal(mounted.elements.rangeView.hidden, false);
+  assert.equal(mounted.elements.rangeGrid.children.length, 7);
+
+  mounted.elements.view3.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
+  assert.equal(mounted.elements.rangeGrid.children.length, 3);
+  mounted.elements.view1.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
+  assert.equal(mounted.elements.rangeGrid.children.length, 1);
+  assert.equal(calls.some((item) => item.operation === "schedule"), false);
 });

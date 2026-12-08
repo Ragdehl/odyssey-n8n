@@ -21,8 +21,8 @@ from odyssey_core.identity_boundary import (
 from odyssey_core.note_queries import NotesQueryError, StaleCursorError
 
 from .composition import NotesTelemetryError, RuntimeComposition
-from .insights import InsightsError, InsightsProviderUnavailable
 from .delivery_results import DeliveryResultError
+from .insights import InsightsError, InsightsProviderUnavailable
 from .serialization import operational_to_response
 
 MAX_REQUEST_BYTES = 1_048_576
@@ -112,8 +112,10 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                             )
                         else:
                             response = runtime.main_conversation(
-                                *actor, conversation_id=conversation_id,
-                                limit=payload.get("limit"), before=payload.get("before")
+                                *actor,
+                                conversation_id=conversation_id,
+                                limit=payload.get("limit"),
+                                before=payload.get("before"),
                             )
                     self._write_json(HTTPStatus.OK, response)
                 except (ConversationError, IdentityBoundaryError, TypeError, ValueError):
@@ -155,7 +157,10 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     if set(payload) - allowed or "request_id" not in payload:
                         raise ValueError("progress payload is invalid")
                     request_id = payload["request_id"]
-                    if not isinstance(request_id, str) or _REQUEST_ID_PATTERN.fullmatch(request_id) is None:
+                    if (
+                        not isinstance(request_id, str)
+                        or _REQUEST_ID_PATTERN.fullmatch(request_id) is None
+                    ):
                         raise ValueError("progress request_id is invalid")
                     self._write_json(
                         HTTPStatus.OK,
@@ -235,7 +240,10 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                 except InsightsProviderUnavailable:
                     self._write_json(
                         HTTPStatus.SERVICE_UNAVAILABLE,
-                        {"error": "insights_unavailable", "message": "No se pudo preparar esta gráfica."},
+                        {
+                            "error": "insights_unavailable",
+                            "message": "No se pudo preparar esta gráfica.",
+                        },
                     )
                 except (InsightsError, IdentityBoundaryError, TypeError, ValueError):
                     self._write_json(HTTPStatus.BAD_REQUEST, {"error": "invalid insights request"})
@@ -252,6 +260,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "backlinks",
                         "delete_fact",
                         "delete_note",
+                        "edit_metadata",
                     }:
                         raise ValueError("Notes operation is invalid")
                     actor_payload = {

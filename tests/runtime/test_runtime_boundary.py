@@ -31,7 +31,7 @@ from odyssey_core.identity_boundary import (
     OdysseyUser,
 )
 from odyssey_core.local_conversations import ConversationRootResolver
-from odyssey_core.note_queries import NoteBodyBlock, NoteBodySegment, NoteSummary, StaleCursorError
+from odyssey_core.note_queries import NoteBodyBlock, NoteBodySegment, StaleCursorError
 from odyssey_core.observability import (
     OperationalEvidence,
     OperationalOutcome,
@@ -640,7 +640,7 @@ def test_http_notes_boundary_fails_closed_for_stale_or_malformed_operations() ->
 def test_http_notes_accepts_mutations_maps_bounded_conflicts_and_rejects_malformed_payloads() -> (
     None
 ):
-    """Expose only the two bounded delete operations and map Core conflicts to HTTP 409."""
+    """Expose typed direct Notes mutations and map Core conflicts to HTTP 409."""
     calls: list[str] = []
 
     class NotesRuntime:
@@ -650,6 +650,8 @@ def test_http_notes_accepts_mutations_maps_bounded_conflicts_and_rejects_malform
                 raise DirectNoteMutationError("FACT_UNAVAILABLE")
             if operation == "delete_note":
                 return {"kind": "mutation", "operation": "note_deleted"}
+            if operation == "edit_metadata":
+                return {"kind": "mutation", "operation": "metadata_updated"}
             raise AssertionError("unexpected operation")
 
     server = _test_server(NotesRuntime())
@@ -689,7 +691,25 @@ def test_http_notes_accepts_mutations_maps_bounded_conflicts_and_rejects_malform
         response = connection.getresponse()
         assert response.status == 200
         assert json.loads(response.read()) == {"kind": "mutation", "operation": "note_deleted"}
-        assert calls == ["delete_fact", "delete_note"]
+
+        connection.request(
+            "POST",
+            "/notes",
+            body=json.dumps(
+                {
+                    "operation": "edit_metadata",
+                    "note_id": "ada",
+                    "changes": {"name": "Ada Byron", "birth_date": "1815-12-11"},
+                    "expected_revision": 2,
+                    "expected_source_hash": "b" * 64,
+                    "request_id": "edit-1",
+                }
+            ),
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read()) == {"kind": "mutation", "operation": "metadata_updated"}
+        assert calls == ["delete_fact", "delete_note", "edit_metadata"]
     finally:
         server.shutdown()
         server.server_close()
@@ -1143,8 +1163,15 @@ def test_slow_product_execution_does_not_block_health_notes_or_conversation() ->
             assert operation == "query"
             return {"kind": "page", "items": [], "total": 0}
 
-        def main_conversation(self, actor, principal, *, conversation_id="main", limit=None, before=None):
-            return {"conversation_id": conversation_id, "turns": [], "has_older": False, "before": None}
+        def main_conversation(
+            self, actor, principal, *, conversation_id="main", limit=None, before=None
+        ):
+            return {
+                "conversation_id": conversation_id,
+                "turns": [],
+                "has_older": False,
+                "before": None,
+            }
 
     server = _test_server(SlowRuntime())
 
@@ -1283,10 +1310,12 @@ def test_http_boundary_supports_actor_scoped_durable_conversations(tmp_path: Pat
             ),
         )
         assert connection.getresponse().status == 400
-        thread_body = json.dumps({
-            "conversation_id": "thread-http",
-            "authenticated_actor": {"stable_user_id": user.stable_user_id},
-        })
+        thread_body = json.dumps(
+            {
+                "conversation_id": "thread-http",
+                "authenticated_actor": {"stable_user_id": user.stable_user_id},
+            }
+        )
         connection.request("POST", "/conversation/create", body=thread_body)
         response = connection.getresponse()
         assert response.status == 200
@@ -1302,10 +1331,16 @@ def test_http_boundary_supports_actor_scoped_durable_conversations(tmp_path: Pat
         listed = json.loads(response.read())["conversations"]
         assert {item["conversation_id"] for item in listed} == {"main", "thread-http"}
         other = OdysseyUser.new()
-        connection.request("POST", "/conversation/load", body=json.dumps({
-            "conversation_id": "thread-http",
-            "authenticated_actor": {"stable_user_id": other.stable_user_id},
-        }))
+        connection.request(
+            "POST",
+            "/conversation/load",
+            body=json.dumps(
+                {
+                    "conversation_id": "thread-http",
+                    "authenticated_actor": {"stable_user_id": other.stable_user_id},
+                }
+            ),
+        )
         assert connection.getresponse().status == 400
     finally:
         server.shutdown()
@@ -1411,7 +1446,9 @@ def test_http_boundary_rejects_unsafe_delivery_identity_without_calling_core() -
 
 
 @pytest.mark.parametrize("reuse_at_startup", [False, True])
-def test_runtime_composition_builds_from_environment(monkeypatch, tmp_path: Path, reuse_at_startup) -> None:
+def test_runtime_composition_builds_from_environment(
+    monkeypatch, tmp_path: Path, reuse_at_startup
+) -> None:
     """The composition root wires environment paths into the existing production boundaries."""
     schema_path = tmp_path / "schema.json"
     schema_path.write_text('{"fields": {}}', encoding="utf-8")

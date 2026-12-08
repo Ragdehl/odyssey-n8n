@@ -12,7 +12,7 @@ import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {mountInsights} from "./insights.js";
 import {createIcon} from "./icons.js";
-import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "./progress.js";
+import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "./progress.js";
 import {mountPreferences} from "./preferences.js";
 import {uiText as t} from "./ui-text.js";
 
@@ -100,6 +100,7 @@ const localConversations = new Map();
 const activeProgressByConversation = new Map();
 const activeSubmissionsByConversation = new Map();
 const progressViewsByRequest = new Map();
+const journeyViewsByRequest = new Map();
 const submissionErrors = new Map();
 
 function showFeed() {
@@ -224,32 +225,6 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
         card.append(retry);
       }
     }
-    const actions = document.createElement("div");
-    actions.className = "feed-actions";
-    if (devDetailsEnabled && item.request_detail) {
-      const detail = document.createElement("button");
-      detail.type = "button";
-      detail.className = "feed-detail";
-      detail.append(createIcon("info"));
-      detail.setAttribute("aria-label", t("feed.detail"));
-      detail.title = t("feed.detailTitle");
-      detail.addEventListener("click", () => openRequestDetail(item.request_detail));
-      actions.append(detail);
-    }
-    if (item.note_result_snapshot) {
-      const notes = document.createElement("button");
-      notes.type = "button";
-      notes.className = "feed-notes";
-      notes.append(createIcon("notes"));
-      notes.setAttribute("aria-label", t("feed.notes"));
-      notes.title = t("feed.notesTitle");
-      notes.addEventListener("click", () => {
-        selectSurface("notes");
-        document.dispatchEvent(new CustomEvent("odyssey:open-note-snapshot", {detail: item.note_result_snapshot}));
-      });
-      actions.append(notes);
-    }
-    if (actions.children.length) card.append(actions);
     feed.append(card);
   }
   if (scrollToBottom || wasAtBottom) feed.scrollTop = feed.scrollHeight;
@@ -370,6 +345,7 @@ async function displayConversation(requestedId) {
     if (turn.role === "assistant") {
       appendDetailButton(message, turn.request_detail);
       appendNoteSetAffordance(message, turn.note_result_snapshot);
+      attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot});
     }
   }
   const active = activeSubmissionsByConversation.get(requestedId);
@@ -450,6 +426,7 @@ async function loadOlderConversation() {
       if (turn.role === "assistant") {
         appendDetailButton(message, turn.request_detail);
         appendNoteSetAffordance(message, turn.note_result_snapshot);
+        attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot});
       }
     }
     olderCursor = data.before ?? null;
@@ -487,6 +464,70 @@ function appendObservedMilestone(parent, detail) {
   line.textContent = t(stages.length === 1 ? "feed.estimateOne" : "feed.estimateMany", {count: stages.length});
   parent.append(line);
 }
+
+function attachJourney(message, requestId, detail, {view = null, progress = null, snapshot = null, live = false} = {}) {
+  if (!message || typeof requestId !== "string" || !requestId) return null;
+  let record = view ?? journeyViewsByRequest.get(requestId);
+  if (!record) {
+    const details = document.createElement("details");
+    details.className = "message-journey";
+    const title = document.createElement("summary");
+    const flow = document.createElement("div");
+    flow.className = "journey-flow";
+    details.append(title, flow);
+    record = {requestId, details, title, flow, detail: null, progress: null, snapshot: null, live: false, loaded: false, loading: false};
+    details.addEventListener("toggle", () => {
+      if (details.open && !record.live && !record.loaded && !record.loading) void loadJourneyRecord(record);
+    });
+    journeyViewsByRequest.set(requestId, record);
+  }
+  record.detail = detail ?? record.detail;
+  record.progress = progress ?? record.progress;
+  record.snapshot = snapshot ?? record.snapshot;
+  record.live = live;
+  record.title.textContent = t("journey.title");
+  if (record.details.parentNode !== message) message.append(record.details);
+  renderJourneyRecord(record);
+  record.details.open = live ? true : record.details.open;
+  return record;
+}
+
+function renderJourneyRecord(record) {
+  const stages = record.progress?.observed_stages?.length
+    ? record.progress.observed_stages
+    : record.detail?.operational?.stages ?? [];
+  const activity = record.progress?.observed_activity?.length
+    ? record.progress.observed_activity
+    : record.detail?.operational?.activity ?? [];
+  record.flow.replaceChildren(renderJourneyFlow(document, {stages, activity}));
+  if (record.snapshot?.kind === "affected_notes" && record.snapshot.total > 0) {
+    const memory = document.createElement("p");
+    memory.className = "journey-memory";
+    memory.textContent = t("journey.memorySaved", {count: record.snapshot.total});
+    record.flow.append(memory);
+  }
+}
+
+async function loadJourneyRecord(record) {
+  record.loading = true;
+  try {
+    const progress = await requestConversation({endpoint: conversationEndpoint, operation: "progress", payload: {request_id: record.requestId}});
+    if (progress?.request_id === undefined || progress.request_id === record.requestId) record.progress = progress;
+  } catch {
+    // Recorded turn evidence remains visible if the existing progress receipt is unavailable.
+  } finally {
+    record.loading = false;
+    record.loaded = true;
+    renderJourneyRecord(record);
+  }
+}
+
+document.addEventListener("odyssey:interface-language-change", () => {
+  for (const record of journeyViewsByRequest.values()) {
+    record.title.textContent = t("journey.title");
+    renderJourneyRecord(record);
+  }
+});
 
 function appendLiveProgress(parent, snapshot) {
   const progress = createProcessingIndicator(document);
@@ -737,8 +778,13 @@ function appendLoading(threadId = conversationId, requestId = null) {
   const indicator = createProcessingIndicator(document);
   const snapshot = activeProgressByConversation.get(threadId)?.get(requestId);
   if (snapshot) indicator.update(snapshot);
-  loading.append(indicator.element);
-  if (requestId) progressViewsByRequest.set(requestId, indicator);
+  if (requestId) {
+    attachJourney(loading, requestId, null, {progress: snapshot, live: true});
+    loading.append(indicator.element);
+    progressViewsByRequest.set(requestId, indicator);
+  } else {
+    loading.append(indicator.element);
+  }
   loading.dataset.requestId = requestId ?? "";
   return loading;
 }
@@ -823,7 +869,7 @@ function appendContinuityWarning(threadId = conversationId) {
   conversation.scrollTop = conversation.scrollHeight;
 }
 
-function renderProductResult(result, threadId = conversationId) {
+function renderProductResult(result, threadId = conversationId, {journey = null, progress = null} = {}) {
   if (chatView !== "thread" || conversationId !== threadId) return;
   const message = appendMessage("odyssey", result.message, result.status, {conversationId: threadId});
   message.querySelector(".eyebrow").textContent = resultLabel(result);
@@ -833,6 +879,14 @@ function renderProductResult(result, threadId = conversationId) {
   }
   appendDetailButton(message, result.request_detail);
   appendNoteSetAffordance(message, result.note_result_snapshot);
+  const journeyRecord = attachJourney(message, result.request_id, result.request_detail, {
+    view: journey, progress, snapshot: result.note_result_snapshot,
+  });
+  if (journeyRecord) {
+    journeyRecord.live = false;
+    journeyRecord.loaded = true;
+    journeyRecord.details.open = false;
+  }
   appendClarificationCard(message, result.clarification);
   if (clarificationStatus) {
     clarificationStatus.hidden = result.kind !== "clarification";
@@ -954,11 +1008,18 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
           progress.set(submission.requestId, snapshot);
           activeProgressByConversation.set(targetConversationId, progress);
           progressViewsByRequest.get(submission.requestId)?.update(snapshot);
+          const journey = journeyViewsByRequest.get(submission.requestId);
+          if (journey) {
+            journey.progress = snapshot;
+            renderJourneyRecord(journey);
+          }
           if (feed && !feed.hidden) renderFeed(feedConversations);
         },
       });
     }
     const result = await pendingResult;
+    const finalProgress = activeProgressByConversation.get(targetConversationId)?.get(submission.requestId) ?? null;
+    const journey = journeyViewsByRequest.get(submission.requestId) ?? null;
     clearActiveProgress();
     submissionErrors.delete(targetConversationId);
     retrySubmissions.delete(submission.requestId);
@@ -981,7 +1042,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     await renderProductResultWithContinuity({
       result,
       renderResult: (value) => {
-        if (isVisibleThread()) renderProductResult(value, targetConversationId);
+        if (isVisibleThread()) renderProductResult(value, targetConversationId, {journey, progress: finalProgress});
       },
       persistAssistantTurn: async () => {
         if (!targetConversationId) return;
@@ -1003,6 +1064,8 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     });
     void refreshFeed().catch(() => {});
   } catch (error) {
+    const finalProgress = activeProgressByConversation.get(targetConversationId)?.get(submission.requestId) ?? null;
+    const journey = journeyViewsByRequest.get(submission.requestId) ?? null;
     clearActiveProgress();
     const retryable = error instanceof ProductRequestError && error.retryable;
     if (retryable) retrySubmissions.set(submission.requestId, submission);
@@ -1034,6 +1097,8 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     if (isVisibleThread()) {
       const message = appendMessage("odyssey", submissionErrors.get(targetConversationId).message, "", {conversationId: targetConversationId});
       message.classList.add("message-error");
+      const journeyRecord = attachJourney(message, submission.requestId, null, {view: journey, progress: finalProgress});
+      if (journeyRecord) journeyRecord.details.open = false;
       if (retryable) appendRetryControl(submission);
     }
     renderFeed(feedConversations);

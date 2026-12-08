@@ -7,6 +7,7 @@ import {
   findRecoverableSubmission,
 } from "../odyssey_web/client.js";
 import {createIcon} from "../odyssey_web/icons.js";
+import {renderJourneyFlow} from "../odyssey_web/progress.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
 let fixtureNumber = 0;
@@ -134,6 +135,12 @@ class FakeDocument {
 
   createElementNS(_namespace, tagName) {
     return new FakeElement(tagName);
+  }
+
+  createTextNode(value) {
+    const node = new FakeElement("#text");
+    node.textContent = value;
+    return node;
   }
 
   querySelector(selector) {
@@ -323,14 +330,15 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
       return {element, update(snapshot) { element.textContent = `${snapshot.progress ?? ""}${snapshot.stage ?? ""}`; }, complete() {}};
     },
     renderExecutionFlow(doc, operational) { const stages = operational?.stages ?? []; const activity = operational?.activity ?? []; const root = doc.createElement("section"); root.className = "execution-flow"; if (!stages.length && !activity.length) { const empty = doc.createElement("p"); empty.className = "execution-flow-empty"; empty.textContent = "El detalle recibido no incluye etapas; no se puede reconstruir el flujo a partir de las métricas de cola."; root.append(empty); return root; } if (stages.length) { const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.className = "execution-graph"; svg.setAttribute("aria-label", `Ejecución observada: ${stages.length} etapa${stages.length === 1 ? "" : "s"}`); root.append(svg); } if (activity.length) { const summary = doc.createElement("p"); summary.textContent = `Resultados observados por IA ${activity.map((entry) => entry.summary?.fact ?? "").join(" ")}`; root.append(summary); } return root; },
-    startProgressPolling() { return () => {}; },
+    renderJourneyFlow,
+    startProgressPolling({onProgress}) { onProgress(progressSnapshot); return () => {}; },
   };
   const source = await readFile(new URL("../odyssey_web/app.js", import.meta.url), "utf8");
   const testable = source
     .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
     .replace('import {appendBodySegments, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
     .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
-    .replace('import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
+    .replace('import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
@@ -414,6 +422,11 @@ test("the shell keeps five header destinations and limits the drawer to preferen
   assert.equal(index.includes("theme-toggle"), false);
   assert.match(index, /id="menu-button"/);
   assert.match(index, /class="brand-wordmark">Odyssey/);
+  const marks = [...index.matchAll(/<svg class="brand-mark(?: drawer-mark)?"[\s\S]*?<\/svg>/g)].map(([svg]) => svg);
+  assert.equal(marks.length, 2);
+  assert.equal(marks[0], marks[1].replace('class="brand-mark drawer-mark"', 'class="brand-mark"'));
+  assert.match(index, /transform="rotate\(-30 50 50\)"/);
+  assert.match(index, /M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17/);
   assert.match(index, /id="navigation-drawer"/);
   assert.match(index, /id="language-select"/);
   assert.match(styles, /color-scheme: dark/);
@@ -467,9 +480,11 @@ test("diagnostic graph keeps every persisted provider attempt under its recorded
       {name: "planner", outcome: "completed", duration_ms: 7, model: "model-a", provider_calls: []},
     ],
   }]}};
-  const page = await mountApp({turns: [], conversations: [{conversation_id: "main", initial_message: "Consulta", request_detail}]});
-  page.elements.feed.children[0].querySelector(".feed-detail").click();
-  assert.match(page.elements.feed.children[0].querySelector(".observed-milestone").textContent, /1 etapa observada/);
+  const page = await mountApp({turns: [{request_id: "req-graph", role: "assistant", text: "Hecho.", request_detail}], conversations: [{conversation_id: "main", initial_message: "Consulta", request_detail}]});
+  assert.equal(page.elements.feed.children[0].querySelector(".feed-detail"), null);
+  await openConversation(page);
+  page.elements.conversation.children[0].querySelector(".detail-button").click();
+  assert.match(page.elements.conversation.children[0].querySelector(".observed-milestone").textContent, /1 etapa observada/);
   const graph = page.elements.detailContent.querySelector(".execution-graph");
   assert.equal(graph.tagName, "svg");
   assert.equal(graph.getAttribute("aria-label"), "Ejecución observada: 1 etapa");
@@ -483,30 +498,116 @@ test("production feed keeps details private while retaining the compact state do
   const card = page.elements.feed.children[0];
   assert.ok(card.querySelector(".feed-donut"));
   assert.equal(card.querySelector(".feed-detail"), null);
+  assert.equal(card.querySelector(".feed-notes"), null);
   assert.equal(card.querySelector(".observed-milestone"), null);
 });
 
 test("request details explain when the runtime omits stages while retaining observed queue wait", async () => {
-  const page = await mountApp({turns: [], conversations: [{conversation_id: "empty-stages", initial_message: "Consulta", request_detail: {
+  const detail = {
     request_id: "req-empty", operational: {queue_wait_duration_ms: 12, stages: []},
-  }}]});
-  page.elements.feed.children[0].querySelector(".feed-detail").click();
+  };
+  const page = await mountApp({turns: [{request_id: "req-empty", role: "assistant", text: "Sin fases disponibles", request_detail: detail}], conversations: [{conversation_id: "empty-stages", initial_message: "Consulta", request_detail: detail}]});
+  await openConversation(page, "empty-stages");
+  page.elements.conversation.children[0].querySelector(".detail-button").click();
   assert.equal(page.elements.detailContent.querySelector(".execution-graph"), null);
   assert.match(page.elements.detailContent.textContent, /detalle recibido no incluye etapas/);
   assert.match(page.elements.detailContent.textContent, /12 ms/);
 });
 
 test("DEV detail loads actor-scoped stage summaries from the existing progress operation", async () => {
-  const page = await mountApp({turns: [], conversations: [{conversation_id: "thread-detail", initial_message: "Consulta", request_detail: {
-    request_id: "req-detail", operational: {stages: []},
-  }}], progressSnapshot: {observed_activity: [
+  const detail = {request_id: "req-detail", operational: {stages: []}};
+  const page = await mountApp({turnsByConversation: {"thread-detail": [{request_id: "req-detail", role: "assistant", text: "Resultado", request_detail: detail}]}, turns: [], conversations: [{conversation_id: "thread-detail", initial_message: "Consulta", request_detail: detail}], progressSnapshot: {observed_activity: [
     {name: "nova_facts", outcome: "completed", summary: {fact: "Ada joined the studio."}},
   ]}});
-  page.elements.feed.children[0].querySelector(".feed-detail").click();
+  await openConversation(page, "thread-detail");
+  page.elements.conversation.children[0].querySelector(".detail-button").click();
   assert.deepEqual(page.progressRequests, [{request_id: "req-detail"}]);
   await flush();
   assert.match(page.elements.detailContent.textContent, /Resultados observados por IA/);
   assert.match(page.elements.detailContent.textContent, /Ada joined the studio/);
+});
+
+test("Journey is folded in persisted threads and expands from existing actor-scoped receipts", async () => {
+  const detail = {request_id: "req-journey", operational: {stages: [{name: "write", outcome: "completed", provider_calls: [
+    {name: "hermes", outcome: "completed", model: "private-model-name"},
+  ]}]}};
+  const page = await mountApp({
+    turnsByConversation: {"thread-journey": [{request_id: "req-journey", role: "assistant", text: "Guardado", status: "completed", request_detail: detail, note_result_snapshot: {kind: "affected_notes", total: 2}}]},
+    turns: [],
+    conversations: [{conversation_id: "thread-journey", initial_message: "Consulta", request_detail: detail}],
+    progressSnapshot: {request_id: "req-journey", observed_activity: [
+      {name: "nova_facts", outcome: "completed", summary: {fact: "La hermana estudia en el conservatorio."}},
+    ]},
+  });
+  await openConversation(page, "thread-journey");
+  const message = page.elements.conversation.children[0];
+  const journey = message.querySelector(".message-journey");
+  assert.ok(journey);
+  assert.equal(Boolean(journey.open), false);
+  assert.match(journey.textContent, /El viaje de tu mensaje/);
+  journey.open = true;
+  journey.emit("toggle");
+  await flush();
+  assert.deepEqual(page.progressRequests, [{request_id: "req-journey"}]);
+  assert.match(journey.textContent, /Hermes/);
+  assert.match(journey.textContent, /Nova/);
+  assert.match(journey.textContent, /La hermana estudia en el conservatorio/);
+  assert.match(journey.textContent, /Hades · 2 notas actualizadas/);
+  assert.doesNotMatch(journey.textContent, /private-model-name|nova_facts|provider_calls/);
+  assert.ok(journey.querySelector("svg"));
+  page.document.documentElement.lang = "fr";
+  page.document.dispatchEvent({type: "odyssey:interface-language-change"});
+  assert.match(journey.textContent, /Le parcours de votre message/);
+  assert.match(journey.textContent, /La hermana estudia en el conservatorio/);
+});
+
+test("Journey reflects live observed stages, then folds after the product result", async () => {
+  let resolveResult;
+  const liveEvidence = {request_id: "live-journey", sequence: 1, observed_stages: [{name: "planner", outcome: "completed", provider_calls: [
+    {name: "hermes", outcome: "completed", model: "private-model-name"},
+  ]}], observed_activity: [{name: "hermes", outcome: "observed", summary: {references: [{mention: "Ada", cardinality: "single"}]}}]};
+  const page = await mountApp({
+    turns: [], conversations: [],
+    createSubmission: (request) => ({request, requestId: "live-journey", conversationId: "thread-live-journey"}),
+    requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
+    progressSnapshot: liveEvidence,
+  });
+  page.elements.input.value = "Ada es mi amiga";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  await openConversation(page, "thread-live-journey");
+  const loading = page.elements.conversation.querySelector(".message-loading");
+  const journey = loading.querySelector(".message-journey");
+  assert.ok(journey);
+  assert.equal(journey.open, true);
+  assert.match(journey.textContent, /Hermes/);
+  assert.match(journey.textContent, /Ada · individual/);
+  assert.doesNotMatch(journey.textContent, /private-model-name/);
+  assert.equal(journey.querySelector(".live-progress"), null);
+  assert.ok(loading.querySelector(".live-progress"));
+  resolveResult({request_id: "live-journey", status: "completed", kind: "acknowledgement", message: "Hecho."});
+  await flush();
+  const finalMessage = page.elements.conversation.children.find((message) => message.className.includes("message-odyssey") && !message.className.includes("message-loading"));
+  assert.ok(finalMessage);
+  assert.equal(Boolean(finalMessage.querySelector(".message-journey").open), false);
+});
+
+test("Journey falls back to structured activity stored with the assistant turn", async () => {
+  const detail = {request_id: "saved-journey", operational: {stages: [], activity: [
+    {name: "apolo", outcome: "completed", summary: {answer: "Necesito saber qué fecha quieres decir."}},
+  ]}};
+  const page = await mountApp({
+    turnsByConversation: {"thread-saved-journey": [{request_id: "saved-journey", role: "assistant", text: "Necesito una precisión.", status: "clarification", request_detail: detail}]},
+    turns: [],
+    conversations: [{conversation_id: "thread-saved-journey", initial_message: "¿Cuándo fue?", request_detail: detail}],
+  });
+  await openConversation(page, "thread-saved-journey");
+  const journey = page.elements.conversation.children[0].querySelector(".message-journey");
+  journey.open = true;
+  journey.emit("toggle");
+  await flush();
+  assert.match(journey.textContent, /Apolo/);
+  assert.match(journey.textContent, /Necesito saber qué fecha quieres decir/);
 });
 
 test("five messages keep distinct threads across out-of-order replies and reload", async () => {
@@ -697,6 +798,12 @@ test("conversation shows persisted facts beside each affected note", async () =>
   bubble.querySelector(".message-note-effect-name").click();
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "ana");
+});
+
+test("thread fact SVGs use the current text color in dark and light themes", async () => {
+  const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
+  assert.match(styles, /\.message-note-effect-type\s*\{[^}]*fill:\s*none;[^}]*stroke:\s*currentColor;/u);
+  assert.match(styles, /\.note-inline-link\s*\{[^}]*color:\s*var\(--accent-strong\);/u);
 });
 
 test("Calendar Day note bubbles navigate through the existing date event", async () => {

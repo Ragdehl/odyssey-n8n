@@ -248,13 +248,17 @@ class RuntimeComposition:
     monotonic: Callable[[], float] = perf_counter
     refresh_affected_indexes: Callable[[Sequence[str]], None] | None = None
     operation_queue: OperationQueue | None = None
-    prepare_queued: Callable[[Mapping[str, Any]], tuple[Mapping[str, Any] | None, Mapping[str, Any]]] | None = None
+    prepare_queued: (
+        Callable[[Mapping[str, Any]], tuple[Mapping[str, Any] | None, Mapping[str, Any]]] | None
+    ) = None
     preparation_parallelism: int = 2
     queue_workspace: str = "vault"
     _queue_failure: str | None = field(default=None, init=False, repr=False)
     _queue_condition: Condition = field(default_factory=Condition, init=False, repr=False)
     _queue_index_dirty: bool = field(default=False, init=False, repr=False)
-    _queue_timings: dict[str, dict[str, float]] = field(default_factory=dict, init=False, repr=False)
+    _queue_timings: dict[str, dict[str, float]] = field(
+        default_factory=dict, init=False, repr=False
+    )
     _execute_lock: Lock = field(default_factory=Lock, init=False, repr=False)
     _conversation_lock: RLock = field(default_factory=RLock, init=False, repr=False)
 
@@ -301,7 +305,10 @@ class RuntimeComposition:
             queued_request_id = request_id or allocate_request_id()
             if not self.clarification_continuation_enabled or clarification_store is None:
                 return self._execute_queued_product(
-                    user_request, queued_request_id, conversation_id, actor,
+                    user_request,
+                    queued_request_id,
+                    conversation_id,
+                    actor,
                     authenticated_actor is not None or external_principal is not None,
                 )
             with self._execute_lock, clarification_store.locked():
@@ -311,13 +318,21 @@ class RuntimeComposition:
                         replay["delivery_replayed"] = True
                         return replay
                 response = self._handle_pending_delivery(
-                    user_request, queued_request_id, conversation_id, actor,
-                    store, fingerprint, clarification_store,
+                    user_request,
+                    queued_request_id,
+                    conversation_id,
+                    actor,
+                    store,
+                    fingerprint,
+                    clarification_store,
                 )
                 if response is not None:
                     return response
             return self._execute_queued_product(
-                user_request, queued_request_id, conversation_id, actor,
+                user_request,
+                queued_request_id,
+                conversation_id,
+                actor,
                 authenticated_actor is not None or external_principal is not None,
             )
         with (
@@ -330,8 +345,13 @@ class RuntimeComposition:
                     replay["delivery_replayed"] = True
                     return replay
             response = self._handle_pending_delivery(
-                user_request, request_id, conversation_id, actor,
-                store, fingerprint, clarification_store,
+                user_request,
+                request_id,
+                conversation_id,
+                actor,
+                store,
+                fingerprint,
+                clarification_store,
             )
             if response is not None:
                 return response
@@ -348,17 +368,29 @@ class RuntimeComposition:
                 result, store, fingerprint, clarification_store, original_request=user_request
             )
 
-    def _execute_queued_product(self, message: str, request_id: str, conversation_id: str | None,
-                                actor: str, authenticated: bool) -> dict[str, Any]:
+    def _execute_queued_product(
+        self,
+        message: str,
+        request_id: str,
+        conversation_id: str | None,
+        actor: str,
+        authenticated: bool,
+    ) -> dict[str, Any]:
         """Use request threads to prepare and consume durable FIFO work; no separate broker."""
         queue = self.operation_queue
         assert queue is not None and self.prepare_queued is not None
         if self.conversation_root_resolver is None:
             raise ValueError("queued delivery requires a valid conversation root")
-        workspace = self.queue_workspace  # one physical notes space, including different authenticated actors
-        store = LocalDeliveryResultStore(self.conversation_root_resolver.resolve(actor) / "delivery-results")
+        workspace = (
+            self.queue_workspace
+        )  # one physical notes space, including different authenticated actors
+        store = LocalDeliveryResultStore(
+            self.conversation_root_resolver.resolve(actor) / "delivery-results"
+        )
         fingerprint = store.fingerprint(message, conversation_id or MAIN_CONVERSATION_ID)
-        queue_id = hashlib.sha256(json.dumps([actor, request_id], ensure_ascii=False).encode()).hexdigest()
+        queue_id = hashlib.sha256(
+            json.dumps([actor, request_id], ensure_ascii=False).encode()
+        ).hexdigest()
         condition = self._queue_condition
         with condition:
             replay = store.load(request_id, fingerprint)
@@ -368,18 +400,40 @@ class RuntimeComposition:
                 raise OperationQueueError(self._queue_failure)
             # Capture only the conversation evidence available at receipt, not future turns.
             with self._conversation_lock:
-                conversation = self._conversation_store(actor, conversation_id) if conversation_id is not None else None
-                context = conversation.recent_context(exclude_request_id=request_id) if conversation else []
+                conversation = (
+                    self._conversation_store(actor, conversation_id)
+                    if conversation_id is not None
+                    else None
+                )
+                context = (
+                    conversation.recent_context(exclude_request_id=request_id)
+                    if conversation
+                    else []
+                )
                 clock = _current_time()
-                queue.receive(workspace, queue_id, message, fingerprint, receipt={
-                    "request_id": request_id, "actor": actor, "authenticated": authenticated,
-                    "conversation_id": conversation_id, "conversation_context": context, "clock": clock,
-                })
+                queue.receive(
+                    workspace,
+                    queue_id,
+                    message,
+                    fingerprint,
+                    receipt={
+                        "request_id": request_id,
+                        "actor": actor,
+                        "authenticated": authenticated,
+                        "conversation_id": conversation_id,
+                        "conversation_context": context,
+                        "clock": clock,
+                    },
+                )
                 self._queue_timings[queue_id] = {"received_at": self.monotonic()}
                 receipt = queue.receipt(workspace, queue_id)
                 if receipt["conversation_id"] is not None:
-                    self._conversation_store(actor, conversation_id).append_turn(request_id=request_id, role="user", text=message,
-                                             created_at=receipt["clock"]["timestamp"])
+                    self._conversation_store(actor, conversation_id).append_turn(
+                        request_id=request_id,
+                        role="user",
+                        text=message,
+                        created_at=receipt["clock"]["timestamp"],
+                    )
             condition.notify_all()
         terminal = {QueueStatus.COMPLETED, QueueStatus.ERROR, QueueStatus.CLARIFICATION}
         while True:
@@ -393,20 +447,39 @@ class RuntimeComposition:
                 if state["status"] in terminal:
                     timing = self._queue_timings.pop(queue_id, {})
                     queue_wait = None
-                    if all(key in timing for key in ("received_at", "preparation_started_at", "preparation_finished_at", "execution_started_at")):
-                        queue_wait = 1000 * max(0.0, timing["preparation_started_at"] - timing["received_at"])
-                        queue_wait += 1000 * max(0.0, timing["execution_started_at"] - timing["preparation_finished_at"])
-                    response = self._queued_response(request_id, state, queue_wait_duration_ms=queue_wait)
+                    if all(
+                        key in timing
+                        for key in (
+                            "received_at",
+                            "preparation_started_at",
+                            "preparation_finished_at",
+                            "execution_started_at",
+                        )
+                    ):
+                        queue_wait = 1000 * max(
+                            0.0, timing["preparation_started_at"] - timing["received_at"]
+                        )
+                        queue_wait += 1000 * max(
+                            0.0, timing["execution_started_at"] - timing["preparation_finished_at"]
+                        )
+                    response = self._queued_response(
+                        request_id, state, queue_wait_duration_ms=queue_wait
+                    )
                     store.save(request_id, fingerprint, response, _current_time()["timestamp"])
                     condition.notify_all()
                     return response
                 # Prefer runnable effects; while one is executing, other threads can prepare.
                 try:
                     operation = queue.claim_next(workspace)
-                    preparation_id = (queue.claim_preparation(workspace, parallelism=self.preparation_parallelism)
-                                      if operation is None else None)
+                    preparation_id = (
+                        queue.claim_preparation(workspace, parallelism=self.preparation_parallelism)
+                        if operation is None
+                        else None
+                    )
                     if preparation_id is not None:
-                        self._queue_timings.setdefault(preparation_id, {})["preparation_started_at"] = self.monotonic()
+                        self._queue_timings.setdefault(preparation_id, {})[
+                            "preparation_started_at"
+                        ] = self.monotonic()
                 except Exception:
                     self._queue_failure = "Durable queue state is unavailable; restart required"
                     condition.notify_all()
@@ -427,23 +500,46 @@ class RuntimeComposition:
                         # in the conversation append. The existing append is idempotent.
                         if receipt["conversation_id"] is not None:
                             with self._conversation_lock:
-                                self._conversation_store(receipt["actor"], receipt["conversation_id"]).append_turn(
-                                    request_id=receipt["request_id"], role="user", text=receipt["message"],
-                                    created_at=receipt["clock"]["timestamp"])
+                                self._conversation_store(
+                                    receipt["actor"], receipt["conversation_id"]
+                                ).append_turn(
+                                    request_id=receipt["request_id"],
+                                    role="user",
+                                    text=receipt["message"],
+                                    created_at=receipt["clock"]["timestamp"],
+                                )
                         prepared, evidence = self.prepare_queued(receipt)
                         if preparation_id in self._queue_timings:
-                            self._queue_timings[preparation_id]["preparation_finished_at"] = self.monotonic()
+                            self._queue_timings[preparation_id]["preparation_finished_at"] = (
+                                self.monotonic()
+                            )
                         if prepared is None:
-                            queue.fail_preparation(workspace, preparation_id, "PLANNER_PREPARATION_FAILED", evidence=evidence)
+                            queue.fail_preparation(
+                                workspace,
+                                preparation_id,
+                                "PLANNER_PREPARATION_FAILED",
+                                evidence=evidence,
+                            )
                             continue
                         decision = prepared["decision"]
-                        operations = [QueuedOperation(
-                            preparation_id, str(row["unit_index"]), row["operation"], prepared,
-                            tuple(str(dep) for dep in row.get("depends_on", ())),
-                            row.get("requires_prior_result") is True,
-                        ) for row in decision.get("operations", ())]
-                        queue.prepare(workspace, preparation_id, operations,
-                                      explanation=decision.get("explanation") or "", evidence=evidence)
+                        operations = [
+                            QueuedOperation(
+                                preparation_id,
+                                str(row["unit_index"]),
+                                row["operation"],
+                                prepared,
+                                tuple(str(dep) for dep in row.get("depends_on", ())),
+                                row.get("requires_prior_result") is True,
+                            )
+                            for row in decision.get("operations", ())
+                        ]
+                        queue.prepare(
+                            workspace,
+                            preparation_id,
+                            operations,
+                            explanation=decision.get("explanation") or "",
+                            evidence=evidence,
+                        )
                     except Exception as error:
                         queue.fail_preparation(workspace, preparation_id, type(error).__name__)
                 elif operation is not None:
@@ -456,7 +552,9 @@ class RuntimeComposition:
                 with condition:
                     condition.notify_all()
 
-    def _execute_queued_operation(self, queue: OperationQueue, workspace: str, operation: QueuedOperation) -> None:
+    def _execute_queued_operation(
+        self, queue: OperationQueue, workspace: str, operation: QueuedOperation
+    ) -> None:
         """Hold the existing physical mutation lock from Atlas through index visibility."""
         with self._execute_lock:
             response = None
@@ -467,11 +565,21 @@ class RuntimeComposition:
                     self._queue_index_dirty = False
                 receipt = queue.receipt(workspace, operation.request_id)
                 if operation.request_id in self._queue_timings:
-                    self._queue_timings[operation.request_id].setdefault("execution_started_at", self.monotonic())
-                actor = AuthenticatedActorContext(receipt["actor"]) if receipt["authenticated"] else None
+                    self._queue_timings[operation.request_id].setdefault(
+                        "execution_started_at", self.monotonic()
+                    )
+                actor = (
+                    AuthenticatedActorContext(receipt["actor"])
+                    if receipt["authenticated"]
+                    else None
+                )
                 # Stable unique per-unit provenance; never reuse an action ordinal across units.
-                unit_request_id = "unit-" + hashlib.sha256(
-                    json.dumps([operation.request_id, operation.unit_id]).encode()).hexdigest()
+                unit_request_id = (
+                    "unit-"
+                    + hashlib.sha256(
+                        json.dumps([operation.request_id, operation.unit_id]).encode()
+                    ).hexdigest()
+                )
                 queue_state = queue.status(workspace, operation.request_id)
                 prior_confirmed_effects: list[dict[str, Any]] = []
                 for queued in queue_state["operations"]:
@@ -480,26 +588,44 @@ class RuntimeComposition:
                     prior_result = queued.get("result") or {}
                     if queued.get("status") != "completed" or not isinstance(prior_result, Mapping):
                         continue
-                    prior_confirmed_effects.append({
-                        "unit_id": str(queued["unit_id"]),
-                        "status": queued["status"],
-                        "product_outcome": prior_result.get("product_outcome"),
-                        "reason": prior_result.get("product_reason"),
-                        "affected_note_ids": list(prior_result.get("affected_stable_note_ids", ())),
-                        "message": prior_result.get("message"),
-                    })
+                    prior_confirmed_effects.append(
+                        {
+                            "unit_id": str(queued["unit_id"]),
+                            "status": queued["status"],
+                            "product_outcome": prior_result.get("product_outcome"),
+                            "reason": prior_result.get("product_reason"),
+                            "affected_note_ids": list(
+                                prior_result.get("affected_stable_note_ids", ())
+                            ),
+                            "message": prior_result.get("message"),
+                        }
+                    )
                 started = self.monotonic()
-                result = self.core_execute(receipt["message"], unit_request_id, actor, None,
-                                           prepared_execution=(operation.payload, int(operation.unit_id),
-                                                               dict(operation.dependency_results or {}),
-                                                               tuple(prior_confirmed_effects)))
+                result = self.core_execute(
+                    receipt["message"],
+                    unit_request_id,
+                    actor,
+                    None,
+                    prepared_execution=(
+                        operation.payload,
+                        int(operation.unit_id),
+                        dict(operation.dependency_results or {}),
+                        tuple(prior_confirmed_effects),
+                    ),
+                )
                 result = self._complete_execution(result, started, started)
                 response = application_result_to_response(result)
-                dirty = any(stage.name == "index_refresh" and stage.outcome is OperationalOutcome.FAILED
-                            for stage in result.operational.stages)
+                dirty = any(
+                    stage.name == "index_refresh" and stage.outcome is OperationalOutcome.FAILED
+                    for stage in result.operational.stages
+                )
                 if dirty:
                     self._queue_index_dirty = True
-                    response.update(status="failed", product_outcome="CANNOT_ANSWER", product_reason="INDEX_REFRESH_FAILED")
+                    response.update(
+                        status="failed",
+                        product_outcome="CANNOT_ANSWER",
+                        product_reason="INDEX_REFRESH_FAILED",
+                    )
                 elif response["product_outcome"] == "CLARIFY":
                     response["clarification"] = self._clarification_view(result)
                     if (
@@ -516,25 +642,57 @@ class RuntimeComposition:
                             with clarification_store.locked():
                                 clarification_store.replace(pending)
                 if self.conversation_root_resolver is not None:
-                    trace_store = LocalDeliveryResultStore(self.conversation_root_resolver.resolve(receipt["actor"]) / "delivery-results")
-                    self._persist_product_diagnostic(result, response, trace_store,
-                                                      trace_store.fingerprint(receipt["message"], receipt["conversation_id"] or MAIN_CONVERSATION_ID))
+                    trace_store = LocalDeliveryResultStore(
+                        self.conversation_root_resolver.resolve(receipt["actor"])
+                        / "delivery-results"
+                    )
+                    self._persist_product_diagnostic(
+                        result,
+                        response,
+                        trace_store,
+                        trace_store.fingerprint(
+                            receipt["message"], receipt["conversation_id"] or MAIN_CONVERSATION_ID
+                        ),
+                    )
                 if dirty:
-                    queue.fail_operation(workspace, operation.request_id, operation.unit_id, "INDEX_REFRESH_FAILED", result=response, index_uncertain=True)
+                    queue.fail_operation(
+                        workspace,
+                        operation.request_id,
+                        operation.unit_id,
+                        "INDEX_REFRESH_FAILED",
+                        result=response,
+                        index_uncertain=True,
+                    )
                 elif response["product_outcome"] == "CLARIFY":
-                    queue.clarify_operation(workspace, operation.request_id, operation.unit_id,
-                                            response.get("product_reason") or "clarification", result=response)
+                    queue.clarify_operation(
+                        workspace,
+                        operation.request_id,
+                        operation.unit_id,
+                        response.get("product_reason") or "clarification",
+                        result=response,
+                    )
                 elif result.status is not ApplicationStatus.COMPLETED:
-                    queue.fail_operation(workspace, operation.request_id, operation.unit_id,
-                                         response.get("product_reason") or "operation_failed", result=response)
+                    queue.fail_operation(
+                        workspace,
+                        operation.request_id,
+                        operation.unit_id,
+                        response.get("product_reason") or "operation_failed",
+                        result=response,
+                    )
                 else:
                     queue.finish(workspace, operation.request_id, operation.unit_id, response)
             except Exception as error:
                 # A Core/refresh exception can leave a physical effect uncertain. Reconcile
                 # indexes before subsequent Atlas work; never automatically repeat the unit.
                 self._queue_index_dirty = True
-                queue.fail_operation(workspace, operation.request_id, operation.unit_id,
-                                     type(error).__name__, result=response, index_uncertain=True)
+                queue.fail_operation(
+                    workspace,
+                    operation.request_id,
+                    operation.unit_id,
+                    type(error).__name__,
+                    result=response,
+                    index_uncertain=True,
+                )
 
     def product_progress(
         self,
@@ -547,14 +705,23 @@ class RuntimeComposition:
             raise ValueError("request_id must be non-empty")
         actor = self._resolve_actor(authenticated_actor, external_principal)
         empty = {
-            "version": 1, "request_id": request_id, "stage": "starting", "progress": 0,
-            "details": [], "sequence": 0, "complete": False, "available": False,
-            "observed_stages": [], "observed_activity": [],
+            "version": 1,
+            "request_id": request_id,
+            "stage": "starting",
+            "progress": 0,
+            "details": [],
+            "sequence": 0,
+            "complete": False,
+            "available": False,
+            "observed_stages": [],
+            "observed_activity": [],
         }
         queue = self.operation_queue
         if queue is None:
             return empty
-        queue_id = hashlib.sha256(json.dumps([actor, request_id], ensure_ascii=False).encode()).hexdigest()
+        queue_id = hashlib.sha256(
+            json.dumps([actor, request_id], ensure_ascii=False).encode()
+        ).hexdigest()
         try:
             state = queue.status(self.queue_workspace, queue_id)
             receipt = queue.receipt(self.queue_workspace, queue_id)
@@ -564,8 +731,11 @@ class RuntimeComposition:
         observed: list[dict[str, Any]] = []
         observed_activity: list[dict[str, Any]] = []
         sources = [(state.get("preparation_evidence"), None)]
-        sources.extend((item.get("result", {}).get("operational"), item.get("unit_id"))
-                       for item in state.get("operations", ()) if item.get("result"))
+        sources.extend(
+            (item.get("result", {}).get("operational"), item.get("unit_id"))
+            for item in state.get("operations", ())
+            if item.get("result")
+        )
         for evidence, unit_id in sources:
             if not isinstance(evidence, Mapping):
                 continue
@@ -573,15 +743,23 @@ class RuntimeComposition:
                 if not isinstance(stage, Mapping):
                     continue
                 calls = stage.get("provider_calls", ())
-                observed.append({
-                    "name": stage.get("name"), "outcome": stage.get("outcome"),
-                    "duration_ms": stage.get("duration_ms"),
-                    "unit_id": unit_id,
-                    "provider_calls": [
-                        {key: call[key] for key in ("name", "outcome", "model", "duration_ms") if key in call}
-                        for call in calls if isinstance(call, Mapping)
-                    ],
-                })
+                observed.append(
+                    {
+                        "name": stage.get("name"),
+                        "outcome": stage.get("outcome"),
+                        "duration_ms": stage.get("duration_ms"),
+                        "unit_id": unit_id,
+                        "provider_calls": [
+                            {
+                                key: call[key]
+                                for key in ("name", "outcome", "model", "duration_ms")
+                                if key in call
+                            }
+                            for call in calls
+                            if isinstance(call, Mapping)
+                        ],
+                    }
+                )
             for entry in evidence.get("activity", ()):
                 if isinstance(entry, Mapping) and isinstance(entry.get("name"), str):
                     observed_activity.append({**dict(entry), "unit_id": unit_id})
@@ -598,41 +776,70 @@ class RuntimeComposition:
         }
         stage, progress = status_progress.get(status, ("starting", 0))
         if status == QueueStatus.EXECUTING:
-            active_operation = next((item for item in state.get("operations", ())
-                                     if item.get("status") == "executing"), None)
+            active_operation = next(
+                (item for item in state.get("operations", ()) if item.get("status") == "executing"),
+                None,
+            )
             if active_operation is not None:
                 operation = str(active_operation.get("operation") or "operation")
                 stage = f"action.{operation}.started"
                 progress = {"write": 84, "retrieve": 76, "delegate": 78}.get(operation, 68)
-        completed_units = sum(item.get("status") == "completed" for item in state.get("operations", ()))
+        completed_units = sum(
+            item.get("status") == "completed" for item in state.get("operations", ())
+        )
         call_count = sum(len(item["provider_calls"]) for item in observed)
-        sequence = (list(status_progress).index(status) + 1) * 1000 + completed_units * 100 + call_count
+        sequence = (
+            (list(status_progress).index(status) + 1) * 1000 + completed_units * 100 + call_count
+        )
         complete = False
-        if status in {QueueStatus.COMPLETED, QueueStatus.CLARIFICATION, QueueStatus.ERROR} and self.conversation_root_resolver:
+        if (
+            status in {QueueStatus.COMPLETED, QueueStatus.CLARIFICATION, QueueStatus.ERROR}
+            and self.conversation_root_resolver
+        ):
             conversation_id = receipt.get("conversation_id") or MAIN_CONVERSATION_ID
-            store = LocalDeliveryResultStore(self.conversation_root_resolver.resolve(actor) / "delivery-results")
+            store = LocalDeliveryResultStore(
+                self.conversation_root_resolver.resolve(actor) / "delivery-results"
+            )
             fingerprint = store.fingerprint(receipt["message"], conversation_id)
             complete = store.load(request_id, fingerprint) is not None
             if complete:
                 stage, progress = "complete", 100
                 sequence += 1_000_000
-        details = [call.get("name", "") for item in observed for call in item["provider_calls"] if call.get("name")]
+        details = [
+            call.get("name", "")
+            for item in observed
+            for call in item["provider_calls"]
+            if call.get("name")
+        ]
         return {
-            "version": 1, "request_id": request_id, "stage": stage, "progress": progress,
-            "details": details[-6:], "sequence": sequence, "complete": complete,
-            "available": True, "observed_stages": observed,
+            "version": 1,
+            "request_id": request_id,
+            "stage": stage,
+            "progress": progress,
+            "details": details[-6:],
+            "sequence": sequence,
+            "complete": complete,
+            "available": True,
+            "observed_stages": observed,
             "observed_activity": observed_activity,
         }
 
-    def _queued_response(self, request_id: str, state: Mapping[str, Any], *,
-                         queue_wait_duration_ms: float | None = None) -> dict[str, Any]:
+    def _queued_response(
+        self,
+        request_id: str,
+        state: Mapping[str, Any],
+        *,
+        queue_wait_duration_ms: float | None = None,
+    ) -> dict[str, Any]:
         """Project durable per-unit results onto the existing product response envelope."""
         operations = state["operations"]
         results = [(op, op["result"]) for op in operations if op["result"] is not None]
         if len(operations) == 1 and len(results) == 1:
             response = dict(results[0][1])
         else:
-            response = application_result_to_response(ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ()))
+            response = application_result_to_response(
+                ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
+            )
             actions = []
             affected = []
             for _op, result in results:
@@ -643,17 +850,26 @@ class RuntimeComposition:
             response["affected_stable_note_ids"] = list(dict.fromkeys(affected))
             if affected:
                 try:
-                    response["note_result_snapshot"] = affected_notes_snapshot(tuple(dict.fromkeys(affected)), _current_time()["timestamp"]).to_payload()
+                    response["note_result_snapshot"] = affected_notes_snapshot(
+                        tuple(dict.fromkeys(affected)), _current_time()["timestamp"]
+                    ).to_payload()
                 except ValueError:
                     pass
             messages = [result["message"] for _, result in results if result.get("message")]
             if messages:
                 response["message"] = "\n\n".join(messages)
             if any(result.get("product_outcome") == "CANNOT_ANSWER" for _, result in results):
-                response.update(product_outcome="CANNOT_ANSWER", product_reason="INCOMPLETE_EVIDENCE")
+                response.update(
+                    product_outcome="CANNOT_ANSWER", product_reason="INCOMPLETE_EVIDENCE"
+                )
             if results:
-                response["pending_work"] = next((r["pending_work"] for _, r in results if r["pending_work"]["required"]), results[-1][1]["pending_work"])
-                clarification = next((r["clarification"] for _, r in results if "clarification" in r), None)
+                response["pending_work"] = next(
+                    (r["pending_work"] for _, r in results if r["pending_work"]["required"]),
+                    results[-1][1]["pending_work"],
+                )
+                clarification = next(
+                    (r["clarification"] for _, r in results if "clarification" in r), None
+                )
                 if clarification is not None:
                     response["clarification"] = clarification
         response["request_id"] = request_id
@@ -661,31 +877,73 @@ class RuntimeComposition:
             response["clarification"] = {**response["clarification"], "request_id": request_id}
         # Preserve provider calls in the standard response envelope. Offsets are unit-local;
         # no fabricated parent elapsed time or global coverage is reported across restart.
-        operational: dict[str, Any] = {"request_id": request_id, "total_duration_ms": None, "stages": []}
+        operational: dict[str, Any] = {
+            "request_id": request_id,
+            "total_duration_ms": None,
+            "stages": [],
+        }
         if queue_wait_duration_ms is not None:
             operational["queue_wait_duration_ms"] = queue_wait_duration_ms
-        sources = [(None, state.get("preparation_evidence"))] + [(op["unit_id"], r["operational"]) for op, r in results]
+        sources = [(None, state.get("preparation_evidence"))] + [
+            (op["unit_id"], r["operational"]) for op, r in results
+        ]
         for unit_id, evidence in sources:
             if not evidence:
                 continue
             for stage in evidence.get("stages", ()):
-                entry = {**stage, "request_id": request_id, "execution_request_id": evidence.get("request_id"), "unit_id": unit_id}
+                entry = {
+                    **stage,
+                    "request_id": request_id,
+                    "execution_request_id": evidence.get("request_id"),
+                    "unit_id": unit_id,
+                }
                 entry.pop("start_offset_ms", None)
-                entry["provider_calls"] = [{**call, "request_id": request_id} for call in stage.get("provider_calls", ())]
+                entry["provider_calls"] = [
+                    {**call, "request_id": request_id} for call in stage.get("provider_calls", ())
+                ]
                 operational["stages"].append(entry)
             for decision in evidence.get("decisions", ()):
-                operational.setdefault("decisions", []).append({**decision, "request_id": request_id, "unit_id": unit_id})
+                operational.setdefault("decisions", []).append(
+                    {**decision, "request_id": request_id, "unit_id": unit_id}
+                )
         response["operational"] = operational
         if state["status"] == QueueStatus.ERROR:
-            response.update(status="partial" if any(op["status"] == "completed" for op in operations) or response["affected_stable_note_ids"] else "failed",
-                            product_outcome="CANNOT_ANSWER", product_reason=state.get("error") or "OPERATIONAL_FAILURE")
+            response.update(
+                status="partial"
+                if any(op["status"] == "completed" for op in operations)
+                or response["affected_stable_note_ids"]
+                else "failed",
+                product_outcome="CANNOT_ANSWER",
+                product_reason=state.get("error") or "OPERATIONAL_FAILURE",
+            )
         elif state["status"] == QueueStatus.CLARIFICATION:
-            response.update(status="partial" if any(op["status"] == "completed" for op in operations) else "needs_attention",
-                            product_outcome="CLARIFY", product_reason=next((op["error"] for op in operations if op["status"] == "clarification"), None) or "WRITE_STAGE_NOT_WRITE")
+            response.update(
+                status="partial"
+                if any(op["status"] == "completed" for op in operations)
+                else "needs_attention",
+                product_outcome="CLARIFY",
+                product_reason=next(
+                    (op["error"] for op in operations if op["status"] == "clarification"), None
+                )
+                or "WRITE_STAGE_NOT_WRITE",
+            )
         response["queue_operations"] = [
-            {"unit_id": op["unit_id"], "operation": op["operation"], "status": op["status"], "error": op["error"],
-             **({"request_id": op["result"]["request_id"], "history": op["result"]["history"], "pending_work": op["result"]["pending_work"],
-                 "product_outcome": op["result"]["product_outcome"]} if op["result"] else {})}
+            {
+                "unit_id": op["unit_id"],
+                "operation": op["operation"],
+                "status": op["status"],
+                "error": op["error"],
+                **(
+                    {
+                        "request_id": op["result"]["request_id"],
+                        "history": op["result"]["history"],
+                        "pending_work": op["result"]["pending_work"],
+                        "product_outcome": op["result"]["product_outcome"],
+                    }
+                    if op["result"]
+                    else {}
+                ),
+            }
             for op in operations
         ]
         response["queue_preparation"] = {"explanation": state.get("explanation")}
@@ -796,17 +1054,27 @@ class RuntimeComposition:
                 options,
                 guards,
                 requested_reference=result.clarification_reference,
-                resume_plan=json.loads(json.dumps({
-                    "actions": [{"kind": "write", "units": resumable_units}],
-                    "limitations": raw_plan["limitations"],
-                    "presentation_intent": raw_plan["presentation_intent"],
-                }, ensure_ascii=False)),
+                resume_plan=json.loads(
+                    json.dumps(
+                        {
+                            "actions": [{"kind": "write", "units": resumable_units}],
+                            "limitations": raw_plan["limitations"],
+                            "presentation_intent": raw_plan["presentation_intent"],
+                        },
+                        ensure_ascii=False,
+                    )
+                ),
             )
         except (KeyError, TypeError, ValueError, ReferencePreflightError):
             return None
 
-    def _persist_product_diagnostic(self, result: ApplicationResult, response: Mapping[str, Any],
-                                    store: LocalDeliveryResultStore | None, fingerprint: str | None) -> None:
+    def _persist_product_diagnostic(
+        self,
+        result: ApplicationResult,
+        response: Mapping[str, Any],
+        store: LocalDeliveryResultStore | None,
+        fingerprint: str | None,
+    ) -> None:
         trace = result.operational.diagnostic_trace
         if store is not None and fingerprint is not None and isinstance(trace, Mapping):
             diagnostic_record = {
@@ -847,14 +1115,16 @@ class RuntimeComposition:
                 stable_id = note.metadata.get("id")
                 if stable_id not in wanted:
                     continue
-                rows.append({
-                    "path": path,
-                    "stable_id": stable_id,
-                    "type": note.metadata.get("type"),
-                    "name": note.metadata.get("name"),
-                    "markdown": markdown,
-                    "sha256": hashlib.sha256(markdown.encode("utf-8")).hexdigest(),
-                })
+                rows.append(
+                    {
+                        "path": path,
+                        "stable_id": stable_id,
+                        "type": note.metadata.get("type"),
+                        "name": note.metadata.get("name"),
+                        "markdown": markdown,
+                        "sha256": hashlib.sha256(markdown.encode("utf-8")).hexdigest(),
+                    }
+                )
         except Exception as error:
             return {"status": "unavailable", "error_type": type(error).__name__}
         return {"status": "captured", "notes": rows}
@@ -1242,7 +1512,7 @@ class RuntimeComposition:
                     cursor=payload.get("cursor"),
                 )
             )
-        if operation in {"delete_fact", "delete_note"}:
+        if operation in {"delete_fact", "delete_note", "edit_metadata"}:
             if self.direct_notes_mutations is None or self.notes_mutation_actor is None:
                 raise ValueError("Notes mutation service is unavailable")
             request_id = payload.get("request_id")
@@ -1258,7 +1528,19 @@ class RuntimeComposition:
             }
             with self._execute_lock:
                 try:
-                    if operation == "delete_fact":
+                    if operation == "edit_metadata":
+                        if set(payload) != {
+                            "note_id",
+                            "changes",
+                            "expected_revision",
+                            "expected_source_hash",
+                            "request_id",
+                        } or not isinstance(payload.get("changes"), dict):
+                            raise ValueError("Notes metadata edit payload is invalid")
+                        result = self.direct_notes_mutations.edit_metadata(
+                            **common, changes=payload["changes"]
+                        )
+                    elif operation == "delete_fact":
                         if set(payload) != {
                             "note_id",
                             "fact_locator",
@@ -1421,7 +1703,9 @@ class RuntimeComposition:
             )
         return self._complete_execution(result, started, core_started)
 
-    def _complete_execution(self, result: ApplicationResult, started: float, core_started: float) -> ApplicationResult:
+    def _complete_execution(
+        self, result: ApplicationResult, started: float, core_started: float
+    ) -> ApplicationResult:
         """Finish Core effect and index refresh before publishing its result."""
         core_offset_ms = max(0.0, (core_started - started) * 1000)
         stages = [
@@ -1508,10 +1792,14 @@ class RuntimeComposition:
                             continue
                         note_id = cast(str, unit.stable_note_id)
                         prior = effects_by_id.get(note_id)
-                        facts = list(dict.fromkeys([
-                            *(prior.get("facts", []) if prior else []),
-                            *unit.persisted_facts,
-                        ]))
+                        facts = list(
+                            dict.fromkeys(
+                                [
+                                    *(prior.get("facts", []) if prior else []),
+                                    *unit.persisted_facts,
+                                ]
+                            )
+                        )
                         effects_by_id[note_id] = {
                             "note_id": note_id,
                             "name": unit.persisted_note_name,
@@ -1605,7 +1893,8 @@ class RuntimeComposition:
             raise ValueError("conversation root resolver is unavailable")
         with self._conversation_lock:
             return LocalConversationStore.create_conversation(
-                self.conversation_root_resolver.resolve(actor), now=_current_time()["timestamp"],
+                self.conversation_root_resolver.resolve(actor),
+                now=_current_time()["timestamp"],
                 conversation_id=conversation_id,
             )
 
@@ -1729,7 +2018,9 @@ class RuntimeComposition:
         """Return the bounded recent main-conversation window for one planner pass."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
         with self._conversation_lock:
-            return self._conversation_store(actor, conversation_id).recent_context(exclude_request_id=request_id)
+            return self._conversation_store(actor, conversation_id).recent_context(
+                exclude_request_id=request_id
+            )
 
     def _conversation_store(
         self, actor: str, conversation_id: str = MAIN_CONVERSATION_ID
@@ -1737,7 +2028,9 @@ class RuntimeComposition:
         """Resolve a trusted actor before constructing its root-bound local store."""
         if self.conversation_root_resolver is None:
             raise ValueError("conversation root resolver is unavailable")
-        return LocalConversationStore(self.conversation_root_resolver.resolve(actor), conversation_id)
+        return LocalConversationStore(
+            self.conversation_root_resolver.resolve(actor), conversation_id
+        )
 
     def _resolve_actor(
         self,
@@ -1814,7 +2107,14 @@ def build_runtime_from_environment() -> RuntimeComposition:
     context_limit = _positive_int_env("ODYSSEY_CONTEXT_LIMIT", 10)
     managed_resource_reader: Callable[[str, str], ContextPackage] | None = None
 
-    def sequential_planner(user_request, request_id, authenticated_actor, conversation_id, clock, prepared_execution=None):
+    def sequential_planner(
+        user_request,
+        request_id,
+        authenticated_actor,
+        conversation_id,
+        clock,
+        prepared_execution=None,
+    ):
         from .write_stages import GuardedWriteStageAdapters
 
         adapters = GuardedWriteStageAdapters(
@@ -1827,21 +2127,24 @@ def build_runtime_from_environment() -> RuntimeComposition:
             context_limit=context_limit,
             context_index=context_index,
             persist_diagnostic_trace=(
-                lambda trace: LocalDeliveryResultStore(
-                    conversation_root_resolver.resolve(
-                        authenticated_actor.stable_user_id
-                        if authenticated_actor is not None
-                        else actor
-                    ) / "delivery-results"
-                ).save_incremental_diagnostic_trace(
-                    request_id,
-                    LocalDeliveryResultStore.fingerprint(
-                        user_request, conversation_id or MAIN_CONVERSATION_ID
-                    ),
-                    {"adapter": dict(trace)},
+                lambda trace: (
+                    LocalDeliveryResultStore(
+                        conversation_root_resolver.resolve(
+                            authenticated_actor.stable_user_id
+                            if authenticated_actor is not None
+                            else actor
+                        )
+                        / "delivery-results"
+                    ).save_incremental_diagnostic_trace(
+                        request_id,
+                        LocalDeliveryResultStore.fingerprint(
+                            user_request, conversation_id or MAIN_CONVERSATION_ID
+                        ),
+                        {"adapter": dict(trace)},
+                    )
+                    if request_id is not None and deep_write_trace_enabled()
+                    else None
                 )
-                if request_id is not None and deep_write_trace_enabled()
-                else None
             ),
         )
         planner = SequentialWritePlanner(
@@ -1854,11 +2157,20 @@ def build_runtime_from_environment() -> RuntimeComposition:
             planner.model = os.environ["ODYSSEY_WRITE_MODEL"]
         return planner
 
-    def prepare_queued(receipt: Mapping[str, Any]) -> tuple[Mapping[str, Any] | None, Mapping[str, Any]]:
-        authenticated_actor = AuthenticatedActorContext(receipt["actor"]) if receipt["authenticated"] else None
+    def prepare_queued(
+        receipt: Mapping[str, Any],
+    ) -> tuple[Mapping[str, Any] | None, Mapping[str, Any]]:
+        authenticated_actor = (
+            AuthenticatedActorContext(receipt["actor"]) if receipt["authenticated"] else None
+        )
         started = perf_counter()
-        planner = sequential_planner(receipt["message"], receipt["request_id"], authenticated_actor,
-                                     receipt["conversation_id"], receipt["clock"])
+        planner = sequential_planner(
+            receipt["message"],
+            receipt["request_id"],
+            authenticated_actor,
+            receipt["conversation_id"],
+            receipt["clock"],
+        )
         error_category = None
         try:
             prepared = planner.prepare_request(receipt["message"], receipt["conversation_context"])
@@ -1866,16 +2178,37 @@ def build_runtime_from_environment() -> RuntimeComposition:
             prepared = None
             error_category = type(error).__name__
         elapsed = (perf_counter() - started) * 1000
-        evidence = operational_to_response(OperationalEvidence(elapsed, (OperationalStage(
-            "planner.preparation", OperationalOutcome.COMPLETED if prepared is not None else OperationalOutcome.FAILED, elapsed,
-            error_category=error_category, provider_calls=planner.last_provider_calls,
-            substeps=planner.last_spans, start_offset_ms=0.0,
-        ),)), receipt["request_id"])
+        evidence = operational_to_response(
+            OperationalEvidence(
+                elapsed,
+                (
+                    OperationalStage(
+                        "planner.preparation",
+                        OperationalOutcome.COMPLETED
+                        if prepared is not None
+                        else OperationalOutcome.FAILED,
+                        elapsed,
+                        error_category=error_category,
+                        provider_calls=planner.last_provider_calls,
+                        substeps=planner.last_spans,
+                        start_offset_ms=0.0,
+                    ),
+                ),
+            ),
+            receipt["request_id"],
+        )
         if planner.last_diagnostic_trace is not None:
             try:
-                trace_store = LocalDeliveryResultStore(conversation_root_resolver.resolve(receipt["actor"]) / "delivery-results")
-                trace_store.save_incremental_diagnostic_trace(receipt["request_id"], trace_store.fingerprint(
-                    receipt["message"], receipt["conversation_id"] or MAIN_CONVERSATION_ID), planner.last_diagnostic_trace)
+                trace_store = LocalDeliveryResultStore(
+                    conversation_root_resolver.resolve(receipt["actor"]) / "delivery-results"
+                )
+                trace_store.save_incremental_diagnostic_trace(
+                    receipt["request_id"],
+                    trace_store.fingerprint(
+                        receipt["message"], receipt["conversation_id"] or MAIN_CONVERSATION_ID
+                    ),
+                    planner.last_diagnostic_trace,
+                )
             except Exception:
                 pass  # the existing diagnostic store is best-effort
         return prepared, evidence
@@ -1887,7 +2220,11 @@ def build_runtime_from_environment() -> RuntimeComposition:
         conversation_id: str | None = None,
         resume_plan: RequestPlan | None = None,
         clarification_choice: ClarificationChoice | None = None,
-        *, prepared_execution: tuple[Mapping[str, Any], int] | tuple[Mapping[str, Any], int, Mapping[str, Any]] | tuple[Mapping[str, Any], int, Mapping[str, Any], Sequence[Mapping[str, Any]]] | None = None,
+        *,
+        prepared_execution: tuple[Mapping[str, Any], int]
+        | tuple[Mapping[str, Any], int, Mapping[str, Any]]
+        | tuple[Mapping[str, Any], int, Mapping[str, Any], Sequence[Mapping[str, Any]]]
+        | None = None,
     ) -> ApplicationResult:
         """Execute one request with fresh Luna-first planning and persistence clock context."""
         clock = _current_time()
@@ -1895,7 +2232,14 @@ def build_runtime_from_environment() -> RuntimeComposition:
         if resume_plan is not None:
             planner = _FixedRequestPlanner(resume_plan)
         elif sequential_write:
-            planner = sequential_planner(user_request, request_id, authenticated_actor, conversation_id, clock, prepared_execution)
+            planner = sequential_planner(
+                user_request,
+                request_id,
+                authenticated_actor,
+                conversation_id,
+                clock,
+                prepared_execution,
+            )
         else:
             planner = OpenAIRequestPlanner.from_environment(schema, planner_context)
         request_id_factory = (lambda: request_id) if request_id is not None else allocate_request_id
@@ -2060,7 +2404,9 @@ def build_runtime_from_environment() -> RuntimeComposition:
     queue_workspace = hashlib.sha256(str(vault_root.resolve()).encode()).hexdigest()
     queue = OperationQueue(state_root / "operation-queue.sqlite3") if sequential_write else None
     interrupted_effect = queue is not None and queue.index_reconciliation_required(queue_workspace)
-    if interrupted_effect or not indexes_reusable(repository, schema, embedder, context_index, semantic_index):
+    if interrupted_effect or not indexes_reusable(
+        repository, schema, embedder, context_index, semantic_index
+    ):
         refresh_indexes()
         if queue is not None:
             queue.mark_indexes_reconciled(queue_workspace)
@@ -2187,7 +2533,10 @@ def build_runtime_from_environment() -> RuntimeComposition:
         clarification_continuation_enabled=True,
         intelligent_notes_execute=intelligent_notes,
         direct_notes_mutations=DirectNoteMutationService(
-            repository, schema, notes_service, history_recorder,
+            repository,
+            schema,
+            notes_service,
+            history_recorder,
             self_binding_repository=self_binding_repository,
         ),
         notes_mutation_actor=notes_mutation_actor,
@@ -2336,6 +2685,7 @@ def _notes_to_response(
                 "revision": value.revision,
                 "source_hash": value.source_hash,
             },
+            "editable_properties": [dict(item) for item in value.editable_properties],
         }
     if isinstance(value, BacklinkPage):
         return {
@@ -2432,9 +2782,7 @@ def _replace_planner_provider_calls(
             operational=replace(
                 result.operational,
                 stages=stages,
-                diagnostic_trace=(
-                    dict(diagnostic_trace) if diagnostic_trace is not None else None
-                ),
+                diagnostic_trace=(dict(diagnostic_trace) if diagnostic_trace is not None else None),
             ),
         ),
     )

@@ -1,3 +1,5 @@
+import {uiText as t} from "./ui-text.js";
+
 const POLL_MS = 350;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -18,11 +20,14 @@ const AI_PRESENTATION = Object.freeze({
   nova: {label: "Nova", paths: ["M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"]},
   vesta: {label: "Vesta", paths: ["M5 10 12 4l7 6v10H5z", "M9 20v-6h6v6"]},
   atlas: {label: "Atlas", paths: ["M3 5h18v14H3z", "M8 5v14M16 5v14M3 12h5m8 0h5"]},
+  atenea: {label: "Atenea", paths: ["M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7l-8-4Z", "M8 12h8M12 8v8"]},
   gaia: {label: "Gaia", paths: ["M20 4C10 4 5 8 5 14a6 6 0 0 0 6 6c6 0 9-7 9-16Z", "M4 20c2-5 5-8 10-10"]},
   kronos: {label: "Kronos", paths: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z", "M12 7v5l3 2"]},
   orfeo: {label: "Orfeo", paths: ["M4 9v6M8 6v12m4-16v20m4-16v12m4-9v6"]},
   atom: {label: "Atom", paths: ["M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M5 18a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M16 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M8 8 6 18m8-9 2 7m-8 3h8"]},
   apolo: {label: "Apolo", paths: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z", "M12 7v10M7 12h10"]},
+  circe: {label: "Circe", paths: ["M12 2 4 12l8 10 8-10L12 2Z", "M12 7v10M8 12h8"]},
+  iris: {label: "Iris", paths: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"]},
 });
 
 function svgIcon(doc, key) {
@@ -254,5 +259,105 @@ function summarizeActivity(entry) {
   }
   if (entry.name === "nova_facts") return summary.fact || "No se produjo un fact.";
   if (entry.name === "apolo") return summary.answer || "Sin respuesta de Apolo.";
+  return "";
+}
+
+/** Present only durable, structured stage receipts; omit prompts, models, timings and raw JSON. */
+export function renderJourneyFlow(doc, operational = {}) {
+  const root = doc.createElement("ol");
+  root.className = "journey-steps";
+  const stages = Array.isArray(operational?.stages) ? operational.stages : [];
+  const activities = Array.isArray(operational?.activity) ? operational.activity : [];
+  const activityQueues = new Map();
+  for (const entry of activities) {
+    const key = aiKey(entry?.name) ?? "other";
+    const queue = activityQueues.get(key) ?? [];
+    queue.push(entry);
+    activityQueues.set(key, queue);
+  }
+  const matched = new Set();
+  const append = (name, outcome, entry = null) => {
+    const key = aiKey(name) ?? "other";
+    const card = doc.createElement("li");
+    card.className = "journey-step";
+    card.append(svgIcon(doc, key));
+    const content = doc.createElement("div");
+    content.className = "journey-step-content";
+    const header = doc.createElement("div");
+    header.className = "journey-step-heading";
+    const title = doc.createElement("strong");
+    title.textContent = key === "other" ? String(name || t("journey.ai.other")) : AI_PRESENTATION[key].label;
+    const status = doc.createElement("span");
+    status.className = "journey-step-status";
+    const statusKey = `journey.outcome.${outcome}`;
+    status.textContent = t(statusKey) === statusKey ? t("journey.outcome.observed") : t(statusKey);
+    header.append(title, status);
+    const description = doc.createElement("p");
+    description.className = "journey-step-description";
+    description.textContent = t(`journey.ai.${key}.description`);
+    content.append(header, description);
+    const summary = summarizeJourneyActivity(entry, key);
+    if (summary) {
+      const output = doc.createElement("p");
+      output.className = "journey-step-output";
+      const label = doc.createElement("span");
+      label.className = "journey-output-label";
+      label.textContent = `${t("journey.output")}: `;
+      output.append(label, doc.createTextNode(summary));
+      content.append(output);
+    }
+    card.append(content);
+    root.append(card);
+  };
+  for (const stage of stages) {
+    for (const call of Array.isArray(stage?.provider_calls) ? stage.provider_calls : []) {
+      const key = aiKey(call?.name);
+      // Provider/stage labels (for example "planner") are not proof of an AI identity.
+      if (!key) continue;
+      const entry = activityQueues.get(key)?.shift() ?? null;
+      if (entry) matched.add(entry);
+      append(call?.name, call?.outcome, entry);
+    }
+  }
+  for (const entry of activities) if (!matched.has(entry)) append(entry.name, entry.outcome, entry);
+  if (!root.children.length) {
+    const empty = doc.createElement("li");
+    empty.className = "journey-empty";
+    empty.textContent = t("journey.empty");
+    root.append(empty);
+  }
+  return root;
+}
+
+function summarizeJourneyActivity(entry, key) {
+  if (!entry || !entry.summary || typeof entry.summary !== "object") return "";
+  const summary = entry.summary;
+  const display = (value) => {
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+    if (Array.isArray(value)) return value.filter((item) => ["string", "number", "boolean"].includes(typeof item)).map(String).join(", ");
+    return "";
+  };
+  if (key === "hermes" && Array.isArray(summary.references)) {
+    return summary.references.map((row) => {
+      const cardinality = row.cardinality === "set" ? t("journey.set") : row.cardinality === "single" ? t("journey.single") : "";
+      return [display(row.mention), cardinality].filter(Boolean).join(" · ");
+    }).filter(Boolean).join("; ");
+  }
+  if (key === "kronos" && Array.isArray(summary.expressions)) {
+    return summary.expressions.map((row) => [display(row.meaning), display(row.start) && t("journey.from", {value: display(row.start)}), display(row.end) && t("journey.to", {value: display(row.end)}), display(row.precision)].filter(Boolean).join(" · ")).join("; ");
+  }
+  if ((key === "atlas" || key === "atlas_recovery" || key === "atlas_bindings") && Array.isArray(summary.references || summary.bindings)) {
+    return (summary.references || summary.bindings).map((row) => [display(row.mention || row.ref), display(row.name), display(row.type), display(row.state || row.status)].filter(Boolean).join(" · ")).join("; ");
+  }
+  if (key === "gaia" && Array.isArray(summary.identities)) {
+    return summary.identities.map((row) => [display(row.decision), display(row.name), display(row.note_type)].filter(Boolean).join(" · ")).join("; ");
+  }
+  if (key === "polaris") return [display(summary.destination) && t("journey.destination", {value: display(summary.destination)}), display(summary.calendar_date) && t("journey.date", {value: display(summary.calendar_date)})].filter(Boolean).join(" · ");
+  if (key === "vesta" || key === "vesta_properties") {
+    if (!Array.isArray(summary.properties)) return "";
+    return summary.properties.map((row) => [display(row.field), display(row.op), display(row.value)].filter(Boolean).join(": ")).filter(Boolean).join("; ");
+  }
+  if (key === "nova" || key === "nova_facts") return display(summary.fact);
+  if (key === "apolo") return display(summary.answer);
   return "";
 }

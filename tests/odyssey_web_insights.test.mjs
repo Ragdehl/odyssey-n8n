@@ -35,6 +35,9 @@ test("new Insights actions have labels in all supported interface languages", ()
   for (const key of ["insights.createTitle", "insights.editTitle", "insights.cancel", "insights.delete", "insights.dragHandle", "insights.editLayout", "insights.widthStep", "insights.heightStep", "insights.confirmDelete"])
     for (const lang of ["es", "ca", "fr", "en"])
       assert.notEqual(uiText(key, {}, {documentElement:{lang}}), key, `${key} should be translated for ${lang}`);
+  for (const key of ["insights.suggestions", "insights.suggest.createdWeekly", "insights.suggest.types", "insights.suggest.referenced", "insights.suggest.updatedRecent"])
+    for (const lang of ["es", "ca", "fr", "en"])
+      assert.notEqual(uiText(key, {}, {documentElement:{lang}}), key, `${key} should be translated for ${lang}`);
 });
 
 test("Insights migrates only untouched defaults, renders charts, and creates from the add card dialog", async () => {
@@ -45,7 +48,7 @@ test("Insights migrates only untouched defaults, renders charts, and creates fro
   document.createTextNode = (text) => Object.assign(new NodeStub("text"), {textContent: text});
   document.addEventListener = (name, callback) => document.listeners.set(name, callback);
   const nodes = new Map();
-  for (const id of ["insights-dialog", "insights-dialog-form", "insights-dialog-question", "insights-dialog-title", "insights-dialog-label", "insights-dialog-save", "insights-dialog-cancel", "insights-dialog-delete"])
+  for (const id of ["insights-dialog", "insights-dialog-form", "insights-dialog-question", "insights-dialog-title", "insights-dialog-label", "insights-dialog-save", "insights-dialog-cancel", "insights-dialog-delete", "insights-suggestions"])
     nodes.set(id, new NodeStub(id.includes("question") ? "textarea" : id.includes("form") ? "form" : "button"));
   document.getElementById = (id) => nodes.get(id) ?? null;
   globalThis.document = document;
@@ -87,6 +90,7 @@ test("Insights migrates only untouched defaults, renders charts, and creates fro
   await controller.refresh();
   assert.deepEqual(calls.map((item) => item.operation), ["dashboard", "layout", "dashboard"]);
   assert.deepEqual(current.map((item) => item.kind), ["total", "by_type", "created_30_days", "most_referenced"]);
+  assert.deepEqual(current.find((item) => item.kind === "created_30_days").layout, {id: "created", order: 2, width: "wide", height: "normal"});
   assert.equal(layoutToggle.attributes["aria-label"], "Edit layout");
   layoutToggle.listeners.get("click")();
   assert.equal(grid.children[0].className.includes("layout-mode"), true);
@@ -109,6 +113,12 @@ test("Insights migrates only untouched defaults, renders charts, and creates fro
   addCard.listeners.get("click")();
   assert.equal(nodes.get("insights-dialog").open, true);
   assert.equal(nodes.get("insights-dialog-delete").hidden, true);
+  const beforeSuggestion = calls.length;
+  const suggestionButtons = nodes.get("insights-suggestions").children;
+  assert.equal(suggestionButtons.length, 4);
+  suggestionButtons[0].listeners.get("click")();
+  assert.equal(nodes.get("insights-dialog-question").value, "How many notes have I created each week?");
+  assert.equal(calls.length, beforeSuggestion, "choosing a suggestion only fills the editable question");
   nodes.get("insights-dialog-question").value = "How many synthetic notes were added today?";
   await nodes.get("insights-dialog-form").listeners.get("submit")({preventDefault() {}});
   assert.equal(calls.at(-2).operation, "create");

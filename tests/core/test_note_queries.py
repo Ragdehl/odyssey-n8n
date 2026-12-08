@@ -238,9 +238,7 @@ def test_detail_links_backlinks_and_stale_projection_fail_closed(
         notes.query()
 
 
-def test_backlinks_page_through_three_sources_without_repeats(
-    tmp_path: Path, schema: dict
-) -> None:
+def test_backlinks_page_through_three_sources_without_repeats(tmp_path: Path, schema: dict) -> None:
     """Generate valid cursors and return each exact current source once."""
     notes = service(tmp_path, schema)
     vault = tmp_path / "vault"
@@ -287,7 +285,9 @@ def test_empty_alias_implicit_participant_projects_canonical_backlink(
     notes.context_index.rebuild(notes.repository, schema, Embedder())
 
     detail = notes.detail("calendar-day-2026-09-19")
-    backlink = next(item for item in notes.backlinks("ada").items if item.source.id == "calendar-day-2026-09-19")
+    backlink = next(
+        item for item in notes.backlinks("ada").items if item.source.id == "calendar-day-2026-09-19"
+    )
 
     assert detail.body == "Completed the repair. Ada"
     assert [(item.target_id, item.label) for item in detail.links] == [("ada", "Ada")]
@@ -392,20 +392,48 @@ def test_detail_and_backlinks_do_not_reassign_basename_after_soft_delete(
     """Keep a retired route reserved in both inline presentation and backlink projection."""
     notes = service(tmp_path, schema)
     vault = tmp_path / "vault"
-    write(vault, "archive/ada.md", "archive-ada", "Archived Ada", "",
-          updated="2026-09-19T00:00:00Z", note_type="person")
-    write(vault, "projects/source.md", "source", "Source",
-          "[[ada|Ada]] [[archive/ada|Exact]] [[people/ada|Retired]].",
-          updated="2026-09-19T00:00:00Z")
+    write(
+        vault,
+        "archive/ada.md",
+        "archive-ada",
+        "Archived Ada",
+        "",
+        updated="2026-09-19T00:00:00Z",
+        note_type="person",
+    )
+    write(
+        vault,
+        "projects/source.md",
+        "source",
+        "Source",
+        "[[ada|Ada]] [[archive/ada|Exact]] [[people/ada|Retired]].",
+        updated="2026-09-19T00:00:00Z",
+    )
     # Turn the pre-existing people/ada note into a tombstone without removing its route.
-    write(vault, "people/ada.md", "ada", "Ada", "",
-          updated="2026-09-19T00:00:00Z", note_type="person", properties={"deleted": True})
+    write(
+        vault,
+        "people/ada.md",
+        "ada",
+        "Ada",
+        "",
+        updated="2026-09-19T00:00:00Z",
+        note_type="person",
+        properties={"deleted": True},
+    )
     notes.context_index.rebuild(notes.repository, schema, Embedder())
 
     detail = notes.detail("source")
-    linked_ids = [segment.target_id for block in detail.body_blocks for segment in block.segments
-                  if segment.target_id is not None]
+    linked_ids = [
+        segment.target_id
+        for block in detail.body_blocks
+        for segment in block.segments
+        if segment.target_id is not None
+    ]
+    visible_text = "".join(
+        segment.text for block in detail.body_blocks for segment in block.segments
+    )
     assert linked_ids == ["archive-ada"]
+    assert visible_text == "Ada Exact Retired."
     backlinks = notes.backlinks("archive-ada")
     source_backlink = next(item for item in backlinks.items if item.source.id == "source")
     assert source_backlink.occurrences == 1

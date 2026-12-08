@@ -36,13 +36,13 @@ from odyssey_core.note_queries import (
     NotesQueryError,
     NoteSummary,
 )
-from odyssey_core.operation_queue import OperationQueue
 from odyssey_core.observability import (
     OperationalEvidence,
     OperationalOutcome,
     OperationalStage,
     ProviderCallEvidence,
 )
+from odyssey_core.operation_queue import OperationQueue
 from odyssey_core.request_planning import RequestPlan, RetrieveAction, SelectionCriteria
 from odyssey_runtime import composition
 from odyssey_runtime import server as runtime_server
@@ -228,11 +228,18 @@ def test_provider_attempt_result_replays_without_rebilling(tmp_path: Path) -> No
             affected_stable_note_ids=(),
             planning_error="RequestPlanningError",
             history=GitHistoryResult.disabled(),
-            operational=OperationalEvidence(stages=(OperationalStage(
-                "planner", OperationalOutcome.FAILED,
-                provider_calls=(ProviderCallEvidence("planner", OperationalOutcome.FAILED),),
-                error_category="RequestPlanningError",
-            ),)),
+            operational=OperationalEvidence(
+                stages=(
+                    OperationalStage(
+                        "planner",
+                        OperationalOutcome.FAILED,
+                        provider_calls=(
+                            ProviderCallEvidence("planner", OperationalOutcome.FAILED),
+                        ),
+                        error_category="RequestPlanningError",
+                    ),
+                )
+            ),
         )
 
     runtime = RuntimeComposition(
@@ -267,11 +274,18 @@ def test_provider_attempt_result_replays_without_conversation_id(tmp_path: Path)
             affected_stable_note_ids=(),
             planning_error="RequestPlanningError",
             history=GitHistoryResult.disabled(),
-            operational=OperationalEvidence(stages=(OperationalStage(
-                "planner", OperationalOutcome.FAILED,
-                provider_calls=(ProviderCallEvidence("planner", OperationalOutcome.FAILED),),
-                error_category="RequestPlanningError",
-            ),)),
+            operational=OperationalEvidence(
+                stages=(
+                    OperationalStage(
+                        "planner",
+                        OperationalOutcome.FAILED,
+                        provider_calls=(
+                            ProviderCallEvidence("planner", OperationalOutcome.FAILED),
+                        ),
+                        error_category="RequestPlanningError",
+                    ),
+                )
+            ),
         )
 
     runtime = RuntimeComposition(
@@ -626,7 +640,9 @@ def test_runtime_notes_operations_project_only_typed_core_evidence() -> None:
 
 
 @pytest.mark.parametrize("incremental", [False, True])
-def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_success(incremental) -> None:
+def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_success(
+    incremental,
+) -> None:
     """Validate bounded delete payloads and refresh indexes only after Core confirms mutation."""
     mutation_calls: list[tuple[str, dict[str, object]]] = []
     refreshes: list[str] = []
@@ -647,6 +663,14 @@ def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_succes
                 operation="note_deleted",
                 note_id="ada",
                 history=GitHistoryResult(HistoryStatus.COMMITTED, commit_sha="a" * 40),
+            )
+
+        def edit_metadata(self, **kwargs):
+            mutation_calls.append(("edit_metadata", kwargs))
+            return SimpleNamespace(
+                operation="metadata_updated",
+                note_id="ada",
+                history=GitHistoryResult(HistoryStatus.COMMITTED, commit_sha="b" * 40),
             )
 
     runtime = RuntimeComposition(
@@ -672,9 +696,17 @@ def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_succes
         "expected_source_hash": "a" * 64,
         "request_id": "notes-note",
     }
+    metadata_payload = {
+        "note_id": "ada",
+        "changes": {"name": "Ada Byron", "birth_date": "1815-12-11"},
+        "expected_revision": 3,
+        "expected_source_hash": "a" * 64,
+        "request_id": "notes-metadata",
+    }
 
     fact_result = runtime.notes("delete_fact", fact_payload)
     note_result = runtime.notes("delete_note", note_payload)
+    metadata_result = runtime.notes("edit_metadata", metadata_payload)
 
     assert fact_result == {
         "kind": "mutation",
@@ -684,10 +716,14 @@ def test_runtime_notes_mutations_validate_dispatch_and_refresh_only_after_succes
     }
     assert note_result["operation"] == "note_deleted"
     assert note_result["history"] == {"status": "COMMITTED"}
-    assert [kind for kind, _ in mutation_calls] == ["delete_fact", "delete_note"]
+    assert metadata_result["operation"] == "metadata_updated"
+    assert [kind for kind, _ in mutation_calls] == ["delete_fact", "delete_note", "edit_metadata"]
     assert mutation_calls[0][1]["fact_locator"] == "request-1:0"
-    assert refreshes == (["ada", "ada"] if incremental else ["refresh", "refresh"])
-    assert actor_calls == [(None, None), (None, None)]
+    assert mutation_calls[2][1]["changes"] == metadata_payload["changes"]
+    assert refreshes == (
+        ["ada", "ada", "ada"] if incremental else ["refresh", "refresh", "refresh"]
+    )
+    assert actor_calls == [(None, None), (None, None), (None, None)]
 
 
 @pytest.mark.parametrize(
@@ -878,7 +914,8 @@ def test_intelligent_notes_uses_the_injected_planner_and_surfaces_deduplicated_f
         """Accept the derived-index build seam without touching a provider."""
 
         def __init__(self, *args, **kwargs):
-            del args, kwargs
+            del kwargs
+            self.path = Path(args[0])
 
         def rebuild(self, *args, **kwargs):
             del args, kwargs
@@ -1128,12 +1165,20 @@ def test_feed_projects_durable_queue_state_for_latest_unanswered_turn(tmp_path: 
     request_id = "feed-in-flight"
     message = "Una solicitud sintética todavía en cola"
     runtime.append_conversation_turn(
-        conversation_id, request_id, "user", message,
+        conversation_id,
+        request_id,
+        "user",
+        message,
         authenticated_actor=AuthenticatedActorContext(USER_A),
     )
-    queue_id = hashlib.sha256(json.dumps([USER_A, request_id], ensure_ascii=False).encode()).hexdigest()
+    queue_id = hashlib.sha256(
+        json.dumps([USER_A, request_id], ensure_ascii=False).encode()
+    ).hexdigest()
     queue.receive(
-        "synthetic-vault", queue_id, message, "fingerprint",
+        "synthetic-vault",
+        queue_id,
+        message,
+        "fingerprint",
         receipt={"request_id": request_id, "actor": USER_A},
     )
 
@@ -1150,29 +1195,38 @@ def test_runtime_snapshot_carries_only_materialized_facts_per_affected_note() ->
     result = ApplicationResult(
         "req-effects",
         ApplicationStatus.COMPLETED,
-        (ActionResult(
-            0,
-            "write",
-            ActionStatus.COMPLETED,
-            unit_results=(UnitResult(
+        (
+            ActionResult(
                 0,
-                UnitStatus.SUCCEEDED,
-                operation="UPDATED",
-                stable_note_id="ana",
-                persisted_note_name="Ana",
-                persisted_note_type="person",
-                persisted_facts=("Ana vive en Lisboa.",),
-            ),),
-        ),),
+                "write",
+                ActionStatus.COMPLETED,
+                unit_results=(
+                    UnitResult(
+                        0,
+                        UnitStatus.SUCCEEDED,
+                        operation="UPDATED",
+                        stable_note_id="ana",
+                        persisted_note_name="Ana",
+                        persisted_note_type="person",
+                        persisted_facts=("Ana vive en Lisboa.",),
+                    ),
+                ),
+            ),
+        ),
         ("ana",),
     )
 
     attached = runtime._attach_note_result_snapshot(result)
     assert attached.note_result_snapshot["version"] == 3
-    assert attached.note_result_snapshot["notes"] == [{
-        "note_id": "ana", "name": "Ana", "type": "person",
-        "facts": ["Ana vive en Lisboa."],
-    }]
+    assert attached.note_result_snapshot["notes"] == [
+        {
+            "note_id": "ana",
+            "name": "Ana",
+            "type": "person",
+            "facts": ["Ana vive en Lisboa."],
+        }
+    ]
+
 
 def test_runtime_external_principal_maps_actor(tmp_path: Path) -> None:
     """External principals resolve to the stable internal actor before state access."""
@@ -1209,25 +1263,35 @@ def test_runtime_supports_actor_scoped_thread_operations(tmp_path: Path) -> None
     second_id = second["conversation_id"]
     assert first_id != second_id
     runtime.append_conversation_turn(
-        first_id, "req-first", "user", "first thread",
+        first_id,
+        "req-first",
+        "user",
+        "first thread",
         authenticated_actor=AuthenticatedActorContext(USER_A),
     )
     runtime.append_conversation_turn(
-        second_id, "req-second", "user", "second thread",
+        second_id,
+        "req-second",
+        "user",
+        "second thread",
         authenticated_actor=AuthenticatedActorContext(USER_A),
     )
     assert runtime.recent_conversation_context(
         first_id, authenticated_actor=AuthenticatedActorContext(USER_A)
     ) == [{"role": "user", "text": "first thread"}]
-    assert runtime.load_conversation(
-        first_id, authenticated_actor=AuthenticatedActorContext(USER_A)
-    )["turns"][0]["text"] == "first thread"
-    assert {item["conversation_id"] for item in runtime.list_conversations(
-        authenticated_actor=AuthenticatedActorContext(USER_A)
-    )} == {first_id, second_id}
-    assert runtime.list_conversations(
-        authenticated_actor=AuthenticatedActorContext(USER_B)
-    ) == []
+    assert (
+        runtime.load_conversation(first_id, authenticated_actor=AuthenticatedActorContext(USER_A))[
+            "turns"
+        ][0]["text"]
+        == "first thread"
+    )
+    assert {
+        item["conversation_id"]
+        for item in runtime.list_conversations(
+            authenticated_actor=AuthenticatedActorContext(USER_A)
+        )
+    } == {first_id, second_id}
+    assert runtime.list_conversations(authenticated_actor=AuthenticatedActorContext(USER_B)) == []
     with pytest.raises(ValueError, match="mutually exclusive"):
         runtime.main_conversation(
             authenticated_actor=AuthenticatedActorContext(USER_A), external_principal=object()

@@ -17,7 +17,7 @@
     <header class="app-header brand" aria-label="Odyssey">
       <button id="menu-button" class="menu-button" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="navigation-drawer"><span></span><span></span><span></span></button>
       <a class="brand-lockup" href="#" aria-label="Odyssey, volver al feed" id="brand-home">
-        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false"><circle cx="20" cy="20" r="15.5"></circle><ellipse cx="20" cy="20" rx="7" ry="15.5" transform="rotate(32 20 20)"></ellipse><circle class="brand-core" cx="20" cy="20" r="2"></circle></svg>
+        <svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path class="constellation-arcs" d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17"></path><path class="constellation-star" d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)"></path><circle class="constellation-point" cx="77" cy="24" r="4"></circle></svg>
         <span class="brand-wordmark">Odyssey</span>
       </a>
       <nav class="app-header-actions" aria-label="Aplicaciones">
@@ -30,7 +30,7 @@
     </header>
     <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
     <aside id="navigation-drawer" class="navigation-drawer" aria-label="Menú de Odyssey" aria-hidden="true" inert>
-      <div class="drawer-heading"><span class="drawer-mark" aria-hidden="true">O</span><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
+      <div class="drawer-heading"><svg class="brand-mark drawer-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path class="constellation-arcs" d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17"></path><path class="constellation-star" d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)"></path><circle class="constellation-point" cx="77" cy="24" r="4"></circle></svg><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
       <section class="drawer-preferences" aria-labelledby="preferences-title">
         <h2 id="preferences-title" data-i18n="preferences">Preferencias</h2>
         <label for="appearance-select" data-i18n="appearance">Apariencia</label>
@@ -75,7 +75,11 @@
       <h1 id="notes-title" class="sr-only">Notes</h1>
       <section id="notes-list-view" class="notes-list-view" aria-label="Explorar notas">
         <div class="notes-controls">
-          <button id="notes-filters" class="notes-filter-button" type="button" aria-label="Filtrar notas" title="Filtrar notas" disabled></button>
+          <div class="notes-control-actions">
+            <button id="notes-filters" class="notes-filter-button" type="button" aria-label="Filtrar notas" title="Filtrar notas" disabled></button>
+            <button id="notes-create-type" class="notes-schema-future" type="button" aria-label="Crear tipo próximamente" title="Crear tipo próximamente" disabled aria-disabled="true"></button>
+            <button id="notes-schema-info" class="notes-schema-future" type="button" aria-label="Información del esquema próximamente" title="Información del esquema próximamente" disabled aria-disabled="true"></button>
+          </div>
           <label class="notes-sort-label" for="notes-sort"><span data-i18n="sort">Ordenar</span>
             <select id="notes-sort">
               <option value="relevance" data-i18n="relevance">Relevancia</option>
@@ -98,6 +102,15 @@
     <section id="calendar-surface" class="app-view calendar-workspace" aria-labelledby="calendar-title" hidden>
       <h1 id="calendar-title" class="sr-only">Calendar</h1>
       <p id="calendar-status" class="calendar-status" aria-live="polite"></p>
+      <div class="calendar-toolbar">
+        <nav id="calendar-view-switch" class="calendar-view-switch" aria-label="Vista de calendario">
+          <button id="calendar-view-month" type="button" aria-pressed="true" data-i18n="calendar.viewMonth">Mes</button>
+          <button id="calendar-view-7" type="button" aria-pressed="false" data-i18n="calendar.view7">7 días</button>
+          <button id="calendar-view-3" type="button" aria-pressed="false" data-i18n="calendar.view3">3 días</button>
+          <button id="calendar-view-1" type="button" aria-pressed="false" data-i18n="calendar.view1">1 día</button>
+        </nav>
+        <button id="calendar-expand" class="calendar-expand" type="button" aria-label="Pantalla completa" aria-pressed="false" title="Pantalla completa"></button>
+      </div>
       <section id="calendar-month-view" class="calendar-month-view">
         <div class="calendar-month-controls">
           <button id="calendar-prev" type="button" aria-label="Mes anterior"></button>
@@ -106,6 +119,15 @@
           <button id="calendar-today" type="button" aria-label="Ir a hoy" title="Ir a hoy"></button>
         </div>
         <div id="calendar-grid" class="calendar-grid" aria-label="Vista mensual"></div>
+      </section>
+      <section id="calendar-range-view" class="calendar-range-view" aria-live="polite" hidden>
+        <div class="calendar-range-controls">
+          <button id="calendar-range-prev" type="button" aria-label="Periodo anterior"></button>
+          <h2 id="calendar-range-title"></h2>
+          <button id="calendar-range-next" type="button" aria-label="Periodo siguiente"></button>
+          <button id="calendar-range-today" type="button" data-i18n="calendar.todayShort">Hoy</button>
+        </div>
+        <div id="calendar-range-grid" class="calendar-range-grid"></div>
       </section>
       <article id="calendar-day-view" class="calendar-day-view" hidden></article>
     </section>
@@ -121,6 +143,7 @@
       <h2 id="insights-dialog-title"></h2>
       <label id="insights-dialog-label" for="insights-dialog-question"></label>
       <textarea id="insights-dialog-question" rows="3" maxlength="2048" required></textarea>
+      <div id="insights-suggestions" class="insights-suggestions" aria-label="Sugerencias"></div>
       <div class="insights-dialog-actions">
         <button id="insights-dialog-delete" type="button" class="insights-delete" hidden></button>
         <span class="insights-dialog-spacer"></span>

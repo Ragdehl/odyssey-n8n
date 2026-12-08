@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -18,9 +19,11 @@ from odyssey_core.direct_note_mutations import (
 )
 from odyssey_core.fact_selection import FactCandidate
 from odyssey_core.git_history import GitHistoryResult, HistoryStatus
+from odyssey_core.identity_boundary import SelfBindingRepository
 from odyssey_core.note_queries import NotesQueryError, NotesQueryService
 from odyssey_core.notes import Note, parse_note, serialize_note
 from odyssey_core.persistence import EntityPersistenceResult, PersistenceOperation
+from odyssey_core.semantic import SemanticEntityIndex
 from odyssey_core.storage import VaultRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,20 +101,27 @@ def mutation_tokens(repository: VaultRepository, path: str) -> tuple[int, str]:
 
 def test_direct_fact_move_preserves_exact_fact_and_both_unrelated_bodies(tmp_path: Path) -> None:
     repository, _notes, service, _schema = build(tmp_path)
-    destination_body = append_atomic_facts("Destination prose.", ("Grace's prior fact.",), "grace-prior", (0,), NOW)
+    destination_body = append_atomic_facts(
+        "Destination prose.", ("Grace's prior fact.",), "grace-prior", (0,), NOW
+    )
     write(repository.root, "people/grace.md", "grace", "Grace", destination_body)
     source_before = repository.read_text("people/ada.md")
-    destination_before = repository.read_text("people/grace.md")
     source_tokens = mutation_tokens(repository, "people/ada.md")
     destination_tokens = mutation_tokens(repository, "people/grace.md")
     source_note = parse_note(source_before)
     first = parse_atomic_facts(source_note.content)[0]
-    moved_block = source_note.content[first.start:first.end]
+    moved_block = source_note.content[first.start : first.end]
     result = service.move_fact(
-        source_note_id="ada", destination_note_id="grace", fact_locator=first.locator,
-        expected_source_revision=source_tokens[0], expected_source_hash=source_tokens[1],
-        expected_destination_revision=destination_tokens[0], expected_destination_hash=destination_tokens[1],
-        request_id="move-test", actor="test", now=NOW,
+        source_note_id="ada",
+        destination_note_id="grace",
+        fact_locator=first.locator,
+        expected_source_revision=source_tokens[0],
+        expected_source_hash=source_tokens[1],
+        expected_destination_revision=destination_tokens[0],
+        expected_destination_hash=destination_tokens[1],
+        request_id="move-test",
+        actor="test",
+        now=NOW,
     )
     source_after = parse_note(repository.read_text("people/ada.md")).content
     destination_after = parse_note(repository.read_text("people/grace.md")).content
@@ -126,18 +136,220 @@ def test_direct_fact_move_preserves_exact_fact_and_both_unrelated_bodies(tmp_pat
     assert destination_after.count("# Added 26-09-2026") == 1
     with pytest.raises(DirectNoteMutationError, match="FACT_UNAVAILABLE"):
         service.move_fact(
-            source_note_id="ada", destination_note_id="grace", fact_locator=first.locator,
+            source_note_id="ada",
+            destination_note_id="grace",
+            fact_locator=first.locator,
             expected_source_revision=source_tokens[0] + 1,
-            expected_source_hash=hashlib.sha256(repository.read_text("people/ada.md").encode()).hexdigest(),
+            expected_source_hash=hashlib.sha256(
+                repository.read_text("people/ada.md").encode()
+            ).hexdigest(),
             expected_destination_revision=destination_tokens[0] + 1,
-            expected_destination_hash=hashlib.sha256(repository.read_text("people/grace.md").encode()).hexdigest(),
-            request_id="move-replay", actor="test", now=NOW,
+            expected_destination_hash=hashlib.sha256(
+                repository.read_text("people/grace.md").encode()
+            ).hexdigest(),
+            request_id="move-replay",
+            actor="test",
+            now=NOW,
         )
     assert parse_note(repository.read_text("people/ada.md")).content == source_after
     assert parse_note(repository.read_text("people/grace.md")).content == destination_after
 
 
-def test_direct_fact_move_rejects_edit_between_validation_and_intent(tmp_path: Path, monkeypatch) -> None:
+def test_metadata_edit_preserves_identity_links_and_keeps_incremental_indexes_equal_to_rebuild(
+    tmp_path: Path,
+) -> None:
+    """Edit a linked note in place and verify SQL/search/embedding projections stay coherent."""
+    schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(
+        vault,
+        "people/ada.md",
+        "ada",
+        "Ada",
+        append_atomic_facts(
+            "", ("Ada lives in Paris and knows [[people/source|Source]].",), "ada-fact", (0,), NOW
+        ),
+    )
+    source_body = append_atomic_facts(
+        "", ("[[people/ada|Ada]] is my colleague.",), "source", (0,), NOW
+    )
+    write(vault, "people/source.md", "source", "Source", source_body)
+    repository = VaultRepository(vault)
+    ada_raw = repository.read_text("people/ada.md")
+    ada = parse_note(ada_raw)
+    metadata = dict(ada.metadata)
+    metadata.update(
+        {"aliases": ["A. Lovelace"], "birth_date": "1815-12-10", "description": "Mathematician"}
+    )
+    repository.replace_text("people/ada.md", serialize_note(Note(metadata, ada.content)))
+    calendar_note = Note(
+        {
+            "id": "date:2026-09-26",
+            "name": "26 September 2026",
+            "type": "calendar_day",
+            "created_at": NOW,
+            "updated_at": NOW,
+            "created_by": {"human": None, "app": "test"},
+            "updated_by": {"human": None, "app": "test"},
+            "revision": 1,
+            "schema_version": 3,
+            "date": "2026-09-26",
+        },
+        "",
+    )
+    (vault / "calendar").mkdir()
+    repository.create_text("calendar/2026-09-26.md", serialize_note(calendar_note))
+
+    class StableEmbedder:
+        model_name = "tests/metadata-edit"
+        model_version = "1"
+
+        def embed_documents(self, texts):
+            return [
+                [float((sum(text.encode("utf-8")) % 997) + 1), float(len(text) + 1)]
+                for text in texts
+            ]
+
+        embed_queries = embed_documents
+
+    embedder = StableEmbedder()
+    context = ContextIndex(tmp_path / "runtime/context.sqlite3")
+    semantic = SemanticEntityIndex(tmp_path / "runtime/semantic.sqlite3")
+    context.rebuild(repository, schema, embedder)
+    semantic.rebuild(repository, schema, embedder)
+    notes = NotesQueryService(repository, schema, context)
+    state_root = tmp_path / "state"
+    state_root.mkdir()
+    binding_repository = SelfBindingRepository(state_root, repository, schema)
+    binding_repository.bind(str(uuid4()), "ada")
+    service = DirectNoteMutationService(
+        repository, schema, notes, None, self_binding_repository=binding_repository
+    )
+    before_revision, before_hash = mutation_tokens(repository, "people/ada.md")
+    import sqlite3
+
+    with sqlite3.connect(semantic.path) as db:
+        before_embedding = db.execute("SELECT embedding FROM notes WHERE id='ada'").fetchone()[0]
+
+    result = service.edit_metadata(
+        note_id="ada",
+        changes={"name": "Ada Byron", "birth_date": "1815-12-11", "description": "Writer"},
+        expected_revision=before_revision,
+        expected_source_hash=before_hash,
+        request_id="edit-ada",
+        actor="test",
+        now=NOW,
+    )
+    assert result.operation == "metadata_updated"
+    assert repository.read_text("people/ada.md").startswith("---")
+    updated = parse_note(repository.read_text("people/ada.md"))
+    assert updated.metadata["id"] == "ada"
+    assert updated.metadata["name"] == "Ada Byron"
+    assert updated.metadata["aliases"] == ["A. Lovelace"]
+    assert updated.content == ada.content
+    assert (vault / "people/ada.md").exists()
+    assert binding_repository.is_bound_person("ada") is True
+    with pytest.raises(DirectNoteMutationError, match="STALE_NOTE"):
+        service.edit_metadata(
+            note_id="ada",
+            changes={"name": "Stale edit"},
+            expected_revision=before_revision,
+            expected_source_hash=before_hash,
+            request_id="stale-edit",
+            actor="test",
+            now=NOW,
+        )
+    current_revision, current_hash = mutation_tokens(repository, "people/ada.md")
+    with pytest.raises(DirectNoteMutationError, match="FIELD_NOT_EDITABLE"):
+        service.edit_metadata(
+            note_id="ada",
+            changes={"aliases": ["A. Lovelace", "Ada Byron"]},
+            expected_revision=current_revision,
+            expected_source_hash=current_hash,
+            request_id="implicit-alias",
+            actor="test",
+            now=NOW,
+        )
+
+    calendar_revision, calendar_hash = mutation_tokens(repository, "calendar/2026-09-26.md")
+    with pytest.raises(DirectNoteMutationError, match="APP_MANAGED_PROPERTY"):
+        service.edit_metadata(
+            note_id="date:2026-09-26",
+            changes={"date": "2026-09-27"},
+            expected_revision=calendar_revision,
+            expected_source_hash=calendar_hash,
+            request_id="calendar-date-edit",
+            actor="test",
+            now=NOW,
+        )
+
+    context.refresh_notes(repository, schema, embedder, note_ids=("ada",))
+    semantic.refresh_notes(repository, schema, embedder, note_ids=("ada",))
+    assert context.query_sql(
+        "SELECT value, value_type FROM properties WHERE note_id='ada' AND field='birth_date'"
+    )["rows"] == [["1815-12-11", "date"]]
+    assert context.query_sql("SELECT primary_name FROM notes WHERE id='ada'")["rows"] == [
+        ["Ada Byron"]
+    ]
+    assert context.query_sql("SELECT aliases FROM note_projection WHERE note_id='ada'")["rows"] == [
+        ['["A. Lovelace"]']
+    ]
+    assert context.query_sql("SELECT source_id, target_id FROM note_links WHERE target_id='ada'")[
+        "rows"
+    ] == [["source", "ada"]]
+    assert context.query_sql("SELECT source_id, target_id FROM note_links WHERE source_id='ada'")[
+        "rows"
+    ] == [["ada", "source"]]
+    assert notes.backlinks("ada").items[0].source.id == "source"
+    page_result = notes.query(mode="local", query="Ada Byron", page_size=10)
+    assert "ada" in [item.id for item in page_result.items]
+    assert (
+        notes.query(
+            mode="local",
+            query="",
+            filters=[{"field": "birth_date", "op": "eq", "value": "1815-12-11"}],
+            page_size=10,
+        )
+        .items[0]
+        .id
+        == "ada"
+    )
+    assert "ada" in [
+        candidate.id for candidate in semantic.find_candidates(embedder, "Ada Byron", limit=3)
+    ]
+    with sqlite3.connect(semantic.path) as db:
+        after_embedding = db.execute("SELECT embedding FROM notes WHERE id='ada'").fetchone()[0]
+    assert before_embedding != after_embedding
+
+    rebuilt_context = ContextIndex(tmp_path / "runtime/context-rebuilt.sqlite3")
+    rebuilt_semantic = SemanticEntityIndex(tmp_path / "runtime/semantic-rebuilt.sqlite3")
+    rebuilt_context.rebuild(repository, schema, embedder)
+    rebuilt_semantic.rebuild(repository, schema, embedder)
+    from odyssey_core.source_inventory import INDEX_CONTENT_DIGEST
+
+    for incremental_path, rebuilt_path in (
+        (context.path, rebuilt_context.path),
+        (semantic.path, rebuilt_semantic.path),
+    ):
+        with sqlite3.connect(incremental_path) as first, sqlite3.connect(rebuilt_path) as second:
+            assert (
+                first.execute(
+                    "SELECT value FROM metadata WHERE key=?", (INDEX_CONTENT_DIGEST,)
+                ).fetchone()
+                == second.execute(
+                    "SELECT value FROM metadata WHERE key=?", (INDEX_CONTENT_DIGEST,)
+                ).fetchone()
+            )
+
+    reopened = NotesQueryService(repository, schema, ContextIndex(context.path))
+    assert reopened.detail("ada").note.name == "Ada Byron"
+    assert reopened.backlinks("ada").total == 1
+
+
+def test_direct_fact_move_rejects_edit_between_validation_and_intent(
+    tmp_path: Path, monkeypatch
+) -> None:
     repository, _notes, service, _schema = build(tmp_path)
     write(repository.root, "people/grace.md", "grace", "Grace", "Destination prose.")
     source_tokens = mutation_tokens(repository, "people/ada.md")
@@ -153,16 +365,24 @@ def test_direct_fact_move_rejects_edit_between_validation_and_intent(tmp_path: P
         if path == "people/ada.md":
             reads += 1
             if reads == 2:
-                (repository.root / path).write_text(source_before + "\nExternal edit.\n", encoding="utf-8")
+                (repository.root / path).write_text(
+                    source_before + "\nExternal edit.\n", encoding="utf-8"
+                )
         return original_read(path)
 
     monkeypatch.setattr(repository, "read_text", edit_between_reads)
     with pytest.raises(DirectNoteMutationError, match="STALE_NOTE"):
         service.move_fact(
-            source_note_id="ada", destination_note_id="grace", fact_locator=locator,
-            expected_source_revision=source_tokens[0], expected_source_hash=source_tokens[1],
-            expected_destination_revision=destination_tokens[0], expected_destination_hash=destination_tokens[1],
-            request_id="stale-move", actor="test", now=NOW,
+            source_note_id="ada",
+            destination_note_id="grace",
+            fact_locator=locator,
+            expected_source_revision=source_tokens[0],
+            expected_source_hash=source_tokens[1],
+            expected_destination_revision=destination_tokens[0],
+            expected_destination_hash=destination_tokens[1],
+            request_id="stale-move",
+            actor="test",
+            now=NOW,
         )
     assert (repository.root / "people/ada.md").read_text(encoding="utf-8") != source_before
     assert original_read("people/grace.md") == destination_before
@@ -394,9 +614,7 @@ def test_fact_delete_maps_non_update_materialization_to_bounded_error(
         )
 
 
-def test_note_delete_does_not_consult_backlinks(
-    monkeypatch, tmp_path: Path
-) -> None:
+def test_note_delete_does_not_consult_backlinks(monkeypatch, tmp_path: Path) -> None:
     """Soft-delete authority does not depend on querying incoming references."""
     repository, notes, mutations, _ = build(tmp_path)
     revision, source_hash = mutation_tokens(repository, "people/ada.md")
@@ -610,102 +828,191 @@ def test_direct_note_delete_soft_deletes_referenced_note_and_preserves_links(
 
 def test_self_note_protection_covers_all_bindings_but_not_facts(tmp_path):
     from odyssey_core.identity_boundary import SelfBindingRepository
+
     repository, notes, _, schema = build(tmp_path)
-    write(repository.root, 'people/other.md', 'other', 'Other', 'Unrelated note.')
-    state = tmp_path / 'state'
+    write(repository.root, "people/other.md", "other", "Other", "Unrelated note.")
+    state = tmp_path / "state"
     state.mkdir()
     bindings = SelfBindingRepository(state, repository, schema)
-    user_a = '00000000-0000-4000-8000-000000000001'
-    user_b = '00000000-0000-4000-8000-000000000002'
-    bindings.bind(user_a, 'ada')
-    bindings.bind(user_b, 'ada')
-    svc = DirectNoteMutationService(repository, schema, notes, None, self_binding_repository=bindings)
-    original = repository.read_text('people/ada.md')
-    revision, source_hash = mutation_tokens(repository, 'people/ada.md')
-    args = dict(note_id='ada', expected_revision=revision, expected_source_hash=source_hash, request_id='self-protection', actor={'human': user_a, 'app': 'test'}, now=NOW)
-    with pytest.raises(DirectNoteMutationError, match='SELF_NOTE_PROTECTED'):
+    user_a = "00000000-0000-4000-8000-000000000001"
+    user_b = "00000000-0000-4000-8000-000000000002"
+    bindings.bind(user_a, "ada")
+    bindings.bind(user_b, "ada")
+    svc = DirectNoteMutationService(
+        repository, schema, notes, None, self_binding_repository=bindings
+    )
+    original = repository.read_text("people/ada.md")
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    args = dict(
+        note_id="ada",
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="self-protection",
+        actor={"human": user_a, "app": "test"},
+        now=NOW,
+    )
+    with pytest.raises(DirectNoteMutationError, match="SELF_NOTE_PROTECTED"):
         svc.delete_note(**args)
-    assert repository.read_text('people/ada.md') == original
-    bindings.rebind(user_a, 'ada', 'other')
+    assert repository.read_text("people/ada.md") == original
+    bindings.rebind(user_a, "ada", "other")
     # The other account's binding protects the note, too.
-    with pytest.raises(DirectNoteMutationError, match='SELF_NOTE_PROTECTED'):
+    with pytest.raises(DirectNoteMutationError, match="SELF_NOTE_PROTECTED"):
         svc.delete_note(**args)
-    assert svc.delete_fact(fact_locator='first:0', **args).operation == 'fact_deleted'
-    assert bindings.resolve(user_b).person_note_id == 'ada'
-    assert 'Ada plays piano.' in repository.read_text('people/ada.md')
-    bindings.rebind(user_b, 'ada', 'other')
-    revision, source_hash = mutation_tokens(repository, 'people/ada.md')
-    assert svc.delete_note(**{**args, 'expected_revision': revision, 'expected_source_hash': source_hash}).operation == 'note_deleted'
-    assert bindings.resolve(user_a).person_note_id == bindings.resolve(user_b).person_note_id == 'other'
+    assert svc.delete_fact(fact_locator="first:0", **args).operation == "fact_deleted"
+    assert bindings.resolve(user_b).person_note_id == "ada"
+    assert "Ada plays piano." in repository.read_text("people/ada.md")
+    bindings.rebind(user_b, "ada", "other")
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    assert (
+        svc.delete_note(
+            **{**args, "expected_revision": revision, "expected_source_hash": source_hash}
+        ).operation
+        == "note_deleted"
+    )
+    assert (
+        bindings.resolve(user_a).person_note_id
+        == bindings.resolve(user_b).person_note_id
+        == "other"
+    )
 
 
 def test_unreadable_self_binding_state_does_not_authorize_note_retirement(tmp_path):
     from odyssey_core.identity_boundary import SelfBindingRepository
+
     repository, notes, _, schema = build(tmp_path)
-    state = tmp_path / 'state'
+    state = tmp_path / "state"
     state.mkdir()
-    (state / 'self-bindings.json').write_text('invalid json')
-    svc = DirectNoteMutationService(repository, schema, notes, None, self_binding_repository=SelfBindingRepository(state, repository, schema))
-    original = repository.read_text('people/ada.md')
-    revision, source_hash = mutation_tokens(repository, 'people/ada.md')
-    with pytest.raises(DirectNoteMutationError, match='SELF_BINDING_UNAVAILABLE'):
-        svc.delete_note(note_id='ada', expected_revision=revision, expected_source_hash=source_hash, request_id='invalid-state', actor='test', now=NOW)
-    assert repository.read_text('people/ada.md') == original
+    (state / "self-bindings.json").write_text("invalid json")
+    svc = DirectNoteMutationService(
+        repository,
+        schema,
+        notes,
+        None,
+        self_binding_repository=SelfBindingRepository(state, repository, schema),
+    )
+    original = repository.read_text("people/ada.md")
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    with pytest.raises(DirectNoteMutationError, match="SELF_BINDING_UNAVAILABLE"):
+        svc.delete_note(
+            note_id="ada",
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id="invalid-state",
+            actor="test",
+            now=NOW,
+        )
+    assert repository.read_text("people/ada.md") == original
 
 
 def test_exact_fact_replacement_preserves_locator_capture_and_other_content(tmp_path):
     repository, notes, svc, schema = build(tmp_path)
-    path = 'people/ada.md'
+    path = "people/ada.md"
     old = parse_note(repository.read_text(path))
     revision, source_hash = mutation_tokens(repository, path)
-    args = dict(note_id='ada', fact_locator='first:0', expected_revision=revision, expected_source_hash=source_hash, request_id='replace-test', actor='test', now='2026-12-04T22:00:00Z')
-    assert svc.replace_fact(replacement='Ada works at Thales.', **args).operation == 'fact_replaced'
+    args = dict(
+        note_id="ada",
+        fact_locator="first:0",
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="replace-test",
+        actor="test",
+        now="2026-12-04T22:00:00Z",
+    )
+    assert svc.replace_fact(replacement="Ada works at Thales.", **args).operation == "fact_replaced"
     new = parse_note(repository.read_text(path))
-    assert new.content == old.content.replace('Ada works at Airbus.', 'Ada works at Thales.')
-    assert new.metadata['revision'] == old.metadata['revision'] + 1
-    assert {k:v for k,v in new.metadata.items() if k not in ('revision','updated_by','updated_at')} == {k:v for k,v in old.metadata.items() if k not in ('revision','updated_by','updated_at')}
-    notes.context_index.refresh_notes(repository, schema, Embedder(), note_ids=('ada',))
-    assert notes.detail('ada').atomic_facts == (('first:0','Ada works at Thales.'), ('first:1','Ada plays piano.'))
-    with pytest.raises(DirectNoteMutationError, match='STALE_NOTE'):
-        svc.replace_fact(replacement='Ada works at Airbus.', **args)
+    assert new.content == old.content.replace("Ada works at Airbus.", "Ada works at Thales.")
+    assert new.metadata["revision"] == old.metadata["revision"] + 1
+    assert {
+        k: v for k, v in new.metadata.items() if k not in ("revision", "updated_by", "updated_at")
+    } == {
+        k: v for k, v in old.metadata.items() if k not in ("revision", "updated_by", "updated_at")
+    }
+    notes.context_index.refresh_notes(repository, schema, Embedder(), note_ids=("ada",))
+    assert notes.detail("ada").atomic_facts == (
+        ("first:0", "Ada works at Thales."),
+        ("first:1", "Ada plays piano."),
+    )
+    with pytest.raises(DirectNoteMutationError, match="STALE_NOTE"):
+        svc.replace_fact(replacement="Ada works at Airbus.", **args)
     current = repository.read_text(path)
     revision, source_hash = mutation_tokens(repository, path)
-    assert svc.replace_fact(replacement='Ada works at Thales.', **{**args, 'expected_revision': revision, 'expected_source_hash': source_hash}).operation == 'no_change'
+    assert (
+        svc.replace_fact(
+            replacement="Ada works at Thales.",
+            **{**args, "expected_revision": revision, "expected_source_hash": source_hash},
+        ).operation
+        == "no_change"
+    )
     assert repository.read_text(path) == current
 
 
-@pytest.mark.parametrize('replacement', ['', 'first line\nsecond line', 'Text <!-- odyssey:fact request=another ordinal=0 -->'])
+@pytest.mark.parametrize(
+    "replacement",
+    ["", "first line\nsecond line", "Text <!-- odyssey:fact request=another ordinal=0 -->"],
+)
 def test_fact_replacement_rejects_noncanonical_text(tmp_path, replacement):
     repository, _, svc, _ = build(tmp_path)
-    original = repository.read_text('people/ada.md')
-    revision, source_hash = mutation_tokens(repository, 'people/ada.md')
-    with pytest.raises(DirectNoteMutationError, match='FACT_UNAVAILABLE'):
-        svc.replace_fact(note_id='ada', fact_locator='first:0', replacement=replacement, expected_revision=revision, expected_source_hash=source_hash, request_id='invalid-replace', actor='test', now=NOW)
-    assert repository.read_text('people/ada.md') == original
+    original = repository.read_text("people/ada.md")
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    with pytest.raises(DirectNoteMutationError, match="FACT_UNAVAILABLE"):
+        svc.replace_fact(
+            note_id="ada",
+            fact_locator="first:0",
+            replacement=replacement,
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id="invalid-replace",
+            actor="test",
+            now=NOW,
+        )
+    assert repository.read_text("people/ada.md") == original
 
 
 def test_fact_replacement_rejects_intervening_edit_at_same_revision(tmp_path, monkeypatch):
     repository, _, svc, _ = build(tmp_path)
-    path = 'people/ada.md'
+    path = "people/ada.md"
     original = repository.read_text(path)
     revision, source_hash = mutation_tokens(repository, path)
-    modified = original + '\nIntervening manual edit.'
+    modified = original + "\nIntervening manual edit."
     update = mutation_module.update_entity
+
     def edit_before_update(*args, **kwargs):
         repository.replace_text(path, modified)
         return update(*args, **kwargs)
-    monkeypatch.setattr(mutation_module, 'update_entity', edit_before_update)
-    with pytest.raises(DirectNoteMutationError, match='STALE_NOTE'):
-        svc.replace_fact(note_id='ada', fact_locator='first:0', replacement='Ada works at Thales.', expected_revision=revision, expected_source_hash=source_hash, request_id='race-replace', actor='test', now=NOW)
+
+    monkeypatch.setattr(mutation_module, "update_entity", edit_before_update)
+    with pytest.raises(DirectNoteMutationError, match="STALE_NOTE"):
+        svc.replace_fact(
+            note_id="ada",
+            fact_locator="first:0",
+            replacement="Ada works at Thales.",
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id="race-replace",
+            actor="test",
+            now=NOW,
+        )
     assert repository.read_text(path) == modified
 
 
 def test_fact_replacement_rejects_duplicate_locator(tmp_path):
     repository, _, svc, _ = build(tmp_path)
-    path = 'people/ada.md'
-    body = repository.read_text(path) + '\n- Another fact.\n  <!-- odyssey:fact request=first ordinal=0 -->\n'
+    path = "people/ada.md"
+    body = (
+        repository.read_text(path)
+        + "\n- Another fact.\n  <!-- odyssey:fact request=first ordinal=0 -->\n"
+    )
     repository.replace_text(path, body)
     revision, source_hash = mutation_tokens(repository, path)
-    with pytest.raises(DirectNoteMutationError, match='FACT_UNAVAILABLE'):
-        svc.replace_fact(note_id='ada', fact_locator='first:0', replacement='Ada works at Thales.', expected_revision=revision, expected_source_hash=source_hash, request_id='duplicate-locator', actor='test', now=NOW)
+    with pytest.raises(DirectNoteMutationError, match="FACT_UNAVAILABLE"):
+        svc.replace_fact(
+            note_id="ada",
+            fact_locator="first:0",
+            replacement="Ada works at Thales.",
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id="duplicate-locator",
+            actor="test",
+            now=NOW,
+        )
     assert repository.read_text(path) == body

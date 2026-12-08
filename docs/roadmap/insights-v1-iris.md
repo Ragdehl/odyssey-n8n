@@ -31,6 +31,17 @@
 - El smoke visual V1.1 pasó en Chromium 156 headless con sandbox intacto y fixture/API sintética: viewport 390×844 y 1365×900; cuadrícula de dos columnas y compactas cuadradas; teclado abre/cierra layout sin llamadas; scroll táctil cancela long press (scroll 40 px); tap abre configuración; long press activa layout sin abrir configuración; drag reordena; resize solo produce `layout` + `dashboard`; `+` crea por diálogo; reload conserva el orden del fixture; el panel se carga con `dashboard` (más una única migración `layout` en el primer acceso de defaults intactos). Diálogo móvil sin overflow (350 px de ancho y scrollWidth igual a clientWidth). Capturas y métricas privadas: estado local `~/.local/state/odyssey/insights-v1-1/evidence/`; fixture versionada en `tests/fixtures/insights-v11-browser.html`.
 - Esto es smoke real de Chromium sobre módulos frontend y una API sintética local, no E2E UI→n8n→runtime ni escritura de notas DEV. El procedimiento oficial de deploy verificó health, ambos workflows, endpoints, assets estáticos y procedencia pública. Sus readiness checks de Notes/Calendar fueron de lectura; no crearon ni editaron facts. PROD no se modificó.
 
+## Pulido focal solicitado tras feedback DEV — candidato local implementado 2026-12-08
+
+Integrado localmente en el candidato frontend sobre `305e12d4`; no desplegado. Iris, Atlas, sus prompts, SQL y lógica de consulta siguen intactos; no PROD.
+
+- Para el widget inicial de creación diaria de los últimos 30 días, usar por defecto tamaño panorámico `wide` 2×1 y altura `normal` (no `tall`), únicamente cuando el dashboard conserve sus defaults intactos. Ajustar el gráfico al área disponible para quitar espacio vertical vacío excesivo. Respetar cualquier orden, pregunta, tamaño o layout manual existente; no resetear ni migrar estados personalizados.
+- En el diálogo de alta, añadir 4–6 sugerencias de preguntas discretas y pulsables. Al elegir una, solo rellenar el textarea editable: no enviar ni llamar a Atlas/Iris hasta que el usuario confirme el formulario.
+- Localizar las sugerencias en ES/CA/FR/EN según la preferencia actual. Pueden incluir notas por semana, distribución por tipo, notas más referenciadas y notas actualizadas en los últimos 7 días. La sugerencia de personas por mes de cumpleaños solo aparece si las capacidades reales del esquema ofrecen esa propiedad; no inferir tipos o campos ni ejecutar precarga costosa.
+- Si cabe sin afectar legibilidad, compactar la leyenda donut; mantener visibles los nombres de tipos completos, sin truncarlos.
+
+Validación focal: dashboard default versus layout manual preservado; visualización temporal con altura disponible; tocar sugerencias solo modifica el texto y no genera peticiones; confirmación sigue el flujo actual; cuatro idiomas y smoke Chromium móvil. No ejecutar campaña general.
+
 ## Seguimiento de publicación V1.1
 
 - Runtime y n8n DEV activos y saludables; marker de assets y commit fuente coinciden. El inventario de workflows y la ruta pública DEV reportaron `MATCH`.

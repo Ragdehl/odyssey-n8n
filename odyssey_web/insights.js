@@ -16,6 +16,11 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
   const dialogSave = document.getElementById("insights-dialog-save");
   const dialogCancel = document.getElementById("insights-dialog-cancel");
   const dialogDelete = document.getElementById("insights-dialog-delete");
+  const suggestions = document.getElementById("insights-suggestions");
+  const suggestionKeys = [
+    "insights.suggest.createdWeekly", "insights.suggest.types",
+    "insights.suggest.referenced", "insights.suggest.updatedRecent",
+  ];
   let widgets = [];
   let busy = false;
   let editingId = null;
@@ -47,7 +52,24 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
       dialogCancel.textContent = t("insights.cancel");
       dialogDelete.textContent = t("insights.delete");
     }
+    renderSuggestions();
     render(widgets);
+  }
+
+  function renderSuggestions() {
+    if (!suggestions) return;
+    suggestions.setAttribute("aria-label", t("insights.suggestions"));
+    suggestions.replaceChildren(...suggestionKeys.map((key) => {
+      const control = document.createElement("button");
+      control.type = "button";
+      control.className = "insight-suggestion";
+      control.textContent = t(key);
+      control.addEventListener("click", () => {
+        dialogQuestion.value = t(key);
+        dialogQuestion.focus?.();
+      });
+      return control;
+    }));
   }
 
   async function call(operation, values = {}) {
@@ -251,7 +273,7 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
     if (chart.type === "donut") {
       const legend = document.createElement("ul");
       legend.className = "insight-donut-legend";
-      items.slice(0, 6).forEach((item, index) => {
+      items.forEach((item, index) => {
         const row = document.createElement("li");
         const swatch = document.createElement("span");
         swatch.className = "insight-legend-swatch";
@@ -420,7 +442,7 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
   function applyDefaultLayout(list) {
     const desired = {
       total: [0, "compact", "normal"], by_type: [1, "compact", "normal"],
-      created_30_days: [2, "wide", "tall"], most_referenced: [3, "wide", "normal"],
+      created_30_days: [2, "wide", "normal"], most_referenced: [3, "wide", "normal"],
     };
     return [...list].sort((a, b) => desired[a.kind][0] - desired[b.kind][0]).map((item) => ({
       ...item, layout: {...item.layout, order: desired[item.kind][0], width: desired[item.kind][1], height: desired[item.kind][2]},
