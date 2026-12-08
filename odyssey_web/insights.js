@@ -11,7 +11,6 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
   const questionInput = surface.querySelector("#insights-question");
   const createButton = createForm?.querySelector("button[type=submit]");
   const refreshButton = surface.querySelector("#insights-refresh");
-  const mapButton = surface.querySelector("#insights-maps");
   let widgets = [];
   let busy = false;
 
@@ -25,7 +24,6 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
     text(".insights-heading p", "insights.subtitle");
     text(".insights-create-form label", "insights.createLabel");
     text("#insights-create-form button[type=submit]", "insights.create");
-    if (mapButton) mapButton.replaceChildren(createIcon("map"), document.createTextNode(t("insights.mapsSoon")));
     if (refreshButton) refreshButton.replaceChildren(createIcon("refresh"), document.createTextNode(t("ui.refresh")));
     if (questionInput) questionInput.placeholder = t("insights.createPlaceholder");
     render(widgets);

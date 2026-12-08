@@ -184,6 +184,8 @@ function createPage() {
     chatTab: new FakeElement("button"),
     notesTab: new FakeElement("button"),
     calendarTab: new FakeElement("button"),
+    insightsTab: new FakeElement("button"),
+    mapsTab: new FakeElement("button"),
     notesCalendarTab: new FakeElement("button"),
     calendarChatTab: new FakeElement("button"),
     calendarNotesTab: new FakeElement("button"),
@@ -213,6 +215,8 @@ function createPage() {
     ["#chat-tab", elements.chatTab],
     ["#notes-tab", elements.notesTab],
     ["#calendar-tab", elements.calendarTab],
+    ["#insights-tab", elements.insightsTab],
+    ["#maps-tab", elements.mapsTab],
     ["#notes-calendar-tab", elements.notesCalendarTab],
     ["#calendar-chat-tab", elements.calendarChatTab],
     ["#calendar-notes-tab", elements.calendarNotesTab],
@@ -394,14 +398,19 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
   assert.equal(page.persisted[0].request_id, "web-recover");
 });
 
-test("the shell keeps three app destinations and exposes a centered brand with persistent theme options", async () => {
+test("the shell keeps five header destinations and limits the drawer to preferences", async () => {
   const index = await readFile(new URL("../odyssey_web/index.html", import.meta.url), "utf8");
   const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
   assert.match(index, /<meta name="color-scheme" content="dark light">/);
   assert.match(index, /id="chat-tab"[^>]*aria-label="Feed"[^>]*><\/button>/);
   assert.match(index, /id="notes-tab"[^>]*aria-label="Notes"[^>]*><\/button>/);
   assert.match(index, /id="calendar-tab"[^>]*aria-label="Calendar"[^>]*><\/button>/);
-  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 3);
+  assert.match(index, /id="insights-tab"[^>]*aria-label="Insights"[^>]*><\/button>/);
+  assert.match(index, /id="maps-tab"[^>]*disabled[^>]*aria-disabled="true"/);
+  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 5);
+  assert.equal(index.includes("drawer-nav-link"), false);
+  assert.equal(index.includes("data-view="), false);
+  assert.match(index, /class="drawer-preferences"/);
   assert.equal(index.includes("theme-toggle"), false);
   assert.match(index, /id="menu-button"/);
   assert.match(index, /class="brand-wordmark">Odyssey/);
@@ -411,13 +420,15 @@ test("the shell keeps three app destinations and exposes a centered brand with p
   assert.match(styles, /:root\[data-theme="light"\]/);
 
   const page = await mountApp({turns: []});
-  for (const [button, label] of [[page.elements.chatTab, "Feed"], [page.elements.notesTab, "Notas"], [page.elements.calendarTab, "Calendario"]]) {
+  for (const [button, label] of [[page.elements.chatTab, "Feed"], [page.elements.notesTab, "Notas"], [page.elements.calendarTab, "Calendario"], [page.elements.insightsTab, "Análisis"], [page.elements.mapsTab, "Mapas · Próximamente"]]) {
     assert.equal(button.getAttribute("aria-label"), label);
     assert.equal(button.title, label);
     assert.equal(button.children.length, 1);
     assert.equal(button.children[0].tagName, "svg");
     assert.equal(button.textContent, "");
   }
+  page.elements.insightsTab.click();
+  assert.equal(page.elements.insights.hidden, false);
 });
 
 test("feed renders persisted status and response count, then opens the selected thread", async () => {

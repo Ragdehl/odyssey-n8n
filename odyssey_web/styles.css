@@ -66,7 +66,7 @@ button, textarea { font: inherit; }
 .brand-wordmark { font-size: 1.04rem; font-weight: 740; letter-spacing: .025em; }
 .menu-button { display: inline-grid; width: 2.4rem; height: 2.4rem; align-content: center; justify-items: center; gap: .25rem; padding: .45rem; border: 1px solid transparent; border-radius: .7rem; background: transparent; color: var(--ink); cursor: pointer; }
 .menu-button span { display: block; width: 1.1rem; height: 2px; border-radius: 2px; background: currentColor; }
-.menu-button:focus-visible, .drawer-close:focus-visible, .drawer-nav-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.menu-button:focus-visible, .drawer-close:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .drawer-backdrop { position: fixed; z-index: 20; inset: 0; background: rgba(12, 9, 18, .5); }
 .navigation-drawer { position: fixed; z-index: 21; inset: 0 auto 0 0; display: flex; width: min(21rem, calc(100vw - 2.75rem)); flex-direction: column; gap: 1.25rem; padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom)); border-right: 1px solid var(--border); background: var(--surface); color: var(--ink); box-shadow: .8rem 0 2.5rem rgba(10, 7, 16, .2); transform: translateX(-105%); transition: transform .2s ease; }
 .navigation-drawer.is-open { transform: translateX(0); }
@@ -74,9 +74,6 @@ button, textarea { font: inherit; }
 .drawer-mark { display: grid; width: 2rem; height: 2rem; place-items: center; border: 1px solid var(--accent-strong); border-radius: 50%; color: var(--accent-strong); font-weight: 750; }
 .drawer-heading strong { flex: 1; letter-spacing: .03em; }
 .drawer-close { width: 2.3rem; height: 2.3rem; border: 0; border-radius: .6rem; background: transparent; color: var(--ink); font-size: 1.5rem; cursor: pointer; }
-.drawer-navigation { display: grid; gap: .35rem; }
-.drawer-nav-link { min-height: 2.8rem; padding: .65rem .75rem; border: 1px solid transparent; border-radius: .7rem; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
-.drawer-nav-link:hover, .drawer-nav-link:focus-visible { border-color: var(--border); background: var(--surface-raised); }
 .drawer-preferences { display: grid; gap: .5rem; margin-top: .25rem; padding-top: 1rem; border-top: 1px solid var(--border); }
 .drawer-preferences h2 { margin: 0 0 .25rem; font-size: .95rem; }
 .drawer-preferences label { margin-top: .25rem; color: var(--muted); font-size: .78rem; }
@@ -84,6 +81,7 @@ button, textarea { font: inherit; }
 h1, p { margin: 0; }
 h1 { font-size: 1.1rem; line-height: 1.1; }
 .app-nav-button { display: inline-grid; flex: 0 0 2.4rem; width: 2.4rem; height: 2.4rem; place-items: center; padding: 0; border: 1px solid transparent; border-radius: .7rem; background: transparent; color: var(--muted); }
+.app-nav-button:disabled { cursor: not-allowed; opacity: .58; }
 .app-nav-button[aria-current="page"] { border-color: var(--border); background: var(--surface-raised); color: var(--ink); }
 .app-nav-button:focus-visible, .icon-action:focus-visible, .calendar-icon-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .odyssey-icon { display: block; width: 1.15rem; height: 1.15rem; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -282,7 +280,7 @@ button:disabled { opacity: .55; }
 @media (min-width: 40rem) { .shell { width: min(100%, 62rem); padding-left: 1.5rem; padding-right: 1.5rem; } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
 
-.app-header-actions { display: grid; grid-column: 3; grid-row: 1; justify-self: end; flex: 0 0 auto; grid-template-columns: repeat(3, 2.4rem); align-items: center; gap: .18rem; margin-left: 0; }
+.app-header-actions { display: grid; grid-column: 3; grid-row: 1; justify-self: end; flex: 0 0 auto; grid-template-columns: repeat(5, 2.4rem); align-items: center; gap: .18rem; margin-left: 0; }
 .app-header-actions .app-nav-button { margin-left: 0; }
 .calendar-workspace { grid-template-rows: auto minmax(0, 1fr); }
 .insights-workspace { grid-template-rows: auto auto auto minmax(0, 1fr); overflow: hidden; }
@@ -290,8 +288,6 @@ button:disabled { opacity: .55; }
 .insights-heading p { margin-top: .3rem; color: var(--muted); font-size: .82rem; }
 .insights-heading-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: .4rem; }
 .insights-heading-actions button, .insights-create-form button, .insight-edit button { display: inline-flex; min-height: 2.45rem; align-items: center; justify-content: center; gap: .4rem; padding: .45rem .7rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--control); color: var(--control-ink); cursor: pointer; }
-.insights-heading-actions .insights-maps { color: var(--muted); cursor: not-allowed; opacity: .8; }
-.insights-maps .odyssey-icon { width: .95rem; height: .95rem; }
 .insights-create-form { display: grid; gap: .4rem; padding: .7rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); }
 .insights-create-form label { color: var(--muted); font-size: .82rem; font-weight: 650; }
 .insights-create-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .55rem; }
@@ -376,7 +372,7 @@ button:disabled { opacity: .55; }
 @media (max-width: 28rem) {
   .shell { padding-right: .65rem; padding-left: .65rem; }
   .app-header-actions { gap: .05rem; }
-  .app-header-actions { grid-template-columns: repeat(3, 2.25rem); }
+  .app-header-actions { grid-template-columns: repeat(5, 2.25rem); }
   .app-nav-button { flex-basis: 2.25rem; width: 2.25rem; height: 2.25rem; }
   .calendar-day-cell { min-height: 8rem; padding: .28rem .22rem; }
   .calendar-day-number { font-size: .62rem; }
@@ -396,8 +392,8 @@ button:disabled { opacity: .55; }
 @media (max-width: 23rem) {
   .brand-wordmark { font-size: .9rem; }
   .brand-mark { width: 1.75rem; height: 1.75rem; }
-  .app-header-actions { grid-template-columns: repeat(3, 1.9rem); }
-  .app-nav-button { flex-basis: 1.9rem; width: 1.9rem; height: 2.1rem; }
+  .app-header-actions { grid-template-columns: repeat(5, 1.75rem); gap: 0; }
+  .app-nav-button { flex-basis: 1.75rem; width: 1.75rem; height: 2.1rem; }
 }
 
 /* Theme tokens keep the legacy light presentation available while dark remains the default. */

@@ -28,15 +28,14 @@ function fixture() {
   const menu = add("#menu-button"), drawer = add("#navigation-drawer"), backdrop = add("#drawer-backdrop"), close = add("#drawer-close");
   const theme = add("#appearance-select"), language = add("#language-select");
   drawer.firstFocusable = new Element();
-  const drawerNav = new Element({view: "notes"}); let routed = 0;
-  const notesTab = add("#notes-tab"); notesTab.addEventListener("click", () => { routed += 1; });
-  drawer.querySelectorAll = () => [drawerNav];
-  for (const id of ["#chat-tab", "#calendar-tab", "#calendar-prev", "#calendar-next", "#calendar-today", "#notes-filters", "#send-button", "#notes-search", "#chat-title", "#calendar-title"]) add(id);
+  let routed = 0;
+  drawer.querySelectorAll = () => [];
+  for (const id of ["#chat-tab", "#notes-tab", "#calendar-tab", "#insights-tab", "#maps-tab", "#calendar-prev", "#calendar-next", "#calendar-today", "#notes-filters", "#send-button", "#notes-search", "#chat-title", "#calendar-title"]) add(id);
   const values = new Map(); const storage = {getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value)};
-  return {doc, root, menu, drawer, backdrop, close, theme, language, translated, storage, drawerNav, notesTab, values, routed: () => routed};
+  return {doc, root, menu, drawer, backdrop, close, theme, language, translated, storage, values, routed: () => routed};
 }
 
-test("drawer navigation and interface preferences persist without changing note content", () => {
+test("drawer preserves preferences and focus without screen navigation", () => {
   const page = fixture();
   mountPreferences({documentImpl: page.doc, storage: page.storage});
   assert.equal(page.root.dataset.theme, "dark");
@@ -45,9 +44,8 @@ test("drawer navigation and interface preferences persist without changing note 
   assert.equal(page.drawer.classList.contains("is-open"), true);
   assert.equal(page.drawer.getAttribute("aria-hidden"), "false");
   assert.equal(page.menu.getAttribute("aria-expanded"), "true");
-  page.drawerNav.emit("click");
-  assert.equal(page.routed(), 1);
-  assert.equal(page.drawer.classList.contains("is-open"), false);
+  assert.equal(page.drawer.querySelectorAll("[data-view]").length, 0);
+  assert.equal(page.routed(), 0);
 
   page.menu.emit("click");
   page.theme.value = "light"; page.theme.emit("change");
@@ -56,6 +54,8 @@ test("drawer navigation and interface preferences persist without changing note 
   assert.equal(page.root.lang, "fr");
   assert.equal(page.translated[0].textContent, "Fil");
   assert.equal(page.translated[1].textContent, "Préférences");
+  assert.equal(page.doc.querySelector("#insights-tab").getAttribute("aria-label"), "Analyses");
+  assert.equal(page.doc.querySelector("#maps-tab").getAttribute("aria-label"), "Maps · Bientôt");
   assert.equal(page.values.get("odyssey.appearance"), "light");
   assert.equal(page.values.get("odyssey.interface-language"), "fr");
   let prevented = false;

@@ -4,6 +4,7 @@ const ICON_PATHS = Object.freeze({
   chat: ["M21 12a8 8 0 0 1-8 8H7l-4 2 1.3-4.2A8 8 0 1 1 21 12Z"],
   notes: ["M6 3h9l3 3v15H6z", "M14 3v5h4", "M9 12h6M9 16h6"],
   calendar: ["M5 5h14v14H5z", "M8 3v4M16 3v4M5 9h14", "M9 13h2v2H9z"],
+  insights: ["M4 19V9h4v10zM10 19V4h4v15zM16 19v-7h4v7z"],
   map: ["m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z", "M9 3v15M15 6v15"],
   map: ["m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z", "M9 3v15M15 6v15"],
   send: ["M21.5 2.5 10 14", "m21.5 2.5-7 19-4.5-7.5-7.5-4.5 19-7Z"],

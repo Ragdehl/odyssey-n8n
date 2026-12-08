@@ -24,17 +24,13 @@
         <button id="chat-tab" class="app-nav-button" type="button" aria-current="page" aria-label="Feed" title="Feed"></button>
         <button id="notes-tab" class="app-nav-button" type="button" aria-label="Notes" title="Notes"></button>
         <button id="calendar-tab" class="app-nav-button" type="button" aria-label="Calendar" title="Calendar"></button>
+        <button id="insights-tab" class="app-nav-button" type="button" aria-label="Insights" title="Insights"></button>
+        <button id="maps-tab" class="app-nav-button" type="button" aria-label="Maps · Próximamente" title="Maps · Próximamente" disabled aria-disabled="true"></button>
       </nav>
     </header>
     <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
     <aside id="navigation-drawer" class="navigation-drawer" aria-label="Menú de Odyssey" aria-hidden="true" inert>
       <div class="drawer-heading"><span class="drawer-mark" aria-hidden="true">O</span><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
-      <nav class="drawer-navigation" aria-label="Navegación principal">
-        <button class="drawer-nav-link" type="button" data-view="chat" data-i18n="feed">Feed</button>
-        <button class="drawer-nav-link" type="button" data-view="notes" data-i18n="notes">Notes</button>
-        <button class="drawer-nav-link" type="button" data-view="calendar" data-i18n="calendar">Calendar</button>
-        <button class="drawer-nav-link" type="button" data-view="insights" data-i18n="insights">Insights</button>
-      </nav>
       <section class="drawer-preferences" aria-labelledby="preferences-title">
         <h2 id="preferences-title" data-i18n="preferences">Preferencias</h2>
         <label for="appearance-select" data-i18n="appearance">Apariencia</label>
@@ -116,7 +112,7 @@
     <section id="insights-surface" class="app-view insights-workspace" aria-labelledby="insights-title" hidden>
       <header class="insights-heading">
         <div><h1 id="insights-title">Insights</h1><p>Preguntas sobre tu conocimiento, con resultados actuales.</p></div>
-        <div class="insights-heading-actions"><button id="insights-refresh" type="button">Actualizar</button><button id="insights-maps" class="insights-maps" type="button" disabled aria-disabled="true">Mapas · Próximamente</button></div>
+        <div class="insights-heading-actions"><button id="insights-refresh" type="button">Actualizar</button></div>
       </header>
       <form id="insights-create-form" class="insights-create-form">
         <label for="insights-question">¿Qué quieres explorar?</label>

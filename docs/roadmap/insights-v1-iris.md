@@ -4,7 +4,7 @@
 
 ## Producto incluido
 
-- Una vista de primer nivel **Insights** en el drawer actual. Se conservan Feed, Notes y Calendar en la cabecera. La vista usa los cuatro idiomas de interfaz y los dos temas existentes.
+- Navegación a Feed, Notes, Calendar e Insights mediante iconos SVG en la cabecera; Maps aparece allí como destino deshabilitado «próximamente». El drawer izquierdo conserva preferencias y no ofrece enlaces a pantallas. Los cinco iconos mantienen etiquetas accesibles traducidas. La vista usa los cuatro idiomas de interfaz y los dos temas existentes.
 - Cuatro gráficos iniciales calculados por consultas deterministas del índice actual: total de notas, distribución por tipo, 10 notas con más menciones entrantes y serie diaria de creación con 30 fechas (los ceros también aparecen).
 - Cada tarjeta muestra su pregunta, resultado actual y acciones accesibles para editar, borrar, cambiar anchura/altura y mover antes/después. Las recetas y el layout se guardan bajo el estado del actor autenticado, con una huella del índice/workspace; los valores del gráfico no se guardan y se vuelven a consultar al entrar o refrescar.
 - Las cuatro consultas de base no llaman a IA. Una pregunta añadida/editada explícitamente en Insights recorre la operación READ SQL existente de Atlas, conserva la SQL y filas reales de esa consulta como evidencia de entrada, llama a Iris una vez y ejecuta la receta resultante con el authorizer read-only del `ContextIndex`.
