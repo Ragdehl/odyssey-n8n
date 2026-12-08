@@ -159,7 +159,8 @@ def test_chat_notes_and_calendar_are_exclusive_application_views_with_safe_no_js
     assert 'selectSurface("chat")' in app
     assert 'selectSurface("notes")' in app
     assert 'selectSurface("calendar")' in app
-    assert 'data-view="insights"' in index
+    assert 'id="insights-tab"' in index
+    assert 'data-view=' not in index
     assert '["chat", "notes", "calendar", "insights"]' in app
     assert 'mountInsights' in app
 
