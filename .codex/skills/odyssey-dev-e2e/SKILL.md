@@ -14,3 +14,18 @@ description: Procedimiento Odyssey recuperado y actualizado al MVP de notas del 
 Comprobar navegador→n8n→runtime→IA cuando proceda→Markdown/Git→recarga. Guardar antes/después, replay, permisos, coste. No interpretar un HTTP200 como PASS.
 
 **Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.
+
+## Chromium disponible en Raspberry Pi ARM64
+
+Antes de concluir que falta navegador, ejecutar `command -v chromium-headless-shell` y `/usr/bin/chromium-headless-shell --version`. La ruta verificada es `/usr/bin/chromium-headless-shell` (Chromium 156.0.8078.108); no instalar otro navegador por defecto. Mantener el sandbox del browser (`--no-sandbox` está prohibido) y usar perfil temporal privado:
+
+```sh
+/usr/bin/chromium-headless-shell --disable-gpu --disable-dev-shm-usage --no-first-run \
+  --user-data-dir=/tmp/odyssey-chromium-profile --window-size=390,844 \
+  --screenshot=/ruta/privada/mobile.png file:///ruta/absoluta/fixture.html
+/usr/bin/chromium-headless-shell --disable-gpu --disable-dev-shm-usage --no-first-run \
+  --user-data-dir=/tmp/odyssey-chromium-profile-desktop --window-size=1365,900 \
+  --screenshot=/ruta/privada/desktop.png file:///ruta/absoluta/fixture.html
+```
+
+Para interacción de JS, usar una fixture local y CDP localhost; capturar DOM, consola y efectos reales. La fixture sintética no certifica UI→n8n→runtime→persistencia. Solicitar aprobación nativa si Codex bloquea proceso/socket/red; no tratarlo como browser ausente y no desactivar el sandbox. Ver también la receta visual de [odyssey-ux](../odyssey-ux/SKILL.md).

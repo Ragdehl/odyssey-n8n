@@ -19,12 +19,16 @@ READ en MVP muestra contenido real, sin IA redactora adicional; marcadores técn
 
 ## Browser smoke en Raspberry Pi
 
-En Raspberry Pi ARM64, comprobar primero `/usr/bin/chromium-headless-shell --version`; la ruta probada es `/usr/bin/chromium-headless-shell` (Chromium 156). Para render local, usar perfil temporal privado y mantener el sandbox del navegador:
+En Raspberry Pi ARM64, comprobar primero `command -v chromium-headless-shell` y `/usr/bin/chromium-headless-shell --version`; la ruta probada es `/usr/bin/chromium-headless-shell` (Chromium 156.0.8078.108). Para render/captura local, usar perfil temporal privado y mantener el sandbox del navegador:
 
 ```sh
 /usr/bin/chromium-headless-shell --disable-gpu --disable-dev-shm-usage --no-first-run \
   --user-data-dir=/tmp/odyssey-chromium-profile --window-size=390,844 \
   --dump-dom file:///ruta/absoluta/fixture.html
+
+/usr/bin/chromium-headless-shell --disable-gpu --disable-dev-shm-usage --no-first-run \
+  --user-data-dir=/tmp/odyssey-chromium-profile-desktop --window-size=1365,900 \
+  --screenshot=/ruta/privada/desktop.png file:///ruta/absoluta/fixture.html
 ```
 
-Repetir con `--window-size=1365,900` para escritorio. Para interacciones, servir solo la fixture local y usar el CDP localhost de ese proceso; capturar evidencia móvil/escritorio y comprobar el DOM, overflow, foco y persistencia después de recargar. No añadir Playwright ni instalar otro navegador por defecto. Un fixture con API sintética es un smoke de presentación, no E2E de DEV; describir siempre qué backend y efectos quedaron fuera. No usar `--no-sandbox`. Si el sandbox de Codex bloquea proceso/socket/red, solicitar la aprobación nativa puntual.
+Repetir captura móvil con `--window-size=390,844 --screenshot=/ruta/privada/mobile.png`. Para interacciones, servir solo la fixture local y usar CDP en localhost del mismo proceso; capturar ambas vistas y comprobar DOM, overflow, foco y persistencia tras reload. No añadir Playwright ni instalar otro navegador por defecto. Una fixture/API sintética es un smoke visual, no E2E de DEV; declarar qué backend y efectos quedaron fuera. No usar `--no-sandbox`. Si Codex bloquea procesos/sockets/red, solicitar la aprobación nativa puntual y distinguir permiso denegado de navegador ausente. Con RAM limitada, ejecutar en serie y guardar capturas/evidencia privada fuera de `/tmp`.
