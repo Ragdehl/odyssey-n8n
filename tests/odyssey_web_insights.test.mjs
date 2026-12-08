@@ -32,7 +32,7 @@ function chartWidget(id, kind, question, layout = {order: 0, width: "wide", heig
 test("new Insights actions have labels in all supported interface languages", () => {
   const labels = ["es", "ca", "fr", "en"].map((lang) => uiText("insights.layoutDone", {}, {documentElement:{lang}}));
   assert.equal(new Set(labels).size, 4);
-  for (const key of ["insights.createTitle", "insights.editTitle", "insights.cancel", "insights.delete", "insights.dragHandle", "insights.editLayout", "insights.widthStep", "insights.heightStep", "insights.confirmDelete"])
+  for (const key of ["insights.createTitle", "insights.editTitle", "insights.cancel", "insights.delete", "insights.dragHandle", "insights.editLayout", "insights.widthLabel", "insights.heightLabel", "insights.resizeGuide", "insights.resizeDrag", "insights.resized", "insights.confirmDelete"])
     for (const lang of ["es", "ca", "fr", "en"])
       assert.notEqual(uiText(key, {}, {documentElement:{lang}}), key, `${key} should be translated for ${lang}`);
   for (const key of ["insights.suggestions", "insights.suggest.createdWeekly", "insights.suggest.types", "insights.suggest.referenced", "insights.suggest.updatedRecent"])
@@ -94,6 +94,10 @@ test("Insights migrates only untouched defaults, renders charts, and creates fro
   assert.equal(layoutToggle.attributes["aria-label"], "Edit layout");
   layoutToggle.listeners.get("click")();
   assert.equal(grid.children[0].className.includes("layout-mode"), true);
+  const layoutControls = grid.children[0].children.find((child) => child.className === "insight-layout-controls");
+  assert.ok(layoutControls.children.some((child) => child.className.includes("insight-resize-handle")));
+  assert.ok(layoutControls.children.some((child) => child.className === "insight-layout-hint"));
+  assert.deepEqual(layoutControls.children.filter((child) => child.className === "insight-layout-select-wrap").map((label) => label.children[1].attributes["aria-label"]), ["Width", "Height"]);
   assert.equal(calls.length, 3, "entering layout mode is local and does not request chart generation");
   layoutToggle.listeners.get("click")();
   assert.equal(grid.children.length, 5); // four cards plus the discreet add tile

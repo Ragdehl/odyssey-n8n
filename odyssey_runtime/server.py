@@ -18,6 +18,7 @@ from odyssey_core.identity_boundary import (
     ExternalPrincipal,
     IdentityBoundaryError,
 )
+from odyssey_core.local_conversations import ConversationActiveError
 from odyssey_core.note_queries import NotesQueryError, StaleCursorError
 
 from .composition import NotesTelemetryError, RuntimeComposition
@@ -140,6 +141,30 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         else {"conversations": runtime.list_conversations(*actor)}
                     )
                     self._write_json(HTTPStatus.OK, response)
+                except (ConversationError, IdentityBoundaryError, TypeError, ValueError):
+                    self._write_json(
+                        HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}
+                    )
+                return
+            if parsed.path == "/conversation/archive":
+                try:
+                    payload = self._read_payload()
+                    allowed = {
+                        "operation",
+                        "conversation_id",
+                        "authenticated_actor",
+                        "external_principal",
+                    }
+                    if set(payload) - allowed or not isinstance(
+                        payload.get("conversation_id"), str
+                    ):
+                        raise ValueError("archive payload is invalid")
+                    response = runtime.archive_conversation(
+                        payload["conversation_id"], *self._identity_from_payload(payload)
+                    )
+                    self._write_json(HTTPStatus.OK, response)
+                except ConversationActiveError:
+                    self._write_json(HTTPStatus.CONFLICT, {"error": "conversation is still active"})
                 except (ConversationError, IdentityBoundaryError, TypeError, ValueError):
                     self._write_json(
                         HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}

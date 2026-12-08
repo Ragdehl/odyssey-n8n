@@ -117,7 +117,7 @@ class FakeElement {
   }
 
   focus() {}
-  showModal() {}
+  showModal() { this.open = true; }
 }
 
 class FakeDocument {
@@ -183,6 +183,11 @@ function createPage() {
     sheet: new FakeElement("dialog"),
     detailTitle: new FakeElement("h2"),
     detailContent: new FakeElement("div"),
+    archiveDialog: new FakeElement("dialog"),
+    archiveTitle: new FakeElement("h2"),
+    archiveMessage: new FakeElement("p"),
+    archiveCancel: new FakeElement("button"),
+    archiveConfirm: new FakeElement("button"),
     chat: new FakeElement("section"),
     notes: new FakeElement("section"),
     calendar: new FakeElement("section"),
@@ -214,6 +219,11 @@ function createPage() {
     ["#request-detail-sheet", elements.sheet],
     ["#request-detail-title", elements.detailTitle],
     ["#request-detail-content", elements.detailContent],
+    ["#conversation-archive-dialog", elements.archiveDialog],
+    ["#conversation-archive-title", elements.archiveTitle],
+    ["#conversation-archive-message", elements.archiveMessage],
+    ["#conversation-archive-cancel", elements.archiveCancel],
+    ["#conversation-archive-confirm", elements.archiveConfirm],
     ["#chat-surface", elements.chat],
     ["#notes-surface", elements.notes],
     ["#calendar-surface", elements.calendar],
@@ -270,6 +280,11 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     requestProductResult,
     requestConversation: async ({operation, payload}) => {
       if (operation === "list") return {conversations: conversationRows};
+      if (operation === "archive") {
+        persisted.push({operation, ...payload});
+        conversationRows = conversationRows.filter((item) => item.conversation_id !== payload.conversation_id);
+        return {conversation_id: payload.conversation_id, archived: true};
+      }
       if (operation === "create") {
         createdThreads.push(payload.conversation_id);
         if (!conversationRows.some((item) => item.conversation_id === payload.conversation_id)) {
@@ -364,6 +379,26 @@ async function openConversation(page, conversationId = "main") {
   card.querySelector(".feed-open").click();
   await flush();
 }
+
+test("feed archive asks for confirmation and removes only the feed entry through the server operation", async () => {
+  const page = await mountApp({
+    turns: [],
+    conversations: [{conversation_id: "thread-archive", initial_message: "A preserved request", status: "completed", response_count: 1}],
+  });
+  const card = page.elements.feed.children.find((item) => item.dataset.conversationId === "thread-archive");
+  const archive = card.querySelector(".feed-archive");
+  assert.ok(archive);
+  assert.equal(archive.disabled, false);
+  archive.click();
+  assert.equal(page.elements.archiveDialog.open, true);
+  assert.match(page.elements.archiveMessage.textContent, /historial y sus datos se conservarán/i);
+  assert.equal(page.persisted.length, 0, "opening the confirmation does not write anything");
+  page.elements.archiveConfirm.click();
+  await flush();
+  assert.deepEqual(page.persisted, [{operation: "archive", conversation_id: "thread-archive"}]);
+  assert.equal(page.elements.feed.children.some((item) => item.dataset.conversationId === "thread-archive"), false);
+  assert.equal(page.elements.archiveDialog.open, false);
+});
 
 test("reload mounts one recovery control on its unmatched user turn and removes it before recovery result", async () => {
   let resolveResult;

@@ -10,9 +10,9 @@ import os
 import re
 import shutil
 import tempfile
-from uuid import uuid4
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from .conversations import (
     _CHUNK_MAX_TURNS,
@@ -50,6 +50,10 @@ class ConversationRootResolver:
         return self._root / hashlib.sha256(actor.encode("utf-8")).hexdigest()
 
 
+class ConversationActiveError(ConversationError):
+    """The latest request has not reached a terminal state and cannot be archived yet."""
+
+
 class LocalConversationStore:
     """Persist one local root's durable segmented conversation transcript.
 
@@ -62,9 +66,7 @@ class LocalConversationStore:
         _validate_id(conversation_id, "conversation_id")
         self._root = root
         self._conversation_id = conversation_id
-        self._cursor_key = hashlib.sha256(
-            f"{root.absolute()}:{conversation_id}".encode("utf-8")
-        ).digest()
+        self._cursor_key = hashlib.sha256(f"{root.absolute()}:{conversation_id}".encode()).digest()
 
     def load_or_create_main(self, *, now: str) -> dict[str, Any]:
         """Return this conversation, creating it once and migrating legacy `main` if needed."""
@@ -100,7 +102,7 @@ class LocalConversationStore:
         return store.load_or_create_main(now=now)
 
     @classmethod
-    def list_conversations(cls, root: Path) -> list[dict[str, Any]]:
+    def list_conversations(cls, root: Path, *, workspace: str = "default") -> list[dict[str, Any]]:
         """Return actor-owned main and thread summaries, newest activity first."""
         identifiers: list[str] = []
         main = cls(root, MAIN_CONVERSATION_ID)
@@ -128,10 +130,14 @@ class LocalConversationStore:
 
         summaries: list[dict[str, Any]] = []
         for identifier in identifiers:
+            if cls._is_archived(root, identifier, workspace):
+                continue
             store = cls(root, identifier)
             manifest = store._manifest()
             first = store._slice(manifest, 0, min(1, manifest["turn_count"]))
-            latest = store._slice(manifest, max(0, manifest["turn_count"] - 40), manifest["turn_count"])
+            latest = store._slice(
+                manifest, max(0, manifest["turn_count"] - 40), manifest["turn_count"]
+            )
             first_user = next((turn["text"] for turn in first if turn["role"] == "user"), "")
             last_user_turn = next(
                 (turn for turn in reversed(latest) if turn["role"] == "user"), None
@@ -151,27 +157,91 @@ class LocalConversationStore:
             for chunk in manifest["chunks"]:
                 response_count += sum(
                     turn["role"] == "assistant"
-                    for turn in store._read_chunk(store._chunk_path(chunk["name"]), chunk["count"])["turns"]
+                    for turn in store._read_chunk(store._chunk_path(chunk["name"]), chunk["count"])[
+                        "turns"
+                    ]
                 )
-            summaries.append({
-                "conversation_id": identifier,
-                "created_at": manifest["created_at"],
-                "updated_at": manifest["updated_at"],
-                "turn_count": manifest["turn_count"],
-                "initial_message": first_user,
-                "latest_message": last_user,
-                "response_count": response_count,
-                "status": last_assistant.get("status") if last_assistant else None,
-                "summary": last_assistant["text"][:240] if last_assistant else "",
-                "request_detail": last_assistant.get("request_detail") if last_assistant else None,
-                "note_result_snapshot": last_assistant.get("note_result_snapshot") if last_assistant else None,
-                "_pending_request": (
-                    {"request_id": last_user_turn["request_id"], "message": last_user_turn["text"]}
-                    if last_user_turn is not None and last_assistant is None
-                    else None
-                ),
-            })
-        return sorted(summaries, key=lambda item: (item["updated_at"], item["conversation_id"]), reverse=True)
+            summaries.append(
+                {
+                    "conversation_id": identifier,
+                    "created_at": manifest["created_at"],
+                    "updated_at": manifest["updated_at"],
+                    "turn_count": manifest["turn_count"],
+                    "initial_message": first_user,
+                    "latest_message": last_user,
+                    "response_count": response_count,
+                    "status": last_assistant.get("status") if last_assistant else None,
+                    "summary": last_assistant["text"][:240] if last_assistant else "",
+                    "request_detail": last_assistant.get("request_detail")
+                    if last_assistant
+                    else None,
+                    "note_result_snapshot": last_assistant.get("note_result_snapshot")
+                    if last_assistant
+                    else None,
+                    "_pending_request": (
+                        {
+                            "request_id": last_user_turn["request_id"],
+                            "message": last_user_turn["text"],
+                        }
+                        if last_user_turn is not None and last_assistant is None
+                        else None
+                    ),
+                }
+            )
+        return sorted(
+            summaries, key=lambda item: (item["updated_at"], item["conversation_id"]), reverse=True
+        )
+
+    @classmethod
+    def archive_conversation(
+        cls, root: Path, conversation_id: str, *, now: str, workspace: str = "default"
+    ) -> dict[str, Any]:
+        """Hide a transcript from the feed without changing its durable conversation data."""
+        _validate_id(conversation_id, "conversation_id")
+        if conversation_id not in {
+            item["conversation_id"] for item in cls.list_conversations(root, workspace=workspace)
+        }:
+            # An already archived ID is an idempotent success; unknown IDs remain unavailable.
+            if not cls._is_archived(root, conversation_id, workspace):
+                raise ConversationError("conversation is unavailable")
+        marker = cls._archive_path(root, conversation_id, workspace)
+        if not marker.exists():
+            cls._write(
+                marker,
+                {
+                    "conversation_id": conversation_id,
+                    "workspace_digest": hashlib.sha256(workspace.encode("utf-8")).hexdigest(),
+                    "archived_at": _timestamp(now),
+                },
+            )
+        return {"conversation_id": conversation_id, "archived": True}
+
+    @classmethod
+    def _archive_path(cls, root: Path, conversation_id: str, workspace: str) -> Path:
+        workspace_digest = hashlib.sha256(workspace.encode("utf-8")).hexdigest()
+        conversation_digest = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()
+        return root / "feed-archive" / workspace_digest / f"{conversation_digest}.json"
+
+    @classmethod
+    def _is_archived(cls, root: Path, conversation_id: str, workspace: str) -> bool:
+        path = cls._archive_path(root, conversation_id, workspace)
+        if not path.exists():
+            return False
+        if path.parent.resolve() != path.parent.absolute() or path.is_symlink():
+            raise ConversationError("conversation archive path is unsafe")
+        record = cls._read_json(path)
+        if (
+            set(record) != {"conversation_id", "workspace_digest", "archived_at"}
+            or record.get("conversation_id") != conversation_id
+            or record.get("workspace_digest")
+            != hashlib.sha256(workspace.encode("utf-8")).hexdigest()
+        ):
+            raise ConversationError("conversation archive index is invalid")
+        try:
+            _timestamp(record["archived_at"])
+        except (ConversationError, TypeError) as error:
+            raise ConversationError("conversation archive index is invalid") from error
+        return True
 
     def load_main_page(
         self, *, limit: int = _PAGE_DEFAULT_TURNS, before: str | None = None
@@ -447,9 +517,7 @@ class LocalConversationStore:
             _validate_turn(turn)
         return chunk
 
-    def _read_committed_chunk_for_append(
-        self, path: Path, committed_count: int
-    ) -> dict[str, Any]:
+    def _read_committed_chunk_for_append(self, path: Path, committed_count: int) -> dict[str, Any]:
         """Trim only turns beyond the manifest commit point after interrupted appends."""
         chunk = self._read_json(path)
         turns = chunk.get("turns")

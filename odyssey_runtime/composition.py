@@ -58,7 +58,11 @@ from odyssey_core.identity_boundary import (
     IdentityMappingRepository,
     SelfBindingRepository,
 )
-from odyssey_core.local_conversations import ConversationRootResolver, LocalConversationStore
+from odyssey_core.local_conversations import (
+    ConversationActiveError,
+    ConversationRootResolver,
+    LocalConversationStore,
+)
 from odyssey_core.materialization import OpenAILunaWriter
 from odyssey_core.note_queries import (
     BacklinkPage,
@@ -1925,7 +1929,9 @@ class RuntimeComposition:
             raise ValueError("conversation root resolver is unavailable")
         with self._conversation_lock:
             state_root = self.conversation_root_resolver.resolve(actor)
-            conversations = LocalConversationStore.list_conversations(state_root)
+            conversations = LocalConversationStore.list_conversations(
+                state_root, workspace=self.queue_workspace
+            )
             for item in conversations:
                 pending = item.pop("_pending_request", None)
                 if not isinstance(pending, Mapping) or self.operation_queue is None:
@@ -1966,6 +1972,57 @@ class RuntimeComposition:
                         item["summary"] = str(result.get("message") or "")[:240]
                         item["note_result_snapshot"] = result.get("note_result_snapshot")
             return conversations
+
+    def archive_conversation(
+        self,
+        conversation_id: str,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+    ) -> dict[str, object]:
+        """Hide a settled actor-owned thread from the feed without touching its transcript."""
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        with self._conversation_lock:
+            state_root = self.conversation_root_resolver.resolve(actor)
+            summaries = LocalConversationStore.list_conversations(
+                state_root, workspace=self.queue_workspace
+            )
+            selected = next(
+                (item for item in summaries if item["conversation_id"] == conversation_id), None
+            )
+            if selected is None:
+                # Preserve idempotency for an already archived thread.
+                return LocalConversationStore.archive_conversation(
+                    state_root,
+                    conversation_id,
+                    now=_current_time()["timestamp"],
+                    workspace=self.queue_workspace,
+                )
+            pending = selected.get("_pending_request")
+            if isinstance(pending, Mapping):
+                if self.operation_queue is None:
+                    raise ConversationActiveError("conversation request status is unavailable")
+                request_id = pending.get("request_id")
+                if not isinstance(request_id, str):
+                    raise ConversationActiveError("conversation request status is unavailable")
+                queue_id = hashlib.sha256(
+                    json.dumps([actor, request_id], ensure_ascii=False).encode()
+                ).hexdigest()
+                try:
+                    queued = self.operation_queue.status(self.queue_workspace, queue_id)
+                except OperationQueueError as error:
+                    raise ConversationActiveError(
+                        "conversation request status is unavailable"
+                    ) from error
+                if str(queued.get("status")) in {"received", "preparing", "prepared", "executing"}:
+                    raise ConversationActiveError("conversation request is still active")
+            return LocalConversationStore.archive_conversation(
+                state_root,
+                conversation_id,
+                now=_current_time()["timestamp"],
+                workspace=self.queue_workspace,
+            )
 
     def load_conversation(
         self,

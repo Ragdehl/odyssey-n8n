@@ -30,7 +30,11 @@ from odyssey_core.identity_boundary import (
     IdentityMappingRepository,
     OdysseyUser,
 )
-from odyssey_core.local_conversations import ConversationRootResolver
+from odyssey_core.local_conversations import (
+    ConversationActiveError,
+    ConversationRootResolver,
+    LocalConversationStore,
+)
 from odyssey_core.note_queries import NoteBodyBlock, NoteBodySegment, StaleCursorError
 from odyssey_core.observability import (
     OperationalEvidence,
@@ -1342,6 +1346,113 @@ def test_http_boundary_supports_actor_scoped_durable_conversations(tmp_path: Pat
             ),
         )
         assert connection.getresponse().status == 400
+        connection.request("POST", "/conversation/archive", body=thread_body)
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read()) == {"conversation_id": "thread-http", "archived": True}
+        connection.request("POST", "/conversation/list", body=body)
+        response = connection.getresponse()
+        assert response.status == 200
+        assert {
+            item["conversation_id"] for item in json.loads(response.read())["conversations"]
+        } == {"main"}
+        connection.request("POST", "/conversation/load", body=thread_body)
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["turns"] == []
+        other_body = json.dumps({"authenticated_actor": {"stable_user_id": other.stable_user_id}})
+        other_thread = {
+            "conversation_id": "thread-http",
+            "authenticated_actor": {"stable_user_id": other.stable_user_id},
+        }
+        connection.request("POST", "/conversation/create", body=json.dumps(other_thread))
+        assert connection.getresponse().status == 200
+        connection.request("POST", "/conversation/list", body=other_body)
+        response = connection.getresponse()
+        assert {
+            item["conversation_id"] for item in json.loads(response.read())["conversations"]
+        } == {"thread-http"}
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_archiving_refuses_a_conversation_with_an_active_queue_request(tmp_path: Path) -> None:
+    user = OdysseyUser.new()
+    resolver = ConversationRootResolver(tmp_path / "state")
+    root = resolver.resolve(user.stable_user_id)
+    LocalConversationStore.create_conversation(
+        root, now="2026-09-16T10:00:00+00:00", conversation_id="thread-active"
+    )
+    LocalConversationStore(root, "thread-active").append_turn(
+        request_id="request-active",
+        role="user",
+        text="Still running",
+        created_at="2026-09-16T10:00:00+00:00",
+    )
+
+    class ActiveQueue:
+        def status(self, workspace, request_id):
+            return {"status": "executing"}
+
+    runtime = RuntimeComposition(
+        core_execute=lambda request, request_id: _result(),
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+        operation_queue=ActiveQueue(),
+    )
+    with pytest.raises(ConversationActiveError):
+        runtime.archive_conversation(
+            "thread-active", authenticated_actor=AuthenticatedActorContext(user.stable_user_id)
+        )
+    assert "thread-active" in {
+        item["conversation_id"] for item in LocalConversationStore.list_conversations(root)
+    }
+
+
+def test_http_archive_reports_active_thread_conflict_without_archiving(tmp_path: Path) -> None:
+    user = OdysseyUser.new()
+    resolver = ConversationRootResolver(tmp_path / "state")
+    root = resolver.resolve(user.stable_user_id)
+    LocalConversationStore.create_conversation(
+        root, now="2026-09-16T10:00:00+00:00", conversation_id="thread-active-http"
+    )
+    LocalConversationStore(root, "thread-active-http").append_turn(
+        request_id="request-active-http",
+        role="user",
+        text="Still running",
+        created_at="2026-09-16T10:00:00+00:00",
+    )
+
+    class ActiveQueue:
+        def status(self, workspace, request_id):
+            return {"status": "executing"}
+
+    runtime = RuntimeComposition(
+        core_execute=lambda request, request_id: _result(),
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+        operation_queue=ActiveQueue(),
+    )
+    server = _test_server(runtime)
+    try:
+        connection = HTTPConnection("127.0.0.1", server.server_port)
+        connection.request(
+            "POST",
+            "/conversation/archive",
+            body=json.dumps(
+                {
+                    "conversation_id": "thread-active-http",
+                    "authenticated_actor": {"stable_user_id": user.stable_user_id},
+                }
+            ),
+        )
+        response = connection.getresponse()
+        assert response.status == 409
+        assert json.loads(response.read()) == {"error": "conversation is still active"}
+        assert "thread-active-http" in {
+            item["conversation_id"] for item in LocalConversationStore.list_conversations(root)
+        }
     finally:
         server.shutdown()
         server.server_close()

@@ -350,7 +350,8 @@ test("request detail retains only validated bounded operational evidence", () =>
 test("the live request_bytes provider-call fixture is allowed through the n8n projection", async () => {
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
   assert.match(workflow, /'structured_output_schema_bytes', 'request_bytes'/);
-  assert.match(workflow, /'turn', 'progress'/);
+  assert.match(workflow, /'turn', 'progress', 'archive'/);
+  assert.match(workflow, /operation === 'archive' && \(!conversation_id \|\| request_id !== undefined \|\| role !== undefined/);
   assert.match(workflow, /operation === 'progress' && \(!request_id \|\| !safeId\(request_id\)\)/);
   const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst routeCode =/u)?.[1];
   assert.equal(typeof helperSource, "string");

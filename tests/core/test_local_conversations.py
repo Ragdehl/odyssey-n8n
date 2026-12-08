@@ -47,6 +47,47 @@ def test_root_resolver_isolates_actors_while_store_has_no_actor_layout(tmp_path:
     assert "actor_id" not in stored
 
 
+def test_archiving_hides_thread_from_feed_and_keeps_transcript_across_reload(
+    tmp_path: Path,
+) -> None:
+    resolver = ConversationRootResolver(tmp_path / "state")
+    root = resolver.resolve("actor-a")
+    LocalConversationStore.create_conversation(root, now=NOW, conversation_id="thread-keep")
+    store = LocalConversationStore(root, "thread-keep")
+    store.append_turn(request_id="req-user", role="user", text="Keep this history", created_at=NOW)
+    store.append_turn(
+        request_id="req-user", role="assistant", text="Recorded answer", created_at=NOW
+    )
+    before_manifest = (store._main_directory() / "manifest.json").read_bytes()
+    before_chunk = store._chunk_path("000001.json").read_bytes()
+
+    assert LocalConversationStore.archive_conversation(root, "thread-keep", now=NOW) == {
+        "conversation_id": "thread-keep",
+        "archived": True,
+    }
+    assert LocalConversationStore.archive_conversation(root, "thread-keep", now=NOW)["archived"]
+    assert "thread-keep" not in {
+        item["conversation_id"] for item in LocalConversationStore.list_conversations(root)
+    }
+    assert "thread-keep" in {
+        item["conversation_id"]
+        for item in LocalConversationStore.list_conversations(root, workspace="another-workspace")
+    }
+
+    reloaded = LocalConversationStore(root, "thread-keep")
+    assert [turn["text"] for turn in reloaded.load_main_page()["turns"]] == [
+        "Keep this history",
+        "Recorded answer",
+    ]
+    assert (store._main_directory() / "manifest.json").read_bytes() == before_manifest
+    assert store._chunk_path("000001.json").read_bytes() == before_chunk
+    other_root = resolver.resolve("actor-b")
+    LocalConversationStore.create_conversation(other_root, now=NOW, conversation_id="thread-keep")
+    assert "thread-keep" in {
+        item["conversation_id"] for item in LocalConversationStore.list_conversations(other_root)
+    }
+
+
 def test_recent_context_is_empty_when_actor_has_no_transcript(tmp_path: Path) -> None:
     """A newly authenticated actor can plan without a preexisting UI transcript."""
     store = _store(tmp_path)
@@ -141,31 +182,41 @@ def test_append_retry_recovers_each_atomic_publication_boundary(
     failed = False
 
     if interruption == "after_chunk":
+
         def fail_before_index(*args, **kwargs):
             raise OSError("simulated stop after chunk replacement")
+
         monkeypatch.setattr(store, "_write_request_entry", fail_before_index)
     else:
+
         def fail_after_replacement(path, record):
             nonlocal failed
             original_write(path, record)
-            boundary = path.parent.name == "requests" if interruption == "after_request_index" else (
-                path.name == "manifest.json" and record.get("turn_count") == 1
+            boundary = (
+                path.parent.name == "requests"
+                if interruption == "after_request_index"
+                else (path.name == "manifest.json" and record.get("turn_count") == 1)
             )
             if boundary and not failed:
                 failed = True
                 raise OSError(f"simulated stop {interruption}")
+
         monkeypatch.setattr(store, "_write", fail_after_replacement)
 
     with pytest.raises(OSError):
         store.append_turn(
-            request_id="request-retry", role="user", text="durable turn",
+            request_id="request-retry",
+            role="user",
+            text="durable turn",
             created_at=NOW,
         )
 
     monkeypatch.setattr(store, "_write", original_write)
     monkeypatch.setattr(store, "_write_request_entry", original_index)
     page = store.append_turn(
-        request_id="request-retry", role="user", text="durable turn",
+        request_id="request-retry",
+        role="user",
+        text="durable turn",
         created_at=NOW,
     )
     assert [turn["text"] for turn in page["turns"]] == ["durable turn"]
@@ -464,12 +515,14 @@ def test_detailed_affected_note_snapshot_is_durable_across_reload(tmp_path: Path
         "note_ids": ["person-1"],
         "total": 1,
         "truncated": False,
-        "notes": [{
-            "note_id": "person-1",
-            "name": "Ana",
-            "type": "person",
-            "facts": ["Ana vive en Lisboa."],
-        }],
+        "notes": [
+            {
+                "note_id": "person-1",
+                "name": "Ana",
+                "type": "person",
+                "facts": ["Ana vive en Lisboa."],
+            }
+        ],
     }
     store.append_turn(
         request_id="affected-detailed-1",

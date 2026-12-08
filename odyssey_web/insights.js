@@ -31,6 +31,7 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
   let draggedId = null;
   let dropTargetId = null;
   let migratingDefaults = false;
+  let resizeState = null;
 
   function setStatus(message = "") {
     if (status) status.textContent = message;
@@ -190,13 +191,92 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
       if (source && target) void reorderWidget(source, target);
     });
     const index = widgets.findIndex((item) => item.id === widget.id);
+    const widthSelect = layoutSelect(t("insights.widthLabel"), ["compact", "normal", "wide"], widget.layout?.width || "normal", (value) => { void resizeWidget(widget.id, "width", value); });
+    const heightSelect = layoutSelect(t("insights.heightLabel"), ["normal", "tall"], widget.layout?.height || "normal", (value) => { void resizeWidget(widget.id, "height", value); });
     controls.append(grip,
       button(t("insights.moveUp"), "chevron-up", () => { void moveWidget(index, -1); }),
       button(t("insights.moveDown"), "chevron-down", () => { void moveWidget(index, 1); }),
-      button(t("insights.widthStep"), "chevron-right", () => cycleLayout(widget.id, "width", ["compact", "normal", "wide"])),
-      button(t("insights.heightStep"), "chevron-down", () => cycleLayout(widget.id, "height", ["normal", "tall"])),
+      widthSelect,
+      heightSelect,
     );
+    const hint = document.createElement("p");
+    hint.className = "insight-layout-hint";
+    hint.setAttribute("role", "status");
+    hint.textContent = t("insights.resizeGuide");
+    const handle = button(t("insights.resizeDrag"), "resize", () => {});
+    handle.classList?.add("insight-resize-handle");
+    handle.addEventListener("pointerdown", (event) => {
+      const card = handle.closest?.("[data-widget-id]") || grid.querySelector?.(`[data-widget-id="${CSS.escape(widget.id)}"]`);
+      const rect = card?.getBoundingClientRect?.();
+      if (!rect) return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      resizeState = {
+        id: widget.id, card, x: event.clientX, y: event.clientY, width: rect.width, height: rect.height,
+        startWidth: widget.layout?.width || "normal", startHeight: widget.layout?.height || "normal",
+        pointerId: event.pointerId,
+      };
+      handle.setPointerCapture?.(event.pointerId);
+    });
+    handle.addEventListener("pointermove", (event) => updateResizePreview(event));
+    handle.addEventListener("pointerup", () => { void finishResize(true); });
+    handle.addEventListener("pointercancel", () => { void finishResize(false); });
+    controls.append(hint, handle);
     return controls;
+  }
+
+  function layoutSelect(label, values, current, onChange) {
+    const wrapper = document.createElement("label");
+    wrapper.className = "insight-layout-select-wrap";
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    const select = document.createElement("select");
+    select.className = "insight-layout-select";
+    select.setAttribute("aria-label", label);
+    for (const value of values) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = t(`insights.${value === "compact" || value === "normal" || value === "wide" ? `width.${value}` : `height.${value}`}`);
+      option.selected = value === current;
+      select.append(option);
+    }
+    select.addEventListener("change", () => { if (values.includes(select.value)) onChange(select.value); });
+    wrapper.append(caption, select);
+    return wrapper;
+  }
+
+  function updateResizePreview(event) {
+    if (!resizeState || (resizeState.pointerId !== undefined && event.pointerId !== resizeState.pointerId)) return;
+    const widthValues = ["compact", "normal", "wide"];
+    const widthIndex = widthValues.indexOf(resizeState.startWidth);
+    const widthStep = Math.max(42, Math.min(72, resizeState.width * .32));
+    const nextWidth = widthValues[Math.max(0, Math.min(2, widthIndex + Math.round((event.clientX - resizeState.x) / widthStep)))];
+    const heightDelta = event.clientY - resizeState.y;
+    const nextHeight = Math.abs(heightDelta) < Math.max(40, resizeState.height * .18)
+      ? resizeState.startHeight : heightDelta > 0 ? "tall" : "normal";
+    resizeState.card.dataset.resizePreviewWidth = nextWidth;
+    resizeState.card.dataset.resizePreviewHeight = nextHeight;
+    setStatus(t("insights.resizePreview", {width: t(`insights.width.${nextWidth}`), height: t(`insights.height.${nextHeight}`)}));
+  }
+
+  async function finishResize(commit) {
+    if (!resizeState) return;
+    const state = resizeState;
+    const width = state.card.dataset.resizePreviewWidth || state.startWidth;
+    const height = state.card.dataset.resizePreviewHeight || state.startHeight;
+    delete state.card.dataset.resizePreviewWidth;
+    delete state.card.dataset.resizePreviewHeight;
+    resizeState = null;
+    if (commit && (width !== state.startWidth || height !== state.startHeight)) {
+      await mutate(async () => {
+        const next = widgets.map((widget) => widget.id === state.id
+          ? {...widget, layout: {...widget.layout, width, height}} : widget);
+        await saveLayout(next);
+        setStatus(t("insights.resized"));
+      });
+    } else {
+      setStatus("");
+    }
   }
 
   function renderAddCard() {
@@ -409,13 +489,6 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
   }
   async function removeWidget(id) {
     await mutate(async () => { await call("delete", {widget_id: id}); await refresh(); });
-  }
-  async function cycleLayout(id, field, values) {
-    const widget = widgets.find((item) => item.id === id);
-    if (!widget) return;
-    const current = widget.layout?.[field] || values[0];
-    const next = values[(values.indexOf(current) + 1) % values.length];
-    await resizeWidget(id, field, next);
   }
   async function reorderWidget(sourceId, targetId) {
     const from = widgets.findIndex((widget) => widget.id === sourceId);

@@ -29,6 +29,11 @@ const endpoint = document.querySelector('meta[name="odyssey-api-endpoint"]')?.co
 const requestDetailSheet = document.querySelector("#request-detail-sheet");
 const requestDetailTitle = document.querySelector("#request-detail-title");
 const requestDetailContent = document.querySelector("#request-detail-content");
+const archiveDialog = document.querySelector("#conversation-archive-dialog");
+const archiveDialogTitle = document.querySelector("#conversation-archive-title");
+const archiveDialogMessage = document.querySelector("#conversation-archive-message");
+const archiveDialogCancel = document.querySelector("#conversation-archive-cancel");
+const archiveDialogConfirm = document.querySelector("#conversation-archive-confirm");
 const conversationEndpoint = document.querySelector('meta[name="odyssey-conversation-endpoint"]')?.content ?? "/api/conversation";
 const chatSurface = document.querySelector("#chat-surface");
 const notesSurface = document.querySelector("#notes-surface");
@@ -102,6 +107,10 @@ const activeSubmissionsByConversation = new Map();
 const progressViewsByRequest = new Map();
 const journeyViewsByRequest = new Map();
 const submissionErrors = new Map();
+let archiveTargetId = null;
+let archiveReturnFocus = null;
+let feedLongPress = null;
+let feedLongPressTimer = null;
 
 function showFeed() {
   conversationLoadVersion += 1;
@@ -193,6 +202,20 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     const responseCount = Number.isInteger(item.response_count) ? item.response_count : 0;
     meta.textContent = `${dateText} · ${state} · ${responseCount} ${t(responseCount === 1 ? "feed.reply" : "feed.replies")}`;
     heading.append(open, donut);
+    const archive = document.createElement("button");
+    archive.type = "button";
+    archive.className = "feed-archive";
+    archive.disabled = active || activeSubmissionsByConversation.has(item.conversation_id);
+    const archiveLabel = archive.disabled ? t("feed.archiveActive") : t("feed.archive");
+    archive.setAttribute("aria-label", archiveLabel);
+    archive.title = archiveLabel;
+    archive.append(createIcon("archive"));
+    archive.addEventListener("click", () => openArchiveDialog(item.conversation_id, archive));
+    heading.append(archive);
+    card.addEventListener("pointerdown", (event) => beginFeedLongPress(event, item.conversation_id, active || archive.disabled));
+    card.addEventListener("pointermove", cancelFeedLongPressOnMove);
+    card.addEventListener("pointerup", cancelFeedLongPress);
+    card.addEventListener("pointercancel", cancelFeedLongPress);
     card.append(heading, meta);
     const activeProgress = activeProgressByConversation.get(item.conversation_id);
     if (activeProgress?.size) {
@@ -230,6 +253,74 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
   if (scrollToBottom || wasAtBottom) feed.scrollTop = feed.scrollHeight;
   else feed.scrollTop = previousTop;
 }
+
+function beginFeedLongPress(event, conversationIdToArchive, active) {
+  if (active || event.target?.closest?.("button")) return;
+  cancelFeedLongPress();
+  feedLongPress = {id: conversationIdToArchive, x: event.clientX, y: event.clientY, trigger: event.currentTarget};
+  feedLongPressTimer = globalThis.setTimeout(() => {
+    const current = feedLongPress;
+    feedLongPress = null;
+    feedLongPressTimer = null;
+    if (current) openArchiveDialog(current.id, current.trigger);
+  }, 600);
+}
+
+function cancelFeedLongPressOnMove(event) {
+  if (feedLongPress && Math.hypot(event.clientX - feedLongPress.x, event.clientY - feedLongPress.y) > 12) cancelFeedLongPress();
+}
+
+function cancelFeedLongPress() {
+  if (feedLongPressTimer) globalThis.clearTimeout(feedLongPressTimer);
+  feedLongPressTimer = null;
+  feedLongPress = null;
+}
+
+function openArchiveDialog(id, trigger) {
+  archiveTargetId = id;
+  archiveReturnFocus = trigger;
+  archiveDialogTitle.textContent = t("feed.archive");
+  archiveDialogMessage.textContent = t("feed.archiveConfirm");
+  archiveDialogCancel.textContent = t("ui.close");
+  archiveDialogConfirm.textContent = t("feed.archive");
+  if (archiveDialog?.showModal) archiveDialog.showModal();
+  else if (archiveDialog) archiveDialog.open = true;
+  archiveDialogCancel?.focus?.();
+}
+
+function closeArchiveDialog() {
+  if (archiveDialog?.close) archiveDialog.close();
+  else if (archiveDialog) archiveDialog.open = false;
+  const target = archiveReturnFocus;
+  archiveTargetId = null;
+  archiveReturnFocus = null;
+  if (target?.isConnected) target.focus?.();
+}
+
+archiveDialogCancel?.addEventListener("click", closeArchiveDialog);
+archiveDialog?.addEventListener("cancel", (event) => { event.preventDefault(); closeArchiveDialog(); });
+archiveDialogConfirm?.addEventListener("click", async () => {
+  if (!archiveTargetId) return;
+  const id = archiveTargetId;
+  archiveDialogConfirm.disabled = true;
+  try {
+    await requestConversation({endpoint: conversationEndpoint, operation: "archive", payload: {conversation_id: id}});
+    localConversations.delete(id);
+    feedConversations = feedConversations.filter((item) => item.conversation_id !== id);
+    renderFeed(feedConversations);
+    closeArchiveDialog();
+  } catch {
+    archiveDialogMessage.textContent = t("feed.archiveError");
+    return;
+  } finally {
+    archiveDialogConfirm.disabled = false;
+  }
+  try { await refreshFeed(); }
+  catch { renderFeedStatus(t("feed.refreshError")); }
+  const nextOpen = feed?.querySelector?.(".feed-open");
+  if (nextOpen) nextOpen.focus?.();
+  else if (feed) { feed.tabIndex = -1; feed.focus?.(); }
+});
 
 async function refreshFeed() {
   const version = ++feedRefreshVersion;
