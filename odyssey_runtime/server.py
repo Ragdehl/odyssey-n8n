@@ -21,6 +21,7 @@ from odyssey_core.identity_boundary import (
 from odyssey_core.note_queries import NotesQueryError, StaleCursorError
 
 from .composition import NotesTelemetryError, RuntimeComposition
+from .insights import InsightsError, InsightsProviderUnavailable
 from .delivery_results import DeliveryResultError
 from .serialization import operational_to_response
 
@@ -217,6 +218,27 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     self._write_json(HTTPStatus.OK, runtime.calendar(operation, payload, *actor))
                 except (CalendarQueryError, IdentityBoundaryError, TypeError, ValueError):
                     self._write_json(HTTPStatus.BAD_REQUEST, {"error": "invalid calendar request"})
+                return
+            if parsed.path == "/insights":
+                try:
+                    payload = self._read_payload()
+                    operation = payload.pop("operation", None)
+                    if not isinstance(operation, str):
+                        raise ValueError("Insights operation is invalid")
+                    actor_payload = {
+                        key: payload.pop(key)
+                        for key in ("authenticated_actor", "external_principal")
+                        if key in payload
+                    }
+                    actor = self._identity_from_payload(actor_payload)
+                    self._write_json(HTTPStatus.OK, runtime.insights(operation, payload, *actor))
+                except InsightsProviderUnavailable:
+                    self._write_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"error": "insights_unavailable", "message": "No se pudo preparar esta gráfica."},
+                    )
+                except (InsightsError, IdentityBoundaryError, TypeError, ValueError):
+                    self._write_json(HTTPStatus.BAD_REQUEST, {"error": "invalid insights request"})
                 return
             if parsed.path == "/notes":
                 try:

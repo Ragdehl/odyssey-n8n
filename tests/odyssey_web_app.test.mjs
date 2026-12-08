@@ -179,6 +179,8 @@ function createPage() {
     chat: new FakeElement("section"),
     notes: new FakeElement("section"),
     calendar: new FakeElement("section"),
+    insights: new FakeElement("section"),
+    insights: new FakeElement("section"),
     chatTab: new FakeElement("button"),
     notesTab: new FakeElement("button"),
     calendarTab: new FakeElement("button"),
@@ -206,6 +208,8 @@ function createPage() {
     ["#chat-surface", elements.chat],
     ["#notes-surface", elements.notes],
     ["#calendar-surface", elements.calendar],
+    ["#insights-surface", elements.insights],
+    ["#insights-surface", elements.insights],
     ["#chat-tab", elements.chatTab],
     ["#notes-tab", elements.notesTab],
     ["#calendar-tab", elements.calendarTab],
@@ -221,6 +225,8 @@ function createPage() {
   document._elements.set('meta[name="odyssey-conversation-endpoint"]', {content: "/api/conversation"});
   document._elements.set('meta[name="odyssey-notes-endpoint"]', {content: "/api/notes"});
   document._elements.set('meta[name="odyssey-calendar-endpoint"]', {content: "/api/calendar"});
+  document._elements.set('meta[name="odyssey-insights-endpoint"]', {content: "/api/insights"});
+  document._elements.set('meta[name="odyssey-insights-endpoint"]', {content: "/api/insights"});
   return {document, elements};
 }
 
@@ -229,6 +235,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   const persisted = [];
   const progressRequests = [];
   const createdThreads = [];
+  const insightsCalls = [];
   let conversationRows = conversations;
   let threadSequence = 0;
   let renderedWithoutRecovery = false;
@@ -301,6 +308,8 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     requestNotes: notesController.requestNotes ?? (async () => { throw new Error("detail is unavailable in this fixture"); }),
   };
   globalThis.__odysseyTestCalendar = {mountCalendar() {}};
+  globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
+  globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
   globalThis.__odysseyTestIcons = {createIcon};
   globalThis.__odysseyTestPreferences = {mountPreferences() {}};
   globalThis.__odysseyTestUiText = {uiText};
@@ -319,6 +328,8 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
     .replace('import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
+    .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
+    .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
     .replace('import {mountPreferences} from "./preferences.js";', "const {mountPreferences} = globalThis.__odysseyTestPreferences;")
     .replace('import {uiText as t} from "./ui-text.js";', "const {uiText: t} = globalThis.__odysseyTestUiText;")
@@ -326,7 +337,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   const fixtureSource = `${testable}\n// fixture ${fixtureNumber += 1}`;
   await import(`data:text/javascript;base64,${Buffer.from(fixtureSource).toString("base64")}`);
   await globalThis.__odysseyAppReady;
-  return {document, elements, persisted, progressRequests, createdThreads, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
+  return {document, elements, persisted, progressRequests, createdThreads, insightsCalls, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
 }
 
 async function flush() {
@@ -771,6 +782,21 @@ test("a successful write marks Notes stale and refreshes it when selected again"
   assert.deepEqual(notesCalls, ["stale"]);
   page.elements.notesTab.click();
   assert.deepEqual(notesCalls, ["stale", "refresh-if-stale"]);
+});
+
+test("a successful write refreshes Insights when its dashboard is visible", async () => {
+  const page = await mountApp({
+    turns: [],
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "write-insights", conversationId}),
+    requestProductResult: async () => ({request_id: "write-insights", status: "completed", kind: "acknowledgement", message: "Saved.",
+      note_result_snapshot: {version: 3, kind: "affected_notes", executed_at: "2026-12-08T10:00:00Z", note_ids: ["note-1"], total: 1, truncated: false}}),
+  });
+  page.document.dispatchEvent(new CustomEvent("odyssey:navigate", {detail: {view: "insights"}}));
+  assert.deepEqual(page.insightsCalls, ["refresh"]);
+  page.elements.input.value = "A synthetic note was created";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.deepEqual(page.insightsCalls, ["refresh", "refresh"]);
 });
 
 test("older conversation pagination preserves an affected-note affordance", async () => {

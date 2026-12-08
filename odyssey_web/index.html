@@ -8,6 +8,7 @@
   <meta name="odyssey-conversation-endpoint" content="/api/conversation">
   <meta name="odyssey-notes-endpoint" content="/api/notes">
   <meta name="odyssey-calendar-endpoint" content="/api/calendar">
+  <meta name="odyssey-insights-endpoint" content="/api/insights">
   <title>Odyssey</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -32,6 +33,7 @@
         <button class="drawer-nav-link" type="button" data-view="chat" data-i18n="feed">Feed</button>
         <button class="drawer-nav-link" type="button" data-view="notes" data-i18n="notes">Notes</button>
         <button class="drawer-nav-link" type="button" data-view="calendar" data-i18n="calendar">Calendar</button>
+        <button class="drawer-nav-link" type="button" data-view="insights" data-i18n="insights">Insights</button>
       </nav>
       <section class="drawer-preferences" aria-labelledby="preferences-title">
         <h2 id="preferences-title" data-i18n="preferences">Preferencias</h2>
@@ -110,6 +112,21 @@
         <div id="calendar-grid" class="calendar-grid" aria-label="Vista mensual"></div>
       </section>
       <article id="calendar-day-view" class="calendar-day-view" hidden></article>
+    </section>
+    <section id="insights-surface" class="app-view insights-workspace" aria-labelledby="insights-title" hidden>
+      <header class="insights-heading">
+        <div><h1 id="insights-title">Insights</h1><p>Preguntas sobre tu conocimiento, con resultados actuales.</p></div>
+        <div class="insights-heading-actions"><button id="insights-refresh" type="button">Actualizar</button><button id="insights-maps" class="insights-maps" type="button" disabled aria-disabled="true">Mapas · Próximamente</button></div>
+      </header>
+      <form id="insights-create-form" class="insights-create-form">
+        <label for="insights-question">¿Qué quieres explorar?</label>
+        <div class="insights-create-controls">
+          <textarea id="insights-question" rows="2" maxlength="2048" required placeholder="Escribe una pregunta para crear una gráfica"></textarea>
+          <button type="submit">Crear gráfica</button>
+        </div>
+      </form>
+      <p id="insights-status" class="insights-status" role="status" aria-live="polite"></p>
+      <section id="insights-grid" class="insights-grid" aria-label="Widgets de Insights" aria-live="polite"></section>
     </section>
   </main>
 

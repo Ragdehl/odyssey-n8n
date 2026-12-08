@@ -4,6 +4,23 @@
 
 ## Prioridades acordadas
 
+## Prioridad vigente añadida después del despliegue (08/12/2026)
+
+La prioridad inmediata pasa a ser implementar **Insights V1 e Iris** y dejar el DEV desplegado listo para pruebas. Esta decisión posterior sustituye el orden de optimización que aparece en la tabla y secciones históricas siguientes; no borra el razonamiento ni el diseño ya registrado.
+
+1. **Insights V1:** pestaña accesible dentro de la navegación Odyssey, compatible con español/catalán/francés/inglés y tema claro/oscuro. Gráficos SVG locales; Maps aparece deshabilitado como «próximamente». El panel empieza con cuatro widgets deterministas: notas creadas por día durante los últimos 30 días (incluye días con cero), distribución por tipo, notas con más referencias entrantes y total de notas. Cada widget muestra la pregunta que lo originó y permite crear/editar mediante una pregunta, eliminar, mover y redimensionar. Preferencias y recetas se guardan por actor y workspace; los resultados se recalculan al entrar o refrescar y tras cambios visibles del índice. Una actualización determinista no llama a IA.
+2. **Iris:** etapa nueva e independiente para interpretar una pregunta analítica junto con la respuesta de Atlas y evidencia SQL realmente ejecutada. Devuelve tipo de gráfico, columnas, etiquetas/unidades y una receta reproducible. Los valores visibles siempre proceden de volver a ejecutar esa receta mediante la consulta read-only/authorizer existente; una consulta vacía, fallida o no reproducible se muestra como tal y no se guarda. Las cohortes relativas usan el reloj y zona horaria vigentes en cada ejecución, no fechas ni IDs congelados. Iris no se añade a READ ordinario.
+3. Las tarjetas gráficas en el chat se aplazan a una affordance explícita de Insights. No se modifica la cadena de chat ni prompts/schema activos para introducir gráficos; por tanto, un READ ordinario aún no produce automáticamente una tarjeta o widget.
+
+**Fuera de prioridad / STAND BY:** reutilización de identidades Circe/Atlas, optimización de consultas/Atlas, prompt caching adicional e inferencia semántica/geográfica. No ejecutar esas líneas durante esta entrega.
+
+El contrato de producto, la separación entre la consulta determinista, Atlas e Iris y los límites del primer corte están en [Insights V1 e Iris](insights-v1-iris.md). El DEV desplegado en `2d3de7db` sigue siendo la referencia mientras se prueba este candidato aislado.
+
+
+Los documentos y secciones históricos que siguen quedan preservados para contexto. Su orden previo no prevalece sobre esta actualización ni amplía el alcance actual.
+
+## Prioridades acordadas históricas al 15:46
+
 | Orden | Trabajo | Estado / criterio |
 | --- | --- | --- |
 | 0 | Uso real de DEV | Probar las tareas cotidianas; corregir primero fallos materiales de escritura, recuperación, hilos o aclaraciones. Mantener DEV utilizable. |

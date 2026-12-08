@@ -143,6 +143,7 @@ def test_chat_notes_and_calendar_are_exclusive_application_views_with_safe_no_js
     assert "chat-surface" in parser.ids
     assert "notes-surface" in parser.ids
     assert "calendar-surface" in parser.ids
+    assert "insights-surface" in parser.ids
     assert "surface-nav" not in index
     assert index.index('id="chat-surface"') < index.index('id="notes-surface"')
     assert index.index('id="odyssey-form"') < index.index('id="notes-surface"')
@@ -158,12 +159,18 @@ def test_chat_notes_and_calendar_are_exclusive_application_views_with_safe_no_js
     assert 'selectSurface("chat")' in app
     assert 'selectSurface("notes")' in app
     assert 'selectSurface("calendar")' in app
+    assert 'data-view="insights"' in index
+    assert '["chat", "notes", "calendar", "insights"]' in app
+    assert 'mountInsights' in app
 
     styles = (WEB_ROOT / "styles.css").read_text(encoding="utf-8")
     assert "[hidden] { display: none !important; }" in styles
     assert ".chat-view { grid-template-rows:" in styles
     assert ".notes-workspace { grid-template-rows:" in styles
     assert ".calendar-workspace" in styles
+    assert ".insights-grid" in styles
+    assert ".insight-chart svg" in styles
+    assert ".insight-donut-ring" in styles
     assert ".surface-nav" not in styles
 
 
@@ -328,6 +335,7 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
         "progress.js",
         "preferences.js",
         "ui-text.js",
+        "insights.js",
     }
 
     workflow = (Path("workflows") / "odyssey-online-static.ts").read_text(encoding="utf-8")

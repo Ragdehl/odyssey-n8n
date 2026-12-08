@@ -12,7 +12,9 @@ GET	/api/calendar-client.js	static
 GET	/api/progress.js	static
 GET	/api/preferences.js	static
 GET	/api/ui-text.js	static
+GET	/api/insights.js	static
 POST	/api/request	api
 POST	/api/conversation	api
 POST	/api/notes	api
 POST	/api/calendar	api
+POST	/api/insights	api

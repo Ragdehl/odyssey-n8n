@@ -101,6 +101,7 @@ from odyssey_core.temporal import CalendarDayRepository, calendar_day_id, calend
 from odyssey_core.write_pipeline import SequentialWritePlanner
 
 from .delivery_results import DeliveryResultError, LocalDeliveryResultStore
+from .insights import InsightsProviderUnavailable, InsightsService
 from .serialization import application_result_to_response, operational_to_response
 
 _VAULT_REPOSITORY_TYPE = VaultRepository
@@ -230,6 +231,7 @@ class RuntimeComposition:
     conversation_root_resolver: ConversationRootResolver | None = None
     notes_service: NotesQueryService | None = None
     calendar_service: CalendarQueryService | None = None
+    insights_service: InsightsService | None = None
     notes_embedder: object | None = None
     pending_recorder: PendingWorkRepository | None = None
     vault_repository: VaultRepository | None = None
@@ -1334,6 +1336,19 @@ class RuntimeComposition:
             return _calendar_to_response(self.calendar_service.day(payload["date"]))
         raise ValueError("Calendar operation is unsupported")
 
+    def insights(
+        self,
+        operation: str,
+        payload: dict[str, Any],
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+    ) -> dict[str, Any]:
+        """Run actor-owned Insights recipes over the current workspace index."""
+        actor_id = self._resolve_actor(authenticated_actor, external_principal)
+        if self.insights_service is None:
+            raise InsightsProviderUnavailable("Insights service is unavailable")
+        return self.insights_service.handle(operation, payload, resolved_actor=actor_id)
+
     def execute(
         self,
         user_request: str,
@@ -2122,6 +2137,35 @@ def build_runtime_from_environment() -> RuntimeComposition:
         return ContextPackage(key, tuple(direct), tuple(related))
 
     managed_resource_reader = read_managed_resource
+
+    def atlas_insights_reader(
+        question: str, actor_id: str, reference_time: Mapping[str, str]
+    ) -> tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]]:
+        """Invoke the existing read-only Atlas SQL path without changing its prompt or tools."""
+        from .write_stages import GuardedWriteStageAdapters
+
+        stage = GuardedWriteStageAdapters(
+            schema=schema,
+            repository=repository,
+            semantic_index=semantic_index,
+            embedder=embedder,
+            actor=AuthenticatedActorContext(actor_id),
+            self_binding_repository=self_binding_repository,
+            context_index=context_index,
+        )
+        result = stage.atlas_sql(
+            context_index,
+            question,
+            preparation={"operation": "READ", "reference_time": dict(reference_time)},
+        )
+        return result, tuple(stage.last_atlas_evidence)
+
+    insights_service = InsightsService(
+        context_index=context_index,
+        root_resolver=conversation_root_resolver,
+        atlas_reader=atlas_insights_reader,
+        clock=_current_time,
+    )
     return RuntimeComposition(
         core_execute=core_execute,
         operation_queue=queue,
@@ -2134,6 +2178,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
         conversation_root_resolver=conversation_root_resolver,
         notes_service=notes_service,
         calendar_service=calendar_service,
+        insights_service=insights_service,
         notes_embedder=embedder,
         pending_recorder=pending_recorder,
         vault_repository=repository,

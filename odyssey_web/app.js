@@ -10,6 +10,7 @@ import {
 import {appendBodySegments, mountNotes, typeIcon} from "./notes.js";
 import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
+import {mountInsights} from "./insights.js";
 import {createIcon} from "./icons.js";
 import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "./progress.js";
 import {mountPreferences} from "./preferences.js";
@@ -32,6 +33,7 @@ const conversationEndpoint = document.querySelector('meta[name="odyssey-conversa
 const chatSurface = document.querySelector("#chat-surface");
 const notesSurface = document.querySelector("#notes-surface");
 const calendarSurface = document.querySelector("#calendar-surface");
+const insightsSurface = document.querySelector("#insights-surface");
 const chatTab = document.querySelector("#chat-tab");
 const notesTab = document.querySelector("#notes-tab");
 const calendarTab = document.querySelector("#calendar-tab");
@@ -278,16 +280,21 @@ if (notesSurface) {
 if (calendarSurface) {
   mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar"});
 }
+const insightsController = insightsSurface ? mountInsights(insightsSurface, {
+  endpoint: document.querySelector('meta[name="odyssey-insights-endpoint"]')?.content ?? "/api/insights",
+}) : null;
 function selectSurface(surface) {
-  const active = ["chat", "notes", "calendar"].includes(surface) ? surface : "chat";
+  const active = ["chat", "notes", "calendar", "insights"].includes(surface) ? surface : "chat";
   if (chatSurface) chatSurface.hidden = active !== "chat";
   if (notesSurface) notesSurface.hidden = active !== "notes";
   if (calendarSurface) calendarSurface.hidden = active !== "calendar";
+  if (insightsSurface) insightsSurface.hidden = active !== "insights";
   document.documentElement.dataset.activeView = active;
   chatTab?.setAttribute("aria-current", active === "chat" ? "page" : "false");
   notesTab?.setAttribute("aria-current", active === "notes" ? "page" : "false");
   calendarTab?.setAttribute("aria-current", active === "calendar" ? "page" : "false");
   if (active === "notes") notesController?.refreshIfStale?.();
+  if (active === "insights") void insightsController?.refresh();
 }
 chatTab?.addEventListener("click", () => selectSurface("chat"));
 notesTab?.addEventListener("click", () => selectSurface("notes"));
@@ -317,6 +324,7 @@ document.querySelector("#brand-home")?.addEventListener("click", (event) => {
 });
 document.addEventListener("odyssey:open-note", () => selectSurface("notes"));
 document.addEventListener("odyssey:open-calendar-day", () => selectSurface("calendar"));
+document.addEventListener("odyssey:navigate", (event) => selectSurface(event.detail?.view));
 selectSurface("chat");
 
 function conversationPayload() {
@@ -950,6 +958,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     if (result.note_result_snapshot?.kind === "affected_notes") {
       notesController?.markStale?.();
       if (notesSurface && !notesSurface.hidden) notesController?.refreshIfStale?.();
+      if (insightsSurface && !insightsSurface.hidden) void insightsController?.refresh();
     }
     localConversations.set(targetConversationId, {
       ...(localConversations.get(targetConversationId) ?? {}),

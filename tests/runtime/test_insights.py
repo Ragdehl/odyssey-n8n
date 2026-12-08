@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+import pytest
+
+from odyssey_core.context import ContextIndex, ContextIndexError
+from odyssey_core.identity_boundary import AuthenticatedActorContext
+from odyssey_core.local_conversations import ConversationRootResolver
+from odyssey_runtime.insights import InsightsError, InsightsProviderUnavailable, InsightsService
+
+
+class FakeIris:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, Mapping[str, Any], Sequence[Mapping[str, Any]]]] = []
+
+    def __call__(self, question, atlas_result, evidence, schema, clock):
+        self.calls.append((question, atlas_result, evidence))
+        return {
+            "status": "ready",
+            "explanation": "La consulta agregada se puede repetir con la fuente actual.",
+            "sql": "SELECT type, COUNT(*) AS value FROM notes GROUP BY type ORDER BY type",
+            "chart": {
+                "type": "bar", "title": "Notes per type", "x_column": "type",
+                "value_column": "value", "series_column": None,
+                "x_label": "Type", "value_label": "Notes", "unit": "",
+            },
+        }
+
+
+def _index(path: Path) -> ContextIndex:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE notes (id TEXT PRIMARY KEY, path TEXT, type TEXT, primary_name TEXT,
+                source_hash TEXT, tags TEXT, embedding BLOB);
+            CREATE TABLE note_projection (note_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, aliases TEXT NOT NULL, lexical_text TEXT NOT NULL, body_text TEXT NOT NULL);
+            CREATE TABLE note_links (source_id TEXT, target_id TEXT, target_text TEXT, label TEXT,
+                occurrence_count INTEGER NOT NULL, context TEXT, PRIMARY KEY(source_id,target_id,target_text,label));
+            CREATE TABLE properties (note_id TEXT, field TEXT, value TEXT, value_type TEXT);
+        """)
+        db.executemany("INSERT INTO notes VALUES(?,?,?,?,?,?,?)", [
+            ("p1", "people/ada.md", "person", "Ada", "a" * 64, "[]", b""),
+            ("d1", "docs/guide.md", "document", "Guide", "b" * 64, "[]", b""),
+            ("c1", "calendar/2026-12-08.md", "calendar_day", "2026-12-08", "c" * 64, "[]", b""),
+        ])
+        db.executemany("INSERT INTO note_projection VALUES(?,?,?,?,?,?)", [
+            ("p1", "2026-12-08T12:00:00.000000Z", "2026-12-08T12:00:00.000000Z", "[]", "", ""),
+            ("d1", "2026-12-04T12:00:00.000000Z", "2026-12-04T12:00:00.000000Z", "[]", "", ""),
+            ("c1", "2026-11-07T12:00:00.000000Z", "2026-11-07T12:00:00.000000Z", "[]", "", ""),
+        ])
+        db.executemany("INSERT INTO note_links VALUES(?,?,?,?,?,?)", [
+            ("p1", "d1", "Guide", "guide", 3, ""),
+            ("c1", "d1", "Guide", "guide", 1, ""),
+        ])
+    return ContextIndex(path)
+
+
+def _service(tmp_path: Path, *, iris=None, atlas=None, today="2026-12-08"):
+    index = _index(tmp_path / "context.sqlite3")
+    root = ConversationRootResolver(tmp_path / "state")
+    iris_impl = iris or FakeIris()
+    atlas_impl = atlas or (lambda question, actor, clock: (
+        {"status": "resolved", "answer": "La tabla por tipo se puede agregar con SQL.", "explanation": "Consulta ejecutada."},
+        ({"tool_name": "execute_sql", "arguments": {"sql": "SELECT type, COUNT(*) AS value FROM notes GROUP BY type"},
+          "output": {"columns": ["type", "value"], "rows": [["person", 1], ["document", 1], ["calendar_day", 1]]}},),
+    ))
+    service = InsightsService(
+        context_index=index, root_resolver=root, atlas_reader=atlas_impl, iris_interpreter=iris_impl,
+        clock=lambda: {"date": today, "time": "12:00:00", "timezone": "Europe/Paris", "timestamp": f"{today}T12:00:00+01:00"},
+    )
+    return service, iris_impl, index
+
+
+def _dashboard(service: InsightsService, actor="11111111-1111-4111-8111-111111111111"):
+    return service.handle("dashboard", {}, AuthenticatedActorContext(actor))
+
+
+def test_default_widgets_are_reproducible_and_include_zero_days(tmp_path: Path):
+    service, _iris, _index_obj = _service(tmp_path)
+    result = _dashboard(service)
+    widgets = {widget["kind"]: widget for widget in result["widgets"]}
+    assert len(result["widgets"]) == 4
+    assert widgets["total"]["rows"] == [[3]]
+    assert widgets["created_30_days"]["state"] == "ready"
+    assert len(widgets["created_30_days"]["rows"]) == 30
+    assert widgets["created_30_days"]["rows"][-1] == ["2026-12-08", 1]
+    assert sum(row[1] for row in widgets["created_30_days"]["rows"]) == 2
+    assert widgets["by_type"]["state"] == "ready"
+    assert widgets["most_referenced"]["rows"][0][1:] == ["Guide", 4]
+    assert widgets["total"]["question"] == "insights.q.total"
+
+
+def test_refresh_recalculates_from_index_and_clock_without_iris(tmp_path: Path):
+    service, iris, index = _service(tmp_path)
+    first = _dashboard(service)
+    assert not iris.calls
+    with sqlite3.connect(index.path) as db:
+        db.execute("INSERT INTO notes VALUES(?,?,?,?,?,?,?)", ("p2", "people/eve.md", "person", "Eve", "d" * 64, "[]", b""))
+        db.execute("INSERT INTO note_projection VALUES(?,?,?,?,?,?)", ("p2", "2026-12-08T15:00:00.000000Z", "2026-12-08T15:00:00.000000Z", "[]", "", ""))
+    service.clock = lambda: {"date": "2026-12-09", "time": "09:00:00", "timezone": "Europe/Paris", "timestamp": "2026-12-09T09:00:00+01:00"}
+    second = _dashboard(service)
+    widgets = {widget["kind"]: widget for widget in second["widgets"]}
+    assert widgets["total"]["rows"] == [[4]]
+    assert widgets["created_30_days"]["rows"][0][0] == "2026-11-10"
+    assert widgets["created_30_days"]["rows"][-1] == ["2026-12-09", 0]
+    assert not iris.calls
+
+
+def test_widget_crud_layout_and_persistence_are_actor_scoped(tmp_path: Path):
+    service, iris, _index_obj = _service(tmp_path)
+    actor = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
+    created = service.handle("create", {"question": "Show my notes per type"}, actor)
+    widget = created["widget"]
+    assert widget["state"] == "ready"
+    assert widget["rows"]
+    assert iris.calls[0][0] == "Show my notes per type"
+    assert iris.calls[0][2][0]["sql"].startswith("SELECT type")
+    all_widgets = _dashboard(service, "11111111-1111-4111-8111-111111111111")["widgets"]
+    custom = next(item for item in all_widgets if item["kind"] == "custom")
+    assert custom["question"] == "Show my notes per type"
+    layouts = [{"id": item["id"], "order": position, "width": "wide" if item["id"] == widget["id"] else "normal", "height": "tall"}
+               for position, item in enumerate(all_widgets)]
+    assert service.handle("layout", {"widgets": layouts}, actor) == {"saved": True}
+    edited = service.handle("edit", {"widget_id": widget["id"], "question": "Show notes by type"}, actor)
+    assert edited["widget"]["question"] == "Show notes by type"
+    assert edited["widget"]["layout"] == {"order": widget["layout"]["order"], "width": "wide", "height": "tall"}
+    service.handle("delete", {"widget_id": widget["id"]}, actor)
+    assert all(item["kind"] != "custom" for item in _dashboard(service, "11111111-1111-4111-8111-111111111111")["widgets"])
+    other_actor = _dashboard(service, "22222222-2222-4222-8222-222222222222")
+    assert len(other_actor["widgets"]) == 4
+    assert all(item["kind"] != "custom" for item in other_actor["widgets"])
+
+
+def test_create_requires_executed_atlas_sql_and_does_not_save_unreproducible_recipe(tmp_path: Path):
+    no_sql = lambda question, actor, clock: ({"status": "resolved", "answer": "12", "explanation": ""}, ())
+    service, _iris, _index_obj = _service(tmp_path, atlas=no_sql)
+    with pytest.raises(InsightsProviderUnavailable):
+        service.handle("create", {"question": "Count all notes"}, AuthenticatedActorContext("11111111-1111-4111-8111-111111111111"))
+    assert len(_dashboard(service)["widgets"]) == 4
+
+
+def test_widget_limit_is_consistent_with_layout_transport_and_precedes_provider_calls(tmp_path: Path):
+    service, iris, _index_obj = _service(tmp_path)
+    actor_id = "11111111-1111-4111-8111-111111111111"
+    actor = AuthenticatedActorContext(actor_id)
+    state_path = service.root_resolver.resolve(actor_id) / "insights" / f"{service.workspace_id}.json"
+    state = service._load(state_path)
+    state["widgets"] = [
+        {**state["widgets"][position % 4], "id": f"fixture-{position}",
+         "layout": {"order": position, "width": "normal", "height": "normal"}}
+        for position in range(40)
+    ]
+    service._save(state_path, state)
+    with pytest.raises(InsightsError):
+        service.handle("create", {"question": "Show notes by type"}, actor)
+    assert not iris.calls
+
+
+def test_read_only_authorizer_rejects_mutation_and_limits_chart_rows(tmp_path: Path):
+    service, _iris, index = _service(tmp_path)
+    with pytest.raises(sqlite3.DatabaseError):
+        index.query_sql("DELETE FROM notes")
+    with pytest.raises(ContextIndexError):
+        index.query_sql("SELECT id FROM notes", row_limit=2)
+    assert index.query_sql("SELECT date(:insights_today)", {"insights_today": "2026-12-08"})["rows"] == [["2026-12-08"]]
+    assert index.query_sql(
+        "SELECT odyssey_local_date('2026-03-28T23:30:00Z', :insights_timezone)",
+        {"insights_timezone": "Europe/Paris"},
+    )["rows"] == [["2026-03-29"]]
+    with pytest.raises(InsightsError):
+        service.handle("create", {"question": "Count notes", "sql": "SELECT 1"}, AuthenticatedActorContext("11111111-1111-4111-8111-111111111111"))
+
+
+def test_persisted_recipe_is_rerun_with_current_clock_bindings(tmp_path: Path):
+    seen: list[dict[str, str]] = []
+    class ClockIris(FakeIris):
+        def __call__(self, question, atlas_result, evidence, schema, clock):
+            seen.append(dict(clock))
+            return {"status":"ready", "explanation":"ok", "sql":"SELECT date(:insights_today) AS day, COUNT(*) AS value FROM notes", "chart":{"type":"line","title":"Today","x_column":"day","value_column":"value","series_column":None,"x_label":"Day","value_label":"Notes","unit":""}}
+    service, _iris, _index_obj = _service(tmp_path, iris=ClockIris())
+    actor = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
+    created = service.handle("create", {"question":"Count notes today"}, actor)["widget"]
+    assert created["rows"] == [["2026-12-08", 3]]
+    assert seen
+    service.clock = lambda: {"date":"2026-12-10", "time":"10:00:00", "timezone":"Europe/Paris", "timestamp":"2026-12-10T10:00:00+01:00"}
+    refreshed = _dashboard(service, "11111111-1111-4111-8111-111111111111")
+    dynamic = next(item for item in refreshed["widgets"] if item["kind"] == "custom")
+    assert dynamic["rows"] == [["2026-12-10", 3]]

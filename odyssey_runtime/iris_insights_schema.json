@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "status": {"type": "string", "enum": ["ready", "clarify", "unsupported"]},
+    "explanation": {"type": "string"},
+    "sql": {"type": "string"},
+    "chart": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"type": "string", "enum": ["bar", "line", "donut", "kpi"]},
+        "title": {"type": "string"},
+        "x_column": {"type": ["string", "null"]},
+        "value_column": {"type": "string"},
+        "series_column": {"type": ["string", "null"]},
+        "x_label": {"type": "string"},
+        "value_label": {"type": "string"},
+        "unit": {"type": "string"}
+      },
+      "required": ["type", "title", "x_column", "value_column", "series_column", "x_label", "value_label", "unit"]
+    }
+  },
+  "required": ["status", "explanation", "sql", "chart"]
+}
