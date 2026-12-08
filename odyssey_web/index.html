@@ -109,22 +109,26 @@
       </section>
       <article id="calendar-day-view" class="calendar-day-view" hidden></article>
     </section>
-    <section id="insights-surface" class="app-view insights-workspace" aria-labelledby="insights-title" hidden>
-      <header class="insights-heading">
-        <div><h1 id="insights-title">Insights</h1><p>Preguntas sobre tu conocimiento, con resultados actuales.</p></div>
-        <div class="insights-heading-actions"><button id="insights-refresh" type="button">Actualizar</button></div>
-      </header>
-      <form id="insights-create-form" class="insights-create-form">
-        <label for="insights-question">¿Qué quieres explorar?</label>
-        <div class="insights-create-controls">
-          <textarea id="insights-question" rows="2" maxlength="2048" required placeholder="Escribe una pregunta para crear una gráfica"></textarea>
-          <button type="submit">Crear gráfica</button>
-        </div>
-      </form>
+    <section id="insights-surface" class="app-view insights-workspace" aria-label="Insights" hidden>
+      <div class="insights-tools"><button id="insights-layout-toggle" type="button" aria-label="Editar distribución" title="Editar distribución"><span class="sr-only">Editar distribución</span></button></div>
       <p id="insights-status" class="insights-status" role="status" aria-live="polite"></p>
       <section id="insights-grid" class="insights-grid" aria-label="Widgets de Insights" aria-live="polite"></section>
     </section>
   </main>
+
+  <dialog id="insights-dialog" class="insights-dialog" aria-labelledby="insights-dialog-title">
+    <form id="insights-dialog-form" method="dialog">
+      <h2 id="insights-dialog-title"></h2>
+      <label id="insights-dialog-label" for="insights-dialog-question"></label>
+      <textarea id="insights-dialog-question" rows="3" maxlength="2048" required></textarea>
+      <div class="insights-dialog-actions">
+        <button id="insights-dialog-delete" type="button" class="insights-delete" hidden></button>
+        <span class="insights-dialog-spacer"></span>
+        <button id="insights-dialog-cancel" type="button"></button>
+        <button id="insights-dialog-save" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="notes-filter-sheet" class="notes-filter-sheet" aria-labelledby="notes-filter-title">
     <header class="notes-filter-sheet-header">

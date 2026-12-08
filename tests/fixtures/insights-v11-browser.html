@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Insights V1.1 · fixture sintética</title>
+  <link rel="stylesheet" href="../../odyssey_web/styles.css">
+  <style>
+    body { min-height: 100vh; padding: 1rem; }
+    .fixture-shell { display:grid; grid-template-rows:auto auto minmax(0,1fr); gap:.45rem; width: min(100%, 62rem); height:100dvh; margin: 0 auto; }
+    .fixture-header { display:flex; align-items:center; justify-content:space-between; margin-bottom: .8rem; }
+    .fixture-header nav { display:flex; gap:.3rem; }
+    .fixture-header button { min-width:2.4rem; min-height:2.4rem; border:1px solid var(--border); border-radius:.6rem; background:var(--surface); color:var(--ink); }
+    .fixture-header .odyssey-icon { width:1.15rem; height:1.15rem; }
+    .fixture-notice { color:var(--muted); font-size:.75rem; margin:.25rem 0 .7rem; }
+  </style>
+</head>
+<body>
+  <main class="fixture-shell">
+    <header class="fixture-header"><strong>Odyssey</strong><nav aria-label="Navegación"><button aria-label="Feed"></button><button aria-label="Notes"></button><button aria-label="Calendar"></button><button aria-label="Insights" aria-current="page"></button></nav></header>
+    <p class="fixture-notice">API local sintética · ningún acceso a datos DEV</p>
+    <section id="insights-surface" class="app-view insights-workspace" aria-label="Insights">
+      <div class="insights-tools"><button id="insights-layout-toggle" type="button" aria-label="Editar distribución"><span class="sr-only">Editar distribución</span></button></div>
+      <p id="insights-status" class="insights-status" role="status" aria-live="polite"></p>
+      <section id="insights-grid" class="insights-grid" aria-label="Widgets de Insights"></section>
+    </section>
+  </main>
+  <dialog id="insights-dialog" class="insights-dialog" aria-labelledby="insights-dialog-title">
+    <form id="insights-dialog-form" method="dialog">
+      <h2 id="insights-dialog-title"></h2>
+      <label id="insights-dialog-label" for="insights-dialog-question"></label>
+      <textarea id="insights-dialog-question" rows="3" maxlength="2048" required></textarea>
+      <div class="insights-dialog-actions">
+        <button id="insights-dialog-delete" type="button" class="insights-delete" hidden></button>
+        <span class="insights-dialog-spacer"></span>
+        <button id="insights-dialog-cancel" type="button"></button>
+        <button id="insights-dialog-save" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module">
+    import {mountInsights} from "../../odyssey_web/insights.js";
+    import {createIcon} from "../../odyssey_web/icons.js";
+    import {uiText} from "../../odyssey_web/ui-text.js";
+    for (const [button,icon] of [...document.querySelectorAll('.fixture-header button')].map((el,index)=>[el,['chat','notes','calendar','insights'][index]])) button.append(createIcon(icon));
+    const defaults = [
+      ["created_30_days", "Notes created · last 30 days", "insights.q.created", "line", ["Day", "Notes"], [["2026-11-09",0],["2026-11-16",2],["2026-11-23",1],["2026-11-30",4],["2026-12-07",3]], {order:0,width:"wide",height:"tall"}],
+      ["by_type", "Notes by type", "insights.q.types", "donut", ["Type", "Notes"], [["Person",8],["Document",5],["Calendar",4],["Project",3]], {order:1,width:"normal",height:"normal"}],
+      ["most_referenced", "Most referenced notes", "insights.q.referenced", "bar", ["Note", "References"], [["Odyssey",8],["Memory",5],["Calendar",3]], {order:2,width:"normal",height:"normal"}],
+      ["total", "Total notes", "insights.q.total", "kpi", ["Notes"], [[20]], {order:3,width:"compact",height:"normal"}],
+    ];
+    const defaultWidgets = defaults.map(([kind,title,question,type,columns,rows,layout], index) => ({
+      id:`fixture-${index}`, kind, question, chart:{title,title_key:null,type,x_column:columns[0],value_column:type === "kpi" ? columns[0] : columns[1],x_label:columns[0],value_label:columns.at(-1),unit:""},
+      columns, rows, layout, state:"ready",
+    }));
+    let widgets = JSON.parse(localStorage.getItem("insights-v11-widgets") || "null") || defaultWidgets;
+    let customId = 0;
+    window.fixtureCalls = [];
+    const fetchImpl = async (_url, request) => {
+      const body = JSON.parse(request.body); window.fixtureCalls.push(body.operation);
+      if (body.operation === "dashboard") return response({workspace:"fixture",widgets});
+      if (body.operation === "layout") {
+        const layout = new Map(body.widgets.map((item) => [item.id,item]));
+        widgets = widgets.map((widget) => ({...widget,layout:layout.get(widget.id)})).sort((a,b) => a.layout.order-b.layout.order);
+        localStorage.setItem("insights-v11-widgets", JSON.stringify(widgets));
+        return response({ok:true});
+      }
+      if (body.operation === "create") {
+        const widget = {id:`custom-${++customId}`,kind:"custom",question:body.question,chart:{type:"kpi",title:"Custom",value_column:"Count"},columns:["Count"],rows:[[6]],layout:{order:widgets.length,width:"compact",height:"normal"},state:"ready"};
+        widgets.push(widget); localStorage.setItem("insights-v11-widgets",JSON.stringify(widgets)); return response({widget,explanation:"Updated from the synthetic fixture."});
+      }
+      if (body.operation === "edit") { widgets = widgets.map((w) => w.id === body.widget_id ? {...w,question:body.question} : w); localStorage.setItem("insights-v11-widgets",JSON.stringify(widgets)); return response({ok:true}); }
+      if (body.operation === "delete") { widgets = widgets.filter((w) => w.id !== body.widget_id); localStorage.setItem("insights-v11-widgets",JSON.stringify(widgets)); return response({ok:true}); }
+      return {ok:false,status:400,json:async()=>({message:"unknown synthetic operation"})};
+    };
+    function response(value) { return {ok:true,status:200,json:async()=>value}; }
+    const controller = mountInsights(document.querySelector("#insights-surface"), {fetchImpl});
+    window.insightsController = controller;
+    await controller.refresh();
+  </script>
+</body>
+</html>

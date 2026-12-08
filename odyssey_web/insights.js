@@ -7,25 +7,46 @@ const palette = ["--accent", "--insight-series-2", "--insight-series-3", "--insi
 export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = globalThis.fetch} = {}) {
   const grid = surface.querySelector("#insights-grid");
   const status = surface.querySelector("#insights-status");
-  const createForm = surface.querySelector("#insights-create-form");
-  const questionInput = surface.querySelector("#insights-question");
-  const createButton = createForm?.querySelector("button[type=submit]");
-  const refreshButton = surface.querySelector("#insights-refresh");
+  const layoutToggle = surface.querySelector("#insights-layout-toggle");
+  const dialog = document.getElementById("insights-dialog");
+  const dialogForm = document.getElementById("insights-dialog-form");
+  const dialogQuestion = document.getElementById("insights-dialog-question");
+  const dialogTitle = document.getElementById("insights-dialog-title");
+  const dialogLabel = document.getElementById("insights-dialog-label");
+  const dialogSave = document.getElementById("insights-dialog-save");
+  const dialogCancel = document.getElementById("insights-dialog-cancel");
+  const dialogDelete = document.getElementById("insights-dialog-delete");
   let widgets = [];
   let busy = false;
+  let editingId = null;
+  let layoutMode = false;
+  let pointerStart = null;
+  let longPressTimer = null;
+  let suppressNextClick = false;
+  let draggedId = null;
+  let dropTargetId = null;
+  let migratingDefaults = false;
 
   function setStatus(message = "") {
     if (status) status.textContent = message;
   }
 
   function translateStatic() {
-    const text = (selector, key) => { const element = surface.querySelector(selector); if (element) element.textContent = t(key); };
-    text("#insights-title", "insights.title");
-    text(".insights-heading p", "insights.subtitle");
-    text(".insights-create-form label", "insights.createLabel");
-    text("#insights-create-form button[type=submit]", "insights.create");
-    if (refreshButton) refreshButton.replaceChildren(createIcon("refresh"), document.createTextNode(t("ui.refresh")));
-    if (questionInput) questionInput.placeholder = t("insights.createPlaceholder");
+    surface.setAttribute("aria-label", t("insights.title"));
+    if (layoutToggle) {
+      const label = t(layoutMode ? "insights.layoutDone" : "insights.editLayout");
+      layoutToggle.setAttribute("aria-label", label);
+      layoutToggle.title = label;
+      layoutToggle.replaceChildren(createIcon(layoutMode ? "check" : "drag"), Object.assign(document.createElement("span"), {className:"sr-only", textContent:label}));
+    }
+    if (dialog?.open) {
+      dialogTitle.textContent = t(editingId ? "insights.editTitle" : "insights.createTitle");
+      dialogLabel.textContent = t("insights.createLabel");
+      dialogQuestion.placeholder = t("insights.createPlaceholder");
+      dialogSave.textContent = t(editingId ? "insights.save" : "insights.create");
+      dialogCancel.textContent = t("insights.cancel");
+      dialogDelete.textContent = t("insights.delete");
+    }
     render(widgets);
   }
 
@@ -55,6 +76,7 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
     if (!grid) return;
     grid.replaceChildren();
     for (const widget of widgets) grid.append(renderWidget(widget));
+    grid.append(renderAddCard());
     if (!widgets.length) {
       const empty = document.createElement("p");
       empty.className = "insights-no-widgets";
@@ -77,14 +99,16 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
 
   function renderWidget(widget) {
     const card = document.createElement("article");
-    card.className = `insight-card insight-${widget.layout?.width || "normal"} insight-height-${widget.layout?.height || "normal"}`;
+    card.className = `insight-card insight-${widget.layout?.width || "normal"} insight-height-${widget.layout?.height || "normal"}${layoutMode ? " layout-mode" : ""}`;
     card.dataset.widgetId = widget.id;
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `${chartTitle(widget)}. ${t("insights.openSettings")}`);
     const heading = document.createElement("header");
     heading.className = "insight-card-heading";
     const title = document.createElement("h2");
     title.textContent = chartTitle(widget);
-    const deleteButton = button(t("insights.delete"), "trash", () => { void removeWidget(widget.id); });
-    heading.append(title, deleteButton);
+    heading.append(title);
     const question = document.createElement("p");
     question.className = "insight-original-question";
     question.textContent = questionText(widget);
@@ -104,54 +128,101 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
       card.append(renderChart(widget));
     }
 
+    if (layoutMode) card.append(renderLayoutControls(widget));
+    card.addEventListener("pointerdown", (event) => beginLongPress(event, widget.id));
+    card.addEventListener("pointermove", cancelLongPressOnMove);
+    card.addEventListener("pointerup", endLongPress);
+    card.addEventListener("pointercancel", cancelLongPress);
+    card.addEventListener("click", (event) => {
+      if (suppressNextClick) { suppressNextClick = false; event.preventDefault(); return; }
+      if (layoutMode || event.target?.closest?.("button")) return;
+      openDialog(widget.id, card);
+    });
+    card.addEventListener("keydown", (event) => {
+      if ((event.key === "Enter" || event.key === " ") && !layoutMode) { event.preventDefault(); openDialog(widget.id, card); }
+    });
+    return card;
+  }
+
+  function renderLayoutControls(widget) {
     const controls = document.createElement("div");
     controls.className = "insight-layout-controls";
-    const currentIndex = widgets.findIndex((item) => item.id === widget.id);
-    controls.append(
-      button(t("insights.moveUp"), "chevron-up", () => { void moveWidget(currentIndex, -1); }),
-      button(t("insights.moveDown"), "chevron-down", () => { void moveWidget(currentIndex, 1); }),
-    );
-    for (const [field, values, labels] of [
-      ["width", ["compact", "normal", "wide"], ["insights.widthCompact", "insights.widthNormal", "insights.widthWide"]],
-      ["height", ["normal", "tall"], ["insights.heightNormal", "insights.heightTall"]],
-    ]) {
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", `${t("insights.resize")} · ${field === "width" ? t("insights.widthWide") : t("insights.heightTall")}`);
-      values.forEach((value, index) => {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = t(labels[index]);
-        select.append(option);
-      });
-      select.value = widget.layout?.[field] || values[0];
-      select.addEventListener("change", () => { void resizeWidget(widget.id, field, select.value); });
-      controls.append(select);
-    }
-
-    const edit = document.createElement("details");
-    edit.className = "insight-edit";
-    const summary = document.createElement("summary");
-    summary.textContent = t("insights.edit");
-    const form = document.createElement("form");
-    const editQuestion = document.createElement("textarea");
-    editQuestion.rows = 2;
-    editQuestion.maxLength = 2048;
-    editQuestion.required = true;
-    editQuestion.value = questionText(widget);
-    const save = document.createElement("button");
-    save.type = "submit";
-    save.textContent = t("insights.save");
-    form.append(editQuestion, save);
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      await mutate(async () => {
-        await call("edit", {widget_id: widget.id, question: editQuestion.value});
-        await refresh();
-      });
+    const grip = button(t("insights.dragHandle"), "drag", () => {});
+    grip.classList?.add("insight-drag-handle");
+    grip.addEventListener("pointerdown", (event) => {
+      draggedId = widget.id;
+      dropTargetId = null;
+      event.stopPropagation();
+      grip.setPointerCapture?.(event.pointerId);
     });
-    edit.append(summary, form);
-    card.append(controls, edit);
-    return card;
+    grip.addEventListener("pointermove", (event) => {
+      if (!draggedId) return;
+      const target = document.elementFromPoint?.(event.clientX, event.clientY)?.closest?.("[data-widget-id]");
+      if (target && target.dataset.widgetId !== draggedId) dropTargetId = target.dataset.widgetId;
+    });
+    grip.addEventListener("pointerup", () => {
+      const source = draggedId;
+      const target = dropTargetId;
+      draggedId = null;
+      dropTargetId = null;
+      if (source && target) void reorderWidget(source, target);
+    });
+    const index = widgets.findIndex((item) => item.id === widget.id);
+    controls.append(grip,
+      button(t("insights.moveUp"), "chevron-up", () => { void moveWidget(index, -1); }),
+      button(t("insights.moveDown"), "chevron-down", () => { void moveWidget(index, 1); }),
+      button(t("insights.widthStep"), "chevron-right", () => cycleLayout(widget.id, "width", ["compact", "normal", "wide"])),
+      button(t("insights.heightStep"), "chevron-down", () => cycleLayout(widget.id, "height", ["normal", "tall"])),
+    );
+    return controls;
+  }
+
+  function renderAddCard() {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "insight-add-card";
+    add.setAttribute("aria-label", t("insights.addWidget"));
+    add.append(createIcon("plus"), document.createTextNode(t("insights.addWidget")));
+    add.addEventListener("click", () => openDialog(null, add));
+    return add;
+  }
+
+  function beginLongPress(event, id) {
+    if (event.target?.closest?.("button")) return;
+    cancelLongPress();
+    pointerStart = {id, x: event.clientX, y: event.clientY};
+    longPressTimer = globalThis.setTimeout(() => {
+      if (!pointerStart) return;
+      layoutMode = true;
+      suppressNextClick = true;
+      globalThis.setTimeout(() => { suppressNextClick = false; }, 900);
+      translateStatic();
+      const card = grid.querySelector?.(`[data-widget-id="${CSS.escape(id)}"]`);
+      card?.focus?.();
+      pointerStart = null;
+      longPressTimer = null;
+    }, 550);
+  }
+  function cancelLongPressOnMove(event) {
+    if (!pointerStart) return;
+    if (Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 10) cancelLongPress();
+  }
+  function cancelLongPress() { if (longPressTimer) globalThis.clearTimeout(longPressTimer); longPressTimer = null; pointerStart = null; }
+  function endLongPress() { if (longPressTimer) { globalThis.clearTimeout(longPressTimer); longPressTimer = null; pointerStart = null; } }
+
+  function openDialog(id, returnFocus = null) {
+    editingId = id;
+    const widget = widgets.find((item) => item.id === id);
+    dialogTitle.textContent = t(id ? "insights.editTitle" : "insights.createTitle");
+    dialogLabel.textContent = t("insights.createLabel");
+    dialogQuestion.value = widget ? questionText(widget) : "";
+    dialogQuestion.placeholder = t("insights.createPlaceholder");
+    dialogSave.textContent = t(id ? "insights.save" : "insights.create");
+    dialogCancel.textContent = t("insights.cancel");
+    dialogDelete.textContent = t("insights.delete");
+    dialogDelete.hidden = !id;
+    if (dialog.showModal) dialog.showModal(); else dialog.open = true;
+    dialogQuestion.focus?.();
   }
 
   function renderChart(widget) {
@@ -177,6 +248,21 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
     else if (chart.type === "line") drawLine(svg, items);
     else drawBars(svg, items);
     figure.append(svg);
+    if (chart.type === "donut") {
+      const legend = document.createElement("ul");
+      legend.className = "insight-donut-legend";
+      items.slice(0, 6).forEach((item, index) => {
+        const row = document.createElement("li");
+        const swatch = document.createElement("span");
+        swatch.className = "insight-legend-swatch";
+        swatch.style.backgroundColor = color(index);
+        const label = document.createElement("span");
+        label.textContent = `${item.label} · ${item.value}`;
+        row.append(swatch, label);
+        legend.append(row);
+      });
+      figure.append(legend);
+    }
     const caption = document.createElement("figcaption");
     caption.textContent = `${chart.x_label_key ? t(chart.x_label_key) : chart.x_label || ""}${chart.x_label_key || chart.x_label ? " · " : ""}${chart.value_label_key ? t(chart.value_label_key) : chart.value_label || ""}${chart.unit ? ` (${chart.unit})` : ""}`;
     figure.append(caption);
@@ -239,32 +325,33 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
   function drawDonut(svg, items) {
     const total = items.reduce((sum, item) => sum + Math.max(0, item.value), 0);
     if (!total) return drawKpi(svg, 0, "");
-    const circumference = 2 * Math.PI * 66;
+    svg.setAttribute("viewBox", "0 0 220 220");
+    const circumference = 2 * Math.PI * 72;
     let offset = 0;
     items.forEach((item, index) => {
       const segment = circumference * Math.max(0, item.value) / total;
-      const ring = svgElement("circle", {cx: 250, cy: 150, r: 66, fill: "none", stroke: color(index), "stroke-width": 30,
-        "stroke-dasharray": `${segment} ${circumference - segment}`, "stroke-dashoffset": -offset, transform: "rotate(-90 250 150)", class: "insight-donut-ring"});
+      const ring = svgElement("circle", {cx: 110, cy: 110, r: 72, fill: "none", stroke: color(index), "stroke-width": 24,
+        "stroke-dasharray": `${segment} ${circumference - segment}`, "stroke-dashoffset": -offset, transform: "rotate(-90 110 110)", class: "insight-donut-ring"});
       svg.append(ring);
       offset += segment;
     });
-    const center = svgElement("text", {x: 250, y: 156, "text-anchor": "middle", class: "insight-donut-total"});
+    const center = svgElement("text", {x: 110, y: 118, "text-anchor": "middle", class: "insight-donut-total"});
     center.textContent = new Intl.NumberFormat(document.documentElement.lang || "es").format(total);
     svg.append(center);
-    items.slice(0, 10).forEach((item, index) => {
-      const y = 44 + index * 24;
-      svg.append(svgElement("circle", {cx: 430, cy: y - 4, r: 5, fill: color(index)}));
-      const label = svgElement("text", {x: 444, y, class: "insight-legend-label"});
-      label.textContent = `${compactLabel(item.label)} · ${item.value}`;
-      svg.append(label);
-    });
   }
   function compactLabel(value) { return String(value).length > 16 ? `${String(value).slice(0, 15)}…` : String(value); }
 
   async function refresh() {
     setStatus(t("insights.loading"));
     try {
-      const result = await call("dashboard");
+      let result = await call("dashboard");
+      if (!migratingDefaults && isUntouchedDefaultLayout(result.widgets)) {
+        migratingDefaults = true;
+        const desired = applyDefaultLayout(result.widgets);
+        await call("layout", {widgets: desired.map((widget, order) => ({id: widget.id, order, width: widget.layout.width, height: widget.layout.height}))});
+        result = await call("dashboard");
+        migratingDefaults = false;
+      }
       render(result.widgets);
       setStatus("");
       return result;
@@ -277,10 +364,10 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
   async function mutate(action) {
     if (busy) return;
     busy = true;
-    if (createButton) createButton.disabled = true;
+    if (dialogSave) dialogSave.disabled = true;
     try { await action(); }
     catch { setStatus(t("insights.createError")); }
-    finally { busy = false; if (createButton) createButton.disabled = false; }
+    finally { busy = false; if (dialogSave) dialogSave.disabled = false; }
   }
   async function saveLayout(next) {
     const payload = next.map((widget, order) => ({id: widget.id, order, width: widget.layout?.width || "normal", height: widget.layout?.height || "normal"}));
@@ -301,19 +388,73 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
   async function removeWidget(id) {
     await mutate(async () => { await call("delete", {widget_id: id}); await refresh(); });
   }
-
-  createForm?.addEventListener("submit", async (event) => {
+  async function cycleLayout(id, field, values) {
+    const widget = widgets.find((item) => item.id === id);
+    if (!widget) return;
+    const current = widget.layout?.[field] || values[0];
+    const next = values[(values.indexOf(current) + 1) % values.length];
+    await resizeWidget(id, field, next);
+  }
+  async function reorderWidget(sourceId, targetId) {
+    const from = widgets.findIndex((widget) => widget.id === sourceId);
+    const to = widgets.findIndex((widget) => widget.id === targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = [...widgets];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    widgets = next;
+    render(widgets);
+    await mutate(() => saveLayout(next));
+  }
+  function isUntouchedDefaultLayout(list) {
+    if (!Array.isArray(list) || list.length !== 4 || new Set(list.map((item) => item.kind)).size !== 4) return false;
+    const old = {
+      created_30_days: [0, "wide", "tall", "insights.q.created"], by_type: [1, "normal", "normal", "insights.q.types"],
+      most_referenced: [2, "normal", "normal", "insights.q.referenced"], total: [3, "compact", "normal", "insights.q.total"],
+    };
+    return list.every((item) => {
+      const expected = old[item.kind];
+      return expected && item.layout?.order === expected[0] && item.layout?.width === expected[1] && item.layout?.height === expected[2] && item.question === expected[3];
+    });
+  }
+  function applyDefaultLayout(list) {
+    const desired = {
+      total: [0, "compact", "normal"], by_type: [1, "compact", "normal"],
+      created_30_days: [2, "wide", "tall"], most_referenced: [3, "wide", "normal"],
+    };
+    return [...list].sort((a, b) => desired[a.kind][0] - desired[b.kind][0]).map((item) => ({
+      ...item, layout: {...item.layout, order: desired[item.kind][0], width: desired[item.kind][1], height: desired[item.kind][2]},
+    }));
+  }
+  dialogForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const question = questionInput?.value.trim() || "";
+    const question = dialogQuestion.value.trim();
     if (!question) return;
+    const operation = editingId ? "edit" : "create";
+    const values = editingId ? {widget_id: editingId, question} : {question};
     await mutate(async () => {
-      const result = await call("create", {question});
-      if (questionInput) questionInput.value = "";
+      const result = await call(operation, values);
+      dialog.close?.();
       await refresh();
-      setStatus(result.explanation || "");
+      if (result.explanation) setStatus(result.explanation);
     });
   });
-  refreshButton?.addEventListener("click", () => { void refresh(); });
+  dialogCancel?.addEventListener("click", () => dialog.close?.());
+  dialogDelete?.addEventListener("click", () => {
+    if (!editingId || !globalThis.confirm(t("insights.confirmDelete"))) return;
+    const id = editingId;
+    dialog.close?.();
+    void removeWidget(id);
+  });
+  dialog?.addEventListener("close", () => {
+    const focus = grid.querySelector?.(`[data-widget-id="${CSS.escape(editingId || "")}"]`);
+    focus?.focus?.();
+    editingId = null;
+  });
+  layoutToggle?.addEventListener("click", () => {
+    layoutMode = !layoutMode;
+    translateStatic();
+  });
   document.addEventListener("odyssey:interface-language-change", translateStatic);
   translateStatic();
   return {refresh, render};

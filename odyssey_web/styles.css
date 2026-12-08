@@ -283,33 +283,38 @@ button:disabled { opacity: .55; }
 .app-header-actions { display: grid; grid-column: 3; grid-row: 1; justify-self: end; flex: 0 0 auto; grid-template-columns: repeat(5, 2.4rem); align-items: center; gap: .18rem; margin-left: 0; }
 .app-header-actions .app-nav-button { margin-left: 0; }
 .calendar-workspace { grid-template-rows: auto minmax(0, 1fr); }
-.insights-workspace { grid-template-rows: auto auto auto minmax(0, 1fr); overflow: hidden; }
-.insights-heading { display: flex; align-items: start; justify-content: space-between; gap: .75rem; }
-.insights-heading p { margin-top: .3rem; color: var(--muted); font-size: .82rem; }
-.insights-heading-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: .4rem; }
-.insights-heading-actions button, .insights-create-form button, .insight-edit button { display: inline-flex; min-height: 2.45rem; align-items: center; justify-content: center; gap: .4rem; padding: .45rem .7rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--control); color: var(--control-ink); cursor: pointer; }
-.insights-create-form { display: grid; gap: .4rem; padding: .7rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); }
-.insights-create-form label { color: var(--muted); font-size: .82rem; font-weight: 650; }
-.insights-create-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .55rem; }
-.insights-create-controls textarea, .insight-edit textarea { width: 100%; min-height: 2.75rem; resize: vertical; padding: .6rem .7rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface-raised); color: var(--ink); font: inherit; }
-.insights-create-form button { border-color: transparent; background: var(--accent); color: #fff; font-weight: 700; }
-.insights-create-form button:disabled { opacity: .65; }
-.insights-status { min-height: 1rem; color: var(--muted); font-size: .8rem; }
-.insights-grid { display: grid; min-height: 0; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; gap: .7rem; overflow: auto; padding: .1rem .1rem .7rem; }
-.insight-card { display: grid; min-width: 0; align-content: start; gap: .45rem; padding: .8rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); color: var(--ink); box-shadow: 0 .4rem 1.1rem rgba(10, 7, 16, .08); }
-.insight-compact { grid-column: span 4; }
-.insight-normal { grid-column: span 6; }
-.insight-wide { grid-column: span 12; }
+.insights-workspace { grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
+.insights-tools { display: flex; justify-content: end; min-height: 0; }
+.insights-tools button { display: inline-grid; min-width: 2rem; min-height: 2rem; place-items: center; padding: .3rem; border: 1px solid transparent; border-radius: .55rem; background: transparent; color: var(--muted); cursor: pointer; }
+.insights-tools button:hover, .insights-tools button:focus-visible { border-color: var(--border); background: var(--surface-raised); color: var(--ink); }
+.insights-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.insights-grid { display: grid; min-height: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; gap: .65rem; overflow: auto; padding: .1rem .1rem .7rem; }
+.insight-card { position: relative; display: grid; min-width: 0; align-content: start; gap: .35rem; padding: .55rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface); color: var(--ink); box-shadow: 0 .4rem 1.1rem rgba(10, 7, 16, .08); cursor: pointer; }
+.insight-card:focus-visible, .insight-add-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.insight-compact { grid-column: span 1; aspect-ratio: 1 / 1; }
+.insight-card.layout-mode.insight-compact { aspect-ratio: auto; min-height: 12rem; }
+.insight-normal { grid-column: span 1; min-height: 13rem; }
+.insight-wide { grid-column: span 2; min-height: 15rem; }
 .insight-height-tall { min-height: 19rem; }
+.insight-add-card { display: grid; min-width: 0; min-height: 4rem; place-content: center; justify-items: center; gap: .25rem; border: 1px dashed var(--border); border-radius: .9rem; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: .75rem; }
+.insight-add-card .odyssey-icon { width: 1.3rem; height: 1.3rem; }
 .insight-card-heading { display: flex; align-items: start; justify-content: space-between; gap: .4rem; }
 .insight-card-heading h2 { margin: 0; font-size: .94rem; line-height: 1.3; }
 .insight-original-question { color: var(--muted); font-size: .75rem; line-height: 1.35; }
 .insight-action { display: inline-grid; min-width: 2rem; min-height: 2rem; place-items: center; padding: .25rem; border: 1px solid transparent; border-radius: .5rem; background: transparent; color: var(--muted); cursor: pointer; }
 .insight-action:hover, .insight-action:focus-visible { border-color: var(--border); background: var(--surface-raised); color: var(--ink); }
 .insight-action .odyssey-icon { width: 1rem; height: 1rem; }
-.insight-chart { display: grid; min-width: 0; align-content: center; justify-items: stretch; margin: 0; }
+.insight-chart { display: grid; min-width: 0; min-height: 0; align-content: center; justify-items: stretch; margin: 0; }
 .insight-chart svg { width: 100%; max-height: 16rem; overflow: visible; }
 .insight-chart-kpi svg { max-height: 10rem; }
+.insight-compact .insight-chart { grid-template-columns: minmax(0, 1fr) minmax(3.2rem, .85fr); align-items: center; gap: .15rem; }
+.insight-compact .insight-chart svg { max-height: 100%; }
+.insight-compact .insight-chart-kpi { grid-template-columns: 1fr; }
+.insight-compact .insight-chart-kpi svg { max-height: 7rem; }
+.insight-donut-legend { display: grid; gap: .15rem; min-width: 0; margin: 0; padding: 0; list-style: none; font-size: clamp(.55rem, 2.4vw, .7rem); line-height: 1.2; }
+.insight-donut-legend li { display: grid; grid-template-columns: .45rem minmax(0,1fr); align-items: center; gap: .2rem; min-width: 0; }
+.insight-donut-legend li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insight-legend-swatch { width: .42rem; height: .42rem; border-radius: 50%; }
 .insight-chart figcaption { color: var(--muted); font-size: .7rem; text-align: center; }
 .insight-axis { fill: none; stroke: var(--border); stroke-width: 1.5; }
 .insight-bar { opacity: .94; }
@@ -322,10 +327,19 @@ button:disabled { opacity: .55; }
 .insight-donut-ring { stroke-linecap: butt; }
 .insight-state-message, .insights-no-widgets { align-self: center; padding: 1.3rem .6rem; color: var(--muted); text-align: center; font-size: .85rem; }
 .insight-layout-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; padding-top: .25rem; border-top: 1px solid var(--border); }
-.insight-layout-controls select { min-height: 2rem; max-width: 7rem; margin-left: auto; padding: .3rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface-raised); color: var(--ink); font-size: .72rem; }
-.insight-edit summary { width: fit-content; color: var(--accent-strong); cursor: pointer; font-size: .76rem; }
-.insight-edit form { display: grid; gap: .4rem; margin-top: .4rem; }
-.insight-edit button { justify-self: end; min-height: 2.1rem; font-size: .78rem; }
+.insight-drag-handle { cursor: grab; touch-action: none; }
+.insight-layout-done { grid-column: 1 / -1; justify-self: end; min-height: 2.25rem; padding: .3rem .8rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--control); color: var(--control-ink); }
+.insights-dialog { width: min(32rem, calc(100vw - 2rem)); border: 1px solid var(--border); border-radius: 1rem; padding: 1rem; background: var(--surface); color: var(--ink); box-shadow: 0 1.5rem 5rem rgba(0,0,0,.3); }
+.insights-dialog::backdrop { background: rgba(15, 11, 22, .55); }
+.insights-dialog form { display: grid; width: 100%; min-width: 0; gap: .75rem; }
+.insights-dialog h2 { margin: 0; font-size: 1.1rem; }
+.insights-dialog label { color: var(--muted); font-size: .85rem; }
+.insights-dialog textarea { width: 100%; min-height: 6rem; padding: .65rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface-raised); color: var(--ink); font: inherit; resize: vertical; }
+.insights-dialog-actions { display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.insights-dialog-actions button { min-width: 0; min-height: 2.45rem; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--control); color: var(--control-ink); cursor: pointer; font-size: .72rem; white-space: nowrap; }
+.insights-dialog-actions #insights-dialog-save { border-color: transparent; background: var(--accent); color: #fff; }
+.insights-dialog-actions .insights-delete { color: #a52c4b; }
+.insights-dialog-spacer { flex: 1; }
 .calendar-status { min-height: 1.1rem; color: #6a7287; font-size: .78rem; }
 .calendar-month-view, .calendar-day-view { min-height: 0; overflow-y: auto; }
 .calendar-month-view { display: grid; align-content: start; gap: .7rem; }
@@ -379,13 +393,15 @@ button:disabled { opacity: .55; }
   .calendar-day-number { font-size: .62rem; }
   .calendar-day-preview { font-size: .54rem; }
   .calendar-blank { min-height: 8rem; }
-  .insights-heading { display: grid; }
-  .insights-heading-actions { justify-content: start; }
-  .insights-create-controls { grid-template-columns: 1fr; }
-  .insights-create-form button { justify-self: stretch; }
-  .insight-compact, .insight-normal, .insight-wide { grid-column: 1 / -1; }
-  .insight-card { min-height: 14rem; }
-  .insight-card-heading h2 { font-size: .88rem; }
+  .insight-card { padding: .4rem; }
+  .insight-card-heading h2 { font-size: .78rem; }
+  .insight-original-question { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: .62rem; }
+  .insight-kpi-value, .insight-donut-total { font-size: 32px; }
+  .insights-dialog-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .insights-dialog-actions .insights-delete { grid-column: 1 / -1; justify-self: start; }
+  .insights-dialog-spacer { display: none; }
+  .insights-dialog-actions #insights-dialog-cancel { justify-self: end; }
+  .insights-dialog-actions #insights-dialog-save { justify-self: start; }
   .calendar-month-controls { grid-template-columns: auto minmax(0,1fr) auto; }
   #calendar-today { grid-column: 1 / -1; justify-self: center; }
 }
