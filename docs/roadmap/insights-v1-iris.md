@@ -1,6 +1,6 @@
 # Insights V1 e Iris
 
-**Estado:** V1 desplegado en DEV desde `97c5ed81`; iteración V1.1 en candidato aislado basado en ese commit e incluyendo la guía documental `45b81d12`. La iteración actual no altera prompts existentes, Atlas/Iris ni contratos del chat ordinario.
+**Estado:** Insights V1.1 está desplegado y verificado en DEV. El commit funcional es `8bb47c7f` sobre `97c5ed81`, e incluye la guía documental `45b81d12`. La iteración no altera prompts existentes, Atlas/Iris ni contratos del chat ordinario.
 
 ## Producto incluido
 
@@ -22,15 +22,17 @@
 - Consultas con más de 200 filas se marcan como error de visualización en vez de truncarse y presentarse como si fueran completas. El panel admite hasta 40 tarjetas para mantener acotadas las operaciones de layout. La consulta conserva el timeout/authorizer existente.
 - El dashboard se refresca al entrar, al volver desde otra vista y al terminar un WRITE confirmado cuyo snapshot declara notas afectadas. El layout no ejecuta una consulta analítica nueva. Un cambio en otro dispositivo mientras Insights permanece abierto se recoge la siguiente vez que se entra; el índice no emite una notificación en tiempo real.
 
-## Verificación focal del candidato
+## Verificación focal
 
 - `tests/runtime/test_insights.py` + `tests/core/test_context.py`: 50 passed, 2 skips históricos/no aplicables. `tests/runtime/test_runtime_boundary.py -k 'calendar or notes or insights'`: 8 passed (requiere socket local nativo).
 - Suite frontend: 7 módulos `tests/odyssey_web*.test.mjs` pasan; `tests/test_odyssey_web_static.py`: 10 pasan. Los casos nuevos verifican defaults intactos, preservación de preguntas/layout ajustados, SVG/leyenda, diálogo y que layout local no genere peticiones analíticas.
-- El render aislado existente de n8n produjo los dos workflows; el inventario coincide en 19 rutas y 11 módulos browser. No se activó ni publicó ningún workflow.
+- En la validación original de V1, el render aislado de n8n produjo los dos workflows; el inventario coincidió en 19 rutas y 11 módulos browser.
 - Prueba live focal sobre índice y bóveda sintéticos: Atlas `gpt-6-luna`, 4091 tokens totales; Iris `gpt-5.6-luna`, 1038 tokens totales. Atlas devolvió `resolved` y SQL ejecutada; Iris propuso una barra agrupada por tipo y la misma receta, al ejecutarse read-only, devolvió `calendar_day=1`, `document=1`, `person=1`. Evidencia completa privada: `~/.local/state/odyssey/insights-v1/atlas-iris-focal.json` (600). No se accedió a la bóveda diaria ni se escribió ningún fact.
 - El smoke visual V1.1 pasó en Chromium 156 headless con sandbox intacto y fixture/API sintética: viewport 390×844 y 1365×900; cuadrícula de dos columnas y compactas cuadradas; teclado abre/cierra layout sin llamadas; scroll táctil cancela long press (scroll 40 px); tap abre configuración; long press activa layout sin abrir configuración; drag reordena; resize solo produce `layout` + `dashboard`; `+` crea por diálogo; reload conserva el orden del fixture; el panel se carga con `dashboard` (más una única migración `layout` en el primer acceso de defaults intactos). Diálogo móvil sin overflow (350 px de ancho y scrollWidth igual a clientWidth). Capturas y métricas privadas: estado local `~/.local/state/odyssey/insights-v1-1/evidence/`; fixture versionada en `tests/fixtures/insights-v11-browser.html`.
-- Esto es smoke real de Chromium sobre módulos frontend y una API sintética local, no E2E UI→n8n→runtime ni lectura/escritura de notas DEV. La entrega publicada requiere verificar salud y assets con el procedimiento oficial; no se añaden notas ni facts para esta prueba.
+- Esto es smoke real de Chromium sobre módulos frontend y una API sintética local, no E2E UI→n8n→runtime ni escritura de notas DEV. El procedimiento oficial de deploy verificó health, ambos workflows, endpoints, assets estáticos y procedencia pública. Sus readiness checks de Notes/Calendar fueron de lectura; no crearon ni editaron facts. PROD no se modificó.
 
 ## Seguimiento de publicación V1.1
 
-El candidato V1.1 solo modifica presentación y llamadas a operaciones UI ya existentes. No modifica backend, schemas, prompts, consultas ni el contrato Atlas/Iris. El smoke local usó fixture y localStorage sintéticos; no creó hechos ni accedió a la bóveda diaria. Falta la comprobación de procedencia, salud y rutas estáticas después del deploy oficial DEV.
+- Runtime y n8n DEV activos y saludables; marker de assets y commit fuente coinciden. El inventario de workflows y la ruta pública DEV reportaron `MATCH`.
+- El cambio está acotado a UI, traducciones SVG, pruebas frontend y documentación; backend, schemas, prompts, consultas y contratos Atlas/Iris quedan intactos.
+- Capturas/métricas locales privadas y el resumen posterior al deploy están en `~/.local/state/odyssey/insights-v1-1/`. El rollback de código conserva el baseline `97c5ed81`; no se copió ni reemplazó el vault.
