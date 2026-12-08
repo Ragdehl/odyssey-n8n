@@ -184,7 +184,8 @@ function validateClarification(clarification) {
       typeof clarification.request_id !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(clarification.request_id) ||
       !Array.isArray(clarification.options) ||
-      (clarification.options.length > 0 && clarification.options.length < 2)) {
+      (clarification.options.length > 0 && clarification.options.length < 2) ||
+      (clarification.continuation !== undefined && !["resume", "new_request"].includes(clarification.continuation))) {
     throw new ProductRequestError("Odyssey returned an invalid clarification.");
   }
   const shape = clarificationOptionShape(clarification.options);
@@ -213,8 +214,8 @@ function hasExactKeys(value, keys) {
 
 function validClarificationKeys(value, shape) {
   const allowed = shape === "rich"
-    ? new Set(["request_id", "options", "requested_reference"])
-    : new Set(["request_id", "options"]);
+    ? new Set(["request_id", "options", "requested_reference", "continuation"])
+    : new Set(["request_id", "options", "continuation"]);
   return Object.keys(value).every((key) => allowed.has(key));
 }
 

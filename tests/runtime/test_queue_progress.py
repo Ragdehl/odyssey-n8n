@@ -98,7 +98,14 @@ def test_progress_tracks_real_queue_milestones_and_provider_calls_until_durable_
                         },
                     ],
                 }
-            ]
+            ],
+            "activity": [
+                {
+                    "name": "nova_facts",
+                    "outcome": "completed",
+                    "summary": {"fact": "Synthetic fact."},
+                }
+            ],
         },
         "actions": [],
     }
@@ -131,12 +138,21 @@ def test_progress_tracks_real_queue_milestones_and_provider_calls_until_durable_
         True,
     )
     assert complete["sequence"] > finalizing["sequence"]
+    assert complete["observed_activity"] == [
+        {
+            "name": "nova_facts",
+            "outcome": "completed",
+            "summary": {"fact": "Synthetic fact."},
+            "unit_id": "0",
+        }
+    ]
 
     isolated = runtime.product_progress(
         request_id, AuthenticatedActorContext("22222222-2222-4222-8222-222222222222")
     )
     assert isolated["available"] is False
     assert isolated["observed_stages"] == []
+    assert isolated["observed_activity"] == []
 
 
 def test_queue_terminal_without_persisted_delivery_never_reports_100(tmp_path):

@@ -278,6 +278,112 @@ def test_orfeo_preserves_dependency_that_requires_prior_physical_result(monkeypa
     assert planner.last_diagnostic_trace["stages"][-1]["evidence"]["reason"] == "PRIOR_PHYSICAL_RESULT_UNAVAILABLE"
 
 
+def test_hermes_projection_keeps_orfeo_fact_instructions_read_question_and_context_separate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
+    stages = Stages()
+    stages.context_index = object()
+    original = "¿Busca el informe y guarda que Ada coordina Beta?"
+    context = [{"role": "user", "content": "Ada trabaja en Beta."}]
+    units = [
+        {"fact": None, "instructions": ["¿Qué informe está asociado a Beta?"]},
+        {"fact": "Ada coordina Beta.", "instructions": ["Registra también el equipo."]},
+    ]
+    stages.orfeo_unified = lambda *_: {
+        "units": units,
+        "operations": [
+            {"operation": "READ", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
+            {"operation": "WRITE", "unit_index": 1, "depends_on": [], "requires_prior_result": False},
+        ],
+        "explanation": "Separate retrieval and assertion.",
+    }
+    provider_inputs = []
+
+    def hermes(message, conversation_context, reference_time):
+        provider_inputs.append((message, conversation_context))
+        return {"proposition": "Hermes rewrote this.", "references": [], "explanation": "Raw Hermes."}
+
+    stages.luna = hermes
+    planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={}, kronos_write_opt_in=False)
+    prepared = planner.prepare_request(original, context)
+
+    read = prepared["interpretations"]["0"]["hermes"]
+    write = prepared["interpretations"]["1"]["hermes"]
+    assert read["proposition"] == "¿Qué informe está asociado a Beta?"
+    assert write["proposition"] == "Ada coordina Beta."
+    assert prepared["decision"]["units"] == units
+    assert prepared["decision"]["units"][1]["instructions"] == ["Registra también el equipo."]
+    assert prepared["message"] == original
+    assert prepared["conversation_context"] == context
+    assert prepared["interpretations"]["1"]["hermes_projection"] == "orfeo-unit-v1"
+    assert json.loads(provider_inputs[1][0]) == {
+        "fact": "Ada coordina Beta.", "instructions": ["Registra también el equipo."]
+    }
+    assert provider_inputs[0][0] == "¿Qué informe está asociado a Beta?"
+    assert provider_inputs[0][1] == context
+    projections = [row for row in planner.last_diagnostic_trace["stages"]
+                   if row["stage"] == "hermes.projection"]
+    assert len(projections) == 2
+    assert projections[1]["evidence"]["provider_output"]["proposition"] == "Hermes rewrote this."
+    assert projections[1]["evidence"]["projected_output"]["proposition"] == "Ada coordina Beta."
+
+
+def test_legacy_preparation_resume_reprojects_read_from_orfeo_and_preserves_dependency_context() -> None:
+    stages = Stages()
+    stages.context_index = object()
+    context = [{"role": "user", "content": "The first operation created Beta."}]
+    original = "Create Beta, then retrieve its status."
+    question = "Retrieve the status of the project created above."
+    unit0 = {"fact": "Create project Beta.", "instructions": []}
+    unit1 = {"fact": None, "instructions": [question]}
+    preparation = {
+        "message": original,
+        "conversation_context": context,
+        "reference_time": {},
+        "decision": {"units": [unit0, unit1], "operations": [
+            {"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
+            {"operation": "READ", "unit_index": 1, "depends_on": [0], "requires_prior_result": True},
+        ]},
+        # A previous durable receipt stored Hermes's old rewritten proposition.
+        "interpretations": {"0": {"hermes": {"proposition": "Legacy rewrite", "references": [],
+                                                  "explanation": "Legacy."}, "temporal": None}},
+    }
+    calls = []
+
+    def hermes(message, conversation_context, reference_time):
+        calls.append((message, conversation_context))
+        return {"references": [], "explanation": "Raw Hermes without proposition."}
+
+    stages.luna = hermes
+    stages.orfeo_unified = lambda *_: {
+        "units": [unit0, unit1], "operations": [], "explanation": "Already prepared."
+    }
+    prior = {"0": {"affected_stable_note_ids": ["project-beta"], "product_outcome": "COMPLETED"}}
+    observed = {}
+
+    def atlas(question_value, request_preparation):
+        observed.update({"question": question_value, "preparation": request_preparation})
+        return {"status": "resolved", "member_ids": ["project-beta"], "candidate_ids": [],
+                "answer": "Active", "explanation": "Read-only result."}
+
+    stages.atlas_recovery = atlas
+    stages.atlas_read_selected = lambda question_value, result: ContextPackage(question_value, ())
+    planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={}, kronos_write_opt_in=False)
+    planner.prepared_execution = (preparation, 1, prior)
+    result = planner.plan_prepared_unit(preparation, 1)
+
+    assert isinstance(result, RequestPlan)
+    assert observed["question"] == question
+    assert observed["preparation"]["luna"]["proposition"] == question
+    assert observed["preparation"]["prior_results"] == prior
+    assert observed["preparation"]["operation"] == "READ"
+    assert preparation["message"] == original and preparation["conversation_context"] == context
+    assert calls == [(question, context)]
+    assert preparation["decision"]["units"][1] == unit1
+
+
 def test_prepared_dependency_result_reaches_only_dependent_circe_unit() -> None:
     stages = Stages()
     stages.context_index = object()

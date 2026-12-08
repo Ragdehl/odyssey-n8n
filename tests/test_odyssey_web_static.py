@@ -67,14 +67,14 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert "appendNoteSetAffordance(message, result.note_result_snapshot)" in app
     assert 'selectSurface("notes")' in app
     assert 'new CustomEvent("odyssey:open-note-snapshot"' in app
-    assert "La respuesta se ha obtenido" in app
+    assert '"feed.continuity": "La respuesta se ha obtenido' in (WEB_ROOT / "ui-text.js").read_text(encoding="utf-8")
     # Initial feed and thread-load failures both return to the feed and surface
     # their status through the shared accessible status element.
     assert "renderFeedStatus(" in app
     assert "showFeed()" in app
     assert "findRecoverableSubmission(data.turns, conversationId)" in app
-    assert 'action.setAttribute("aria-label", "Recuperando el resultado")' in app
-    assert 'text.textContent = "Recuperando el resultado…"' in app
+    assert 'action.setAttribute("aria-label", t("feed.recovering"))' in app
+    assert 'text.textContent = t("feed.recoveringText")' in app
     assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
     assert "removeRecoveryControl(activeRecoveryControl)" in app
     assert "restoreRecoveryControl(activeRecoveryControl)" in app
@@ -114,7 +114,9 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     )
     assert "overflow-y: auto" in styles
     assert ".odyssey-feed { display: grid; height: 100%; min-height: 0;" in styles
-    assert 'content="dark"' in index
+    assert 'name="color-scheme" content="dark light"' in index
+    preferences = (WEB_ROOT / "preferences.js").read_text(encoding="utf-8")
+    assert 'readPreference(storage, KEYS.theme, "dark"' in preferences
     assert 'id="chat-tab"' in index and 'aria-label="Feed"' in index and 'title="Feed"></button>' in index
     assert 'id="notes-tab"' in index and 'aria-label="Notes"' in index and 'title="Notes"></button>' in index
     assert 'id="calendar-tab"' in index and 'aria-label="Calendar"' in index and 'title="Calendar"></button>' in index
@@ -193,7 +195,7 @@ def test_notes_mobile_controls_keep_filtering_sorting_and_search_in_separate_rol
     assert 'searchForm?.addEventListener("submit"' in notes
     assert "runIntelligentSearch" not in notes
     assert 'operation: "intelligent"' not in notes
-    assert 'iconButton("notes", "Ver todas las notas", () => void leaveSnapshot())' in notes
+    assert 'iconButton("notes", t("notes.all"), () => void leaveSnapshot())' in notes
     assert "async function leaveSnapshot()" in notes
     assert "state.snapshot = null" in notes
     assert "state.items = []" in notes
@@ -222,8 +224,9 @@ def test_notes_detail_uses_safe_structured_presentation_and_complete_type_icons(
     assert 'document.createElement("a")' in notes
     assert "encodeURIComponent(segment.target_id)" in notes
     assert "note-links" not in notes
-    assert "Todavía no hay información adicional." in notes
-    assert "No se ha podido abrir la nota." in notes
+    ui_text = (WEB_ROOT / "ui-text.js").read_text(encoding="utf-8")
+    assert '"notes.additionalEmpty": "Todavía no hay información adicional."' in ui_text
+    assert '"notes.openError": "No se ha podido abrir la nota."' in ui_text
     assert "La nota ya no está disponible." not in notes
     assert "innerHTML" not in notes
     assert "body_blocks" in client
@@ -263,9 +266,10 @@ def test_calendar_v0_has_month_day_navigation_and_safe_note_handoff() -> None:
     notes = (WEB_ROOT / "notes.js").read_text(encoding="utf-8")
     assert 'operation: "month"' in calendar
     assert 'operation: "day"' in calendar
-    assert '"Contenido del día"' in calendar
-    assert '"Capturado este día"' in calendar
-    assert '"Referencias a este día"' in calendar
+    ui_text = (WEB_ROOT / "ui-text.js").read_text(encoding="utf-8")
+    assert '"calendar.dayContent": "Contenido del día"' in ui_text
+    assert '"calendar.captured": "Capturado este día"' in ui_text
+    assert '"calendar.references": "Referencias a este día"' in ui_text
     assert 'new CustomEvent("odyssey:open-note"' in calendar
     assert 'new CustomEvent("odyssey:open-calendar-day"' in notes
     assert 'credentials: "same-origin"' in client
@@ -322,6 +326,8 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
         "calendar.js",
         "calendar-client.js",
         "progress.js",
+        "preferences.js",
+        "ui-text.js",
     }
 
     workflow = (Path("workflows") / "odyssey-online-static.ts").read_text(encoding="utf-8")
@@ -347,11 +353,15 @@ def test_frontend_has_no_external_asset_or_browser_persistence_dependency() -> N
     notes_client = (WEB_ROOT / "notes-client.js").read_text(encoding="utf-8")
     calendar = (WEB_ROOT / "calendar.js").read_text(encoding="utf-8")
     calendar_client = (WEB_ROOT / "calendar-client.js").read_text(encoding="utf-8")
-    combined = "\n".join((index, app, client, notes, notes_client, calendar, calendar_client))
+    preferences = (WEB_ROOT / "preferences.js").read_text(encoding="utf-8")
+    combined = "\n".join((index, app, client, notes, notes_client, calendar, calendar_client, preferences))
 
     assert "https://" not in index
     assert "http://" not in index
     assert "localStorage" not in app
+    assert "globalThis.localStorage" in preferences
+    assert '"odyssey.appearance"' in preferences
+    assert '"odyssey.interface-language"' in preferences
     assert "sessionStorage" not in combined
     assert "innerHTML" not in combined
     assert "request_id" in client
@@ -361,8 +371,9 @@ def test_frontend_has_no_external_asset_or_browser_persistence_dependency() -> N
     assert "validateRequestDetail" in client
     assert "request_detail" in client
     assert "validateEstimatedCost" in client
-    assert '"Coste estimado"' in app
-    assert '"Base de precios"' in app
+    ui_text = (WEB_ROOT / "ui-text.js").read_text(encoding="utf-8")
+    assert '"detail.estimatedCost": "Coste estimado"' in ui_text
+    assert '"detail.pricingBasis": "Base de precios"' in ui_text
 
 
 def test_notes_historical_snapshot_contract_uses_safe_dom_and_explicit_rerun() -> None:
@@ -370,8 +381,9 @@ def test_notes_historical_snapshot_contract_uses_safe_dom_and_explicit_rerun() -
     notes = (WEB_ROOT / "notes.js").read_text(encoding="utf-8")
     notes_client = (WEB_ROOT / "notes-client.js").read_text(encoding="utf-8")
     assert "unavailableRow" in notes
-    assert "Nota ya no disponible" in notes
-    assert "Resultado histórico" in notes
+    ui_text = (WEB_ROOT / "ui-text.js").read_text(encoding="utf-8")
+    assert '"notes.unavailableTitle": "Nota ya no disponible"' in ui_text
+    assert '"notes.historical": "Resultado histórico"' in ui_text
     assert "rerunHistorical" not in notes
     assert "runIntelligentSearch({throwOnError: true})" not in notes
     assert "state.snapshot = null" in notes

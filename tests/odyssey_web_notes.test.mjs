@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {NotesRequestError} from "../odyssey_web/notes-client.js";
 import {createIcon} from "../odyssey_web/icons.js";
+import {uiText} from "../odyssey_web/ui-text.js";
 
 let fixtureNumber = 0;
 
@@ -147,6 +148,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
   };
   globalThis.__odysseyTestNotesClient = {NotesRequestError, requestNotes};
   globalThis.__odysseyTestIcons = {createIcon};
+  globalThis.__odysseyTestUiText = {uiText};
   const source = await readFile(new URL("../odyssey_web/notes.js", import.meta.url), "utf8");
   const testable = source
     .replace(
@@ -156,7 +158,8 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
     .replace(
       'import {createIcon} from "./icons.js";',
       "const {createIcon} = globalThis.__odysseyTestIcons;",
-    );
+    )
+    .replace('import {uiText as t} from "./ui-text.js";', "const {uiText: t} = globalThis.__odysseyTestUiText;");
   const {mountNotes: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,
   );

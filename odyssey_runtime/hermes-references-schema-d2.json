@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mention": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "self_claim": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cardinality": {
+            "type": "string",
+            "enum": [
+              "single",
+              "set"
+            ]
+          }
+        },
+        "required": [
+          "mention",
+          "description",
+          "self_claim",
+          "cardinality"
+        ]
+      }
+    },
+    "explanation": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "references",
+    "explanation"
+  ]
+}

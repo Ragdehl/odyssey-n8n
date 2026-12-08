@@ -362,7 +362,7 @@ def test_vesta_prepared_schema_accepts_note_schema_string_arrays_and_remove_null
     assert output == expected
 
 
-def test_hermes_payload_has_no_intent_and_keeps_self_identity_separate() -> None:
+def test_hermes_provider_uses_references_schema_and_keeps_self_identity_separate() -> None:
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
     adapter.last_usage = None
     observed = {}
@@ -371,7 +371,6 @@ def test_hermes_payload_has_no_intent_and_keeps_self_identity_separate() -> None
         observed.update(payload)
         return SimpleNamespace(
             output_text=json.dumps({
-                "proposition": "I met Ada.",
                 "references": [
                     {"mention": "I", "description": "the authenticated user", "self_claim": "speaker", "cardinality": "single"},
                     {"mention": "Ada", "description": "a person", "self_claim": None, "cardinality": "single"},
@@ -385,15 +384,18 @@ def test_hermes_payload_has_no_intent_and_keeps_self_identity_separate() -> None
     result = adapter.luna("I met Ada.", (), {"date": "2026-11-30", "time": "12:00:00", "timezone": "Europe/Paris"})
 
     schema = observed["text"]["format"]["schema"]
-    assert "intent" not in schema["properties"]
-    assert "intent" not in schema["required"]
+    expected_schema = json.loads((ROOT / "odyssey_runtime/hermes-references-schema-d2.json").read_text())
+    assert schema == expected_schema
+    assert set(schema["properties"]) == {"references", "explanation"}
+    assert schema["required"] == ["references", "explanation"]
     reference_schema = schema["properties"]["references"]["items"]
     assert reference_schema["properties"]["cardinality"]["enum"] == ["single", "set"]
     assert "cardinality" in reference_schema["required"]
     assert all(row["cardinality"] == "single" for row in result["references"])
-    assert "operation" in observed["instructions"]
-    assert "separate reference" in observed["instructions"]
-    assert "intent" not in result
+    assert "Cardinality reflects the intended scope of each referent" in observed["instructions"]
+    assert observed["instructions"] == (ROOT / "odyssey_runtime/prompts/hermes-d2-cardinality.txt").read_text()
+    assert "SELF" in observed["instructions"]
+    assert "proposition" not in result
 
 
 def test_all_37_eligible_frozen_pairs_keep_nova_vesta_payload_parity(tmp_path: Path) -> None:
@@ -1040,13 +1042,14 @@ def test_circe_and_opt_in_orfeo_preserve_frozen_default_payload():
     adapter._structured_stage = capture
     adapter.orfeo_unified("Aumenta la prioridad de Nébula.", [])
     base = calls[-1]
-    archived = json.loads((ROOT / "docs/experiments/results/global-stages-live-multiunit-20261130/real-planner-phase7-final-regression-20261204/N21.json").read_text())
-    frozen = next(call["input"] for call in archived["adapter_trace"]["provider_calls"] if call["name"] == "orfeo")
-    assert base[1] == frozen["instructions"]
-    assert base[4] == frozen["text"]["format"]["schema"]
+    candidate = (ROOT / "odyssey_runtime/prompts/orfeo-unified-d2.txt").read_text()
+    assert base[1] == candidate
+    assert set(base[4]["properties"]) == {"units", "operations", "explanation"}
+    assert base[4]["required"] == ["units", "operations", "explanation"]
     adapter.orfeo_unified("Aumenta la prioridad de Nébula.", [], resolve_instructions=True)
     variant = calls[-1]
     assert variant[1].startswith(base[1].rstrip() + "\n\n")
+    assert variant[1] == (ROOT / "odyssey_runtime/prompts/orfeo-unified-instructions-d2.txt").read_text()
     assert "resolution_requests" in variant[4]["properties"]["operations"]["items"]["required"]
     assert base[5] == variant[5] == {"reasoning_effort": "medium"}
     adapter.circe({"fact": None, "instructions": []}, "message", [], {}, {})
@@ -1127,7 +1130,18 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(tm
     write_preparation = {"operation": "WRITE", **preparation}
     adapter.atlas_sql(context_index, "Add a fact.", preparation=write_preparation,
                       combined_retrieval=True, split_output=True)
-    sent_input = json.loads(calls[-1][1]["input"][0]["content"])
+    write_payload = calls[-1][1]
+    write_history = write_payload["input"]
+    assert [row["role"] for row in write_history] == ["developer", "user"]
+    stable_developer = write_history[0]
+    stable_text = "\n".join(block["text"] for block in stable_developer["content"])
+    assert stable_text.startswith((ROOT / "odyssey_runtime/prompts/atlas-recovery-common.txt").read_text())
+    assert "SQLite database schema (read-only structure):" in stable_text
+    assert "NoteSchema (authoritative note types and properties):" in stable_text
+    assert "instructions" not in write_payload
+    assert "prompt_cache_key" not in write_payload
+    assert "prompt_cache_options" not in write_payload
+    sent_input = json.loads(write_history[1]["content"][0]["text"])
     sent = sent_input["prefetched_exact_candidates"]
     assert sent["description"] == (
         "Actual read-only SQLite name/alias candidates and indexed note bodies/properties, or authenticated SELF. "
@@ -1141,10 +1155,23 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(tm
     atlas_evidence = tuple(adapter.last_atlas_evidence)
     adapter.atlas_sql(context_index, "Search.", preparation={"operation": "READ", **preparation},
                       combined_retrieval=True, split_output=True)
-    read_input = json.loads(calls[-1][1]["input"][0]["content"])
+    read_payload = calls[-1][1]
+    read_history = read_payload["input"]
+    read_input = json.loads(read_history[1]["content"][0]["text"])
     assert read_input["preparation"] == {"operation": "READ", **preparation}
     assert "prefetched_exact_candidates" not in read_input
     assert atlas_evidence[0]["output"] == sent
+
+    first_read_history = read_history
+    adapter.atlas_sql(context_index, "Search a different note.",
+                      preparation={"operation": "READ", **preparation},
+                      combined_retrieval=True, split_output=True)
+    second_read_payload = calls[-1][1]
+    second_read_history = second_read_payload["input"]
+    assert second_read_history[0] == first_read_history[0]
+    assert second_read_history[1] != first_read_history[1]
+    assert second_read_payload["tools"] == read_payload["tools"]
+    assert second_read_payload["text"] == read_payload["text"]
 
 
 def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_path: Path) -> None:
@@ -1201,7 +1228,14 @@ def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_p
     result = adapter.atlas_sql(context_index, "Which bicycle?", preparation={"operation": "READ"},
                                combined_retrieval=True, split_output=True, select_facts=True)
     opt_payload = recorded[0]
-    assert opt_payload["instructions"].endswith((ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text())
+    first_history = opt_payload["input"][:2]
+    continued_history = recorded[1]["input"]
+    assert continued_history[:2] == first_history
+    assert [row["type"] for row in continued_history[2:]] == [
+        "function_call", "function_call_output",
+    ]
+    developer_instructions = opt_payload["input"][0]["content"][0]["text"]
+    assert developer_instructions.endswith((ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text())
     assert "read_atomic_facts" in {tool["name"] for tool in opt_payload["tools"]}
     evidence = result["fact_evidence"]
     assert [(row["note_id"], row["name"], row["atomic_facts"]) for row in evidence] == [
@@ -1245,7 +1279,8 @@ def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_p
                       combined_retrieval=True, split_output=True)
     default_payload = recorded[0]
     default_schema = default_payload["text"]["format"]["schema"]
-    assert "atlas-facts.txt" not in default_payload["instructions"]
+    default_developer_instructions = default_payload["input"][0]["content"][0]["text"]
+    assert not default_developer_instructions.endswith((ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text())
     assert "read_atomic_facts" not in {tool["name"] for tool in default_payload["tools"]}
     assert "selected_facts" not in default_schema["properties"]
     assert "candidate_facts" not in default_schema["properties"]

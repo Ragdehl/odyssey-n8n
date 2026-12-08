@@ -7,6 +7,7 @@ import {
   findRecoverableSubmission,
 } from "../odyssey_web/client.js";
 import {createIcon} from "../odyssey_web/icons.js";
+import {uiText} from "../odyssey_web/ui-text.js";
 
 let fixtureNumber = 0;
 
@@ -61,6 +62,17 @@ class FakeElement {
     for (const child of this.children) child.parentNode = null;
     this.children = [];
     this.append(...nodes);
+  }
+
+  replaceWith(node) {
+    if (!this.parentNode) return;
+    const parent = this.parentNode;
+    const index = parent.children.indexOf(this);
+    if (index >= 0) {
+      this.parentNode = null;
+      node.parentNode = parent;
+      parent.children[index] = node;
+    }
   }
 
   remove() {
@@ -212,9 +224,10 @@ function createPage() {
   return {document, elements};
 }
 
-async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission, notesController = {}}) {
+async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission, notesController = {}, environment = "DEV", progressSnapshot = {}}) {
   const {document, elements} = createPage();
   const persisted = [];
+  const progressRequests = [];
   const createdThreads = [];
   let conversationRows = conversations;
   let threadSequence = 0;
@@ -223,7 +236,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   globalThis.CustomEvent = class CustomEvent {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
   };
-  globalThis.ODYSSEY_DEPLOYMENT = undefined;
+  globalThis.ODYSSEY_DEPLOYMENT = {environment};
   const storedTheme = {value: null};
   globalThis.localStorage = {
     getItem: () => storedTheme.value,
@@ -255,6 +268,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
         conversation_id: "main", turns, has_older: olderTurns.length > 0,
         before: olderTurns.length > 0 ? "older-page" : null,
       };
+      if (operation === "progress") { progressRequests.push(payload); return progressSnapshot; }
       persisted.push(payload);
       return {};
     },
@@ -288,12 +302,14 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   };
   globalThis.__odysseyTestCalendar = {mountCalendar() {}};
   globalThis.__odysseyTestIcons = {createIcon};
+  globalThis.__odysseyTestPreferences = {mountPreferences() {}};
+  globalThis.__odysseyTestUiText = {uiText};
   globalThis.__odysseyTestProgress = {
     createProcessingIndicator(doc) {
       const element = doc.createElement("section"); element.className = "live-progress";
       return {element, update(snapshot) { element.textContent = `${snapshot.progress ?? ""}${snapshot.stage ?? ""}`; }, complete() {}};
     },
-    renderExecutionFlow(doc, operational) { if (!operational?.stages?.length) { const empty = doc.createElement("p"); empty.className = "execution-flow-empty"; empty.textContent = "El detalle recibido no incluye etapas; no se puede reconstruir el flujo a partir de las métricas de cola."; return empty; } const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.className = "execution-graph"; const count = operational.stages.length; svg.setAttribute("aria-label", `Ejecución observada: ${count} etapa${count === 1 ? "" : "s"}`); return svg; },
+    renderExecutionFlow(doc, operational) { const stages = operational?.stages ?? []; const activity = operational?.activity ?? []; const root = doc.createElement("section"); root.className = "execution-flow"; if (!stages.length && !activity.length) { const empty = doc.createElement("p"); empty.className = "execution-flow-empty"; empty.textContent = "El detalle recibido no incluye etapas; no se puede reconstruir el flujo a partir de las métricas de cola."; root.append(empty); return root; } if (stages.length) { const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.className = "execution-graph"; svg.setAttribute("aria-label", `Ejecución observada: ${stages.length} etapa${stages.length === 1 ? "" : "s"}`); root.append(svg); } if (activity.length) { const summary = doc.createElement("p"); summary.textContent = `Resultados observados por IA ${activity.map((entry) => entry.summary?.fact ?? "").join(" ")}`; root.append(summary); } return root; },
     startProgressPolling() { return () => {}; },
   };
   const source = await readFile(new URL("../odyssey_web/app.js", import.meta.url), "utf8");
@@ -304,11 +320,13 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     .replace('import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
     .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
+    .replace('import {mountPreferences} from "./preferences.js";', "const {mountPreferences} = globalThis.__odysseyTestPreferences;")
+    .replace('import {uiText as t} from "./ui-text.js";', "const {uiText: t} = globalThis.__odysseyTestUiText;")
     .replace("void (async () => {", "globalThis.__odysseyAppReady = (async () => {");
   const fixtureSource = `${testable}\n// fixture ${fixtureNumber += 1}`;
   await import(`data:text/javascript;base64,${Buffer.from(fixtureSource).toString("base64")}`);
   await globalThis.__odysseyAppReady;
-  return {document, elements, persisted, createdThreads, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
+  return {document, elements, persisted, progressRequests, createdThreads, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
 }
 
 async function flush() {
@@ -365,21 +383,24 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
   assert.equal(page.persisted[0].request_id, "web-recover");
 });
 
-test("the shell keeps its three icon destinations and fixed dark color scheme", async () => {
+test("the shell keeps three app destinations and exposes a centered brand with persistent theme options", async () => {
   const index = await readFile(new URL("../odyssey_web/index.html", import.meta.url), "utf8");
   const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
-  assert.match(index, /<meta name="color-scheme" content="dark">/);
+  assert.match(index, /<meta name="color-scheme" content="dark light">/);
   assert.match(index, /id="chat-tab"[^>]*aria-label="Feed"[^>]*><\/button>/);
   assert.match(index, /id="notes-tab"[^>]*aria-label="Notes"[^>]*><\/button>/);
   assert.match(index, /id="calendar-tab"[^>]*aria-label="Calendar"[^>]*><\/button>/);
   assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 3);
   assert.equal(index.includes("theme-toggle"), false);
-  assert.equal(index.includes("hamburger"), false);
+  assert.match(index, /id="menu-button"/);
+  assert.match(index, /class="brand-wordmark">Odyssey/);
+  assert.match(index, /id="navigation-drawer"/);
+  assert.match(index, /id="language-select"/);
   assert.match(styles, /color-scheme: dark/);
-  assert.equal(styles.includes('data-theme="light"'), false);
+  assert.match(styles, /:root\[data-theme="light"\]/);
 
   const page = await mountApp({turns: []});
-  for (const [button, label] of [[page.elements.chatTab, "Feed"], [page.elements.notesTab, "Notes"], [page.elements.calendarTab, "Calendar"]]) {
+  for (const [button, label] of [[page.elements.chatTab, "Feed"], [page.elements.notesTab, "Notas"], [page.elements.calendarTab, "Calendario"]]) {
     assert.equal(button.getAttribute("aria-label"), label);
     assert.equal(button.title, label);
     assert.equal(button.children.length, 1);
@@ -397,7 +418,7 @@ test("feed renders persisted status and response count, then opens the selected 
   const card = page.elements.feed.children[0];
   assert.equal(card.className.includes("feed-completed"), true);
   assert.equal(card.textContent.includes("Completada"), true);
-  assert.equal(card.textContent.includes("1 respuestas"), true);
+  assert.equal(card.textContent.includes("1 respuesta"), true);
   card.querySelector(".feed-open").click();
   await flush();
   assert.equal(page.elements.conversation.children[0].textContent.includes("Primer recuerdo"), true);
@@ -433,6 +454,16 @@ test("diagnostic graph keeps every persisted provider attempt under its recorded
   assert.equal(page.elements.detailContent.textContent.includes("No disponible"), true);
 });
 
+test("production feed keeps details private while retaining the compact state donut", async () => {
+  const page = await mountApp({environment: "PROD", turns: [], conversations: [{conversation_id: "public", initial_message: "Consulta", status: "executing", request_detail: {
+    request_id: "req-public", operational: {stages: [{name: "planner.preparation", provider_calls: [{name: "hermes"}]}]},
+  }}]});
+  const card = page.elements.feed.children[0];
+  assert.ok(card.querySelector(".feed-donut"));
+  assert.equal(card.querySelector(".feed-detail"), null);
+  assert.equal(card.querySelector(".observed-milestone"), null);
+});
+
 test("request details explain when the runtime omits stages while retaining observed queue wait", async () => {
   const page = await mountApp({turns: [], conversations: [{conversation_id: "empty-stages", initial_message: "Consulta", request_detail: {
     request_id: "req-empty", operational: {queue_wait_duration_ms: 12, stages: []},
@@ -441,6 +472,19 @@ test("request details explain when the runtime omits stages while retaining obse
   assert.equal(page.elements.detailContent.querySelector(".execution-graph"), null);
   assert.match(page.elements.detailContent.textContent, /detalle recibido no incluye etapas/);
   assert.match(page.elements.detailContent.textContent, /12 ms/);
+});
+
+test("DEV detail loads actor-scoped stage summaries from the existing progress operation", async () => {
+  const page = await mountApp({turns: [], conversations: [{conversation_id: "thread-detail", initial_message: "Consulta", request_detail: {
+    request_id: "req-detail", operational: {stages: []},
+  }}], progressSnapshot: {observed_activity: [
+    {name: "nova_facts", outcome: "completed", summary: {fact: "Ada joined the studio."}},
+  ]}});
+  page.elements.feed.children[0].querySelector(".feed-detail").click();
+  assert.deepEqual(page.progressRequests, [{request_id: "req-detail"}]);
+  await flush();
+  assert.match(page.elements.detailContent.textContent, /Resultados observados por IA/);
+  assert.match(page.elements.detailContent.textContent, /Ada joined the studio/);
 });
 
 test("five messages keep distinct threads across out-of-order replies and reload", async () => {
@@ -527,7 +571,7 @@ test("retryable recovery failure restores its bounded action without a global er
   assert.equal(page.elements.conversation.children.length, 1);
 });
 
-test("clarification states that continuation is unsupported while leaving the composer usable", async () => {
+test("resumable clarification presents grounded choices and keeps the composer usable", async () => {
   let resolveResult;
   const submissions = [];
   const page = await mountApp({
@@ -544,7 +588,7 @@ test("clarification states that continuation is unsupported while leaving the co
   resolveResult({
     request_id: "web-rich", status: "needs_attention", kind: "clarification",
     message: "Aclara la identidad.", clarification: {
-      request_id: "web-rich", requested_reference: "mi hijo mayor",
+      request_id: "web-rich", requested_reference: "mi hijo mayor", continuation: "resume",
       options: [
         {id: "cloe", label: "Cloe", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
         {id: "bruno", label: "Bruno", note_type: "person", evidence: "Mis hijos son Cloe y Bruno."},
@@ -559,6 +603,7 @@ test("clarification states that continuation is unsupported while leaving the co
   const card = page.elements.conversation.querySelector(".message-clarification");
   assert.equal(card.querySelector(".clarification-options").children.length, 5);
   assert.equal(page.elements.clarificationStatus.hidden, false);
+  assert.match(page.elements.clarificationStatus.textContent, /continuar esta solicitud/);
   assert.equal(page.elements.input.disabled, false);
   assert.equal(card.textContent.includes("todavía no puede continuarla con una respuesta"), false);
   assert.equal(card.textContent.includes("Responde en este hilo"), true);
@@ -568,6 +613,25 @@ test("clarification states that continuation is unsupported while leaving the co
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "cloe");
   assert.deepEqual(submissions, ["Guarda esto"]);
+});
+
+test("non-resumable clarification does not claim that a pending operation will continue", async () => {
+  let resolveResult;
+  const page = await mountApp({
+    turns: [{request_id: "web-free", role: "user", text: "Aclaración"}],
+    requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
+  });
+  await openConversation(page);
+  page.elements.conversation.querySelector(".recovery-action").click();
+  await flush();
+  resolveResult({request_id: "web-free", status: "needs_attention", kind: "clarification", message: "No se pudo confirmar la referencia.", clarification: {
+    request_id: "web-free", options: [], continuation: "new_request",
+  }});
+  await flush();
+  assert.equal(page.elements.clarificationStatus.hidden, false);
+  assert.match(page.elements.clarificationStatus.textContent, /No hay una continuación pendiente/);
+  assert.equal(page.elements.conversation.querySelector(".clarification-options"), null);
+  assert.equal(page.elements.input.disabled, false);
 });
 
 test("conversation reload renders the exact durable affected-note affordance", async () => {

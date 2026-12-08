@@ -10,6 +10,8 @@ GET	/api/notes-client.js	static
 GET	/api/calendar.js	static
 GET	/api/calendar-client.js	static
 GET	/api/progress.js	static
+GET	/api/preferences.js	static
+GET	/api/ui-text.js	static
 POST	/api/request	api
 POST	/api/conversation	api
 POST	/api/notes	api

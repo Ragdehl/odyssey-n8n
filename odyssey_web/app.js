@@ -12,6 +12,8 @@ import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {createIcon} from "./icons.js";
 import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "./progress.js";
+import {mountPreferences} from "./preferences.js";
+import {uiText as t} from "./ui-text.js";
 
 const form = document.querySelector("#odyssey-form");
 const input = document.querySelector("#request-input");
@@ -34,11 +36,14 @@ const chatTab = document.querySelector("#chat-tab");
 const notesTab = document.querySelector("#notes-tab");
 const calendarTab = document.querySelector("#calendar-tab");
 const clarificationStatus = document.querySelector("#clarification-status");
+const devDetailsEnabled = globalThis.ODYSSEY_DEPLOYMENT?.environment === "DEV";
+
+mountPreferences();
 
 for (const [button, icon, label] of [
-  [chatTab, "chat", "Feed"],
-  [notesTab, "notes", "Notes"],
-  [calendarTab, "calendar", "Calendar"],
+  [chatTab, "chat", t("ui.feed")],
+  [notesTab, "notes", t("ui.notes")],
+  [calendarTab, "calendar", t("ui.calendar")],
 ]) {
   if (!button) continue;
   button.replaceChildren(createIcon(icon));
@@ -47,10 +52,10 @@ for (const [button, icon, label] of [
 }
 
 for (const [button, icon, label] of [
-  [backToFeedButton, "chevron-left", "Volver al feed"],
-  [newRequestButton, "plus", "Nuevo mensaje"],
-  [document.querySelector("#notes-filter-clear"), "close", "Limpiar filtros"],
-  [document.querySelector("#notes-filter-form button[type=submit]"), "check", "Aplicar filtros"],
+  [backToFeedButton, "chevron-left", t("ui.backFeed")],
+  [newRequestButton, "plus", t("ui.newMessage")],
+  [document.querySelector("#notes-filter-clear"), "close", t("ui.clear")],
+  [document.querySelector("#notes-filter-form button[type=submit]"), "check", t("ui.apply")],
 ]) {
   if (!button) continue;
   button.replaceChildren(createIcon(icon));
@@ -60,13 +65,13 @@ for (const [button, icon, label] of [
 
 if (sendButton) {
   sendButton.replaceChildren(createIcon("send"));
-  sendButton.setAttribute("aria-label", "Enviar");
+  sendButton.setAttribute("aria-label", t("feed.send"));
 }
 
 for (const [selector, iconName, label] of [
-  ["#notes-filters", "filter", "Filtrar notas"],
-  ["#notes-filter-close", "close", "Cerrar filtros"],
-  ["#request-detail-close", "close", "Cerrar detalles"],
+  ["#notes-filters", "filter", t("ui.filter")],
+  ["#notes-filter-close", "close", t("ui.close")],
+  ["#request-detail-close", "close", t("ui.close")],
 ]) {
   const control = document.querySelector(selector);
   if (!control) continue;
@@ -82,6 +87,7 @@ let hasOlder = false;
 let loadingOlder = false;
 let feedRefreshVersion = 0;
 let conversationLoadVersion = 0;
+let activeDetailRequestId = null;
 let feedConversations = [];
 let chatView = "feed";
 const localConversations = new Map();
@@ -115,9 +121,9 @@ function renderFeedStatus(message = "") {
 }
 
 function feedStatus(status) {
-  return ({pending: "En curso", queued: "En cola", preparing: "Preparando", prepared: "Lista para ejecutar",
-    executing: "En ejecución", in_progress: "En curso", completed: "Completada", partial: "Parcial",
-    needs_attention: "Espera aclaración", failed: "Error", cancelled: "Cancelada"})[status] ?? "Sin respuesta registrada";
+  return t(({pending: "feed.pending", queued: "feed.queued", preparing: "feed.preparing", prepared: "feed.prepared",
+    executing: "feed.executing", in_progress: "feed.pending", completed: "feed.completed", partial: "feed.partialStatus",
+    needs_attention: "feed.attention", failed: "feed.failed", cancelled: "feed.cancelled"})[status] ?? "feed.statusUnknown");
 }
 
 function renderFeed(conversations, {scrollToBottom = false} = {}) {
@@ -139,7 +145,7 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
   if (!items.size) {
     const empty = document.createElement("p");
     empty.className = "feed-empty";
-    empty.textContent = "Aún no hay solicitudes. Escribe abajo para empezar.";
+    empty.textContent = t("feed.empty");
     feed.append(empty);
     return;
   }
@@ -166,25 +172,26 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     const open = document.createElement("button");
     open.type = "button";
     open.className = "feed-open";
-    open.textContent = item.initial_message || item.latest_message || "Nueva solicitud";
+    open.textContent = item.initial_message || item.latest_message || t("feed.new");
     open.addEventListener("click", () => { void displayConversation(item.conversation_id); });
     const donut = document.createElement("span");
     const active = ["pending", "queued", "preparing", "prepared", "executing", "running", "in_progress"].includes(item.status);
     donut.className = `feed-donut ${item.status === "completed" ? "is-complete" : active ? "is-indeterminate" : stateClass === "error" ? "is-error" : stateClass === "attention" ? "is-attention" : ""}`;
     donut.setAttribute("role", "img");
-    donut.setAttribute("aria-label", `Estado: ${state}`);
+    donut.setAttribute("aria-label", t("feed.status", {status: state}));
     const meta = document.createElement("p");
     meta.className = "feed-meta";
     const date = typeof item.created_at === "string" ? new Date(item.created_at) : null;
-    const dateText = date && !Number.isNaN(date.valueOf()) ? date.toLocaleString() : "Fecha no disponible";
-    meta.textContent = `${dateText} · ${state} · ${Number.isInteger(item.response_count) ? item.response_count : 0} respuestas`;
+    const dateText = date && !Number.isNaN(date.valueOf()) ? date.toLocaleString(document.documentElement.lang || "es") : t("feed.dateUnavailable");
+    const responseCount = Number.isInteger(item.response_count) ? item.response_count : 0;
+    meta.textContent = `${dateText} · ${state} · ${responseCount} ${t(responseCount === 1 ? "feed.reply" : "feed.replies")}`;
     heading.append(open, donut);
     card.append(heading, meta);
     const activeProgress = activeProgressByConversation.get(item.conversation_id);
     if (activeProgress?.size) {
       for (const snapshot of activeProgress.values()) appendLiveProgress(card, snapshot);
     }
-    else appendObservedMilestone(card, item.request_detail);
+    else if (devDetailsEnabled) appendObservedMilestone(card, item.request_detail);
     const deliveryError = submissionErrors.get(item.conversation_id);
     if (typeof item.summary === "string" && item.summary && item.summary !== item.initial_message && item.summary !== deliveryError?.message) {
       const summary = document.createElement("p");
@@ -202,8 +209,8 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
         retry.type = "button";
         retry.className = "feed-retry";
       retry.append(createIcon("refresh"));
-      retry.setAttribute("aria-label", "Reintentar esta solicitud");
-      retry.title = "Reintentar esta solicitud";
+      retry.setAttribute("aria-label", t("feed.retry"));
+      retry.title = t("feed.retry");
         retry.addEventListener("click", () => {
           submissionErrors.delete(item.conversation_id);
           void sendSubmission(deliveryError.submission, true);
@@ -213,13 +220,13 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     }
     const actions = document.createElement("div");
     actions.className = "feed-actions";
-    if (item.request_detail) {
+    if (devDetailsEnabled && item.request_detail) {
       const detail = document.createElement("button");
       detail.type = "button";
       detail.className = "feed-detail";
       detail.append(createIcon("info"));
-      detail.setAttribute("aria-label", "Ver detalles de esta solicitud");
-      detail.title = "Detalles";
+      detail.setAttribute("aria-label", t("feed.detail"));
+      detail.title = t("feed.detailTitle");
       detail.addEventListener("click", () => openRequestDetail(item.request_detail));
       actions.append(detail);
     }
@@ -228,8 +235,8 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
       notes.type = "button";
       notes.className = "feed-notes";
       notes.append(createIcon("notes"));
-      notes.setAttribute("aria-label", "Ver notas afectadas");
-      notes.title = "Ver notas";
+      notes.setAttribute("aria-label", t("feed.notes"));
+      notes.title = t("feed.notesTitle");
       notes.addEventListener("click", () => {
         selectSurface("notes");
         document.dispatchEvent(new CustomEvent("odyssey:open-note-snapshot", {detail: item.note_result_snapshot}));
@@ -258,7 +265,7 @@ async function refreshFeed() {
       renderFeedStatus("");
     }
   } catch {
-    if (version === feedRefreshVersion) renderFeedStatus("No se ha podido actualizar el feed. Tus solicitudes siguen disponibles al volver a intentarlo.");
+    if (version === feedRefreshVersion) renderFeedStatus(t("feed.refreshError"));
     throw new Error("conversation feed refresh failed");
   }
 }
@@ -285,6 +292,25 @@ function selectSurface(surface) {
 chatTab?.addEventListener("click", () => selectSurface("chat"));
 notesTab?.addEventListener("click", () => selectSurface("notes"));
 calendarTab?.addEventListener("click", () => selectSurface("calendar"));
+document.addEventListener("odyssey:interface-language-change", () => {
+  for (const [button, label] of [[backToFeedButton, t("ui.backFeed")], [newRequestButton, t("ui.newMessage")],
+    [sendButton, activeRequestCount ? t("feed.sendBusy", {count: activeRequestCount}) : t("feed.send")],
+    [document.querySelector("#notes-filter-clear"), t("ui.clear")],
+    [document.querySelector("#notes-filter-form button[type=submit]"), t("ui.apply")],
+    [document.querySelector("#notes-filters"), t("ui.filter")],
+    [document.querySelector("#notes-filter-close"), t("ui.close")],
+    [document.querySelector("#request-detail-close"), t("ui.close")]]) {
+    if (button) { button.setAttribute("aria-label", label); button.title = label; }
+  }
+  renderFeed(feedConversations);
+  for (const label of document.querySelectorAll(".message-user .eyebrow")) label.textContent = t("feed.you");
+  for (const notice of document.querySelectorAll(".partial-notice")) notice.textContent = t("feed.partial");
+  for (const notice of document.querySelectorAll(".continuity-warning")) notice.textContent = t("feed.continuity");
+  for (const card of document.querySelectorAll(".message-clarification")) {
+    const text = card.querySelector(".clarification-notice");
+    if (text) text.textContent = t(card.dataset.continuation === "resume" ? "feed.clarifyResume" : "feed.clarifyNew");
+  }
+});
 document.querySelector("#brand-home")?.addEventListener("click", (event) => {
   event.preventDefault();
   selectSurface("chat");
@@ -310,7 +336,7 @@ async function displayConversation(requestedId) {
   } catch {
     if (version === conversationLoadVersion) {
       showFeed();
-      renderFeedStatus("No se ha podido abrir este hilo. El feed y tus solicitudes siguen disponibles.");
+      renderFeedStatus(t("feed.openThreadError"));
     }
     return;
   }
@@ -352,7 +378,7 @@ void (async () => {
     await loadMainConversation();
   } catch {
     showFeed();
-    renderFeedStatus("No se ha podido cargar el feed. Puedes seguir escribiendo o volver a intentarlo más tarde.");
+    renderFeedStatus(t("feed.loadError"));
   }
 })();
 
@@ -365,7 +391,7 @@ newRequestButton?.addEventListener("click", () => {
 let activeRequestCount = 0;
 function setBusy(isBusy) {
   activeRequestCount = Math.max(0, activeRequestCount + (isBusy ? 1 : -1));
-  sendButton.setAttribute("aria-label", activeRequestCount ? `Enviando ${activeRequestCount} solicitudes` : "Enviar");
+  sendButton.setAttribute("aria-label", activeRequestCount ? t("feed.sendBusy", {count: activeRequestCount}) : t("feed.send"));
   sendButton.setAttribute("aria-busy", activeRequestCount ? "true" : "false");
 }
 
@@ -375,7 +401,7 @@ function appendMessage(role, message, status = "", {prepend = false, scroll = tr
   if (threadId) article.dataset.conversationId = threadId;
   const label = document.createElement("p");
   label.className = "eyebrow";
-  label.textContent = role === "user" ? "Tú" : "Odyssey";
+  label.textContent = role === "user" ? t("feed.you") : "Odyssey";
   const body = document.createElement("p");
   body.className = "message-text";
   body.textContent = message;
@@ -386,7 +412,7 @@ function appendMessage(role, message, status = "", {prepend = false, scroll = tr
   if (status === "partial") {
     const notice = document.createElement("p");
     notice.className = "partial-notice";
-    notice.textContent = "La respuesta puede ser incompleta.";
+    notice.textContent = t("feed.partial");
     article.append(notice);
   }
   if (prepend) conversation.prepend(article); else conversation.append(article);
@@ -426,11 +452,11 @@ conversation.addEventListener("scroll", () => {
 });
 
 function appendDetailButton(article, detail) {
-  if (!detail || !requestDetailSheet || article.querySelector(".detail-button")) return;
+  if (!devDetailsEnabled || !detail || !requestDetailSheet || article.querySelector(".detail-button")) return;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "detail-button";
-  button.setAttribute("aria-label", "Ver detalles de esta solicitud");
+  button.setAttribute("aria-label", t("feed.detail"));
   button.append(createIcon("info"));
   button.addEventListener("click", () => openRequestDetail(detail));
   article.querySelector(".message-header")?.append(button);
@@ -443,7 +469,7 @@ function appendObservedMilestone(parent, detail) {
   if (!Array.isArray(stages) || !stages.length) return;
   const line = document.createElement("p");
   line.className = "observed-milestone";
-  line.textContent = `Estimación de finalización: no disponible · ${stages.length} etapa${stages.length === 1 ? "" : "s"} observada${stages.length === 1 ? "" : "s"} en los datos recibidos`;
+  line.textContent = t(stages.length === 1 ? "feed.estimateOne" : "feed.estimateMany", {count: stages.length});
   parent.append(line);
 }
 
@@ -460,7 +486,7 @@ function appendVisibleFact(parent, value) {
   for (const match of text.matchAll(pattern)) {
     const index = match.index ?? 0;
     if (index > cursor) appendTextSpan(parent, text.slice(cursor, index));
-    appendTextSpan(parent, match[2] ?? match[3] ?? "Nota enlazada");
+    appendTextSpan(parent, match[2] ?? match[3] ?? t("feed.linkedNote"));
     cursor = index + match[0].length;
   }
   if (cursor < text.length) appendTextSpan(parent, text.slice(cursor));
@@ -490,7 +516,7 @@ function appendNoteSetAffordance(article, snapshot) {
       icon.classList.add("message-note-effect-type");
       open.append(icon);
       appendTextSpan(open, note.name);
-      open.title = `Abrir nota ${note.name}`;
+      open.title = t("feed.openNote", {name: note.name});
       open.addEventListener("click", () => {
         if (note.type === "calendar_day" && /^date:\d{4}-\d{2}-\d{2}$/.test(note.note_id)) {
           document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: note.note_id.slice(5)}}));
@@ -521,8 +547,8 @@ function appendNoteSetAffordance(article, snapshot) {
   button.type = "button";
   button.className = "note-set-button";
   button.append(createIcon("notes"));
-  button.setAttribute("aria-label", snapshot.total === 1 ? "Ver nota afectada" : `Ver ${snapshot.total} notas afectadas`);
-  button.title = snapshot.total === 1 ? "Ver nota afectada" : `Ver ${snapshot.total} notas afectadas`;
+  button.setAttribute("aria-label", t(snapshot.total === 1 ? "feed.oneAffectedNote" : "feed.affectedNotes", {count: snapshot.total}));
+  button.title = t(snapshot.total === 1 ? "feed.oneAffectedNote" : "feed.affectedNotes", {count: snapshot.total});
   button.addEventListener("click", () => {
     selectSurface("notes");
     document.dispatchEvent(new CustomEvent("odyssey:open-note-snapshot", {detail: snapshot}));
@@ -579,44 +605,45 @@ function appendDetailLine(parent, label, value) {
 }
 
 function openRequestDetail(detail) {
+  activeDetailRequestId = detail.request_id;
   requestDetailContent.replaceChildren();
-  requestDetailTitle.textContent = "Detalles de la solicitud";
-  appendDetailLine(requestDetailContent, "Solicitud", detail.request_id);
-  appendDetailLine(requestDetailContent, "Espera observada en el navegador", formatDuration(detail.operational.browser_product_duration_ms));
-  appendDetailLine(requestDetailContent, "Ejecución de producto en runtime", formatDuration(detail.operational.product_execution_duration_ms));
-  appendDetailLine(requestDetailContent, "Espera observada en cola", formatDuration(detail.operational.queue_wait_duration_ms));
-  appendDetailLine(requestDetailContent, "Latencia total", formatDuration(detail.operational.total_duration_ms));
-  appendDetailLine(requestDetailContent, "Duración sumada de llamadas proveedor", formatCallDurationTotal(detail.operational.stages));
-  appendDetailLine(requestDetailContent, "Coste estimado", formatEstimatedCost(detail.estimated_cost));
-  appendDetailLine(requestDetailContent, "Base de precios", detail.estimated_cost?.pricing_basis);
+  requestDetailTitle.textContent = t("feed.detailTitle");
+  appendDetailLine(requestDetailContent, t("detail.request"), detail.request_id);
+  appendDetailLine(requestDetailContent, t("detail.browserWait"), formatDuration(detail.operational.browser_product_duration_ms));
+  appendDetailLine(requestDetailContent, t("detail.runtimeExecution"), formatDuration(detail.operational.product_execution_duration_ms));
+  appendDetailLine(requestDetailContent, t("detail.queueWait"), formatDuration(detail.operational.queue_wait_duration_ms));
+  appendDetailLine(requestDetailContent, t("detail.totalLatency"), formatDuration(detail.operational.total_duration_ms));
+  appendDetailLine(requestDetailContent, t("detail.providerDuration"), formatCallDurationTotal(detail.operational.stages));
+  appendDetailLine(requestDetailContent, t("detail.estimatedCost"), formatEstimatedCost(detail.estimated_cost));
+  appendDetailLine(requestDetailContent, t("detail.pricingBasis"), detail.estimated_cost?.pricing_basis);
   appendOperationalGraph(requestDetailContent, detail.operational);
   const stages = document.createElement("section");
   stages.className = "detail-section";
   const heading = document.createElement("h3");
-  heading.textContent = "Etapas";
+  heading.textContent = t("detail.stages");
   stages.append(heading);
   for (const stage of detail.operational.stages) {
     const row = document.createElement("article");
     row.className = "detail-stage";
-    appendDetailLine(row, "Etapa", stage.name);
-    appendDetailLine(row, "Resultado", stage.outcome);
-    appendDetailLine(row, "Duración", formatDuration(stage.duration_ms));
-    appendDetailLine(row, "Inicio relativo", formatDuration(stage.start_offset_ms));
-    appendDetailLine(row, "Coste de etapa", formatStageCost(stage.estimated_cost_usd));
-    appendDetailLine(row, "Modelo", stage.model);
-    appendDetailLine(row, "Razonamiento", stage.reasoning_effort);
-    appendDetailLine(row, "Error", stage.error_category);
-    appendDetailLine(row, "Llamadas de proveedor", stage.provider_calls.length || null);
-    if (stage.usage) appendDetailLine(row, "Tokens", formatUsage(stage.usage));
-    if (stage.input_sizes) appendDetailLine(row, "Tamaños de entrada", formatUsage(stage.input_sizes));
+    appendDetailLine(row, t("detail.stage"), stage.name);
+    appendDetailLine(row, t("detail.result"), stage.outcome);
+    appendDetailLine(row, t("detail.duration"), formatDuration(stage.duration_ms));
+    appendDetailLine(row, t("detail.relativeStart"), formatDuration(stage.start_offset_ms));
+    appendDetailLine(row, t("detail.stageCost"), formatStageCost(stage.estimated_cost_usd));
+    appendDetailLine(row, t("detail.model"), stage.model);
+    appendDetailLine(row, t("detail.reasoning"), stage.reasoning_effort);
+    appendDetailLine(row, t("detail.error"), stage.error_category);
+    appendDetailLine(row, t("detail.providerCalls"), stage.provider_calls.length || null);
+    if (stage.usage) appendDetailLine(row, t("detail.tokens"), formatUsage(stage.usage));
+    if (stage.input_sizes) appendDetailLine(row, t("detail.inputSizes"), formatUsage(stage.input_sizes));
     for (const call of stage.provider_calls) {
-      appendDetailLine(row, call.name || "Proveedor", `${call.model || "No disponible"} · ${formatDuration(call.duration_ms)}`);
-      appendDetailLine(row, "Resultado de proveedor", call.outcome);
-      if (call.usage) appendDetailLine(row, "Tokens de proveedor", formatUsage(call.usage));
-      appendDetailLine(row, "Respuesta del proveedor", call.response_id);
-      appendDetailLine(row, "Caracteres de salida", call.output_text_chars);
-      if (call.input_sizes) appendDetailLine(row, "Tamaños de entrada", formatUsage(call.input_sizes));
-      appendDetailLine(row, "Intentos", call.attempt_count);
+      appendDetailLine(row, call.name || t("detail.provider"), `${call.model || t("detail.unavailable")} · ${formatDuration(call.duration_ms)}`);
+      appendDetailLine(row, t("detail.providerResult"), call.outcome);
+      if (call.usage) appendDetailLine(row, t("detail.providerTokens"), formatUsage(call.usage));
+      appendDetailLine(row, t("detail.providerResponse"), call.response_id);
+      appendDetailLine(row, t("detail.outputCharacters"), call.output_text_chars);
+      if (call.input_sizes) appendDetailLine(row, t("detail.inputSizes"), formatUsage(call.input_sizes));
+      appendDetailLine(row, t("detail.attempts"), call.attempt_count);
     }
     stages.append(row);
   }
@@ -625,47 +652,62 @@ function openRequestDetail(detail) {
     const changes = document.createElement("section");
     changes.className = "detail-section";
     const heading = document.createElement("h3");
-    heading.textContent = "Cambios";
+    heading.textContent = t("detail.changes");
     changes.append(heading);
-    appendDetailLine(changes, "Notas afectadas", detail.changes.affected_stable_note_ids.length || null);
+    appendDetailLine(changes, t("detail.affectedNotes"), detail.changes.affected_stable_note_ids.length || null);
     for (const unit of detail.changes.units) {
-      appendDetailLine(changes, unit.operation || "Unidad", unit.status);
+      appendDetailLine(changes, unit.operation || t("detail.unit"), unit.status);
     }
     requestDetailContent.append(changes);
   }
   requestDetailSheet.showModal();
+  if (devDetailsEnabled && typeof detail.request_id === "string") {
+    void requestConversation({
+      endpoint: conversationEndpoint,
+      operation: "progress",
+      payload: {request_id: detail.request_id},
+    }).then((progress) => {
+      if (activeDetailRequestId !== detail.request_id ||
+          !Array.isArray(progress?.observed_activity) || !progress.observed_activity.length) return;
+      const current = requestDetailContent.querySelector(".execution-flow");
+      current?.replaceWith(renderExecutionFlow(document, {
+        ...detail.operational,
+        activity: progress.observed_activity,
+      }));
+    }).catch(() => {});
+  }
 }
 
 function formatDuration(value) {
-  return typeof value === "number" ? `${Math.round(value)} ms` : "No disponible";
+  return typeof value === "number" ? `${Math.round(value)} ms` : t("detail.unavailable");
 }
 
 function formatEstimatedCost(value) {
   return value?.status === "estimated" && typeof value.amount_usd === "number"
     ? `~$${value.amount_usd.toFixed(6)}`
-    : "No disponible";
+    : t("detail.unavailable");
 }
 
 function formatStageCost(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? `~$${value.toFixed(6)} (estimación informada por runtime)`
-    : "No disponible";
+    ? `~$${value.toFixed(6)} (${t("detail.runtimeEstimate")})`
+    : t("detail.unavailable");
 }
 
 function formatCallDurationTotal(stages) {
   const calls = stages.flatMap((stage) => stage.provider_calls);
-  if (!calls.length || calls.some((call) => typeof call.duration_ms !== "number")) return "No disponible";
-  return `${Math.round(calls.reduce((total, call) => total + call.duration_ms, 0))} ms (suma; llamadas paralelas pueden solaparse)`;
+  if (!calls.length || calls.some((call) => typeof call.duration_ms !== "number")) return t("detail.unavailable");
+  return `${Math.round(calls.reduce((total, call) => total + call.duration_ms, 0))} ms (${t("detail.overlapNote")})`;
 }
 
 function appendOperationalGraph(parent, operational) {
   const section = document.createElement("section");
   section.className = "detail-section";
   const heading = document.createElement("h3");
-  heading.textContent = "Ejecución observada";
+  heading.textContent = t("detail.observedExecution");
   const note = document.createElement("p");
   note.className = "detail-muted";
-  note.textContent = "Etapas y llamadas reales en el orden registrado. Los intentos repetidos se conservan; no se infieren ramas ni duraciones ausentes.";
+  note.textContent = t("detail.executionNote");
   section.append(heading, note, renderExecutionFlow(document, operational));
   parent.append(section);
 }
@@ -675,7 +717,7 @@ function formatUsage(usage) {
 }
 
 function appendLoading(threadId = conversationId, requestId = null) {
-  const loading = appendMessage("odyssey", "Odyssey está trabajando…", "", {conversationId: threadId});
+  const loading = appendMessage("odyssey", t("feed.working"), "", {conversationId: threadId});
   loading.classList.add("message-loading");
   const indicator = createProcessingIndicator(document);
   const snapshot = activeProgressByConversation.get(threadId)?.get(requestId);
@@ -686,7 +728,7 @@ function appendLoading(threadId = conversationId, requestId = null) {
   return loading;
 }
 
-function appendRetryControl(submission, label = "Reintentar") {
+function appendRetryControl(submission, label = t("feed.retry")) {
   const retry = document.createElement("button");
   retry.type = "button";
   retry.className = "retry-button";
@@ -708,20 +750,20 @@ function appendRecoveryControl(submission, userMessage) {
   control.className = "recovery-control";
   control.dataset.requestId = submission.requestId;
   const text = document.createElement("p");
-  text.textContent = "Esta solicitud no tiene una respuesta guardada.";
+  text.textContent = t("feed.recoverMissing");
   const action = document.createElement("button");
   action.type = "button";
   action.className = "recovery-action";
   action.append(createIcon("refresh"));
-  action.setAttribute("aria-label", "Recuperar resultado");
-  action.title = "Recuperar resultado";
+  action.setAttribute("aria-label", t("feed.recover"));
+  action.title = t("feed.recover");
   action.addEventListener("click", () => {
     if (retrySubmissions.get(submission.requestId) !== submission || recoveryControls.get(submission.requestId) !== control) return;
     action.disabled = true;
-    action.setAttribute("aria-label", "Recuperando el resultado");
-    action.title = "Recuperando el resultado";
+    action.setAttribute("aria-label", t("feed.recovering"));
+    action.title = t("feed.recovering");
     const text = control.querySelector("p");
-    if (text) text.textContent = "Recuperando el resultado…";
+    if (text) text.textContent = t("feed.recoveringText");
     control.dataset.state = "recovering";
     void sendSubmission(submission, true, control);
   });
@@ -735,17 +777,17 @@ function restoreRecoveryControl(control) {
   const action = control.querySelector(".recovery-action");
   if (!action) return;
   const text = control.querySelector("p");
-  if (text) text.textContent = "Esta solicitud no tiene una respuesta guardada.";
+  if (text) text.textContent = t("feed.recoverMissing");
   action.disabled = false;
   action.replaceChildren(createIcon("refresh"));
-  action.setAttribute("aria-label", "Recuperar resultado");
-  action.title = "Recuperar resultado";
+  action.setAttribute("aria-label", t("feed.recover"));
+  action.title = t("feed.recover");
   control.dataset.state = "retryable";
 }
 
 function failRecoveryControl(control) {
   const text = control.querySelector("p");
-  if (text) text.textContent = "No se ha podido recuperar el resultado.";
+  if (text) text.textContent = t("feed.recoverError");
   control.querySelector(".recovery-action")?.remove();
   control.dataset.state = "failed";
   retrySubmissions.delete(control.dataset.requestId);
@@ -761,7 +803,7 @@ function appendContinuityWarning(threadId = conversationId) {
   const warning = document.createElement("p");
   warning.className = "continuity-warning";
   if (threadId) warning.dataset.conversationId = threadId;
-  warning.textContent = "La respuesta se ha obtenido, pero no se ha podido guardar la continuidad de esta conversación.";
+  warning.textContent = t("feed.continuity");
   conversation.append(warning);
   conversation.scrollTop = conversation.scrollHeight;
 }
@@ -771,17 +813,25 @@ function renderProductResult(result, threadId = conversationId) {
   const message = appendMessage("odyssey", result.message, result.status, {conversationId: threadId});
   message.querySelector(".eyebrow").textContent = resultLabel(result);
   if (result.kind === "acknowledgement" && result.note_result_snapshot?.kind === "affected_notes") {
-    message.querySelector(".message-text").textContent = "Guardado";
+    message.querySelector(".message-text").textContent = t("feed.resultSaved");
     message.classList.add("message-acknowledgement");
   }
   appendDetailButton(message, result.request_detail);
   appendNoteSetAffordance(message, result.note_result_snapshot);
   appendClarificationCard(message, result.clarification);
-  if (clarificationStatus) clarificationStatus.hidden = result.kind !== "clarification";
+  if (clarificationStatus) {
+    clarificationStatus.hidden = result.kind !== "clarification";
+    if (result.kind === "clarification") {
+      clarificationStatus.textContent = result.clarification?.continuation === "resume"
+        ? t("feed.clarifyResume")
+        : t("feed.clarifyNew");
+    }
+  }
 }
 
 function appendClarificationCard(article, clarification) {
   if (!clarification?.options?.length) return;
+  article.dataset.continuation = clarification.continuation === "resume" ? "resume" : "new_request";
   article.classList.add("message-clarification");
   const list = document.createElement("div");
   list.className = "clarification-options";
@@ -817,18 +867,20 @@ function appendClarificationCard(article, clarification) {
   });
   const notice = document.createElement("p");
   notice.className = "clarification-notice";
-  notice.textContent = "Responde en este hilo para continuar la solicitud.";
+  notice.textContent = clarification.continuation === "resume"
+    ? t("feed.clarifyResume")
+    : t("feed.clarifyNew");
   article.append(list, notice);
 }
 
 function resultLabel(result) {
   return {
-    acknowledgement: result.note_result_snapshot?.kind === "affected_notes" ? "Guardado" : "Hecho",
-    clarification: "Aclara tu solicitud",
-    note_set: "Notas encontradas",
-    cannot_answer: "No puedo responder",
-    empty: "Sin resultados",
-    error: "No completado",
+    acknowledgement: result.note_result_snapshot?.kind === "affected_notes" ? t("feed.resultSaved") : t("feed.resultDone"),
+    clarification: t("feed.resultClarify"),
+    note_set: t("feed.resultNotes"),
+    cannot_answer: t("feed.resultCannotAnswer"),
+    empty: t("feed.resultEmpty"),
+    error: t("feed.resultError"),
   }[result.kind] ?? "Odyssey";
 }
 

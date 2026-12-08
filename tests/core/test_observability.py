@@ -12,7 +12,7 @@ def test_provider_usage_normalization_keeps_only_supplied_counters() -> None:
     response = SimpleNamespace(
         usage=SimpleNamespace(
             input_tokens=100,
-            input_tokens_details=SimpleNamespace(cached_tokens=20),
+            input_tokens_details=SimpleNamespace(cached_tokens=20, cache_write_tokens=40),
             output_tokens=30,
             output_tokens_details=SimpleNamespace(reasoning_tokens=5),
             prompt="not retained",
@@ -22,6 +22,7 @@ def test_provider_usage_normalization_keeps_only_supplied_counters() -> None:
     assert normalize_provider_usage(response) == {
         "input_tokens": 100,
         "cached_input_tokens": 20,
+        "cache_write_tokens": 40,
         "output_tokens": 30,
         "reasoning_tokens": 5,
     }

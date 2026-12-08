@@ -1,6 +1,7 @@
 /** In-memory presentation/state controller for the dependency-free Notes application view. */
 import {NotesRequestError, requestNotes} from "./notes-client.js";
 import {createIcon} from "./icons.js";
+import {uiText as t} from "./ui-text.js";
 
 const TYPE_PRESENTATION = Object.freeze({
   project: {label: "Proyecto", paths: ["m12 3 8 4.5-8 4.5L4 7.5 12 3Z", "m4 12.5 8 4.5 8-4.5", "m4 17 8 4.5 8-4.5"]},
@@ -26,6 +27,7 @@ export function mountNotes(root, {
     current: null, back: [], forward: [], feedScroll: 0, historical: false, mode: "feed",
     snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false,
     groups: new Map(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false,
+    backlinks: new Map(),
   };
   const search = root.querySelector("#notes-search");
   const searchForm = root.querySelector("#notes-search-form");
@@ -52,7 +54,7 @@ export function mountNotes(root, {
     }
     if (state.loading || (!reset && !state.cursor)) return;
     state.loading = true;
-    status.textContent = "Cargando…";
+    status.textContent = t("notes.loading");
     try {
       const page = await requestNotes({endpoint, operation: "query", payload: {
         mode, query: state.query, filters: state.filters, sort: state.sort,
@@ -76,9 +78,9 @@ export function mountNotes(root, {
     } catch (error) {
       if (error instanceof NotesRequestError && error.code === "STALE_CURSOR") {
         state.cursor = null;
-        status.textContent = "Las notas cambiaron. Actualiza la búsqueda.";
+        status.textContent = t("notes.changed");
       } else {
-        status.textContent = "No se han podido cargar las notas.";
+        status.textContent = t("notes.loadError");
       }
       if (throwOnError) throw error;
     } finally {
@@ -100,7 +102,7 @@ export function mountNotes(root, {
     state.items = [];
     if (reset) state.groups = new Map();
     const types = eligibleTypes();
-    status.textContent = "Cargando…";
+    status.textContent = t("notes.loading");
     try {
       const results = await Promise.allSettled(types.map((type) => loadGroup(type.id, {reset, mode, render: false})));
       state.total = types.reduce((total, type) => total + (state.groups.get(type.id)?.total ?? 0), 0);
@@ -108,7 +110,7 @@ export function mountNotes(root, {
       renderStatus(state.total);
       const failure = results.find((result) => result.status === "rejected");
       if (failure) {
-        status.textContent = "Algunos grupos no se han podido cargar.";
+        status.textContent = t("notes.groupsError");
         if (throwOnError) throw failure.reason;
       }
     } finally {
@@ -140,7 +142,7 @@ export function mountNotes(root, {
         return;
       }
       state.groups.set(typeId, {...previous, loading: false, error: true});
-      if (render) status.textContent = "No se ha podido actualizar este grupo.";
+      if (render) status.textContent = t("notes.groupUpdateError");
       throw error;
     }
     if (render) {
@@ -179,24 +181,24 @@ export function mountNotes(root, {
 
   function renderStatus(total = state.total) {
     if (!state.historical || !state.snapshot) {
-      status.textContent = total ? `${total} notas` : "No hay notas";
+      status.textContent = total ? t("notes.count", {count: total}) : t("notes.empty");
       return;
     }
     const count = state.snapshot.truncated
       ? `${state.snapshot.note_ids.length} de ${state.snapshot.total}`
       : state.snapshot.total;
     if (state.snapshot.kind === "affected_notes") {
-      status.replaceChildren(document.createTextNode(`${count} notas afectadas`));
+      status.replaceChildren(document.createTextNode(t("notes.snapshotAffected", {count})));
       appendSnapshotExit();
       return;
     }
-    status.replaceChildren(document.createTextNode(`Resultado histórico · ${count} notas`));
+    status.replaceChildren(document.createTextNode(t("notes.snapshotHistorical", {count})));
     status.append(document.createTextNode(" · "));
     appendSnapshotExit();
   }
 
   function appendSnapshotExit() {
-    const all = iconButton("notes", "Ver todas las notas", () => void leaveSnapshot());
+    const all = iconButton("notes", t("notes.all"), () => void leaveSnapshot());
     all.className = "notes-show-all";
     status.append(all);
   }
@@ -225,7 +227,7 @@ export function mountNotes(root, {
     const nodes = state.historical ? historicalGroupNodes() : groupedResultNodes();
     list.replaceChildren(...nodes);
     if (state.cursor) {
-      const more = iconButton("chevron-down", "Cargar más notas", () => void load());
+      const more = iconButton("chevron-down", t("notes.more"), () => void load());
       more.className = "notes-more";
       list.append(more);
     }
@@ -303,11 +305,11 @@ export function mountNotes(root, {
     if (group.error) {
       const error = document.createElement("p");
       error.className = "notes-group-error";
-      error.textContent = "No se ha podido cargar este grupo.";
+      error.textContent = t("notes.groupUpdateError");
       body.append(error);
     }
     if (group.cursor) {
-      const more = iconButton("chevron-down", "Cargar más notas de este tipo", () => void loadGroup(type.id));
+      const more = iconButton("chevron-down", t("notes.groupMore"), () => void loadGroup(type.id));
       more.className = "notes-group-more";
       body.append(more);
     }
@@ -334,7 +336,7 @@ export function mountNotes(root, {
         void refreshCurrentList();
       });
       chip.className = "notes-filter-chip";
-      chip.setAttribute("aria-label", `Eliminar filtro ${filterLabel(filter.field)}: ${value}`);
+      chip.setAttribute("aria-label", t("notes.deleteFilter", {field: filterLabel(filter.field), value}));
       chip.append(document.createTextNode(`${filterLabel(filter.field)}: ${value}`), createIcon("close"));
       return chip;
     }));
@@ -368,7 +370,7 @@ export function mountNotes(root, {
       state.feedScroll = list.scrollTop;
       renderDetail();
     } catch {
-      status.textContent = "No se ha podido abrir la nota.";
+      status.textContent = t("notes.openError");
     }
   }
 
@@ -388,7 +390,7 @@ export function mountNotes(root, {
     searchDock.hidden = true;
     const header = document.createElement("header");
     header.className = "note-view-header";
-    const back = iconButton("chevron-left", "Volver a notas", () => {
+    const back = iconButton("chevron-left", t("notes.back"), () => {
       state.current = null;
       state.back = [];
       state.forward = [];
@@ -404,14 +406,14 @@ export function mountNotes(root, {
     title.append(typeBadge(value.note.type), document.createTextNode(value.note.name));
     const headerControls = document.createElement("div");
     headerControls.className = "note-edit-controls";
-    const edit = iconButton(state.editing ? "check" : "edit", state.editing ? "Terminar edición" : "Editar nota", () => {
+    const edit = iconButton(state.editing ? "check" : "edit", state.editing ? t("notes.finishEdit") : t("notes.edit"), () => {
       state.editing = !state.editing;
       renderDetail();
     });
     edit.className = "note-edit-toggle";
     headerControls.append(edit);
     if (state.editing && value.mutation) {
-      const removeNote = iconButton("trash", "Eliminar nota", () => void deleteNote(value, removeNote));
+      const removeNote = iconButton("trash", t("notes.delete"), () => void deleteNote(value, removeNote));
       removeNote.className = "note-danger-button note-delete-button";
       headerControls.append(removeNote);
     }
@@ -420,7 +422,7 @@ export function mountNotes(root, {
     controls.className = "note-history";
     if (state.back.length || state.forward.length) {
       if (state.back.length) {
-        controls.append(iconButton("chevron-left", "Nota anterior", () => {
+        controls.append(iconButton("chevron-left", t("notes.previous"), () => {
           const id = state.back.pop();
           if (id) {
             state.forward.push(value.note.id);
@@ -429,7 +431,7 @@ export function mountNotes(root, {
         }));
       }
       if (state.forward.length) {
-        controls.append(iconButton("chevron-right", "Nota siguiente", () => {
+        controls.append(iconButton("chevron-right", t("notes.next"), () => {
           const id = state.forward.pop();
           if (id) {
             state.back.push(value.note.id);
@@ -443,8 +445,8 @@ export function mountNotes(root, {
     for (const [key, raw] of Object.entries(value.note.properties).slice(0, 6)) {
       property(properties, key, raw);
     }
-    property(properties, "Creada", readableDate(value.note.created_at));
-    property(properties, "Actualizada", readableDate(value.note.updated_at));
+    property(properties, t("notes.createdAt"), readableDate(value.note.created_at));
+    property(properties, t("notes.updatedAt"), readableDate(value.note.updated_at));
     const tags = document.createElement("p");
     tags.className = "note-tags";
     tags.textContent = value.note.tags.map((tag) => `#${tag}`).join(" ");
@@ -457,21 +459,31 @@ export function mountNotes(root, {
     const backlinks = document.createElement("section");
     backlinks.className = "note-backlinks";
     const backlinksHeading = document.createElement("h3");
-    backlinksHeading.textContent = "Enlazada desde";
+    backlinksHeading.textContent = t("notes.backlinks");
     backlinks.append(backlinksHeading);
     void appendBacklinks(backlinks, value.note.id, timeline);
     detail.replaceChildren(header, controls, properties, tags, body, backlinks);
   }
 
+  document.addEventListener("odyssey:interface-language-change", () => {
+    if (state.current) renderDetail();
+    else {
+      renderList();
+      renderStatus();
+      renderFilterChips();
+      renderFilterFields();
+    }
+  });
+
   function mutationRequestId() {
     const bytes = new Uint8Array(16);
-    if (!globalThis.crypto?.getRandomValues) throw new NotesRequestError("No se puede preparar la actualización.");
+    if (!globalThis.crypto?.getRandomValues) throw new NotesRequestError(t("notes.requestIdError"));
     globalThis.crypto.getRandomValues(bytes);
     return `notes-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
   }
 
   async function deleteFact(value, factLocator, control) {
-    if (!confirmImpl(`¿Eliminar esta información de ${value.note.name}?`)) return;
+    if (!confirmImpl(t("notes.confirmDeleteFact", {name: value.note.name}))) return;
     control.disabled = true;
     try {
       await requestNotes({endpoint, operation: "delete_fact", payload: {
@@ -479,7 +491,7 @@ export function mountNotes(root, {
         expected_source_hash: value.mutation.source_hash, request_id: mutationRequestId(),
       }});
       await open(value.note.id, {history: false});
-      status.textContent = "La información se ha eliminado.";
+      status.textContent = t("notes.deletedFact");
     } catch (error) {
       control.disabled = false;
       status.textContent = mutationErrorMessage(error);
@@ -487,7 +499,7 @@ export function mountNotes(root, {
   }
 
   async function deleteNote(value, control) {
-    if (!confirmImpl(`¿Eliminar la nota ${value.note.name}?`)) return;
+    if (!confirmImpl(t("notes.confirmDeleteNote", {name: value.note.name}))) return;
     control.disabled = true;
     try {
       await requestNotes({endpoint, operation: "delete_note", payload: {
@@ -497,7 +509,7 @@ export function mountNotes(root, {
       state.current = null;
       showList();
       await refreshCurrentList();
-      status.textContent = "La nota se ha retirado.";
+      status.textContent = t("notes.deletedNote");
     } catch (error) {
       control.disabled = false;
       status.textContent = mutationErrorMessage(error);
@@ -505,21 +517,25 @@ export function mountNotes(root, {
   }
 
   function mutationErrorMessage(error) {
-    if (error instanceof NotesRequestError && ["STALE_NOTE", "FACT_UNAVAILABLE", "NOTE_UNAVAILABLE"].includes(error.code)) return "La nota ha cambiado. Ábrela de nuevo antes de modificarla.";
-    return "No se ha podido actualizar la nota.";
+    if (error instanceof NotesRequestError && ["STALE_NOTE", "FACT_UNAVAILABLE", "NOTE_UNAVAILABLE"].includes(error.code)) return t("notes.staleMutation");
+    return t("notes.mutationError");
   }
 
   async function appendBacklinks(target, id, timeline) {
     try {
-      const value = await requestNotes({endpoint, operation: "backlinks", payload: {note_id: id}});
+      let value = state.backlinks.get(id);
+      if (!value) {
+        value = await requestNotes({endpoint, operation: "backlinks", payload: {note_id: id}});
+        state.backlinks.set(id, value);
+      }
       if (!value.items.length) {
-        target.append(document.createTextNode("Sin enlaces entrantes."));
+      target.append(document.createTextNode(t("notes.noIncomingLinks")));
         return;
       }
       for (const item of value.items) {
         const row = button("", () => void open(item.source.id));
         row.className = "backlink";
-        row.setAttribute("aria-label", `Abrir ${typeLabel(item.source.type)} ${item.source.name}`);
+        row.setAttribute("aria-label", t("notes.openSource", {type: typeLabel(item.source.type), name: item.source.name}));
         row.append(typeIcon(item.source.type), document.createTextNode(`${item.source.name} · ${item.occurrences}`));
         target.append(row);
         for (const snippet of item.snippets) {
@@ -528,20 +544,20 @@ export function mountNotes(root, {
           appendBodySegments(entry, snippet.block.segments, open);
           const origin = button("", () => void open(item.source.id));
           origin.className = "note-fact-origin";
-          origin.setAttribute("aria-label", `Abrir nota de origen: ${item.source.name}`);
-          origin.textContent = `Desde: ${incomingSourceLabel(item.source)}`;
+          origin.setAttribute("aria-label", t("notes.openOrigin", {name: item.source.name}));
+          origin.textContent = t("notes.origin", {name: incomingSourceLabel(item.source)});
           entry.append(origin);
           timeline.ensure(snippet.heading).list.append(entry);
         }
         if (item.snippets_truncated) {
           const more = document.createElement("p");
           more.className = "backlink-more";
-          more.textContent = `Se muestran ${item.snippets.length} de ${item.occurrences} menciones.`;
+          more.textContent = t("notes.mentions", {shown: item.snippets.length, total: item.occurrences});
           target.append(more);
         }
       }
     } catch {
-      target.append(document.createTextNode("No se han podido cargar los enlaces entrantes."));
+      target.append(document.createTextNode(t("notes.backlinksError")));
     }
   }
 
@@ -572,8 +588,8 @@ export function mountNotes(root, {
 
   function renderFilterFields() {
     filterFields.replaceChildren(
-      selectField("filter-type", "Tipo de nota", state.capabilities.types),
-      textField("filter-tags", "Etiquetas", "Una o varias etiquetas separadas por comas"),
+      selectField("filter-type", t("notes.filterNoteType"), state.capabilities.types),
+      textField("filter-tags", t("notes.filterTags"), t("notes.tagHint")),
       rangeField("filter-created", lifecycleLabel("created_at"), "created_at", fieldFormat("created_at") === "date-time" ? "datetime-local" : "date"),
       rangeField("filter-updated", lifecycleLabel("updated_at"), "updated_at", fieldFormat("updated_at") === "date-time" ? "datetime-local" : "date"),
       extraFieldsContainer(),
@@ -601,13 +617,13 @@ export function mountNotes(root, {
       if (noteType) {
         const message = document.createElement("p");
         message.className = "notes-type-specific-empty";
-        message.textContent = "Este tipo no tiene propiedades específicas.";
+        message.textContent = t("notes.noTypeProperties");
         container.append(message);
       }
       return;
     }
     const heading = document.createElement("h3");
-    heading.textContent = "Propiedades de este tipo";
+    heading.textContent = t("notes.typeProperties");
     container.append(heading);
     for (const field of fields) {
       if (field.value_type === "date") {
@@ -615,9 +631,9 @@ export function mountNotes(root, {
       } else if (field.value_type === "integer") {
         container.append(numberRangeField(`filter-${field.id}`, filterLabel(field.id), field.id));
       } else if (field.value_type === "array[string]" && field.operators.includes("contains")) {
-        container.append(textField(`filter-${field.id}`, filterLabel(field.id), "Valores separados por comas", field.id));
+        container.append(textField(`filter-${field.id}`, filterLabel(field.id), t("notes.valuesHint"), field.id));
       } else if (field.value_type === "string" && field.operators.includes("eq")) {
-        container.append(textField(`filter-${field.id}`, filterLabel(field.id), "Coincidencia exacta", field.id));
+        container.append(textField(`filter-${field.id}`, filterLabel(field.id), t("notes.exactHint"), field.id));
       }
     }
   }
@@ -757,7 +773,7 @@ function noteRow(note, action) {
   const title = document.createElement("strong");
   title.append(typeBadge(note.type), document.createTextNode(note.name));
   const meta = document.createElement("span");
-  meta.textContent = `${typeLabel(note.type)} · actualizada ${readableDate(note.updated_at)}`;
+  meta.textContent = `${typeLabel(note.type)} · ${t("notes.updated", {date: readableDate(note.updated_at)})}`;
   row.append(title, meta);
   return row;
 }
@@ -765,9 +781,9 @@ function unavailableRow(id) {
   const row = document.createElement("div");
   row.className = "note-row note-unavailable";
   const title = document.createElement("strong");
-  title.textContent = "Nota ya no disponible";
+  title.textContent = t("notes.unavailableTitle");
   const meta = document.createElement("span");
-  meta.textContent = "Resultado histórico";
+  meta.textContent = t("notes.historical");
   row.append(title, meta);
   row.dataset.noteId = id;
   return row;
@@ -787,7 +803,7 @@ function incomingSourceLabel(source) {
   if (!match) return source.name;
   const date = new Date(`${match[1]}-${match[2]}-${match[3]}T12:00:00Z`);
   return Number.isNaN(date.valueOf()) ? source.name
-    : `Día ${new Intl.DateTimeFormat("es-ES", {day: "numeric", month: "short", timeZone: "UTC"}).format(date)}`;
+    : `${t("notes.day")} ${new Intl.DateTimeFormat(document.documentElement?.lang || "es", {day: "numeric", month: "short", timeZone: "UTC"}).format(date)}`;
 }
 
 function createFactTimeline(parent, open) {
@@ -807,11 +823,11 @@ function createFactTimeline(parent, open) {
       const heading = document.createElement("h3");
       heading.className = "note-fact-heading";
       if (date) {
-        const label = new Intl.DateTimeFormat("es-ES", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"}).format(new Date(`${date}T12:00:00Z`));
+        const label = new Intl.DateTimeFormat(document.documentElement?.lang || "es", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"}).format(new Date(`${date}T12:00:00Z`));
         const target = segments?.find((segment) => segment.target_type === "calendar_day" && segment.target_id === `date:${date}`);
         if (target) appendBodySegments(heading, [{text: label, target_type: "calendar_day", target_id: target.target_id}], open);
         else heading.textContent = label;
-      } else heading.textContent = "Sin fecha de registro";
+      } else heading.textContent = t("notes.undated");
       const list = document.createElement("ul");
       list.className = "note-fact-list";
       section.append(heading, list);
@@ -828,7 +844,7 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null) {
   if (!blocks.length) {
     const empty = document.createElement("p");
     empty.className = "note-empty-body";
-    empty.textContent = "Todavía no hay información adicional.";
+    empty.textContent = t("notes.additionalEmpty");
     parent.append(empty);
     return;
   }
@@ -850,9 +866,9 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null) {
           const content = document.createElement("span");
           content.className = "note-fact-content";
           appendBodySegments(content, block.segments, open);
-          const remove = iconButton("trash", "Eliminar esta información", () => removeFact(block.fact_locator, remove));
+          const remove = iconButton("trash", t("notes.deleteFact"), () => removeFact(block.fact_locator, remove));
           remove.className = "note-fact-delete note-danger-button";
-          remove.setAttribute("aria-label", "Eliminar esta información");
+          remove.setAttribute("aria-label", t("notes.deleteFact"));
           item.append(content, remove);
         } else appendBodySegments(item, block.segments, open);
         group.list.append(item);
@@ -868,9 +884,9 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null) {
         const content = document.createElement("span");
         content.className = "note-fact-content";
         appendBodySegments(content, block.segments, open);
-        const remove = iconButton("trash", "Eliminar esta información", () => removeFact(block.fact_locator, remove));
+        const remove = iconButton("trash", t("notes.deleteFact"), () => removeFact(block.fact_locator, remove));
         remove.className = "note-fact-delete note-danger-button";
-        remove.setAttribute("aria-label", "Eliminar esta información");
+        remove.setAttribute("aria-label", t("notes.deleteFact"));
         item.append(content, remove);
       } else {
         appendBodySegments(item, block.segments, open);
@@ -934,7 +950,10 @@ export function typeIcon(type) {
   }
   return icon;
 }
-export function typeLabel(type) { return TYPE_PRESENTATION[type]?.label ?? type.replaceAll("_", " "); }
+export function typeLabel(type) {
+  const labelKey = `type.${type}`;
+  return TYPE_PRESENTATION[type] ? t(labelKey) : type.replaceAll("_", " ");
+}
 function property(parent, key, value) {
   const term = document.createElement("dt");
   term.textContent = key.replaceAll("_", " ");
@@ -968,7 +987,7 @@ function selectField(id, label, options) {
   select.name = id;
   const blank = document.createElement("option");
   blank.value = "";
-  blank.textContent = "Todos";
+  blank.textContent = t("notes.allTypes");
   select.append(blank);
   for (const option of options) {
     const item = document.createElement("option");
@@ -997,7 +1016,7 @@ function rangeField(prefix, label, field = "", inputType = "date") {
   group.className = "filter-range";
   const legend = document.createElement("legend");
   legend.textContent = label;
-  group.append(legend, dateInput(`${prefix}-from`, "Desde", field, inputType), dateInput(`${prefix}-to`, "Hasta", field, inputType));
+  group.append(legend, dateInput(`${prefix}-from`, t("notes.from"), field, inputType), dateInput(`${prefix}-to`, t("notes.to"), field, inputType));
   return group;
 }
 function dateInput(id, label, field, inputType = "date") {
@@ -1017,7 +1036,7 @@ function numberRangeField(prefix, label, field) {
   const legend = document.createElement("legend");
   legend.textContent = label;
   group.append(legend);
-  for (const [suffix, text] of [["from", "Mínimo"], ["to", "Máximo"]]) {
+  for (const [suffix, text] of [["from", t("notes.minimum")], ["to", t("notes.maximum")]]) {
     const wrapper = document.createElement("label");
     wrapper.textContent = text;
     const input = document.createElement("input");
@@ -1031,7 +1050,8 @@ function numberRangeField(prefix, label, field) {
   return group;
 }
 function filterLabel(field) {
-  return ({type: "Tipo", tags: "Etiqueta", created_at: "Creada", updated_at: "Actualizada"})[field] ?? field.replaceAll("_", " ");
+  const key = ({type: "notes.filterType", tags: "notes.filterTag", created_at: "notes.createdAt", updated_at: "notes.updatedAt"})[field];
+  return key ? t(key) : field.replaceAll("_", " ");
 }
 function filterValueLabel(filter) {
   if (filter.field === "type" && typeof filter.value === "string") return typeLabel(filter.value);

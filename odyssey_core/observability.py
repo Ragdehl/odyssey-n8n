@@ -368,6 +368,9 @@ def normalize_provider_usage(value: Any) -> dict[str, int] | None:
     cached = field(input_details, "cached_tokens")
     if isinstance(cached, int) and cached >= 0:
         counters["cached_input_tokens"] = cached
+    cache_write = field(input_details, "cache_write_tokens")
+    if isinstance(cache_write, int) and cache_write >= 0:
+        counters["cache_write_tokens"] = cache_write
     output_details = field(usage, "output_tokens_details")
     reasoning = field(output_details, "reasoning_tokens")
     if isinstance(reasoning, int) and reasoning >= 0:

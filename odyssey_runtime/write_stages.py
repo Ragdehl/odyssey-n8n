@@ -47,8 +47,7 @@ _LUNA_B_PROMPT = (
     _ROOT / "docs/experiments/results/kronos-compact-20261129/luna-b-compacta-propuesta.txt"
 )
 _LUNA_B_SCHEMA = (
-    _ROOT
-    / "docs/experiments/results/kronos-luna-design-20261129/propuesta-para-aprobacion/luna-variante-b-schema-propuesto.json"
+    _ROOT / "odyssey_runtime/hermes-references-schema-d2.json"
 )
 _NOVA_FIRST_ENTITY_PROMPT = (
     _ROOT / "docs/experiments/results/nova-first-entity-v1-20261130/nova-facts-first-entity-v1.txt"
@@ -61,7 +60,9 @@ _ATOM_PROMPT = _ROOT / "odyssey_runtime/prompts/atom.txt"
 _ORFEO_PROMPT = _ROOT / "odyssey_runtime/prompts/orfeo.txt"
 _POLARIS_PROMPT = _ROOT / "odyssey_runtime/prompts/polaris.txt"
 _NOVA_FACT_PROMPT = _ROOT / "odyssey_runtime/prompts/nova-facts.txt"
-_HERMES_PROMPT = _ROOT / "odyssey_runtime/prompts/hermes.txt"
+_HERMES_PROMPT = _ROOT / "odyssey_runtime/prompts/hermes-d2-cardinality.txt"
+_ORFEO_UNIFIED_PROMPT = _ROOT / "odyssey_runtime/prompts/orfeo-unified-d2.txt"
+_ORFEO_UNIFIED_INSTRUCTIONS_PROMPT = _ROOT / "odyssey_runtime/prompts/orfeo-unified-instructions-d2.txt"
 _APOLO_PROMPT = _ROOT / "odyssey_runtime/prompts/apolo.txt"
 _VESTA_PRE_ATLAS_PROMPT = _ROOT / "odyssey_runtime/prompts/vesta-pre-atlas.txt"
 _GAIA_PRE_ATLAS_PROMPT = _ROOT / "odyssey_runtime/prompts/gaia-identity.txt"
@@ -187,7 +188,8 @@ class GuardedWriteStageAdapters:
         hermes_schema["required"] = [key for key in hermes_schema["required"] if key != "intent"]
         reference_schema = hermes_schema["properties"]["references"]["items"]
         reference_schema["properties"]["cardinality"] = {"type": "string", "enum": ["single", "set"]}
-        reference_schema["required"].append("cardinality")
+        if "cardinality" not in reference_schema["required"]:
+            reference_schema["required"].append("cardinality")
         payload["text"]["format"]["schema"] = hermes_schema
         response = self._call("luna", payload)
         raw = first_luna_live._response_text(response)
@@ -301,9 +303,9 @@ class GuardedWriteStageAdapters:
                     "explanation": {"type": "string"},
                 }, "required": ["units", "operations", "explanation"],
             }
-        prompt = _ORFEO_PROMPT.with_name("orfeo-unified.txt")
+        prompt = _ORFEO_UNIFIED_PROMPT
         if resolve_instructions:
-            prompt = _ORFEO_PROMPT.with_name("orfeo-unified-instructions.txt")
+            prompt = _ORFEO_UNIFIED_INSTRUCTIONS_PROMPT
             item = schema["properties"]["operations"]["items"]
             item["properties"]["resolution_requests"] = {
                 "type": "array", "items": {"type": "object", "additionalProperties": False,
@@ -890,16 +892,35 @@ class GuardedWriteStageAdapters:
                     safe_diagnostic_value(evidence)
                 )
                 self._persist_diagnostic_trace()
-        history = [{"role": "user", "content": json.dumps({
+        variable_input = {
             "question": question, "preparation": preparation,
-            "database_schema": context_index.sql_schema(), "note_schema": self.schema,
             "authenticated_self_id": authenticated_self_id,
             **({"prefetched_exact_candidates": prefetched} if prefetched is not None else {}),
-        }, ensure_ascii=False)}]
+        }
+        # Keep reusable Atlas material in the initial developer prefix. The tool
+        # definitions and output schema remain top-level and in their existing
+        # stable order; request-specific interpretation and identity evidence stay
+        # in the following user message. The default implicit cache breakpoint at
+        # the initial developer-message boundary is sufficient; do not set cache
+        # options or alter the tool history here.
+        history = [{
+            "role": "developer",
+            "content": [
+                {"type": "input_text", "text": instructions},
+                {"type": "input_text", "text": "SQLite database schema (read-only structure):\n" +
+                 json.dumps(context_index.sql_schema(), ensure_ascii=False,
+                            sort_keys=True, separators=(",", ":"))},
+                {"type": "input_text", "text": "NoteSchema (authoritative note types and properties):\n" +
+                 json.dumps(self.schema, ensure_ascii=False, sort_keys=True, separators=(",", ":"))},
+            ],
+        }, {
+            "role": "user",
+            "content": [{"type": "input_text", "text": json.dumps(
+                variable_input, ensure_ascii=False, separators=(",", ":"))}],
+        }]
         payload = {
             "model": "gpt-5.6-luna", "reasoning": {"effort": "medium" if split else "low"}, "store": False,
             "include": ["reasoning.encrypted_content"], "max_output_tokens": 4096,
-            "instructions": instructions,
             "tools": [{
                 "type": "function", "name": "execute_sql",
                 "description": "Execute a read-only SQLite query against the supplied knowledge schema; return all rows and column names or a SQLite error.",

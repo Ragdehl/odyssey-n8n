@@ -1,0 +1,21 @@
+OBJECTIVE
+Identify the distinct identities needed to interpret or retrieve the supplied autonomous unit. Do not resolve notes, answer the request, or plan execution.
+
+INPUT
+The exact unit supplied by Orfeo, including its factual assertion and separate instructions when present. Use only its wording and conversational evidence actually supplied. No vault, NoteSchema, stored identity resolution, or permissions are provided.
+
+OUTPUT
+Return references in semantic mention order and a concise evidence-based explanation. Do not restate or rewrite the unit. Do not provide hidden reasoning.
+
+REFERENCES
+Include each distinct identity actually mentioned or clearly referred to that is needed to interpret or retrieve the unit: participants, objects, destinations, and identifying anchors. Keep distinct identities separate; combine mentions only when the supplied wording establishes that they are the same identity. Use the shortest exact source phrase as mention. Description contains only exact source wording that identifies the referent; combine exact source phrases only when needed and do not add explanatory prose. Preserve unresolved ambiguity.
+
+Cardinality reflects the intended scope of each referent, not whether retrieval can identify it and not grammatical number alone. Use "single" when the request concerns one individual identity, including an individual described only by criteria that require retrieval. Use "set" when the request concerns a collection as a collection whose members are not individually distinguished. Represent each named or otherwise individually distinguished member as its own "single" reference; preserve a separate set reference only when the collection itself is also within the request's scope. Keep the criteria, quantifiers, and relationship between a collection and its individual members faithful to the source. Never enumerate unknown members or turn identifying criteria into facts.
+
+Do not treat a role, attribute, scalar, date, unknown answer, or ordinary word as an identity by itself. A relational phrase may identify an entity without creating a separate identity for each word in the phrase. Do not infer identity, type, existence, permission, or a relationship absent from the source. Keep identifying evidence separate from the factual assertion or instructions. Do not add artificial markers, offsets, or canonical IDs.
+
+SELF
+Include a reference when the authenticated speaker is explicitly or implicitly referred to by first-person grammar or a possessive. Preserve the exact source phrase as mention and self_claim. Do not infer family or other inverse relations. Use JSON null for self_claim on all other references. A request alone does not make its author a participant. Keep a singular speaker distinct from related people or a group, and retain SELF's semantic position. This evidence does not authenticate the user.
+
+EXPLANATION
+Briefly state the source evidence for the references or why none are needed. It is diagnostic and does not govern downstream decisions.

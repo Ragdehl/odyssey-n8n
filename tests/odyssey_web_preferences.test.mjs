@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {mountPreferences} from "../odyssey_web/preferences.js";
+
+class Element {
+  constructor(dataset = {}) {
+    this.dataset = dataset; this.attributes = {}; this.listeners = new Map(); this.value = ""; this.textContent = "";
+    this.classList = {values: new Set(), toggle: (name, force) => force ? this.classList.values.add(name) : this.classList.values.delete(name), contains: (name) => this.classList.values.has(name)};
+  }
+  addEventListener(type, fn) { this.listeners.set(type, fn); }
+  emit(type, event = {}) { this.listeners.get(type)?.(event); }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  click() { this.listeners.get("click")?.({}); }
+  focus() { this.focused = true; }
+  querySelector() { return this.firstFocusable ?? null; }
+}
+
+function fixture() {
+  const selectors = new Map();
+  const root = new Element();
+  const doc = {documentElement: root, title: "Odyssey", listeners: new Map(), querySelector: (selector) => selectors.get(selector) ?? null,
+    querySelectorAll: (selector) => selector === "[data-i18n]" ? translated : [],
+    addEventListener(type, fn) { this.listeners.set(type, fn); }};
+  const translated = [new Element({i18n: "feed"}), new Element({i18n: "preferences"}), new Element({i18n: "dark"})];
+  const add = (selector, element = new Element()) => (selectors.set(selector, element), element);
+  const menu = add("#menu-button"), drawer = add("#navigation-drawer"), backdrop = add("#drawer-backdrop"), close = add("#drawer-close");
+  const theme = add("#appearance-select"), language = add("#language-select");
+  drawer.firstFocusable = new Element();
+  const drawerNav = new Element({view: "notes"}); let routed = 0;
+  const notesTab = add("#notes-tab"); notesTab.addEventListener("click", () => { routed += 1; });
+  drawer.querySelectorAll = () => [drawerNav];
+  for (const id of ["#chat-tab", "#calendar-tab", "#calendar-prev", "#calendar-next", "#calendar-today", "#notes-filters", "#send-button", "#notes-search", "#chat-title", "#calendar-title"]) add(id);
+  const values = new Map(); const storage = {getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value)};
+  return {doc, root, menu, drawer, backdrop, close, theme, language, translated, storage, drawerNav, notesTab, values, routed: () => routed};
+}
+
+test("drawer navigation and interface preferences persist without changing note content", () => {
+  const page = fixture();
+  mountPreferences({documentImpl: page.doc, storage: page.storage});
+  assert.equal(page.root.dataset.theme, "dark");
+  assert.equal(page.root.lang, "es");
+  page.menu.emit("click");
+  assert.equal(page.drawer.classList.contains("is-open"), true);
+  assert.equal(page.drawer.getAttribute("aria-hidden"), "false");
+  assert.equal(page.menu.getAttribute("aria-expanded"), "true");
+  page.drawerNav.emit("click");
+  assert.equal(page.routed(), 1);
+  assert.equal(page.drawer.classList.contains("is-open"), false);
+
+  page.menu.emit("click");
+  page.theme.value = "light"; page.theme.emit("change");
+  page.language.value = "fr"; page.language.emit("change");
+  assert.equal(page.root.dataset.theme, "light");
+  assert.equal(page.root.lang, "fr");
+  assert.equal(page.translated[0].textContent, "Fil");
+  assert.equal(page.translated[1].textContent, "Préférences");
+  assert.equal(page.values.get("odyssey.appearance"), "light");
+  assert.equal(page.values.get("odyssey.interface-language"), "fr");
+  let prevented = false;
+  page.doc.listeners.get("keydown")({key: "Escape", preventDefault() { prevented = true; }});
+  assert.equal(prevented, true);
+  assert.equal(page.drawer.classList.contains("is-open"), false);
+  assert.equal(page.menu.focused, true);
+});

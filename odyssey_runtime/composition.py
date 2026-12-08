@@ -547,7 +547,7 @@ class RuntimeComposition:
         empty = {
             "version": 1, "request_id": request_id, "stage": "starting", "progress": 0,
             "details": [], "sequence": 0, "complete": False, "available": False,
-            "observed_stages": [],
+            "observed_stages": [], "observed_activity": [],
         }
         queue = self.operation_queue
         if queue is None:
@@ -560,6 +560,7 @@ class RuntimeComposition:
             return empty
 
         observed: list[dict[str, Any]] = []
+        observed_activity: list[dict[str, Any]] = []
         sources = [(state.get("preparation_evidence"), None)]
         sources.extend((item.get("result", {}).get("operational"), item.get("unit_id"))
                        for item in state.get("operations", ()) if item.get("result"))
@@ -579,6 +580,9 @@ class RuntimeComposition:
                         for call in calls if isinstance(call, Mapping)
                     ],
                 })
+            for entry in evidence.get("activity", ()):
+                if isinstance(entry, Mapping) and isinstance(entry.get("name"), str):
+                    observed_activity.append({**dict(entry), "unit_id": unit_id})
 
         status = str(state.get("status", "received"))
         status_progress = {
@@ -615,6 +619,7 @@ class RuntimeComposition:
             "version": 1, "request_id": request_id, "stage": stage, "progress": progress,
             "details": details[-6:], "sequence": sequence, "complete": complete,
             "available": True, "observed_stages": observed,
+            "observed_activity": observed_activity,
         }
 
     def _queued_response(self, request_id: str, state: Mapping[str, Any], *,

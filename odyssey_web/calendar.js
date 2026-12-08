@@ -1,10 +1,7 @@
 import {CalendarRequestError, requestCalendar} from "./calendar-client.js";
 import {typeBadge, typeLabel} from "./notes.js";
 import {createIcon} from "./icons.js";
-
-const WEEKDAYS = ["L", "M", "X", "J", "V", "S", "D"];
-const MONTH_FORMAT = new Intl.DateTimeFormat("es-ES", {month: "long", year: "numeric", timeZone: "UTC"});
-const DAY_FORMAT = new Intl.DateTimeFormat("es-ES", {weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC"});
+import {uiText as t} from "./ui-text.js";
 
 export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   const monthView = root.querySelector("#calendar-month-view");
@@ -15,8 +12,8 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   const today = root.querySelector("#calendar-today");
   const previous = root.querySelector("#calendar-prev");
   const next = root.querySelector("#calendar-next");
-  setIconOnly(previous, "chevron-left", "Mes anterior");
-  setIconOnly(next, "chevron-right", "Mes siguiente");
+  setIconOnly(previous, "chevron-left", t("calendar.previousMonth"));
+  setIconOnly(next, "chevron-right", t("calendar.nextMonth"));
   const state = {month: localMonth(), monthValue: null, dayValue: null, dayCache: new Map(), loading: false};
   let dayRequestGeneration = 0;
   const inFlightDays = new Map();
@@ -24,7 +21,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   async function loadMonth(value = state.month) {
     if (state.loading) return;
     state.loading = true;
-    status.textContent = "Cargando…";
+    status.textContent = t("calendar.loading");
     try {
       const month = await requestCalendar({endpoint, operation: "month", payload: {month: value}});
       state.month = month.month;
@@ -33,8 +30,8 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       status.textContent = "";
     } catch (error) {
       status.textContent = error instanceof CalendarRequestError
-        ? "No se ha podido cargar el calendario."
-        : "El calendario no está disponible.";
+        ? t("calendar.loadError")
+        : t("calendar.unavailable");
     } finally {
       state.loading = false;
     }
@@ -45,10 +42,10 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     status.textContent = "";
     monthView.hidden = false;
     dayView.hidden = true;
-    title.textContent = monthLabel(state.monthValue.month);
+    title.textContent = monthLabel(state.monthValue.month, document.documentElement?.lang);
     const weekdayRow = document.createElement("div");
     weekdayRow.className = "calendar-weekdays";
-    for (const weekday of WEEKDAYS) {
+    for (const weekday of weekdayLabels(document.documentElement?.lang)) {
       const label = document.createElement("span");
       label.textContent = weekday;
       weekdayRow.append(label);
@@ -91,7 +88,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
         if (previews.length > 3) {
           const more = document.createElement("span");
           more.className = "calendar-day-preview-more";
-          more.textContent = `+${previews.length - 3} más`;
+          more.textContent = t("calendar.more", {count: previews.length - 3});
           previewList.append(more);
         }
         value.append(previewList);
@@ -118,7 +115,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
 
   async function openDay(value) {
     const generation = ++dayRequestGeneration;
-    status.textContent = "Cargando día…";
+    status.textContent = t("calendar.dayLoading");
     try {
       const day = await requestDay(value);
       if (generation !== dayRequestGeneration) return;
@@ -132,7 +129,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       status.textContent = "";
     } catch {
       if (generation !== dayRequestGeneration) return;
-      status.textContent = "No se ha podido abrir este día.";
+      status.textContent = t("calendar.dayOpenError");
     }
   }
 
@@ -143,7 +140,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     dayView.hidden = false;
     const header = document.createElement("header");
     header.className = "calendar-day-header";
-    const back = iconButton("chevron-left", "Volver al mes", () => {
+    const back = iconButton("chevron-left", t("calendar.backMonth"), () => {
       dayRequestGeneration += 1;
       status.textContent = "";
       state.dayValue = null;
@@ -152,23 +149,23 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     });
     const navigation = document.createElement("div");
     navigation.className = "calendar-day-date-nav";
-    const previousDay = iconButton("chevron-left", "Día anterior", () => void openDay(shiftDate(day.date, -1)));
+    const previousDay = iconButton("chevron-left", t("calendar.previousDay"), () => void openDay(shiftDate(day.date, -1)));
     previousDay.className = "calendar-day-step calendar-day-previous";
     const heading = document.createElement("h2");
-    heading.textContent = dayLabel(day.date);
-    const nextDay = iconButton("chevron-right", "Día siguiente", () => void openDay(shiftDate(day.date, 1)));
+    heading.textContent = dayLabel(day.date, document.documentElement?.lang);
+    const nextDay = iconButton("chevron-right", t("calendar.nextDay"), () => void openDay(shiftDate(day.date, 1)));
     nextDay.className = "calendar-day-step calendar-day-next";
     navigation.append(previousDay, heading, nextDay);
     header.append(back, navigation);
     const sections = document.createElement("div");
     sections.className = "calendar-day-sections";
-    if (day.content.length) sections.append(blockSection("Contenido del día", day.content));
+    if (day.content.length) sections.append(blockSection(t("calendar.dayContent"), day.content));
     if (day.captures.length) sections.append(captureSection(day.captures));
     if (day.references.length) sections.append(referenceSection(day.references));
     if (!sections.children.length) {
       const empty = document.createElement("p");
       empty.className = "calendar-day-empty";
-      empty.textContent = "No hay información asociada a este día.";
+      empty.textContent = t("calendar.dayEmpty");
       sections.append(empty);
     }
     dayView.replaceChildren(header, sections);
@@ -184,7 +181,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   }
 
   function captureSection(captures) {
-    const section = sectionWithHeading("Capturado este día");
+    const section = sectionWithHeading(t("calendar.captured"));
     for (const capture of captures) {
       const group = document.createElement("article");
       group.className = "calendar-related-group";
@@ -199,7 +196,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   }
 
   function referenceSection(references) {
-    const section = sectionWithHeading("Referencias a este día");
+    const section = sectionWithHeading(t("calendar.references"));
     for (const reference of references) {
       const group = document.createElement("article");
       group.className = "calendar-related-group";
@@ -217,7 +214,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     const value = button("", () => openNote(note.id));
     value.className = "calendar-note-link";
     value.append(typeBadge(note.type), document.createTextNode(note.name));
-    value.setAttribute("aria-label", `Abrir ${typeLabel(note.type)} ${note.name}`);
+    value.setAttribute("aria-label", t("calendar.openNote", {type: typeLabel(note.type), name: note.name}));
     return value;
   }
 
@@ -254,7 +251,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       const link = document.createElement("a");
       link.href = "#";
       link.className = "calendar-inline-link";
-      link.setAttribute("aria-label", `${typeLabel(segment.target_type)}: ${segment.text}`);
+      link.setAttribute("aria-label", t("calendar.linkLabel", {type: typeLabel(segment.target_type), text: segment.text}));
       link.append(typeBadge(segment.target_type), document.createTextNode(segment.text));
       link.addEventListener("click", (event) => {
         event.preventDefault();
@@ -277,6 +274,11 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   document.addEventListener("odyssey:open-calendar-day", (event) => {
     const value = event.detail?.date;
     if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) void openDay(value);
+  });
+  document.addEventListener("odyssey:interface-language-change", () => {
+    setIconOnly(previous, "chevron-left", t("calendar.previousMonth"));
+    setIconOnly(next, "chevron-right", t("calendar.nextMonth"));
+    if (state.dayValue) renderDay(); else renderMonth();
   });
   void loadMonth();
   return {state, openDay, loadMonth};
@@ -316,10 +318,10 @@ function indicator(kind) {
 }
 function dayAriaLabel(day) {
   const details = [];
-  if (day.has_content) details.push("contenido propio");
-  if (day.captured_fact_count) details.push(`${day.captured_fact_count} hechos capturados`);
-  if (day.reference_count) details.push(`${day.reference_count} referencias`);
-  return `${dayLabel(day.date)}${details.length ? `. ${details.join(", ")}` : ""}`;
+  if (day.has_content) details.push(t("calendar.ownContent"));
+  if (day.captured_fact_count) details.push(t("calendar.capturedCount", {count: day.captured_fact_count}));
+  if (day.reference_count) details.push(t("calendar.referenceCount", {count: day.reference_count}));
+  return `${dayLabel(day.date, document.documentElement?.lang)}${details.length ? `. ${details.join(", ")}` : ""}`;
 }
 function button(label, action) {
   const value = document.createElement("button");
@@ -354,8 +356,15 @@ function shiftMonth(value, offset) {
   const current = new Date(Date.UTC(year, month - 1 + offset, 1));
   return `${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, "0")}`;
 }
-function monthLabel(value) { return MONTH_FORMAT.format(new Date(`${value}-01T00:00:00Z`)); }
-function dayLabel(value) { const label = DAY_FORMAT.format(new Date(`${value}T00:00:00Z`)); return label.charAt(0).toUpperCase() + label.slice(1); }
+function weekdayLabels(language = "es") {
+  const monday = new Date("2026-01-05T00:00:00Z");
+  return Array.from({length: 7}, (_, index) => {
+    const date = new Date(monday); date.setUTCDate(monday.getUTCDate() + index);
+    return new Intl.DateTimeFormat(language, {weekday: "short", timeZone: "UTC"}).format(date).replace(/\.$/u, "");
+  });
+}
+function monthLabel(value, language = "es") { return new Intl.DateTimeFormat(language, {month: "long", year: "numeric", timeZone: "UTC"}).format(new Date(`${value}-01T00:00:00Z`)); }
+function dayLabel(value, language = "es") { const label = new Intl.DateTimeFormat(language, {weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC"}).format(new Date(`${value}T00:00:00Z`)); return label.charAt(0).toLocaleUpperCase(language) + label.slice(1); }
 function mondayIndex(value) { const weekday = new Date(`${value}T00:00:00Z`).getUTCDay(); return (weekday + 6) % 7; }
 function localDate() {
   const now = new Date();

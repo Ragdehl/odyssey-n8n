@@ -50,8 +50,9 @@ function stageLabel(stage) {
 }
 
 export function createProcessingIndicator(doc = document) {
+  const devDetailsEnabled = globalThis.ODYSSEY_DEPLOYMENT?.environment === "DEV";
   const root = doc.createElement("section");
-  root.className = "live-progress";
+  root.className = `live-progress${devDetailsEnabled ? "" : " live-progress-public"}`;
   root.setAttribute("aria-label", "Progreso aproximado por hitos observados");
   const donut = doc.createElement("span");
   donut.className = "live-progress-donut";
@@ -67,6 +68,12 @@ export function createProcessingIndicator(doc = document) {
   note.textContent = "Estimación aproximada por hitos observados; no estima tiempo restante.";
   const observed = doc.createElement("div");
   observed.className = "live-progress-observed";
+  if (!devDetailsEnabled) {
+    label.hidden = true;
+    note.hidden = true;
+    observed.hidden = true;
+    root.setAttribute("aria-label", "Odyssey está trabajando");
+  }
   donut.append(percent);
   root.append(donut, label, note, observed);
 
@@ -84,13 +91,15 @@ export function createProcessingIndicator(doc = document) {
         percent.textContent = `${progress}%`;
         donut.style?.setProperty?.("--progress", `${progress}%`);
       }
-      label.textContent = hasObservedStage
+      label.textContent = !devDetailsEnabled ? "" : hasObservedStage
         ? (snapshot.stage_view?.label || stageLabel(snapshot.stage))
         : "Esperando el primer hito real del runtime";
       observed.replaceChildren();
-      if (Array.isArray(snapshot?.observed_stages) && snapshot.observed_stages.length) {
-        observed.append(renderExecutionFlow(doc, {stages: snapshot.observed_stages}));
+      if (devDetailsEnabled && ((Array.isArray(snapshot?.observed_stages) && snapshot.observed_stages.length) ||
+          (Array.isArray(snapshot?.observed_activity) && snapshot.observed_activity.length))) {
+        observed.append(renderExecutionFlow(doc, {stages: snapshot.observed_stages, activity: snapshot.observed_activity}));
       }
+      if (!devDetailsEnabled) percent.textContent = "";
     },
     complete() {
       label.textContent = "Respuesta recibida";
@@ -136,18 +145,20 @@ export function renderExecutionFlow(doc, operational = {}) {
   const root = doc.createElement("section");
   root.className = "execution-flow";
   const stages = Array.isArray(operational?.stages) ? operational.stages : [];
-  if (!stages.length) {
+  const activity = Array.isArray(operational?.activity) ? operational.activity : [];
+  if (!stages.length && !activity.length) {
     const empty = doc.createElement("p");
     empty.className = "execution-flow-empty";
     empty.textContent = "El detalle recibido no incluye etapas; no se puede reconstruir el flujo a partir de las métricas de cola.";
     root.append(empty);
     return root;
   }
-  const hint = doc.createElement("p");
-  hint.className = "execution-flow-hint";
-  hint.textContent = "Secuencia observada · desliza horizontalmente para ver todas las etapas";
-  const list = doc.createElement("ol");
-  list.className = "execution-flow-stages";
+  if (stages.length) {
+    const hint = doc.createElement("p");
+    hint.className = "execution-flow-hint";
+    hint.textContent = "Secuencia observada · desliza horizontalmente para ver todas las etapas";
+    const list = doc.createElement("ol");
+    list.className = "execution-flow-stages";
   for (const stage of stages) {
     const card = doc.createElement("li");
     card.className = "execution-flow-stage";
@@ -180,6 +191,68 @@ export function renderExecutionFlow(doc, operational = {}) {
     }
     list.append(card);
   }
-  root.append(hint, list);
+    root.append(hint, list);
+  }
+  if (activity.length) {
+    const heading = doc.createElement("h4");
+    heading.className = "execution-flow-summary-heading";
+    heading.textContent = "Resultados observados por IA";
+    const list = doc.createElement("ol");
+    list.className = "execution-flow-summaries";
+    for (const entry of activity) {
+      if (!entry || typeof entry.name !== "string") continue;
+      const item = doc.createElement("li");
+      item.className = "execution-flow-summary";
+      const key = aiKey(entry.name);
+      item.append(svgIcon(doc, key));
+      const content = doc.createElement("div");
+      const title = doc.createElement("strong");
+      title.textContent = key ? AI_PRESENTATION[key].label : entry.name.replaceAll("_", " ");
+      const status = doc.createElement("span");
+      status.className = "execution-flow-summary-status";
+      status.textContent = outcomeLabel(entry.outcome);
+      content.append(title, status);
+      const summary = documentLine(doc, summarizeActivity(entry));
+      if (summary) content.append(summary);
+      item.append(content);
+      list.append(item);
+    }
+    root.append(heading, list);
+  }
   return root;
+}
+
+function outcomeLabel(value) {
+  return ({completed: "Completada", failed: "Fallida", skipped: "Omitida", observed: "Resultado utilizado"})[value] ?? "Resultado registrado";
+}
+
+function documentLine(doc, text) {
+  if (!text) return null;
+  const line = doc.createElement("p");
+  line.className = "execution-flow-summary-text";
+  line.textContent = text;
+  return line;
+}
+
+function summarizeActivity(entry) {
+  const summary = entry.summary && typeof entry.summary === "object" ? entry.summary : {};
+  if (entry.name === "hermes" && Array.isArray(summary.references)) {
+    return summary.references.map((row) => [row.mention, row.cardinality === "set" ? "conjunto" : row.cardinality === "single" ? "individual" : ""].filter(Boolean).join(" · ")).filter(Boolean).join("; ");
+  }
+  if (entry.name === "kronos" && Array.isArray(summary.expressions)) {
+    return summary.expressions.map((row) => [row.meaning, row.start, row.end, row.precision].filter(Boolean).join(" · ")).join("; ") || "Sin expresiones temporales observadas.";
+  }
+  if ((entry.name === "atlas_recovery" || entry.name === "atlas_bindings") && Array.isArray(summary.references || summary.bindings)) {
+    return (summary.references || summary.bindings).map((row) => [row.mention || row.ref, row.name, row.type, row.state || row.status].filter(Boolean).join(" · ")).join("; ");
+  }
+  if (entry.name === "gaia" && Array.isArray(summary.identities)) {
+    return summary.identities.map((row) => [row.decision === "create" ? "Crear" : row.decision, row.name, row.note_type].filter(Boolean).join(" · ")).join("; ");
+  }
+  if (entry.name === "polaris") return [summary.destination && `Destino: ${summary.destination}`, summary.calendar_date && `Fecha: ${summary.calendar_date}`].filter(Boolean).join(" · ");
+  if (entry.name === "vesta_properties" && Array.isArray(summary.properties)) {
+    return summary.properties.map((row) => [row.field, row.op === "set" ? "asignar" : row.op, Array.isArray(row.value) ? row.value.join(", ") : row.value].filter(Boolean).join(": ")).join("; ");
+  }
+  if (entry.name === "nova_facts") return summary.fact || "No se produjo un fact.";
+  if (entry.name === "apolo") return summary.answer || "Sin respuesta de Apolo.";
+  return "";
 }

@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {createProcessingIndicator, renderExecutionFlow, startProgressPolling} from "../odyssey_web/progress.js";
 
+globalThis.ODYSSEY_DEPLOYMENT = {environment: "DEV"};
+
 class Element {
   constructor(tagName) { this.tagName = tagName; this.children = []; this.attributes = {}; this.className = ""; this._text = ""; this.style = {setProperty() {}}; }
   set textContent(value) { this._text = String(value); this.children = []; }
@@ -44,6 +46,21 @@ test("the live execution graph shows actual provider names, icons, and repeated 
   assert.equal(providers.children[0].textContent.includes("failed"), true);
 });
 
+test("DEV activity graph renders only recorded AI summaries and keeps repeated calls", () => {
+  const graph = renderExecutionFlow(doc, {stages: [], activity: [
+    {name: "hermes", outcome: "observed", summary: {references: [{mention: "Ada", cardinality: "single"}]}},
+    {name: "atlas_recovery", outcome: "completed", summary: {references: [{ref: "r0", status: "resolved"}]}},
+    {name: "atlas_recovery", outcome: "failed", summary: {references: [{ref: "r1", status: "incomplete"}]}},
+    {name: "nova_facts", outcome: "completed", summary: {fact: "Ada joined the studio."}},
+  ]});
+  const summaries = graph.querySelector(".execution-flow-summaries");
+  assert.equal(summaries.children.length, 4);
+  assert.deepEqual(summaries.children.map((row) => row.querySelector("strong").textContent), ["Hermes", "Atlas", "Atlas", "Nova"]);
+  assert.equal(summaries.children[0].textContent.includes("Ada · individual"), true);
+  assert.equal(summaries.children[2].textContent.includes("incomplete"), true);
+  assert.equal(summaries.children[3].textContent.includes("Ada joined the studio."), true);
+});
+
 test("the progress donut shows only reported milestone percentages and current queue stage", () => {
   const indicator = createProcessingIndicator(doc);
   indicator.update({request_id: "web-live", sequence: 4, available: true, stage: "action.write.started", progress: 84});
@@ -54,6 +71,19 @@ test("the progress donut shows only reported milestone percentages and current q
   indicator.update({request_id: "web-live", sequence: 5, available: true, stage: "finalizing", progress: 94});
   assert.equal(indicator.element.querySelector(".live-progress-donut").getAttribute("aria-valuenow"), "94");
   assert.notEqual(indicator.element.querySelector(".live-progress-donut").getAttribute("aria-valuenow"), "100");
+});
+
+test("production progress keeps the ring compact and omits technical stage names", () => {
+  globalThis.ODYSSEY_DEPLOYMENT = {environment: "PROD"};
+  const indicator = createProcessingIndicator(doc);
+  indicator.update({request_id: "web-public", sequence: 4, available: true, stage: "action.write.started", progress: 84,
+    observed_stages: [{name: "planner.preparation", outcome: "completed", provider_calls: [{name: "hermes"}]}],
+  });
+  assert.equal(indicator.element.className.includes("live-progress-public"), true);
+  assert.equal(indicator.element.textContent.includes("84%"), false);
+  assert.equal(indicator.element.textContent.includes("Hermes"), false);
+  assert.equal(indicator.element.textContent.includes("Operación Core"), false);
+  globalThis.ODYSSEY_DEPLOYMENT = {environment: "DEV"};
 });
 
 test("progress polling delivers the runtime snapshot and stops without affecting product transport", async () => {

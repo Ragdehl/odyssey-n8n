@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <meta name="odyssey-api-endpoint" content="/api/request">
   <meta name="odyssey-conversation-endpoint" content="/api/conversation">
   <meta name="odyssey-notes-endpoint" content="/api/notes">
@@ -14,8 +14,10 @@
 <body>
   <main class="shell">
     <header class="app-header brand" aria-label="Odyssey">
+      <button id="menu-button" class="menu-button" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="navigation-drawer"><span></span><span></span><span></span></button>
       <a class="brand-lockup" href="#" aria-label="Odyssey, volver al feed" id="brand-home">
-        <span class="brand-mark" aria-hidden="true">O</span>
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false"><circle cx="20" cy="20" r="15.5"></circle><ellipse cx="20" cy="20" rx="7" ry="15.5" transform="rotate(32 20 20)"></ellipse><circle class="brand-core" cx="20" cy="20" r="2"></circle></svg>
+        <span class="brand-wordmark">Odyssey</span>
       </a>
       <nav class="app-header-actions" aria-label="Aplicaciones">
         <button id="chat-tab" class="app-nav-button" type="button" aria-current="page" aria-label="Feed" title="Feed"></button>
@@ -23,9 +25,25 @@
         <button id="calendar-tab" class="app-nav-button" type="button" aria-label="Calendar" title="Calendar"></button>
       </nav>
     </header>
+    <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+    <aside id="navigation-drawer" class="navigation-drawer" aria-label="Menú de Odyssey" aria-hidden="true" inert>
+      <div class="drawer-heading"><span class="drawer-mark" aria-hidden="true">O</span><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
+      <nav class="drawer-navigation" aria-label="Navegación principal">
+        <button class="drawer-nav-link" type="button" data-view="chat" data-i18n="feed">Feed</button>
+        <button class="drawer-nav-link" type="button" data-view="notes" data-i18n="notes">Notes</button>
+        <button class="drawer-nav-link" type="button" data-view="calendar" data-i18n="calendar">Calendar</button>
+      </nav>
+      <section class="drawer-preferences" aria-labelledby="preferences-title">
+        <h2 id="preferences-title" data-i18n="preferences">Preferencias</h2>
+        <label for="appearance-select" data-i18n="appearance">Apariencia</label>
+        <select id="appearance-select" autocomplete="off"><option value="dark" data-i18n="dark">Oscuro</option><option value="light" data-i18n="light">Claro</option></select>
+        <label for="language-select" data-i18n="interface-language">Idioma de interfaz</label>
+        <select id="language-select" autocomplete="off"><option value="es">Español</option><option value="ca">Català</option><option value="fr">Français</option><option value="en">English</option></select>
+      </section>
+    </aside>
     <section id="chat-surface" class="app-view chat-view" aria-labelledby="chat-title">
       <h1 id="chat-title" class="sr-only">Feed</h1>
-      <h2 id="composer-title" class="sr-only">Conversación con Odyssey</h2>
+      <h2 id="composer-title" class="sr-only" data-i18n="conversation-title">Conversación con Odyssey</h2>
       <p id="feed-status" class="feed-status" role="status" aria-live="polite" hidden></p>
       <section id="chat-content" class="chat-content">
         <section id="odyssey-feed" class="odyssey-feed" aria-label="Feed de solicitudes" aria-live="polite"></section>
@@ -40,7 +58,7 @@
 
       <p id="clarification-status" class="clarification-status" hidden>Esperando tu elección o respuesta</p>
       <form id="odyssey-form" class="composer" novalidate>
-        <label class="sr-only" for="request-input">Pregunta o dile algo a Odyssey</label>
+        <label class="sr-only" for="request-input" data-i18n="request-label">Pregunta o dile algo a Odyssey</label>
         <textarea
           id="request-input"
           name="request"
@@ -51,7 +69,7 @@
           enterkeyhint="enter"
           required
         ></textarea>
-        <p id="input-hint" class="hint">Enter para enviar · Mayús+Enter para nueva línea</p>
+        <p id="input-hint" class="hint" data-i18n="input-hint">Enter para enviar · Mayús+Enter para nueva línea</p>
         <button id="send-button" class="send-button" type="submit" aria-label="Enviar" title="Enviar"></button>
       </form>
     </section>
@@ -60,12 +78,12 @@
       <section id="notes-list-view" class="notes-list-view" aria-label="Explorar notas">
         <div class="notes-controls">
           <button id="notes-filters" class="notes-filter-button" type="button" aria-label="Filtrar notas" title="Filtrar notas" disabled></button>
-          <label class="notes-sort-label" for="notes-sort">Ordenar
+          <label class="notes-sort-label" for="notes-sort"><span data-i18n="sort">Ordenar</span>
             <select id="notes-sort">
-              <option value="relevance">Relevancia</option>
-              <option value="updated_desc">Actualizadas recientemente</option>
-              <option value="created_desc">Creadas recientemente</option>
-              <option value="created_asc">Creadas primero</option>
+              <option value="relevance" data-i18n="relevance">Relevancia</option>
+              <option value="updated_desc" data-i18n="updated-recently">Actualizadas recientemente</option>
+              <option value="created_desc" data-i18n="created-recently">Creadas recientemente</option>
+              <option value="created_asc" data-i18n="created-first">Creadas primero</option>
             </select>
           </label>
         </div>

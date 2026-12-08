@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from typing import Any
 
@@ -146,6 +147,9 @@ def operational_to_response(
         "total_duration_ms": evidence.total_duration_ms,
         "stages": [_stage_response(stage) for stage in evidence.stages],
     }
+    activity = _dev_activity_summary(evidence.diagnostic_trace)
+    if activity:
+        operational["activity"] = activity
     if evidence.decisions:
         operational["decisions"] = [_decision_response(item) for item in evidence.decisions]
     if request_id is not None:
@@ -163,6 +167,110 @@ def operational_to_response(
             [(stage.start_offset_ms, stage.duration_ms) for stage in measured_stages],
         )
     return operational
+
+
+def _dev_activity_summary(trace: object) -> list[dict[str, Any]]:
+    """Project only structured model results for the authenticated DEV detail view."""
+    if (
+        os.environ.get("ODYSSEY_OBSERVABILITY_MODE", "").strip().lower() != "deep"
+        or os.environ.get("ODYSSEY_ACTOR", "") != "odyssey-dev"
+    ):
+        return []
+    if not isinstance(trace, Mapping):
+        return []
+
+    def short(value: object, limit: int = 800) -> str | None:
+        return value[:limit] if isinstance(value, str) and value else None
+
+    def rows(value: object, fields: tuple[str, ...]) -> list[dict[str, Any]]:
+        if not isinstance(value, list):
+            return []
+        projected = []
+        for row in value[:32]:
+            if not isinstance(row, Mapping):
+                continue
+            item = {key: row[key] for key in fields if key in row and isinstance(row[key], (str, int, float, bool, list, dict, type(None)))}
+            if item:
+                projected.append(item)
+        return projected
+
+    activity: list[dict[str, Any]] = []
+    trace_stages = trace.get("stages", ())
+    binding_activity: list[dict[str, Any]] = []
+    if isinstance(trace_stages, list):
+        for event in trace_stages:
+            if not isinstance(event, Mapping) or event.get("stage") != "atlas":
+                continue
+            evidence = event.get("evidence")
+            inputs = evidence.get("input") if isinstance(evidence, Mapping) else None
+            source = next((item for item in inputs if isinstance(item, Mapping) and "luna" in item), None) if isinstance(inputs, list) else None
+            if not isinstance(source, Mapping):
+                continue
+            hermes = source.get("luna")
+            references = rows(hermes.get("references"), ("mention", "cardinality")) if isinstance(hermes, Mapping) else []
+            if references:
+                activity.append({"name": "hermes", "outcome": "observed", "summary": {"references": references}})
+            kronos = source.get("kronos")
+            expressions = []
+            if isinstance(kronos, Mapping):
+                for expression in kronos.get("expressions", ())[:32] if isinstance(kronos.get("expressions"), list) else ():
+                    if not isinstance(expression, Mapping):
+                        continue
+                    normalized = expression.get("normalized")
+                    expressions.append({
+                        key: value for key, value in {
+                            "meaning": short(expression.get("meaning"), 300),
+                            "start": short(normalized.get("start"), 80) if isinstance(normalized, Mapping) else None,
+                            "end": short(normalized.get("end"), 80) if isinstance(normalized, Mapping) else None,
+                            "precision": short(expression.get("precision"), 80),
+                        }.items() if value is not None
+                    })
+            activity.append({"name": "kronos", "outcome": "observed", "summary": {"expressions": expressions}})
+            break
+
+    adapter = trace.get("adapter")
+    calls = adapter.get("provider_calls", ()) if isinstance(adapter, Mapping) else ()
+    if isinstance(calls, list):
+        for call in calls[:32]:
+            if not isinstance(call, Mapping) or not isinstance(call.get("name"), str):
+                continue
+            name = call["name"]
+            output = call.get("parsed_output")
+            summary: dict[str, Any] = {}
+            if isinstance(output, Mapping):
+                if name == "atlas_recovery":
+                    summary = {"status": output.get("status"), "references": rows(output.get("reference_results"), ("ref", "status"))}
+                elif name == "gaia":
+                    summary = {"identities": rows(output.get("decisions"), ("decision", "name", "note_type"))}
+                elif name == "polaris":
+                    summary = {key: output[key] for key in ("destination", "calendar_date") if isinstance(output.get(key), str)}
+                elif name == "vesta_properties":
+                    summary = {"properties": rows(output.get("properties"), ("field", "op", "value"))}
+                elif name == "nova_facts":
+                    fact = output.get("fact")
+                    summary = {"fact": short(fact.get("text"), 1000) if isinstance(fact, Mapping) else None}
+                elif name == "apolo":
+                    answer = short(output.get("answer"), 1000)
+                    summary = {"answer": answer} if answer is not None else {}
+            activity.append({
+                "name": name,
+                "outcome": call.get("outcome") if isinstance(call.get("outcome"), str) else "observed",
+                **({"summary": summary} if summary else {}),
+            })
+
+    if isinstance(trace_stages, list):
+        for event in trace_stages:
+            if not isinstance(event, Mapping) or event.get("stage") != "atlas.bindings":
+                continue
+            evidence = event.get("evidence")
+            output = evidence.get("output") if isinstance(evidence, Mapping) else None
+            bindings = rows(output, ("mention", "state", "name", "type"))
+            if bindings:
+                binding_activity.append({"name": "atlas_bindings", "outcome": event.get("outcome", "observed"), "summary": {"bindings": bindings}})
+    if binding_activity:
+        atlas_index = max((index for index, event in enumerate(activity) if event.get("name") == "atlas_recovery"), default=-1)
+        activity[atlas_index + 1:atlas_index + 1] = binding_activity
+    return activity
 
 
 def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:

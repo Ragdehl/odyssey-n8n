@@ -366,6 +366,28 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
   assert.equal(projected.queue_wait_duration_ms, 17);
 });
 
+test("clarification route keeps the runtime message and separates resumable choices from a new request", async () => {
+  const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst routeCode =/u)?.[1];
+  const routeSource = workflow.match(/const routeCode = `([\s\S]*?)`;\n\nconst authenticatedActor/u)?.[1];
+  assert.equal(typeof helperSource, "string");
+  assert.equal(typeof routeSource, "string");
+  const executable = routeSource.replace("${detailHelpers}", helperSource);
+  const route = new Function("$input", "$", executable);
+  const request = {request: "original", request_id: "web-clarification"};
+  const result = route(
+    {first: () => ({json: {request_id: "web-clarification", product_outcome: "CLARIFY", message: "No se pudo confirmar la referencia.", clarification: {options: [], pending_record_id: "private-pending-id"}}})},
+    (name) => ({item: {json: {body: request}}}),
+  )[0].json;
+  assert.equal(result.message, "No se pudo confirmar la referencia.");
+  assert.deepEqual(result.clarification.options, []);
+  assert.equal(result.clarification.continuation, "new_request");
+  assert.equal(Object.hasOwn(result.clarification, "pending_record_id"), false);
+  assert.match(workflow, /Persist assistant turn before delivery/);
+  assert.match(workflow, /\/conversation\/turn/);
+  assert.match(workflow, /add\(persistAssistant\.onError\(direct\)\)/);
+});
+
 test("transport sends only request and request_id through same-origin JSON", async () => {
   const submission = {request: "Hola", requestId: "web-test"};
   let captured;

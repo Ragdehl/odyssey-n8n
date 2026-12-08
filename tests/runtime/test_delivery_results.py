@@ -13,6 +13,7 @@ from odyssey_core.observability import OperationalEvidence
 from odyssey_core.storage import VaultRepository
 from odyssey_runtime.composition import RuntimeComposition
 from odyssey_runtime.delivery_results import DeliveryResultError, LocalDeliveryResultStore
+from odyssey_runtime.serialization import operational_to_response
 
 
 def _response(request_id: str = "web-delivery-1") -> dict[str, object]:
@@ -140,6 +141,34 @@ def test_runtime_persists_deep_trace_outside_user_response(tmp_path: Path) -> No
     persisted = saved["trace"]["core_result"]["persisted_notes"]
     assert persisted["status"] == "captured"
     assert persisted["notes"][0]["markdown"] == markdown
+
+
+def test_deep_dev_activity_projects_outputs_without_inputs_or_identifiers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
+    monkeypatch.setenv("ODYSSEY_ACTOR", "odyssey-dev")
+    trace = {
+        "stages": [{"stage": "atlas", "evidence": {"input": [{
+            "luna": {"proposition": "private proposition", "explanation": "private explanation", "references": [
+                {"mention": "Ada", "cardinality": "single", "self_claim": None},
+            ]},
+            "kronos": {"explanation": "private temporal explanation", "expressions": []},
+        }]}}],
+        "adapter": {"provider_calls": [{
+            "name": "nova_facts", "outcome": "completed", "input": {"text": "private raw input"},
+            "parsed_output": {"fact": {"text": "Ada joined the studio."}, "explanation": "private explanation"},
+        }]},
+    }
+    response = operational_to_response(OperationalEvidence(diagnostic_trace=trace))
+    assert response["activity"] == [
+        {"name": "hermes", "outcome": "observed", "summary": {"references": [{"mention": "Ada", "cardinality": "single"}]}},
+        {"name": "kronos", "outcome": "observed", "summary": {"expressions": []}},
+        {"name": "nova_facts", "outcome": "completed", "summary": {"fact": "Ada joined the studio."}},
+    ]
+    encoded = json.dumps(response)
+    assert "private proposition" not in encoded
+    assert "private explanation" not in encoded
+    assert "private raw input" not in encoded
+    assert "self_claim" not in encoded
 
 
 def test_request_id_rebinding_and_corrupt_records_fail_closed(tmp_path: Path) -> None:

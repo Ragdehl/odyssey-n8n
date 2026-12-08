@@ -145,6 +145,30 @@ class PreparedWriteUnit:
     vesta: Mapping[str, Any] | None = None
 
 
+def project_hermes_interpretation(
+    hermes_output: Mapping[str, Any],
+    unit: Mapping[str, Any],
+    unit_request: str,
+    operation: str,
+) -> Mapping[str, Any]:
+    """Keep Hermes-owned references and source Orfeo's proposition for consumers.
+
+    READ questions are carried in Orfeo instructions rather than ``fact``. WRITE
+    instructions remain on the Orfeo unit and are never folded into proposition.
+    This also adapts legacy snapshots whose Hermes output contains a rewritten
+    proposition, without changing their references or explanations.
+    """
+    projected = dict(hermes_output)
+    if "fact" not in unit:
+        return projected
+    if operation == "READ" and unit.get("fact") is None:
+        proposition: Any = unit_request
+    else:
+        proposition = unit.get("fact")
+    projected["proposition"] = proposition
+    return projected
+
+
 class SequentialWritePlanner:
     """Run the frozen WRITE sequence, then lower its outputs once to existing Core actions.
 
@@ -233,6 +257,24 @@ class SequentialWritePlanner:
             self._record_trace(name, "completed", {"input": stage_input, "output": result})
         return result
 
+    def _project_hermes_for_unit(
+        self,
+        hermes_output: Mapping[str, Any],
+        unit: Mapping[str, Any],
+        unit_request: str,
+        operation: str,
+        original_message: str,
+        conversation_context: Sequence[Mapping[str, str]],
+    ) -> Mapping[str, Any]:
+        projected = project_hermes_interpretation(hermes_output, unit, unit_request, operation)
+        self._record_trace(
+            "hermes.projection", "completed",
+            {"provider_output": hermes_output, "orfeo_unit": unit, "unit_request": unit_request,
+             "operation": operation, "original_message": original_message,
+             "conversation_context": conversation_context, "projected_output": projected},
+        )
+        return projected
+
     @staticmethod
     def _unit_request(selected_unit: Mapping[str, Any], user_request: str, use_unified: bool, operation: str | None = None) -> str:
         unit_fact = selected_unit.get("fact")
@@ -297,7 +339,13 @@ class SequentialWritePlanner:
             selected_unit = decision["units"][index]
             message = self._unit_request(selected_unit, user_request, True, row.get("operation"))
             hermes, temporal = self._interpret_unit(message, conversation_context)
-            interpretations[str(index)] = {"hermes": hermes, "temporal": temporal}
+            projected_hermes = self._project_hermes_for_unit(
+                hermes, selected_unit, message, row.get("operation"), user_request, conversation_context,
+            )
+            interpretations[str(index)] = {
+                "hermes": projected_hermes, "temporal": temporal,
+                "hermes_projection": "orfeo-unit-v1",
+            }
         return {"message": user_request, "decision": decision, "interpretations": interpretations,
                 "reference_time": dict(self.reference_time), "conversation_context": list(conversation_context)}
 
@@ -560,6 +608,7 @@ class SequentialWritePlanner:
         orfeo_call = getattr(self.adapters, "orfeo", None)
         unified_call = getattr(self.adapters, "orfeo_unified", None)
         use_unified = callable(unified_call) and getattr(self.adapters, "context_index", None) is not None
+        orfeo_unit_route = use_unified or (callable(orfeo_call) and callable(atom_call))
         legacy_luna: Mapping[str, Any] | None = None
         temporal_interpretation = temporal_interpretation
         legacy_kronos = self.kronos_write_opt_in and callable(getattr(self.adapters, "kronos", None))
@@ -666,14 +715,18 @@ class SequentialWritePlanner:
                 interpretation = _preparation["interpretations"].get(str(unit_index))
                 if interpretation is None:
                     hermes, temporal_interpretation = self._interpret_unit(unit_request, conversation_context)
+                    hermes_projection = None
                 else:
                     hermes = interpretation["hermes"]
                     temporal_interpretation = interpretation["temporal"]
+                    hermes_projection = interpretation.get("hermes_projection")
             elif isinstance(legacy_luna, Mapping):
                 hermes = legacy_luna
+                hermes_projection = None
                 use_kronos = legacy_kronos or isinstance(temporal_interpretation, Mapping)
             elif use_unified and use_kronos and callable(kronos_call):
                 hermes, temporal_interpretation = self._interpret_unit(unit_request, conversation_context)
+                hermes_projection = None
             elif use_kronos:
                 # This preparation phase is deliberately before Atlas. Its adapters receive only
                 # the unit, message/context and clock; note state is unavailable at this boundary.
@@ -686,8 +739,14 @@ class SequentialWritePlanner:
                     )
                     hermes = hermes_future.result()
                     temporal_interpretation = kronos_future.result()
+                    hermes_projection = None
             else:
                 hermes = invoke("luna", self.adapters.luna, unit_request, conversation_context, self.reference_time)
+                hermes_projection = None
+            if orfeo_unit_route and hermes_projection != "orfeo-unit-v1":
+                hermes = self._project_hermes_for_unit(
+                    hermes, selected_unit, unit_request, operation, user_request, conversation_context,
+                )
             recovery = getattr(self.adapters, "atlas_recovery", None)
             if operation == "READ" and callable(recovery) and getattr(self.adapters, "context_index", None) is not None:
                 question = unit_request if len(unit_rows) > 1 else user_request
