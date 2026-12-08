@@ -1,5 +1,9 @@
 # Functional Roadmap
 
+**Actualización vigente — 08/12/2026.** Consultar [roadmap operativo](../roadmap/odyssey-next-steps-20261208.md) para el estado DEV y el orden aprobado por el usuario. Las secciones siguientes son históricas, no una cola vigente. Los ADR y contratos siguen siendo autoridad técnica.
+
+## Histórico: dirección del 29/11/2026 y fases anteriores
+
 **Dirección vigente — 29/11/2026.** La autoridad es [ADR 0011 — responsabilidades y metodología](../decisions/0011-stage-responsibilities-and-methodology.md), junto con los contratos de dominio por alcance. ADR 0010 continúa vigente contra Router/E3 y para descomponer solo mensajes complejos en peticiones simples; su gate único de holdout previo y orden fijo de Apps fueron sustituidos.
 
 | Etapa | Estado que puede afirmarse | Siguiente criterio |
