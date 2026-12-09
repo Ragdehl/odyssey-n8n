@@ -20,8 +20,6 @@ from .clarification import ClarificationChoice
 from .clarification_presentation import ClarificationPresentation
 from .context import ContextPackage, get_context
 from .direct_note_mutations import DirectNoteMutationError, DirectNoteMutationService
-from .note_queries import NotesQueryService
-from .notes.codec import parse_note
 from .fact_selection import AtomicFactSelector
 from .git_history import GitHistoryResult, GitHistorySnapshot, HistoryRecorder, HistoryStatus
 from .identity_boundary import AuthenticatedActorContext, SelfBindingError, SelfBindingRepository
@@ -32,6 +30,8 @@ from .materialization import (
     materialize_type_migration,
     materialize_update,
 )
+from .note_queries import NotesQueryService
+from .notes.codec import parse_note
 from .observability import (
     MAX_OPERATIONAL_DECISIONS,
     OperationalDecision,
@@ -64,6 +64,7 @@ from .relational_resolution import RelationalResolutionError, resolve_relational
 from .relationship_evidence import RelationshipEvidenceProjector
 from .request_context import request_context
 from .request_planning import (
+    SELF_TARGET,
     DelegateAction,
     DirectDeleteAction,
     DirectMoveAction,
@@ -74,7 +75,6 @@ from .request_planning import (
     RequestPlan,
     RetrieveAction,
     SelectionCriteria,
-    SELF_TARGET,
     WriteAction,
 )
 from .resolution import ExistingEntityOutcome, resolve_existing_entity
@@ -85,8 +85,8 @@ from .semantic_sets import (
     resolve_semantic_set,
 )
 from .storage import VaultRepository
-from .write_target import WriteTargetDecision, WriteTargetOutcome
 from .write_proposals import WriteProposalError, lower_write_proposal
+from .write_target import WriteTargetDecision, WriteTargetOutcome
 
 
 class RequestPlanner(Protocol):
@@ -179,6 +179,7 @@ class UnitResult:
     persisted_note_name: str | None = None
     persisted_note_type: str | None = None
     persisted_facts: tuple[str, ...] = ()
+    persisted_fact_locators: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,7 +330,9 @@ def execute_request(
                 "planner.validation",
                 "plan_validation",
                 "failed",
-                reason_code=validation_code if isinstance(validation_code, str) else "PLANNER_FAILURE",
+                reason_code=validation_code
+                if isinstance(validation_code, str)
+                else "PLANNER_FAILURE",
                 attributes={
                     "validation_stage": str(getattr(error, "validation_stage", "unknown"))[:64]
                 },
@@ -413,23 +416,36 @@ def execute_request(
         raise TypeError("planner must return a PlannerResult")
     if plan.no_op:
         _record_plan_decisions(decisions, plan)
-        stages.append(OperationalStage(
-            "planner", OperationalOutcome.COMPLETED, planner_duration_ms,
-            model=getattr(planner, "model", None),
-            reasoning_effort=getattr(planner, "reasoning_effort", None),
-            usage=normalize_provider_usage(getattr(planner, "last_usage", None)),
-            provider_calls=_planner_attempts(planner, provider_recorder.calls),
-            start_offset_ms=_elapsed_ms(started, planner_started),
-            substeps=getattr(planner, "last_spans", ()),
-        ))
+        stages.append(
+            OperationalStage(
+                "planner",
+                OperationalOutcome.COMPLETED,
+                planner_duration_ms,
+                model=getattr(planner, "model", None),
+                reasoning_effort=getattr(planner, "reasoning_effort", None),
+                usage=normalize_provider_usage(getattr(planner, "last_usage", None)),
+                provider_calls=_planner_attempts(planner, provider_recorder.calls),
+                start_offset_ms=_elapsed_ms(started, planner_started),
+                substeps=getattr(planner, "last_spans", ()),
+            )
+        )
         return _with_operational(
             ApplicationResult(
-                request_id, ApplicationStatus.COMPLETED, (), (),
-                history=(GitHistoryResult(HistoryStatus.NOT_ATTEMPTED, reason="no-op")
-                         if history_recorder is not None else GitHistoryResult.disabled()),
+                request_id,
+                ApplicationStatus.COMPLETED,
+                (),
+                (),
+                history=(
+                    GitHistoryResult(HistoryStatus.NOT_ATTEMPTED, reason="no-op")
+                    if history_recorder is not None
+                    else GitHistoryResult.disabled()
+                ),
                 no_op_message=plan.no_op_message or "No changes were made.",
             ),
-            stages, started, monotonic, decisions,
+            stages,
+            started,
+            monotonic,
+            decisions,
         )
     _record_plan_decisions(decisions, plan)
     planner_calls = _planner_attempts(planner, provider_recorder.calls)
@@ -526,11 +542,25 @@ def execute_request(
                 decisions,
             )
         elif isinstance(action, DirectReplaceAction):
-            mutations = DirectNoteMutationService(repository, schema, NotesQueryService(repository, schema, context_index), None,
-                self_binding_repository=self_binding_repository)
+            mutations = DirectNoteMutationService(
+                repository,
+                schema,
+                NotesQueryService(repository, schema, context_index),
+                None,
+                self_binding_repository=self_binding_repository,
+            )
             try:
-                _, owner, _ = mutations._load_current(action.note_id, action.expected_revision, action.expected_source_hash)
-                original = next((fact for fact in parse_atomic_facts(owner.content) if fact.locator == action.fact_locator), None)
+                _, owner, _ = mutations._load_current(
+                    action.note_id, action.expected_revision, action.expected_source_hash
+                )
+                original = next(
+                    (
+                        fact
+                        for fact in parse_atomic_facts(owner.content)
+                        if fact.locator == action.fact_locator
+                    ),
+                    None,
+                )
                 if original is None:
                     raise DirectNoteMutationError("FACT_UNAVAILABLE")
                 # New links are rendered from confirmed local bindings. Only literal links
@@ -538,80 +568,208 @@ def execute_request(
                 link_pattern = r"\[\[[^\[\]\r\n]+\]\]"
                 literal_links = re.findall(link_pattern, action.replacement_fact)
                 residue = re.sub(link_pattern, "", action.replacement_fact)
-                if "[[" in residue or "]]" in residue or any(link not in original.text for link in literal_links):
+                if (
+                    "[[" in residue
+                    or "]]" in residue
+                    or any(link not in original.text for link in literal_links)
+                ):
                     raise DirectNoteMutationError("UNBOUND_REPLACEMENT_REFERENCE")
                 used_refs = set(re.findall(r"\{(r\d+)[|}]", action.replacement_fact))
-                bindings = [row for row in action.bindings if row["ref"] in used_refs and row["state"] in {"existing", "self"}]
-                plain = {row["ref"]: row["mention"] for row in action.bindings if row["state"] == "plain" and row["ref"] in used_refs}
-                owner_ref = next((row["ref"] for row in bindings if row["stable_id"] == action.note_id), None)
+                bindings = [
+                    row
+                    for row in action.bindings
+                    if row["ref"] in used_refs and row["state"] in {"existing", "self"}
+                ]
+                plain = {
+                    row["ref"]: row["mention"]
+                    for row in action.bindings
+                    if row["state"] == "plain" and row["ref"] in used_refs
+                }
+                owner_ref = next(
+                    (row["ref"] for row in bindings if row["stable_id"] == action.note_id), None
+                )
                 if owner_ref is None:
                     # The occurrence's owner need not be a participant mentioned in the replacement.
                     owner_ref = "r" + str(1 + max((int(ref[1:]) for ref in used_refs), default=-1))
                     is_self = False
                     if authenticated_actor is not None and self_binding_repository is not None:
-                        is_self = self_binding_repository.resolve(authenticated_actor.stable_user_id).person_note_id == action.note_id
-                    bindings.append({"ref": owner_ref, "state": "self" if is_self else "existing", "stable_id": action.note_id,
-                                     "name": owner.metadata["name"], "mention": owner.metadata["name"], "type": owner.metadata["type"]})
-                prepared = lower_write_proposal(bindings=bindings, plain_refs=frozenset(plain), plain_mentions=plain,
-                    fact_result={"fact": {"destination": owner_ref, "text": action.replacement_fact}},
-                    property_result={"properties": []}, schema=schema, occurrence_date=None)
+                        is_self = (
+                            self_binding_repository.resolve(
+                                authenticated_actor.stable_user_id
+                            ).person_note_id
+                            == action.note_id
+                        )
+                    bindings.append(
+                        {
+                            "ref": owner_ref,
+                            "state": "self" if is_self else "existing",
+                            "stable_id": action.note_id,
+                            "name": owner.metadata["name"],
+                            "mention": owner.metadata["name"],
+                            "type": owner.metadata["type"],
+                        }
+                    )
+                prepared = lower_write_proposal(
+                    bindings=bindings,
+                    plain_refs=frozenset(plain),
+                    plain_mentions=plain,
+                    fact_result={
+                        "fact": {"destination": owner_ref, "text": action.replacement_fact}
+                    },
+                    property_result={"properties": []},
+                    schema=schema,
+                    occurrence_date=None,
+                )
                 if not isinstance(prepared, RequestPlan):
                     raise DirectNoteMutationError("UNBOUND_REPLACEMENT_REFERENCE")
                 write = prepared.actions[0]
                 # This WRITE-shaped value is used solely for existing reference preflight and rendering;
                 # it is never passed to ordinary recording or to the Writer.
-                preflight = action_spans.invoke("preflight", preflight_write_action, write,
-                    repository=repository, schema=schema, semantic_index=semantic_index,
-                    embedder=measured_embedder, contextual_reasoner=measured_contextual_reasoner,
-                    semantic_limit=semantic_limit, authenticated_actor=authenticated_actor,
-                    self_binding_repository=self_binding_repository, span_recorder=action_spans)
-                rendering = action_spans.invoke("reference_render", render_reference_facts, write, preflight)
-                if rendering.pending_references or any(row.outcome != WriteTargetOutcome.UPDATE for row in preflight):
+                preflight = action_spans.invoke(
+                    "preflight",
+                    preflight_write_action,
+                    write,
+                    repository=repository,
+                    schema=schema,
+                    semantic_index=semantic_index,
+                    embedder=measured_embedder,
+                    contextual_reasoner=measured_contextual_reasoner,
+                    semantic_limit=semantic_limit,
+                    authenticated_actor=authenticated_actor,
+                    self_binding_repository=self_binding_repository,
+                    span_recorder=action_spans,
+                )
+                rendering = action_spans.invoke(
+                    "reference_render", render_reference_facts, write, preflight
+                )
+                if rendering.pending_references or any(
+                    row.outcome != WriteTargetOutcome.UPDATE for row in preflight
+                ):
                     raise DirectNoteMutationError("UNBOUND_REPLACEMENT_REFERENCE")
-                replacements = [text for index, texts in enumerate(rendering.rendered_facts)
-                    for text in texts if preflight[index].stable_id == action.note_id]
+                replacements = [
+                    text
+                    for index, texts in enumerate(rendering.rendered_facts)
+                    for text in texts
+                    if preflight[index].stable_id == action.note_id
+                ]
                 if len(replacements) != 1:
                     raise DirectNoteMutationError("FACT_UNAVAILABLE")
-                replaced = mutations.replace_fact(note_id=action.note_id, fact_locator=action.fact_locator,
-                    replacement=replacements[0], expected_revision=action.expected_revision,
-                    expected_source_hash=action.expected_source_hash, request_id=request_id, actor=actor, now=now)
-            except DirectNoteMutationError as error:
-                result = ActionResult(action_index, action.kind, ActionStatus.FAILED,
-                    unit_results=(UnitResult(0, UnitStatus.FAILED, reason=error.code, materially_affected=False),), reason=error.code)
-            except (WriteProposalError, ReferencePreflightError, ReferenceBindingError, SelfBindingError, ValueError):
-                result = ActionResult(action_index, action.kind, ActionStatus.FAILED,
-                    unit_results=(UnitResult(0, UnitStatus.FAILED, reason="UNBOUND_REPLACEMENT_REFERENCE", materially_affected=False),), reason="UNBOUND_REPLACEMENT_REFERENCE")
-            else:
-                result = ActionResult(action_index, action.kind, ActionStatus.COMPLETED,
-                    unit_results=(UnitResult(0, UnitStatus.SUCCEEDED, replaced.operation, replaced.note_id,
-                        materially_affected=replaced.operation != "no_change"),))
-        elif isinstance(action, DirectMoveAction):
-            mutations = DirectNoteMutationService(repository, schema, NotesQueryService(repository, schema, context_index), None,
-                self_binding_repository=self_binding_repository)
-            try:
-                destination_revision, destination_hash, destination_type = mutations.current_tokens(action.destination_note_id)
-                _, _, source_type = mutations.current_tokens(action.source_note_id)
-                if (is_application_managed_type(schema, destination_type)
-                        or is_application_managed_type(schema, source_type)):
-                    raise DirectNoteMutationError("MANAGED_RESOURCE")
-                moved = mutations.move_fact(
-                    source_note_id=action.source_note_id, destination_note_id=action.destination_note_id,
-                    fact_locator=action.fact_locator, expected_source_revision=action.expected_source_revision,
+                replaced = mutations.replace_fact(
+                    note_id=action.note_id,
+                    fact_locator=action.fact_locator,
+                    replacement=replacements[0],
+                    expected_revision=action.expected_revision,
                     expected_source_hash=action.expected_source_hash,
-                    expected_destination_revision=destination_revision, expected_destination_hash=destination_hash,
-                    request_id=request_id, actor=actor, now=now,
+                    request_id=request_id,
+                    actor=actor,
+                    now=now,
                 )
             except DirectNoteMutationError as error:
-                result = ActionResult(action_index, action.kind, ActionStatus.FAILED,
-                    unit_results=(UnitResult(0, UnitStatus.FAILED, reason=error.code, materially_affected=False),), reason=error.code)
+                result = ActionResult(
+                    action_index,
+                    action.kind,
+                    ActionStatus.FAILED,
+                    unit_results=(
+                        UnitResult(
+                            0, UnitStatus.FAILED, reason=error.code, materially_affected=False
+                        ),
+                    ),
+                    reason=error.code,
+                )
+            except (
+                WriteProposalError,
+                ReferencePreflightError,
+                ReferenceBindingError,
+                SelfBindingError,
+                ValueError,
+            ):
+                result = ActionResult(
+                    action_index,
+                    action.kind,
+                    ActionStatus.FAILED,
+                    unit_results=(
+                        UnitResult(
+                            0,
+                            UnitStatus.FAILED,
+                            reason="UNBOUND_REPLACEMENT_REFERENCE",
+                            materially_affected=False,
+                        ),
+                    ),
+                    reason="UNBOUND_REPLACEMENT_REFERENCE",
+                )
             else:
-                result = ActionResult(action_index, action.kind, ActionStatus.COMPLETED,
-                    unit_results=(UnitResult(0, UnitStatus.SUCCEEDED, moved.operation, moved.note_id),),
-                    affected_note_ids=(action.source_note_id, action.destination_note_id))
+                result = ActionResult(
+                    action_index,
+                    action.kind,
+                    ActionStatus.COMPLETED,
+                    unit_results=(
+                        UnitResult(
+                            0,
+                            UnitStatus.SUCCEEDED,
+                            replaced.operation,
+                            replaced.note_id,
+                            materially_affected=replaced.operation != "no_change",
+                        ),
+                    ),
+                )
+        elif isinstance(action, DirectMoveAction):
+            mutations = DirectNoteMutationService(
+                repository,
+                schema,
+                NotesQueryService(repository, schema, context_index),
+                None,
+                self_binding_repository=self_binding_repository,
+            )
+            try:
+                destination_revision, destination_hash, destination_type = mutations.current_tokens(
+                    action.destination_note_id
+                )
+                _, _, source_type = mutations.current_tokens(action.source_note_id)
+                if is_application_managed_type(
+                    schema, destination_type
+                ) or is_application_managed_type(schema, source_type):
+                    raise DirectNoteMutationError("MANAGED_RESOURCE")
+                moved = mutations.move_fact(
+                    source_note_id=action.source_note_id,
+                    destination_note_id=action.destination_note_id,
+                    fact_locator=action.fact_locator,
+                    expected_source_revision=action.expected_source_revision,
+                    expected_source_hash=action.expected_source_hash,
+                    expected_destination_revision=destination_revision,
+                    expected_destination_hash=destination_hash,
+                    request_id=request_id,
+                    actor=actor,
+                    now=now,
+                )
+            except DirectNoteMutationError as error:
+                result = ActionResult(
+                    action_index,
+                    action.kind,
+                    ActionStatus.FAILED,
+                    unit_results=(
+                        UnitResult(
+                            0, UnitStatus.FAILED, reason=error.code, materially_affected=False
+                        ),
+                    ),
+                    reason=error.code,
+                )
+            else:
+                result = ActionResult(
+                    action_index,
+                    action.kind,
+                    ActionStatus.COMPLETED,
+                    unit_results=(
+                        UnitResult(0, UnitStatus.SUCCEEDED, moved.operation, moved.note_id),
+                    ),
+                    affected_note_ids=(action.source_note_id, action.destination_note_id),
+                )
         elif isinstance(action, DirectDeleteAction):
             # The enclosing request already owns history and index refresh. No separate writer or history.
             mutations = DirectNoteMutationService(
-                repository, schema, NotesQueryService(repository, schema, context_index), None,
+                repository,
+                schema,
+                NotesQueryService(repository, schema, context_index),
+                None,
                 self_binding_repository=self_binding_repository,
             )
             try:
@@ -619,18 +777,45 @@ def execute_request(
                     revision, source_hash, note_type = mutations.current_tokens(action.note_id)
                     if is_application_managed_type(schema, note_type):
                         raise DirectNoteMutationError("MANAGED_RESOURCE")
-                    deleted = mutations.delete_note(note_id=action.note_id, expected_revision=revision,
-                        expected_source_hash=source_hash, request_id=request_id, actor=actor, now=now)
+                    deleted = mutations.delete_note(
+                        note_id=action.note_id,
+                        expected_revision=revision,
+                        expected_source_hash=source_hash,
+                        request_id=request_id,
+                        actor=actor,
+                        now=now,
+                    )
                 else:
-                    deleted = mutations.delete_fact(note_id=action.note_id, fact_locator=action.fact_locator,
-                        expected_revision=action.expected_revision, expected_source_hash=action.expected_source_hash,
-                        request_id=request_id, actor=actor, now=now)
+                    deleted = mutations.delete_fact(
+                        note_id=action.note_id,
+                        fact_locator=action.fact_locator,
+                        expected_revision=action.expected_revision,
+                        expected_source_hash=action.expected_source_hash,
+                        request_id=request_id,
+                        actor=actor,
+                        now=now,
+                    )
             except DirectNoteMutationError as error:
-                result = ActionResult(action_index, action.kind, ActionStatus.FAILED,
-                    unit_results=(UnitResult(0, UnitStatus.FAILED, reason=error.code, materially_affected=False),), reason=error.code)
+                result = ActionResult(
+                    action_index,
+                    action.kind,
+                    ActionStatus.FAILED,
+                    unit_results=(
+                        UnitResult(
+                            0, UnitStatus.FAILED, reason=error.code, materially_affected=False
+                        ),
+                    ),
+                    reason=error.code,
+                )
             else:
-                result = ActionResult(action_index, action.kind, ActionStatus.COMPLETED,
-                    unit_results=(UnitResult(0, UnitStatus.SUCCEEDED, deleted.operation, deleted.note_id),))
+                result = ActionResult(
+                    action_index,
+                    action.kind,
+                    ActionStatus.COMPLETED,
+                    unit_results=(
+                        UnitResult(0, UnitStatus.SUCCEEDED, deleted.operation, deleted.note_id),
+                    ),
+                )
         elif isinstance(action, DelegateAction):
             result = ActionResult(
                 action_index,
@@ -694,7 +879,9 @@ def execute_request(
                     attributes={
                         "type": action.plan.type or "unspecified",
                         "selector": _selector_kind(action.plan),
-                        "filter_fields": ",".join(sorted({item.field for item in action.plan.filters}))[:96],
+                        "filter_fields": ",".join(
+                            sorted({item.field for item in action.plan.filters})
+                        )[:96],
                     },
                 ),
             )
@@ -713,7 +900,11 @@ def execute_request(
                     attributes={
                         "operation": unit_result.operation or "none",
                         "target_type": unit.target.type or "unspecified" if unit else "unspecified",
-                        "reference_roles": ",".join(sorted({ref.role for ref in unit.references}))[:96] if unit else "",
+                        "reference_roles": ",".join(sorted({ref.role for ref in unit.references}))[
+                            :96
+                        ]
+                        if unit
+                        else "",
                         "property_count": len(unit.properties) if unit else 0,
                         "fact_count": len(unit.facts) if unit else 0,
                     },
@@ -875,8 +1066,11 @@ def _execute_retrieve(
         # The integrated READ chain already produced its authoritative evidence
         # and answer. Do not reopen identity selection or run a second search.
         return ActionResult(
-            action_index, action.kind, ActionStatus.COMPLETED,
-            retrieval=action.atlas_context, apolo=action.apolo,
+            action_index,
+            action.kind,
+            ActionStatus.COMPLETED,
+            retrieval=action.atlas_context,
+            apolo=action.apolo,
         )
     if action.plan.link_scope is not None:
         return ActionResult(
@@ -900,7 +1094,10 @@ def _execute_retrieve(
     if resource is not None:
         if managed_resource_reader is None:
             return ActionResult(
-                action_index, action.kind, ActionStatus.DEFERRED, reason="managed_reader_unavailable"
+                action_index,
+                action.kind,
+                ActionStatus.DEFERRED,
+                reason="managed_reader_unavailable",
             )
         try:
             package = spans.invoke(
@@ -913,9 +1110,7 @@ def _execute_retrieve(
             return ActionResult(
                 action_index, action.kind, ActionStatus.FAILED, reason=_safe_reason(error)
             )
-        return ActionResult(
-            action_index, action.kind, ActionStatus.COMPLETED, retrieval=package
-        )
+        return ActionResult(action_index, action.kind, ActionStatus.COMPLETED, retrieval=package)
     if action.result_shape == "collection" or action.plan.semantic_set is not None:
         if not callable(getattr(semantic_set_selector, "select", None)):
             return ActionResult(
@@ -1150,19 +1345,25 @@ def _execute_retrieve(
             allowed_note_ids = frozenset({clarification_choice.stable_id})
     if action.plan.self_target is not None:
         if action.plan.self_target != "self":
-            _record_self_resolution(decisions, action_index, "unavailable", "self_identity_unavailable")
+            _record_self_resolution(
+                decisions, action_index, "unavailable", "self_identity_unavailable"
+            )
             return ActionResult(
                 action_index, action.kind, ActionStatus.DEFERRED, reason="self_identity_unavailable"
             )
         if authenticated_actor is None or self_binding_repository is None:
-            _record_self_resolution(decisions, action_index, "unavailable", "self_identity_unavailable")
+            _record_self_resolution(
+                decisions, action_index, "unavailable", "self_identity_unavailable"
+            )
             return ActionResult(
                 action_index, action.kind, ActionStatus.DEFERRED, reason="self_identity_unavailable"
             )
         try:
             binding = self_binding_repository.resolve(authenticated_actor.stable_user_id)
         except SelfBindingError:
-            _record_self_resolution(decisions, action_index, "unavailable", "self_identity_unavailable")
+            _record_self_resolution(
+                decisions, action_index, "unavailable", "self_identity_unavailable"
+            )
             return ActionResult(
                 action_index, action.kind, ActionStatus.DEFERRED, reason="self_identity_unavailable"
             )
@@ -1277,8 +1478,7 @@ def _execute_write(
             kwargs["atlas_bindings"] = dict(action.atlas_bindings)
         if action.authorized_new_targets:
             kwargs["authorized_new_targets"] = {
-                index: (name, note_type)
-                for index, name, note_type in action.authorized_new_targets
+                index: (name, note_type) for index, name, note_type in action.authorized_new_targets
             }
         preflight = spans.invoke(
             "preflight",
@@ -1630,15 +1830,39 @@ def _execute_single_units(
     batch_factory = getattr(repository, "atomic_write_batch", None)
     if not callable(batch_factory):
         return _execute_single_units_inner(
-            action, preflight, pending, rendered_facts, repository, schema, actor, now,
-            writer, request_id, unit_ordinals, fact_selector, spans, decisions,
+            action,
+            preflight,
+            pending,
+            rendered_facts,
+            repository,
+            schema,
+            actor,
+            now,
+            writer,
+            request_id,
+            unit_ordinals,
+            fact_selector,
+            spans,
+            decisions,
             action_index=action_index,
         )
     try:
         with batch_factory():
             results = _execute_single_units_inner(
-                action, preflight, pending, rendered_facts, repository, schema, actor, now,
-                writer, request_id, unit_ordinals, fact_selector, spans, decisions,
+                action,
+                preflight,
+                pending,
+                rendered_facts,
+                repository,
+                schema,
+                actor,
+                now,
+                writer,
+                request_id,
+                unit_ordinals,
+                fact_selector,
+                spans,
+                decisions,
                 action_index=action_index,
             )
             if any(result.status is UnitStatus.FAILED for result in results):
@@ -1875,7 +2099,10 @@ def _execute_single_units_inner(
                     reason_code=type(error).__name__,
                     action_index=action_index,
                     unit_index=index,
-                    attributes={"intent": unit.intent, "target_type": unit.target.type or "unspecified"},
+                    attributes={
+                        "intent": unit.intent,
+                        "target_type": unit.target.type or "unspecified",
+                    },
                 ),
             )
             break
@@ -1887,6 +2114,7 @@ def _execute_single_units_inner(
                 stable_note_id=persisted.id,
             )
             persisted_facts: tuple[str, ...] = ()
+            persisted_fact_locators: tuple[str, ...] = ()
             persisted_note_name: str | None = None
             persisted_note_type: str | None = None
             persisted_markdown: str | None = None
@@ -1895,11 +2123,13 @@ def _execute_single_units_inner(
                 persisted_note = parse_note(persisted_markdown)
                 persisted_note_name = str(persisted_note.metadata.get("name") or "") or None
                 persisted_note_type = str(persisted_note.metadata.get("type") or "") or None
-                persisted_facts = tuple(
-                    fact.text
+                persisted_request_facts = tuple(
+                    fact
                     for fact in parse_atomic_facts(persisted_markdown)
                     if fact.request_id == request_id
                 )
+                persisted_facts = tuple(fact.text for fact in persisted_request_facts)
+                persisted_fact_locators = tuple(fact.locator for fact in persisted_request_facts)
             except Exception:
                 # The durable effect remains successful; omit presentation evidence if it cannot
                 # be read back rather than substituting planned or generated text.
@@ -1909,6 +2139,7 @@ def _execute_single_units_inner(
                 persisted_note_name=persisted_note_name,
                 persisted_note_type=persisted_note_type,
                 persisted_facts=persisted_facts,
+                persisted_fact_locators=persisted_fact_locators,
             )
             _append_decision(
                 decisions if decisions is not None else [],
@@ -1923,13 +2154,20 @@ def _execute_single_units_inner(
                         "rendered_fact_count": len(rendered_facts[index]),
                         "persisted_fact_count": len(persisted_facts),
                     },
-                    attributes={"intent": unit.intent, "target_type": unit.target.type or "unspecified"},
+                    attributes={
+                        "intent": unit.intent,
+                        "target_type": unit.target.type or "unspecified",
+                    },
                     details={
                         "planned_fact": "\n".join(unit.facts),
                         "rendered_fact": "\n".join(rendered_facts[index]),
                         "writer_output": writer_output_markdown or "",
-                        "persisted_fact": "\n".join(persisted_facts) if observability_mode() == "deep" else "",
-                        "persisted_markdown": (persisted_markdown or "") if observability_mode() == "deep" else "",
+                        "persisted_fact": "\n".join(persisted_facts)
+                        if observability_mode() == "deep"
+                        else "",
+                        "persisted_markdown": (persisted_markdown or "")
+                        if observability_mode() == "deep"
+                        else "",
                     },
                 ),
             )
@@ -2155,9 +2393,7 @@ def _append_decision(
         decisions.append(decision)
 
 
-def _record_plan_decisions(
-    decisions: list[OperationalDecision], plan: RequestPlan
-) -> None:
+def _record_plan_decisions(decisions: list[OperationalDecision], plan: RequestPlan) -> None:
     """Record normalized plan shape, selector constraints and semantic roles without text."""
     _append_decision(
         decisions,
@@ -2208,7 +2444,9 @@ def _record_plan_decisions(
                             "target_type": unit.target.type or "unspecified",
                             "target_type_explicit": bool(unit.target.type_explicit),
                             "selector": _selector_kind(unit.target),
-                            "reference_roles": ",".join(sorted({ref.role for ref in unit.references}))[:96],
+                            "reference_roles": ",".join(
+                                sorted({ref.role for ref in unit.references})
+                            )[:96],
                         },
                         details={"planned_fact": "\n".join(unit.facts)},
                     ),
@@ -2230,7 +2468,9 @@ def _record_plan_decisions(
                         "relational": selection.relational_reference is not None,
                         "self_target": selection.self_target or "none",
                         "semantic_set": selection.semantic_set is not None,
-                        "filter_fields": ",".join(sorted({item.field for item in selection.filters}))[:96],
+                        "filter_fields": ",".join(
+                            sorted({item.field for item in selection.filters})
+                        )[:96],
                     },
                 ),
             )
@@ -2400,8 +2640,7 @@ def _bounded_result_metadata(value: Any) -> dict[str, object] | None:
             not isinstance(selections, list)
             or len(selections) > 16
             or any(
-                not isinstance(item, str)
-                or re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", item) is None
+                not isinstance(item, str) or re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", item) is None
                 for item in selections
             )
         ):
@@ -2422,16 +2661,17 @@ def _bounded_result_metadata(value: Any) -> dict[str, object] | None:
         "inner_validation_code",
         "inner_validation_reason_sha256",
     }
-    if (
-        "local_semantic_compile_reasons" not in value
-        or set(value) - compile_keys
-    ):
+    if "local_semantic_compile_reasons" not in value or set(value) - compile_keys:
         return None
     reasons = value["local_semantic_compile_reasons"]
-    if not isinstance(reasons, list) or not 1 <= len(reasons) <= 5 or any(
-        not isinstance(reason, str)
-        or re.fullmatch(r"[A-Za-z][A-Za-z0-9 ,'-]{0,159}", reason) is None
-        for reason in reasons
+    if (
+        not isinstance(reasons, list)
+        or not 1 <= len(reasons) <= 5
+        or any(
+            not isinstance(reason, str)
+            or re.fullmatch(r"[A-Za-z][A-Za-z0-9 ,'-]{0,159}", reason) is None
+            for reason in reasons
+        )
     ):
         return None
     result: dict[str, object] = {"local_semantic_compile_reasons": reasons}

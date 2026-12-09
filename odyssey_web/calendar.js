@@ -1,5 +1,5 @@
 import {CalendarRequestError, requestCalendar} from "./calendar-client.js";
-import {typeBadge, typeLabel} from "./notes.js";
+import {appendReferenceSegments, typeBadge, typeLabel} from "./notes.js";
 import {createIcon} from "./icons.js";
 import {uiText as t} from "./ui-text.js";
 
@@ -20,6 +20,9 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   const rangeToday = root.querySelector("#calendar-range-today");
   const expand = root.querySelector("#calendar-expand");
   const viewSwitcher = root.querySelector("#calendar-view-switch");
+  const zoomOut = root.querySelector("#calendar-zoom-out");
+  const zoomIn = root.querySelector("#calendar-zoom-in");
+  const zoomValue = root.querySelector("#calendar-zoom-value");
   const viewButtons = [
     ["month", root.querySelector("#calendar-view-month")],
     ["7", root.querySelector("#calendar-view-7")],
@@ -32,8 +35,14 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   viewSwitcher?.setAttribute("aria-label", t("calendar.viewSelector"));
   const state = {
     month: localMonth(), monthValue: null, dayValue: null, dayCache: new Map(),
-    monthCache: new Map(), view: "month", rangeStart: localDate(), returnView: "month", loading: false,
+    monthCache: new Map(), view: readPreference("odyssey.calendar.view", "month", ["month", "7", "3", "1"]),
+    rangeStart: readPreference("odyssey.calendar.range-start", localDate()), returnView: "month", loading: false,
+    zoom: clampZoom(readPreference("odyssey.calendar.zoom", 1)),
   };
+  applyZoom();
+  setIconOnly(zoomOut, "minus", t("calendar.zoomOut"));
+  setIconOnly(zoomIn, "plus", t("calendar.zoomIn"));
+  updateZoomControls();
   let dayRequestGeneration = 0;
   const inFlightDays = new Map();
   const inFlightMonths = new Map();
@@ -285,26 +294,16 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   }
 
   function appendSegments(parent, segments) {
-    for (const segment of segments) {
-      if (!segment.target_id) {
-        parent.append(document.createTextNode(segment.text));
-        continue;
-      }
-      const link = document.createElement("a");
-      link.href = "#";
-      link.className = "calendar-inline-link";
-      link.setAttribute("aria-label", t("calendar.linkLabel", {type: typeLabel(segment.target_type), text: segment.text}));
-      link.append(typeBadge(segment.target_type), document.createTextNode(segment.text));
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        if (segment.target_type === "calendar_day" && segment.target_id.startsWith("date:")) {
-          void openDay(segment.target_id.slice(5));
-        } else {
-          openNote(segment.target_id);
-        }
-      });
-      parent.append(link);
-    }
+    appendReferenceSegments(parent, segments, {
+      typeBadge,
+      typeLabel,
+      className: "calendar-inline-link reference-chip",
+      pendingLabel: t("references.pending"),
+      open(targetId, targetType) {
+        if (targetType === "calendar_day" && targetId.startsWith("date:")) void openDay(targetId.slice(5));
+        else openNote(targetId);
+      },
+    });
   }
 
   previous?.addEventListener("click", () => void loadMonth(shiftMonth(state.month, -1)));
@@ -325,6 +324,9 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     setIconOnly(today, "today", t("calendar.today"));
     viewSwitcher?.setAttribute("aria-label", t("calendar.viewSelector"));
     updateExpandButton();
+    setIconOnly(zoomOut, "minus", t("calendar.zoomOut"));
+    setIconOnly(zoomIn, "plus", t("calendar.zoomIn"));
+    updateZoomControls();
     if (state.dayValue) renderDay();
     else if (state.view === "month") renderMonth();
     else void loadRange();
@@ -332,6 +334,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   viewButtons.forEach(([view, control]) => control?.addEventListener("click", () => {
     state.dayValue = null;
     state.view = view;
+    persistPreference("odyssey.calendar.view", view);
     if (view === "month") {
       const month = state.monthCache.get(state.month);
       if (month) { state.monthValue = month; renderMonth(); }
@@ -344,12 +347,38 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   rangeNext?.addEventListener("click", () => moveRange(1));
   rangeToday?.addEventListener("click", () => { state.rangeStart = localDate(); void loadRange(); });
   expand?.addEventListener("click", () => void toggleFullscreen());
+  zoomOut?.addEventListener("click", () => setZoom(state.zoom - .25));
+  zoomIn?.addEventListener("click", () => setZoom(state.zoom + .25));
   document.addEventListener("fullscreenchange", updateExpandButton);
   setIconOnly(rangePrevious, "chevron-left", t("calendar.previousPeriod"));
   setIconOnly(rangeNext, "chevron-right", t("calendar.nextPeriod"));
   updateExpandButton();
-  void loadMonth();
+  if (state.view === "month") void loadMonth();
+  else void loadRange();
   return {state, openDay, loadMonth, loadRange};
+
+  function setZoom(value) {
+    state.zoom = clampZoom(value);
+    persistPreference("odyssey.calendar.zoom", state.zoom);
+    applyZoom();
+    updateZoomControls();
+  }
+
+  function applyZoom() {
+    root.style?.setProperty("--calendar-zoom", String(state.zoom));
+    root.dataset.zoom = String(state.zoom);
+  }
+
+  function updateZoomControls() {
+    if (zoomOut) zoomOut.disabled = state.zoom <= .75;
+    if (zoomIn) zoomIn.disabled = state.zoom >= 2;
+    if (zoomValue) zoomValue.textContent = t("calendar.zoomValue", {value: Math.round(state.zoom * 100)});
+  }
+
+  function persistView() {
+    persistPreference("odyssey.calendar.view", state.view);
+    persistPreference("odyssey.calendar.range-start", state.rangeStart);
+  }
 
   async function loadRange() {
     const count = Number(state.view);
@@ -429,6 +458,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     const count = Number(state.view);
     if (!Number.isInteger(count)) return;
     state.rangeStart = shiftDate(state.rangeStart, direction * count);
+    persistView();
     void loadRange();
   }
 
@@ -550,3 +580,18 @@ function localDate() {
   return `${now.getFullYear()}-${part(now.getMonth() + 1)}-${part(now.getDate())}`;
 }
 function localMonth() { return localDate().slice(0, 7); }
+function readPreference(key, fallback, allowed = null) {
+  try {
+    const raw = globalThis.localStorage?.getItem(key);
+    if (raw === null || raw === undefined) return fallback;
+    const value = typeof fallback === "number" ? Number(raw) : raw;
+    return allowed && !allowed.includes(value) ? fallback : value;
+  } catch { return fallback; }
+}
+function persistPreference(key, value) {
+  try { globalThis.localStorage?.setItem(key, String(value)); } catch { /* Calendar remains usable without local storage. */ }
+}
+function clampZoom(value) {
+  if (!Number.isFinite(Number(value))) return 1;
+  return Math.max(.75, Math.min(2, Math.round(Number(value) * 4) / 4));
+}

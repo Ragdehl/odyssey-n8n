@@ -2,6 +2,9 @@
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = ["-ra"]
+markers = [
+    "historical_experiment: frozen experiment or benchmark contracts, separate from the current product release gate",
+]
 
 [tool.ruff]
 target-version = "py313"

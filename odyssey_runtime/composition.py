@@ -1882,11 +1882,21 @@ class RuntimeComposition:
                                 ]
                             )
                         )
+                        fact_occurrences = list(prior.get("fact_occurrences", []) if prior else [])
+                        known_locators = {row.get("locator") for row in fact_occurrences}
+                        fact_occurrences.extend(
+                            {"locator": locator, "text": text}
+                            for locator, text in zip(
+                                unit.persisted_fact_locators, unit.persisted_facts, strict=True
+                            )
+                            if locator not in known_locators
+                        )
                         effects_by_id[note_id] = {
                             "note_id": note_id,
                             "name": unit.persisted_note_name,
                             "type": unit.persisted_note_type,
                             "facts": facts,
+                            "fact_occurrences": fact_occurrences,
                         }
                 note_effects = tuple(
                     effects_by_id[note_id]

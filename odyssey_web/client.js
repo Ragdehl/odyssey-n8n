@@ -272,15 +272,22 @@ function validateAffectedNotesSnapshot(value) {
   }
   if (isDetailed && (!Array.isArray(value.notes) || value.notes.length !== value.note_ids.length ||
       value.notes.some((note, index) => !note || typeof note !== "object" || Array.isArray(note) ||
-        Object.keys(note).length !== 4 || note.note_id !== value.note_ids[index] ||
+        Object.keys(note).some((key) => !["note_id", "name", "type", "facts", "fact_occurrences"].includes(key)) ||
+        !["note_id", "name", "type", "facts"].every((key) => key in note) || note.note_id !== value.note_ids[index] ||
         typeof note.name !== "string" || !note.name.trim() || note.name.length > 240 ||
         typeof note.type !== "string" || !note.type.trim() || note.type.length > 80 ||
         !Array.isArray(note.facts) || note.facts.length > 64 ||
-        note.facts.some((fact) => typeof fact !== "string" || !fact.trim() || utf8Bytes(fact) > 4096)))) {
+        note.facts.some((fact) => typeof fact !== "string" || !fact.trim() || utf8Bytes(fact) > 4096) ||
+        (note.fact_occurrences !== undefined && (!Array.isArray(note.fact_occurrences) || note.fact_occurrences.length > 64 ||
+          note.fact_occurrences.some((item) => !item || typeof item !== "object" || Array.isArray(item) ||
+            Object.keys(item).length !== 2 || typeof item.locator !== "string" || !item.locator || item.locator.length > 256 ||
+            typeof item.text !== "string" || !item.text.trim() || utf8Bytes(item.text) > 4096)))))) {
     throw new ProductRequestError("Odyssey returned an invalid Notes result set.");
   }
   if (isDetailed) return {version: 3, kind: "affected_notes", executed_at: value.executed_at,
-    note_ids: value.note_ids, total: value.total, truncated: value.truncated, notes: value.notes};
+    note_ids: value.note_ids, total: value.total, truncated: value.truncated,
+    notes: value.notes.map(note => ({note_id: note.note_id, name: note.name, type: note.type, facts: note.facts,
+      ...(note.fact_occurrences ? {fact_occurrences: note.fact_occurrences} : {})}))};
   return {version: 2, kind: "affected_notes", executed_at: value.executed_at,
     note_ids: value.note_ids, total: value.total, truncated: value.truncated};
 }
@@ -330,10 +337,34 @@ export function validateOperational(operational) {
   if (queueWait !== undefined && !validMs(queueWait)) {
     throw new ProductRequestError("Odyssey returned invalid queue timing.");
   }
+  const activity = operational.activity === undefined ? undefined : validateJourneyActivity(operational.activity);
   return {total_duration_ms: operational.total_duration_ms, stages,
+    ...(activity ? {activity} : {}),
     ...(coverage ? {coverage} : {}), ...(productExecution !== undefined ? {product_execution_duration_ms: productExecution} : {}),
     ...(browserProduct !== undefined ? {browser_product_duration_ms: browserProduct} : {}),
     ...(queueWait !== undefined ? {queue_wait_duration_ms: queueWait} : {})};
+}
+
+function validateJourneyActivity(value) {
+  const safeValue = (item, depth = 0) => {
+    if (item === null || typeof item === "boolean") return true;
+    if (typeof item === "string") return utf8Bytes(item) <= 4096;
+    if (typeof item === "number") return Number.isFinite(item);
+    if (depth >= 4) return false;
+    if (Array.isArray(item)) return item.length <= 64 && item.every(child => safeValue(child, depth + 1));
+    return Boolean(item && typeof item === "object" && !Array.isArray(item) &&
+      Object.keys(item).length <= 32 && Object.entries(item).every(([key, child]) => key.length <= 80 && safeValue(child, depth + 1)));
+  };
+  if (!Array.isArray(value) || value.length > 96 || value.some(entry =>
+    !entry || typeof entry !== "object" || Array.isArray(entry) ||
+    Object.keys(entry).some(key => !["name", "outcome", "unit_id", "summary"].includes(key)) ||
+    typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 80 ||
+    typeof entry.outcome !== "string" || entry.outcome.length > 40 ||
+    (entry.unit_id !== undefined && (typeof entry.unit_id !== "string" || !/^\d{1,3}$/.test(entry.unit_id))) ||
+    (entry.summary !== undefined && (!entry.summary || typeof entry.summary !== "object" || Array.isArray(entry.summary) || !safeValue(entry.summary))))) {
+    throw new ProductRequestError("Odyssey returned invalid Journey activity.");
+  }
+  return value;
 }
 
 function validMs(value) { return typeof value === "number" && Number.isFinite(value) && value >= 0; }

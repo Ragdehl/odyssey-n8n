@@ -8,6 +8,7 @@ import {
   validateCalendarResponse,
 } from "../odyssey_web/calendar-client.js";
 import {typeBadge, typeLabel} from "../odyssey_web/notes.js";
+import {appendReferenceSegments} from "../odyssey_web/notes.js";
 import {createIcon} from "../odyssey_web/icons.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
@@ -126,6 +127,7 @@ async function mountCalendar(requestCalendar) {
     rangePrevious: new FakeElement("button"), rangeNext: new FakeElement("button"), rangeToday: new FakeElement("button"),
     expand: new FakeElement("button"), viewMonth: new FakeElement("button"), view7: new FakeElement("button"),
     view3: new FakeElement("button"), view1: new FakeElement("button"),
+    zoomOut: new FakeElement("button"), zoomIn: new FakeElement("button"), zoomValue: new FakeElement("span"),
   };
   elements.dayView.hidden = true;
   elements.rangeView.hidden = true;
@@ -139,14 +141,17 @@ async function mountCalendar(requestCalendar) {
     ["#calendar-range-next", elements.rangeNext], ["#calendar-range-today", elements.rangeToday],
     ["#calendar-expand", elements.expand], ["#calendar-view-month", elements.viewMonth],
     ["#calendar-view-7", elements.view7], ["#calendar-view-3", elements.view3], ["#calendar-view-1", elements.view1],
+    ["#calendar-zoom-out", elements.zoomOut], ["#calendar-zoom-in", elements.zoomIn], ["#calendar-zoom-value", elements.zoomValue],
   ]);
   root.querySelector = (selector) => map.get(selector) ?? null;
   globalThis.document = document;
+  const preference = new Map();
+  globalThis.localStorage = {getItem: (key) => preference.get(key) ?? null, setItem: (key, value) => preference.set(key, value)};
   globalThis.CustomEvent = class CustomEvent {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
   };
   globalThis.__odysseyTestCalendarClient = {CalendarRequestError, requestCalendar};
-  globalThis.__odysseyTestNotePresentation = {typeBadge, typeLabel};
+  globalThis.__odysseyTestNotePresentation = {appendReferenceSegments, typeBadge, typeLabel};
   globalThis.__odysseyTestIcons = {createIcon};
   globalThis.__odysseyTestUiText = {uiText};
   const source = await readFile(new URL("../odyssey_web/calendar.js", import.meta.url), "utf8");
@@ -156,8 +161,8 @@ async function mountCalendar(requestCalendar) {
       "const {CalendarRequestError, requestCalendar} = globalThis.__odysseyTestCalendarClient;",
     )
     .replace(
-      'import {typeBadge, typeLabel} from "./notes.js";',
-      "const {typeBadge, typeLabel} = globalThis.__odysseyTestNotePresentation;",
+      'import {appendReferenceSegments, typeBadge, typeLabel} from "./notes.js";',
+      "const {appendReferenceSegments, typeBadge, typeLabel} = globalThis.__odysseyTestNotePresentation;",
     )
     .replace(
       'import {createIcon} from "./icons.js";',
@@ -169,7 +174,7 @@ async function mountCalendar(requestCalendar) {
   );
   const controller = mount(root);
   await flush();
-  return {controller, document, elements};
+  return {controller, document, elements, preference};
 }
 
 test("Calendar client sends only the bounded same-origin operation and validates month/day unions", async () => {
@@ -200,6 +205,26 @@ test("Calendar client sends only the bounded same-origin operation and validates
   });
   assert.deepEqual(day.captures, []);
   assert.throws(() => validateCalendarResponse({kind: "calendar_day", date: "bad"}), CalendarRequestError);
+});
+
+test("Calendar zoom changes persisted scale and keeps 7-day mode navigable", async () => {
+  const month = {kind: "calendar_month", month: "2026-10", days: Array.from({length: 31}, (_, index) => ({
+    date: `2026-10-${String(index + 1).padStart(2, "0")}`, materialized: index < 3, has_content: index < 3,
+    captured_fact_count: 0, reference_count: 0,
+  }))};
+  const mounted = await mountCalendar(async () => month);
+  assert.equal(mounted.controller.state.zoom, 1);
+  mounted.elements.zoomIn.click();
+  assert.equal(mounted.controller.state.zoom, 1.25);
+  assert.equal(mounted.preference.get("odyssey.calendar.zoom"), "1.25");
+  assert.equal(mounted.elements.zoomValue.textContent, "Zoom del calendario · 125%");
+  mounted.elements.view7.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await flush();
+  assert.equal(mounted.controller.state.view, "7");
+  assert.equal(mounted.preference.get("odyssey.calendar.view"), "7");
+  assert.equal(mounted.elements.rangeGrid.querySelectorAll(".calendar-range-day").length, 7, mounted.elements.status.textContent);
+  assert.equal(mounted.elements.zoomOut["aria-label"], "Alejar calendario");
 });
 
 test("month to Day to related Note is a bounded Calendar UI end-to-end flow", async () => {

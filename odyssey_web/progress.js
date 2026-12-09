@@ -291,12 +291,20 @@ export function renderJourneyFlow(doc, operational = {}) {
     const rendered = new Set();
     for (const entry of entries) {
       const summary = summarizeJourneyActivity(entry, key);
-      if (!summary || rendered.has(summary)) continue;
-      rendered.add(summary);
-      const output = doc.createElement("p");
-      output.className = "journey-step-output";
-      output.textContent = summary;
-      content.append(output);
+      if (summary && !rendered.has(summary)) {
+        rendered.add(summary);
+        const output = doc.createElement("p");
+        output.className = "journey-step-output";
+        output.textContent = summary;
+        content.append(output);
+      }
+      const explanation = entry?.summary?.explanation;
+      if (typeof explanation === "string" && explanation.trim()) {
+        const note = doc.createElement("p");
+        note.className = "journey-step-explanation";
+        note.textContent = `${t("journey.explanation")}: ${explanation}`;
+        content.append(note);
+      }
     }
     card.append(content);
     root.append(card);

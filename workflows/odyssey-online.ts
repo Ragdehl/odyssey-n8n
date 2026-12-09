@@ -104,6 +104,7 @@ function safeOperational(value) {
     else if (entry.name === 'vesta_properties' && Array.isArray(source.properties)) result.summary = { properties: source.properties.slice(0, 32).flatMap(row => row && typeof row === 'object' ? [{ ...(short(row.field, 80) ? { property: short(row.field, 80) } : {}), ...(typeof row.value === 'string' || typeof row.value === 'number' || typeof row.value === 'boolean' || Array.isArray(row.value) ? { value: row.value } : {}) }] : []) };
     else if (entry.name === 'nova_facts' && short(source.fact, 1000)) result.summary = { fact: short(source.fact, 1000) };
     else if (entry.name === 'apolo' && short(source.answer, 1000)) result.summary = { answer: short(source.answer, 1000) };
+    const explanation = short(source.explanation, 1000); if (explanation && result.summary) result.summary.explanation = explanation;
     return [result];
   }) : [];
   return { total_duration_ms: total, stages, ...(activity.length ? { activity } : {}), ...(coverage ? { coverage } : {}), ...(product !== undefined ? { product_execution_duration_ms: product } : {}), ...(queueWait !== undefined ? { queue_wait_duration_ms: queueWait } : {}) };

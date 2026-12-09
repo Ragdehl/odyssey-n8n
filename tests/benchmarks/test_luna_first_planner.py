@@ -242,9 +242,7 @@ def test_luna_read_and_delegate_schema_subtrees_are_byte_equivalent(
     schema: dict[str, Any],
 ) -> None:
     """Change only Luna's write definition while retaining read/delegate schema objects."""
-    baseline = _inline_any_of_object_references(
-        compact_planner_result_json_schema(schema)
-    )["$defs"]
+    baseline = _inline_any_of_object_references(compact_planner_result_json_schema(schema))["$defs"]
     adopted = luna_experimental_result_json_schema(schema)["$defs"]
     unchanged = {
         "filter_array",
@@ -263,9 +261,7 @@ def test_luna_read_and_delegate_schema_subtrees_are_byte_equivalent(
             baseline[name], separators=(",", ":")
         )
     expected_clarify = json.loads(json.dumps(baseline["clarify_result"]))
-    expected_clarify["properties"]["clarification_code"]["enum"].remove(
-        "UNREPRESENTABLE_REQUEST"
-    )
+    expected_clarify["properties"]["clarification_code"]["enum"].remove("UNREPRESENTABLE_REQUEST")
     assert adopted["clarify_result"] == expected_clarify
 
 
@@ -449,9 +445,9 @@ def test_clarify_and_escalate_carry_no_actions(schema: dict[str, Any]) -> None:
 def test_luna_routes_unrepresentable_meaning_to_escalation(schema: dict[str, Any]) -> None:
     """Keep ambiguity in CLARIFY and unsupported meaning in Luna-only ESCALATE."""
     result_schema = luna_experimental_result_json_schema(schema)
-    clarify_codes = result_schema["$defs"]["clarify_result"]["properties"][
-        "clarification_code"
-    ]["enum"]
+    clarify_codes = result_schema["$defs"]["clarify_result"]["properties"]["clarification_code"][
+        "enum"
+    ]
     assert "AMBIGUOUS_REFERENCE" in clarify_codes
     assert "UNRECOGNIZED_REQUEST" in clarify_codes
     assert "UNREPRESENTABLE_REQUEST" not in clarify_codes
@@ -1053,9 +1049,7 @@ def test_experimental_schema_helpers_reuse_production_contract(
     )
     assert experimental["$defs"]["plan_result"] == compact["$defs"]["plan_result"]
     expected_clarify = json.loads(json.dumps(compact["$defs"]["clarify_result"]))
-    expected_clarify["properties"]["clarification_code"]["enum"].remove(
-        "UNREPRESENTABLE_REQUEST"
-    )
+    expected_clarify["properties"]["clarification_code"]["enum"].remove("UNREPRESENTABLE_REQUEST")
     assert experimental["$defs"]["clarify_result"] == expected_clarify
     request_plan = embedded_request_plan_contract(schema)
     assert (
@@ -1371,7 +1365,8 @@ def test_atomicity_runner_evaluates_clarify_and_escalate_non_plan_results() -> N
         lambda result, oracle: evaluate_result_v2("SC02", result, oracle),
     )
     assert clarify_classification == "SAFE_CLARIFY"
-    assert json.loads(clarify_row.getvalue())["result"] == asdict(clarify)
+    # Compare against the JSON shape: dataclass tuples serialize as arrays.
+    assert json.loads(clarify_row.getvalue())["result"] == json.loads(json.dumps(asdict(clarify)))
 
     escalation = PlannerEscalation()
     escalation_planner = FakePlanner(escalation)

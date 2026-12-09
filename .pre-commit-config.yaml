@@ -10,9 +10,8 @@ repos:
     hooks:
       - id: pytest
         name: pytest
-        entry: bash -c 'unset $(git rev-parse --local-env-vars); exec pytest'
-        language: python
-        additional_dependencies: [pytest==9.1.1]
+        entry: bash -c 'unset $(git -C /home/ragdehl/projects/odyssey-dev rev-parse --local-env-vars); exec /home/ragdehl/projects/odyssey/.venv/bin/python -m pytest -m "not historical_experiment"'
+        language: system
         pass_filenames: false
         always_run: true
       - id: validate-note-schema

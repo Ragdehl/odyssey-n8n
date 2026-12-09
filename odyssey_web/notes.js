@@ -14,6 +14,7 @@ const TYPE_PRESENTATION = Object.freeze({
   document: {label: "Documento", paths: ["M7 3h7l4 4v14H7z", "M14 3v5h4", "M10 12h5M10 16h5"]},
   person: {label: "Persona", paths: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M5 21a7 7 0 0 1 14 0"]},
 });
+
 const GENERAL_FIELDS = new Set(["type", "tags", "created_at", "updated_at"]);
 const GROUP_PAGE_SIZE = 8;
 
@@ -311,7 +312,7 @@ export function mountNotes(root, {
     toggle.setAttribute("aria-expanded", String(!collapsed));
     toggle.append(
       typeBadge(type.id),
-      document.createTextNode(type.name || typeLabel(type.id)),
+      document.createTextNode(TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id))),
       createIcon("chevron-down"),
     );
     const count = document.createElement("span");
@@ -903,12 +904,11 @@ export function mountNotes(root, {
 
 function noteRow(note, action) {
   const row = button("", action);
-  row.className = "note-row";
+  row.className = `note-row note-chip${note.identity_role === "self" ? " is-self" : ""}`;
   const title = document.createElement("strong");
   title.append(typeBadge(note.type), document.createTextNode(note.name));
-  const meta = document.createElement("span");
-  meta.textContent = `${typeLabel(note.type)} · ${t("notes.updated", {date: readableDate(note.updated_at)})}`;
-  row.append(title, meta);
+  row.setAttribute("aria-label", `${typeLabel(note.type)} · ${note.name}`);
+  row.append(title);
   return row;
 }
 function unavailableRow(id) {
@@ -1036,33 +1036,62 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null) {
   }
 }
 export function appendBodySegments(parent, segments, open) {
-  for (const segment of segments) {
-    if (!segment.target_id) {
-      parent.append(document.createTextNode(segment.text));
-      continue;
-    }
-    const link = document.createElement("a");
-    link.className = `note-inline-link type-${segment.target_type}`;
-    link.href = `#note-${encodeURIComponent(segment.target_id)}`;
-    link.setAttribute("aria-label", `${typeLabel(segment.target_type)}: ${segment.text}`);
-    link.append(typeIcon(segment.target_type), document.createTextNode(segment.text));
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      if (segment.target_type === "calendar_day" && segment.target_id.startsWith("date:")) {
-        document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {
-          detail: {date: segment.target_id.slice(5)},
-        }));
+  appendReferenceSegments(parent, segments, {
+    typeBadge,
+    typeLabel,
+    className: "note-inline-link reference-chip",
+    pendingLabel: t("references.pending"),
+    open(targetId, targetType) {
+      if (targetType === "calendar_day" && targetId.startsWith("date:")) {
+        document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: targetId.slice(5)}}));
         return;
       }
-      void open(segment.target_id);
-    });
-    parent.append(link);
-  }
+      void open(targetId);
+    },
+  });
 }
-function humanizeBacklinkHeading(segments) {
-  const raw = segments.map((segment) => segment.text).join("");
-  const match = /^Added (\d{2})-(\d{2})-(\d{4})$/.exec(raw);
-  return match ? [{text: `${match[1]}/${match[2]}/${match[3]}`}] : segments;
+export function appendReferenceSegments(parent, segments, {
+  typeBadge: renderTypeBadge,
+  typeLabel: renderTypeLabel,
+  open,
+  className = "reference-chip",
+  pendingLabel = "Pending reference",
+  onRendered = null,
+  documentImpl = globalThis.document,
+} = {}) {
+  for (const segment of segments ?? []) {
+    const text = String(segment?.text ?? "");
+    const targetId = typeof segment?.target_id === "string" ? segment.target_id : "";
+    const type = typeof segment?.target_type === "string" ? segment.target_type : "";
+    const pending = segment?.status === "pending";
+    if ((!targetId && !pending) || !type) {
+      parent.append(documentImpl.createTextNode(text));
+      continue;
+    }
+    const chip = pending ? documentImpl.createElement("span") : documentImpl.createElement("a");
+    chip.className = `${className} type-${type}${pending ? " is-pending" : " is-resolved"}${segment?.identity_role === "self" ? " is-self" : ""}`;
+    if (pending) {
+      chip.setAttribute("role", "status");
+      chip.setAttribute("aria-label", `${pendingLabel}: ${text}`);
+      chip.title = pendingLabel;
+    } else {
+      chip.href = `#note-${encodeURIComponent(targetId)}`;
+      chip.setAttribute("aria-label", `${renderTypeLabel(type)}: ${text}`);
+      chip.addEventListener("click", (event) => {
+        event.preventDefault();
+        open?.(targetId, type, segment);
+      });
+    }
+    const badge = renderTypeBadge(type);
+    badge.className = `${badge.className ?? ""} reference-chip-icon`.trim();
+    badge.setAttribute("aria-hidden", "true");
+    const label = documentImpl.createElement("span");
+    label.className = "reference-chip-label";
+    label.textContent = text;
+    chip.append(badge, label);
+    parent.append(chip);
+    onRendered?.(chip, segment);
+  }
 }
 export function typeBadge(type) {
   const badge = document.createElement("span");
@@ -1086,8 +1115,12 @@ export function typeIcon(type) {
   return icon;
 }
 export function typeLabel(type) {
-  const labelKey = `type.${type}`;
-  return TYPE_PRESENTATION[type] ? t(labelKey) : type.replaceAll("_", " ");
+  return TYPE_PRESENTATION[type] ? t(`type.${type}`) : type.replaceAll("_", " ");
+}
+function humanizeBacklinkHeading(segments) {
+  const raw = segments.map((segment) => segment.text).join("");
+  const match = /^Added (\d{2})-(\d{2})-(\d{4})$/.exec(raw);
+  return match ? [{text: `${match[1]}/${match[2]}/${match[3]}`}] : segments;
 }
 function property(parent, key, value) {
   const term = document.createElement("dt");

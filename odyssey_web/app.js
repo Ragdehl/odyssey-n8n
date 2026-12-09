@@ -450,7 +450,21 @@ async function displayConversation(requestedId) {
       const progress = await requestConversation({endpoint: conversationEndpoint, operation: "progress", payload: {request_id: recoverable.requestId}});
       if (version === conversationLoadVersion && progress?.request_id === recoverable.requestId && progress.complete === true) {
         retrySubmissions.set(recoverable.requestId, recoverable);
-        appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId));
+        const userMessage = userMessages.get(recoverable.requestId);
+        const journey = attachJourney(userMessage, recoverable.requestId, null, {
+          progress,
+          terminal: journeyTerminalForStatus(progress.terminal_status ?? "completed"),
+        });
+        if (journey) {
+          // This request has no durable assistant turn. The progress receipt is the
+          // only retained stage evidence until the same-ID result is recovered.
+          journey.loaded = true;
+          const notice = document.createElement("p");
+          notice.className = "journey-evidence-note";
+          notice.textContent = t("journey.recoveryEvidence");
+          journey.flow.append(notice);
+        }
+        appendRecoveryControl(recoverable, userMessage);
       }
     } catch {
       // Offer same-ID recovery only when the runtime confirms a durable result is available.
@@ -560,6 +574,7 @@ function journeyTerminalForStatus(status) {
   if (["clarification", "needs_attention"].includes(status)) return {kind: "clarification", message: t("journey.terminal.clarification")};
   if (["failed", "error", "cannot_answer"].includes(status)) return {kind: "error", message: t("journey.terminal.error")};
   if (status === "partial") return {kind: "partial", message: t("journey.terminal.partial")};
+  if (["completed", "complete", "success"].includes(status)) return {kind: "completed", message: t("journey.terminal.completed")};
   return null;
 }
 
@@ -720,17 +735,21 @@ function appendNoteSetAffordance(article, snapshot) {
         }
       });
       bubble.append(open);
-      if (note.facts.length) {
+      const factRows = note.fact_occurrences?.length
+        ? note.fact_occurrences
+        : note.facts.map((text) => ({text}));
+      if (factRows.length) {
         const facts = document.createElement("ul");
         facts.className = "message-note-effect-facts";
-        for (const fact of note.facts) {
+        for (const fact of factRows) {
           const item = document.createElement("li");
-          appendVisibleFact(item, fact);
+          if (typeof fact.locator === "string") item.dataset.factLocator = fact.locator;
+          appendVisibleFact(item, fact.text);
           facts.append(item);
         }
         bubble.append(facts);
-        if (note.facts.some((fact) => /\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)/u.test(fact))) {
-          void hydrateNoteEffectFacts(note, facts);
+        if (factRows.some((fact) => /\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)/u.test(fact.text))) {
+          void hydrateNoteEffectFacts(note, facts, factRows);
         }
       }
       article.append(bubble);
@@ -750,7 +769,7 @@ function appendNoteSetAffordance(article, snapshot) {
   article.append(button);
 }
 
-async function hydrateNoteEffectFacts(note, list) {
+async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((text) => ({text}))) {
   try {
     const detail = await requestNotes({
       endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes",
@@ -759,14 +778,15 @@ async function hydrateNoteEffectFacts(note, list) {
     });
     if (detail.kind !== "detail" || detail.note.id !== note.note_id) return;
     const blocks = detail.body_blocks;
-    for (let index = 0; index < note.facts.length; index += 1) {
+    for (let index = 0; index < factRows.length; index += 1) {
       const item = list.children[index];
-      const skeleton = factLinkSkeleton(note.facts[index]);
+      const skeleton = factLinkSkeleton(factRows[index].text);
       const block = blocks.find((candidate) => factLinkSkeleton(
         candidate.segments.map((segment) => segment.target_id ? "[[resolved]]" : segment.text).join(""),
       ) === skeleton);
       if (!item || !block || !block.segments.some((segment) => segment.target_id && segment.target_type)) continue;
       item.replaceChildren();
+      if (typeof factRows[index].locator === "string") item.dataset.factLocator = factRows[index].locator;
       appendBodySegments(item, block.segments, (targetId) => {
         selectSurface("notes");
         document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: targetId}}));
@@ -950,18 +970,20 @@ function appendRecoveryControl(submission, userMessage) {
   const action = document.createElement("button");
   action.type = "button";
   action.className = "recovery-action";
-  const label = document.createElement("span");
-  label.className = "recovery-label";
-  label.textContent = t("feed.recover");
-  action.append(createIcon("refresh"), label);
   action.setAttribute("aria-label", t("feed.recover"));
   action.title = t("feed.recover");
+  action.append(createIcon("refresh"));
+  const label = document.createElement("span");
+  label.className = "recovery-label sr-only";
+  label.textContent = t("feed.recover");
+  action.append(label);
   action.addEventListener("click", () => {
     if (retrySubmissions.get(submission.requestId) !== submission || recoveryControls.get(submission.requestId) !== control) return;
     action.disabled = true;
     action.setAttribute("aria-label", t("feed.recovering"));
     action.title = t("feed.recovering");
     label.textContent = t("feed.recovering");
+    label.classList.add("sr-only");
     control.dataset.state = "recovering";
     void sendSubmission(submission, true, control);
   });
@@ -977,7 +999,7 @@ function restoreRecoveryControl(control) {
   action.disabled = false;
   action.replaceChildren(createIcon("refresh"));
   const label = document.createElement("span");
-  label.className = "recovery-label";
+  label.className = "recovery-label sr-only";
   label.textContent = t("feed.recover");
   action.append(label);
   action.setAttribute("aria-label", t("feed.recover"));

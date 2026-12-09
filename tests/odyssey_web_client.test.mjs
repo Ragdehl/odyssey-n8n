@@ -308,6 +308,7 @@ test("request detail retains only validated bounded operational evidence", () =>
       request_id: "web-detail",
       operational: {
         total_duration_ms: null,
+        activity: [{name: "nova_facts", outcome: "completed", summary: {fact: "Synthetic fact.", explanation: "Evidence-based reason."}}],
         stages: [{
           name: "planner",
           outcome: "completed",
@@ -344,6 +345,7 @@ test("request detail retains only validated bounded operational evidence", () =>
   assert.equal(result.request_detail.operational.stages[0].estimated_cost_usd, 0.00002);
   assert.equal(result.request_detail.operational.stages[0].provider_calls[0].response_id, "resp-safe-1");
   assert.equal(result.request_detail.operational.stages[0].provider_calls[0].input_sizes.request_bytes, 247);
+  assert.equal(result.request_detail.operational.activity[0].summary.explanation, "Evidence-based reason.");
   assert.equal(result.request_detail.estimated_cost.amount_usd, null);
 });
 
@@ -362,7 +364,7 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
       input_sizes: {request_bytes: 247}, provider_calls: [],
     }],
   }], activity: [
-    {name: "orfeo", outcome: "completed", summary: {units: [{unit: 1, operation: "WRITE", fact: "Mara estudia.", instructions: ""}]}},
+    {name: "orfeo", outcome: "completed", summary: {units: [{unit: 1, operation: "WRITE", fact: "Mara estudia.", instructions: ""}], explanation: "Una unidad factual observada."}},
     {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Mara", status: "resolved", ref: "r0", stable_id: "private-id"}]}},
     {name: "vesta_properties", outcome: "completed", summary: {properties: [{field: "birth_date", value: "1995-11-17"}]}},
   ]});
@@ -370,6 +372,7 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
   assert.equal(projected.stages[0].provider_calls[0].input_sizes.request_bytes, 247);
   assert.equal(projected.queue_wait_duration_ms, 17);
   assert.equal(projected.activity.length, 3);
+  assert.equal(projected.activity[0].summary.explanation, "Una unidad factual observada.");
   assert.deepEqual(projected.activity[1].summary.references[0], {mention: "Mara", status: "resolved"});
   assert.deepEqual(projected.activity[2].summary.properties[0], {property: "birth_date", value: "1995-11-17"});
 });
@@ -685,11 +688,12 @@ test("product transport accepts per-note effects while keeping their facts attac
     note_result_snapshot: {
       version: 3, kind: "affected_notes", executed_at: "2026-09-21T10:00:00Z",
       note_ids: ["ana"], total: 1, truncated: false,
-      notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Ana vive en Lisboa."]}],
+      notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Ana vive en Lisboa."], fact_occurrences: [{locator: "request-1:0", text: "Ana vive en Lisboa."}]}],
     },
   });
   assert.equal(response.note_result_snapshot.notes[0].note_id, "ana");
   assert.deepEqual(response.note_result_snapshot.notes[0].facts, ["Ana vive en Lisboa."]);
+  assert.deepEqual(response.note_result_snapshot.notes[0].fact_occurrences, [{locator: "request-1:0", text: "Ana vive en Lisboa."}]);
   assert.throws(() => validateProductResponse({
     request_id: "web-note-effects", status: "completed", kind: "acknowledgement", message: "Guardado.",
     note_result_snapshot: {

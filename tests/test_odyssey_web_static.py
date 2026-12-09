@@ -58,7 +58,8 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert 'globalThis.matchMedia?.("(pointer: coarse)").matches' in app
     assert "if (event.shiftKey) return;" in app
     assert 'event.key !== "Enter" || event.isComposing' in app
-    assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
+    assert "appendRecoveryControl(recoverable, userMessage)" in app
+    assert "attachJourney(userMessage, recoverable.requestId, null" in app
     assert "void sendSubmission(submission, true)" in app
     assert "showDeploymentMarker" not in app
     assert "appendDetailButton(message, result.request_detail)" in app
@@ -77,7 +78,7 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert "findRecoverableSubmission(data.turns, conversationId)" in app
     assert 'action.setAttribute("aria-label", t("feed.recovering"))' in app
     assert 'label.textContent = t("feed.recovering")' in app
-    assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
+    assert "appendRecoveryControl(recoverable, userMessage)" in app
     assert "removeRecoveryControl(activeRecoveryControl)" in app
     assert "restoreRecoveryControl(activeRecoveryControl)" in app
     assert "retrySubmissions.set(submission.requestId, submission)" in app
@@ -138,8 +139,10 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert "hamburger" not in index
     assert "notes-type-group" in styles
     assert (
-        "calendar-day-cell { display: flex; min-width: 0; min-height: 9rem; height: auto;" in styles
+        ".calendar-day-cell { display: flex; min-width: calc(6rem * var(--calendar-zoom, 1));"
+        in styles
     )
+    assert "overflow: auto; overscroll-behavior: contain" in styles
     assert ".continuity-warning" in styles
     assert ".recovery-control" in styles
 
@@ -245,8 +248,10 @@ def test_notes_detail_uses_safe_structured_presentation_and_complete_type_icons(
 
     assert "renderBody(body, value.body_blocks, open, state.editing" in notes
     assert "appendBodySegments" in notes
-    assert 'document.createElement("a")' in notes
-    assert "encodeURIComponent(segment.target_id)" in notes
+    assert 'documentImpl.createElement("a")' in notes
+    assert 'segment?.status === "pending"' in notes
+    assert 'segment?.identity_role === "self"' in notes
+    assert "encodeURIComponent(targetId)" in notes
     assert "note-links" not in notes
     ui_text = (WEB_ROOT / "ui-text.js").read_text(encoding="utf-8")
     assert '"notes.additionalEmpty": "Todavía no hay información adicional."' in ui_text

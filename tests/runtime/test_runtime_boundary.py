@@ -1513,7 +1513,20 @@ def test_http_boundary_persists_safe_detail_on_conversation_turn(tmp_path: Path)
             "status": "completed",
             "request_detail": {
                 "request_id": "detail-1",
-                "operational": {"total_duration_ms": 1, "stages": []},
+                "operational": {
+                    "total_duration_ms": 1,
+                    "stages": [],
+                    "activity": [
+                        {
+                            "name": "orfeo",
+                            "outcome": "completed",
+                            "summary": {
+                                "units": [{"unit": 1, "fact": "Synthetic fact."}],
+                                "explanation": "The input contained one factual unit.",
+                            },
+                        },
+                    ],
+                },
             },
             "authenticated_actor": {"stable_user_id": user.stable_user_id},
         }

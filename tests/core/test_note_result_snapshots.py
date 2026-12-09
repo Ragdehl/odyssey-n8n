@@ -83,18 +83,26 @@ def test_detailed_mutation_snapshot_keeps_only_persisted_facts_per_note():
     snapshot = affected_notes_snapshot(
         ("person-1",),
         "2026-09-21T10:00:00Z",
-        ({
+        (
+            {
+                "note_id": "person-1",
+                "name": "Ana",
+                "type": "person",
+                "facts": ["Ana vive en Lisboa."],
+                "fact_occurrences": [{"locator": "request-1:0", "text": "Ana vive en Lisboa."}],
+            },
+        ),
+    )
+    assert snapshot.version == 3
+    assert snapshot.to_payload()["notes"] == [
+        {
             "note_id": "person-1",
             "name": "Ana",
             "type": "person",
             "facts": ["Ana vive en Lisboa."],
-        },),
-    )
-    assert snapshot.version == 3
-    assert snapshot.to_payload()["notes"] == [{
-        "note_id": "person-1", "name": "Ana", "type": "person",
-        "facts": ["Ana vive en Lisboa."],
-    }]
+            "fact_occurrences": [{"locator": "request-1:0", "text": "Ana vive en Lisboa."}],
+        }
+    ]
     assert validate_note_result_snapshot(snapshot.to_payload()) == snapshot
 
 

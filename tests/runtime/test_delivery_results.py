@@ -350,7 +350,7 @@ def test_deep_dev_activity_projects_outputs_without_inputs_or_identifiers(
                     "input": {"text": "private raw input"},
                     "parsed_output": {
                         "fact": {"text": "Ada joined the studio."},
-                        "explanation": "private explanation",
+                        "explanation": "The fact keeps the observed wording.",
                     },
                 }
             ]
@@ -367,12 +367,19 @@ def test_deep_dev_activity_projects_outputs_without_inputs_or_identifiers(
         {
             "name": "nova_facts",
             "outcome": "completed",
-            "summary": {"fact": "Ada joined the studio."},
+            "summary": {
+                "fact": "Ada joined the studio.",
+                "explanation": "The fact keeps the observed wording.",
+            },
         },
     ]
     encoded = json.dumps(response)
     assert "private proposition" not in encoded
     assert "private explanation" not in encoded
+    assert "private temporal explanation" not in encoded
+    assert (
+        response["activity"][-1]["summary"]["explanation"] == "The fact keeps the observed wording."
+    )
     assert "private raw input" not in encoded
     assert "self_claim" not in encoded
 

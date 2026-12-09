@@ -149,7 +149,11 @@ def affected_notes_snapshot(
     version = 2
     notes: tuple[Mapping[str, Any], ...] = ()
     if note_effects is not None:
-        by_id = {effect.get("note_id"): dict(effect) for effect in note_effects if isinstance(effect, Mapping)}
+        by_id = {
+            effect.get("note_id"): dict(effect)
+            for effect in note_effects
+            if isinstance(effect, Mapping)
+        }
         if all(note_id in by_id for note_id in unique_ids):
             version = 3
             notes = tuple(by_id[note_id] for note_id in unique_ids)
@@ -207,7 +211,8 @@ def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSna
         for note_id, note in zip(ids, raw_notes, strict=True):
             if (
                 not isinstance(note, Mapping)
-                or set(note) != {"note_id", "name", "type", "facts"}
+                or set(note) - {"note_id", "name", "type", "facts", "fact_occurrences"}
+                or not {"note_id", "name", "type", "facts"} <= set(note)
                 or note.get("note_id") != note_id
                 or not isinstance(note.get("name"), str)
                 or not note["name"].strip()
@@ -217,10 +222,38 @@ def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSna
                 or len(note["type"]) > 80
                 or not isinstance(note.get("facts"), list)
                 or len(note["facts"]) > 64
-                or any(not isinstance(fact, str) or not fact.strip() or len(fact.encode()) > 4096 for fact in note["facts"])
+                or any(
+                    not isinstance(fact, str) or not fact.strip() or len(fact.encode()) > 4096
+                    for fact in note["facts"]
+                )
             ):
                 raise NoteResultSnapshotError("Note result snapshot is invalid")
-            normalized.append({"note_id": note_id, "name": note["name"], "type": note["type"], "facts": list(note["facts"])})
+            normalized_note = {
+                "note_id": note_id,
+                "name": note["name"],
+                "type": note["type"],
+                "facts": list(note["facts"]),
+            }
+            if "fact_occurrences" in note:
+                occurrences = note["fact_occurrences"]
+                if (
+                    not isinstance(occurrences, list)
+                    or len(occurrences) > 64
+                    or any(
+                        not isinstance(item, Mapping)
+                        or set(item) != {"locator", "text"}
+                        or not isinstance(item.get("locator"), str)
+                        or not item["locator"]
+                        or len(item["locator"]) > 256
+                        or not isinstance(item.get("text"), str)
+                        or not item["text"].strip()
+                        or len(item["text"].encode()) > 4096
+                        for item in occurrences
+                    )
+                ):
+                    raise NoteResultSnapshotError("Note result snapshot is invalid")
+                normalized_note["fact_occurrences"] = [dict(item) for item in occurrences]
+            normalized.append(normalized_note)
         notes = tuple(normalized)
     snapshot = NoteResultSnapshot(
         None,

@@ -77,12 +77,13 @@ test("Journey is one AI result list, ignores technical stage labels, groups Atla
       {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Mara", status: "ambiguous"}]}},
       {name: "atlas", outcome: "completed", unit_id: "1", summary: {references: [{mention: "Mara", status: "resolved"}]}},
       {name: "vesta_properties", outcome: "completed", summary: {properties: [{property: "birth_date", value: "1990-03-02"}]}},
-      {name: "nova_facts", outcome: "completed", summary: {fact: "Ada estudia música."}},
+      {name: "nova_facts", outcome: "completed", summary: {fact: "Ada estudia música.", explanation: "El texto conserva la afirmación original."}},
       {name: "hades", outcome: "completed", summary: {saved: 2}},
     ],
   });
   assert.match(journey.textContent, /Nova/);
   assert.match(journey.textContent, /Ada estudia música/);
+  assert.match(journey.textContent, /Explicación: El texto conserva la afirmación original/);
   assert.doesNotMatch(journey.textContent, /planner|secret/);
   assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Atlas")).length, 2);
   assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Hermes")).length, 2);

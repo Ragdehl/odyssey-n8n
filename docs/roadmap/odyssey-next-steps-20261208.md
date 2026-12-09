@@ -1,5 +1,21 @@
 # Odyssey — roadmap operativo desde el 8 de diciembre de 2026
 
+## Reordenación vigente — 9 de diciembre de 2026
+
+La prioridad inmediata es cerrar el release FRONT actual y mantener disponible el **Journey durable** para threads nuevos: conservar las intervenciones y explicaciones realmente observadas, el resultado final, notas/facts afectados y sus locators; recuperar por el mismo request sin repetir escrituras. La prueba sintética focal verifica almacenamiento, recarga y replay idempotente. La reorganización de gates autorizada mantiene todos los tests y oráculos ejecutables: gate de producto con 1,525 passed, 43 skipped, 2 xfailed y 55 subtests; gate histórico separado con 419 passed, 48 failed y 37 skipped. Los 48 IDs y sus dependencias quedan publicados en [el informe de gates](../testing/odyssey-release-test-gates-20261209.md); ningún fallo se oculta ni se convierte en PASS. Está en curso el commit y deploy DEV oficial del candidato; PROD y los datos diarios quedan fuera de alcance.
+
+Orden propuesto después de estabilizar el release (no autoriza iniciar esas etapas):
+
+1. **SELF autenticado como contexto independiente** en el flujo, seguido de referencias pendientes preservadas entre Hermes, Atlas, Gaia, Polaris/Vesta, Nova, Core y Apolo; identidad disponible no implica participación en un fact.
+2. **Chips de referencia editables y modal real**, conectados a una mutación soportada con revisión, historial, locators, índices y backlinks; hasta entonces la UI de edición es solo prototipo.
+3. **Regresión histórica acumulativa y E2E físico** una vez autorizado y con corpus/oráculos adjudicados, incluyendo persistencia, reload y replay.
+4. **Identidad compartida y coste de Atlas**; después, **inferencia semántica/geográfica**.
+5. **NoteSchema y Tasks/Events**.
+6. **Grafo Iris conectado a datos reales**.
+7. **Agenda/recordatorios, Maps y exportación**.
+
+**TRACS** (Transparency, Resilience, Autonomy, Control, Simplicity) queda registrado como filosofía aprobada en sustancia y nombre aún propuesto, pendiente de decisión de naming. No implica crear una capa de coordinación o nuevos gates.
+
 **Estado de referencia:** DEV desplegado en `2d3de7dbf5c8ee2222a8573c41f857c42733d45b` el 08/12/2026, runtime/n8n saludables, procedencia de workflow y rutas públicas MATCH, checkout limpio. PROD no modificado. Orfeo D2, Hermes references-only D2-cardinality, proyección de proposition desde Orfeo, prefijo cacheable Atlas y nuevo frontend integrados. Pruebas focales aprobadas; suite completa 1.916 aprobadas, 56 fallidas, 80 omitidas y 2 xfail: no certificación global ni clasificación exhaustiva de los fallos. El trabajo excluido del deploy sigue preservado en el stash descriptivo `odyssey-dev deploy excluded-worktree 2026-12-08` (no aplicarlo sobre DEV sin plan). Los registros privados de entrega/rollback están en el directorio de estado local de Odyssey.
 
 ## Prioridades acordadas

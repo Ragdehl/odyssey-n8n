@@ -23,7 +23,9 @@ def test_m00_clean_synthetic_baseline_and_fiscal_guard(recovery_fixture: dict[st
     )
     assert (vault / "vehicles/bicycle.md").is_file()
     assert guard.RESERVATION_MICROS == 250_000
-    assert guard.MAX_CAP_MICROS == 12_000_000
+    # Keep the synthetic fail-closed ceiling aligned with the user's current
+    # authorized cap; recovery_provider_guard tests the 13M upper bound directly.
+    assert guard.MAX_CAP_MICROS == 13_000_000
     assert guard.DEFAULT_MAX_CALLS == 5
 
 

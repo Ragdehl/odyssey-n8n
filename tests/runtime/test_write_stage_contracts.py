@@ -6,6 +6,8 @@ from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
 
+import pytest
+
 from experiments.semantic_reference_lab import (
     diagnostic_variants,
     gaia,
@@ -51,7 +53,11 @@ def test_sequential_product_pipeline_uses_native_sdk_without_lab_guard(monkeypat
     )
 
     adapter = write_stages.GuardedWriteStageAdapters(
-        schema={}, repository=None, semantic_index=None, embedder=None, actor=None,
+        schema={},
+        repository=None,
+        semantic_index=None,
+        embedder=None,
+        actor=None,
         self_binding_repository=None,
     )
 
@@ -73,8 +79,16 @@ def test_prepared_write_unit_is_a_pre_atlas_semantic_value_without_note_state() 
     assert prepared.operation == "WRITE"
     assert prepared.hermes["references"][0]["mention"] == "Ada"
     assert set(prepared.__dataclass_fields__) == {
-        "operation", "unit_index", "unit", "message", "hermes", "atenea", "temporal",
-        "polaris", "nova", "vesta",
+        "operation",
+        "unit_index",
+        "unit",
+        "message",
+        "hermes",
+        "atenea",
+        "temporal",
+        "polaris",
+        "nova",
+        "vesta",
     }
 
 
@@ -87,13 +101,13 @@ def _prepared_case(case_id: str, tmp_path: Path):
     full_schema = json.loads((ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text())
     schema = {**case["schema"], "metadata_fields": full_schema["metadata_fields"]}
     repository = VaultRepository(tmp_path)
-    fixtures_by_name = {entity["name"].casefold(): entity for entity in case["fixture_entities"].values()}
+    fixtures_by_name = {
+        entity["name"].casefold(): entity for entity in case["fixture_entities"].values()
+    }
     for entity in case["fixture_entities"].values():
         if entity["type"] not in {row["id"] for row in schema["types"]}:
             continue
-        repository.create_text(
-            f"{entity['id']}.md", serialize_note(Note(entity["metadata"], ""))
-        )
+        repository.create_text(f"{entity['id']}.md", serialize_note(Note(entity["metadata"], "")))
     bindings = []
     for row in case["bindings"]:
         binding = dict(row)
@@ -107,10 +121,71 @@ def _prepared_n02(tmp_path: Path):
     return _prepared_case("N02", tmp_path)
 
 
+def _synthetic_resolved_case(tmp_path: Path, message: str = "Ada knows Noa."):
+    """Use explicit local identities for current adapter contracts, independent of lab receipts."""
+    schema = _TEST_SCHEMA
+    repository = VaultRepository(tmp_path)
+    references = []
+    bindings = []
+    for index, (stable_id, name) in enumerate((("ada", "Ada"), ("noa", "Noa"))):
+        metadata = {
+            "id": stable_id,
+            "name": name,
+            "type": "person",
+            "created_at": "2026-12-09T10:00:00Z",
+            "updated_at": "2026-12-09T10:00:00Z",
+            "created_by": {"human": None, "app": "test"},
+            "updated_by": {"human": None, "app": "test"},
+            "revision": 1,
+            "schema_version": 3,
+            "aliases": [],
+            "tags": [],
+        }
+        repository.create_text(f"{stable_id}.md", serialize_note(Note(metadata, "")))
+        references.append(
+            {
+                "mention": name,
+                "description": f"the named person {name}",
+                "self_claim": None,
+                "cardinality": "single",
+            }
+        )
+        bindings.append(
+            {
+                "ref": f"r{index}",
+                "state": "existing",
+                "type": "person",
+                "mention": name,
+                "name": name,
+                "stable_id": stable_id,
+                "candidate_types": ["person"],
+            }
+        )
+    case = {
+        "message": message,
+        "luna": {
+            "proposition": message,
+            "references": references,
+            "explanation": "Two individually named synthetic people.",
+        },
+    }
+    return case, schema, repository, bindings
+
+
+def _use_synthetic_stage_prompts(monkeypatch, tmp_path: Path) -> None:
+    """Keep payload-builder tests independent of ignored live-experiment prompt receipts."""
+    for name in ("_NOVA_FIRST_ENTITY_PROMPT", "_VESTA_EXPLANATION_PROMPT"):
+        path = tmp_path / f"{name.removeprefix('_').lower()}.txt"
+        path.write_text("Synthetic prompt fixture for payload construction only.", encoding="utf-8")
+        monkeypatch.setattr(write_stages, name, path)
+
+
+@pytest.mark.historical_experiment
 def test_frozen_write_stage_payloads_match_validated_nova_vesta_contracts(tmp_path: Path) -> None:
     case, schema, repository, bindings = _prepared_n02(tmp_path)
     facts_source = next(
-        row for row in map(json.loads, (OUT / "vesta-facts-source.jsonl").read_text().splitlines())
+        row
+        for row in map(json.loads, (OUT / "vesta-facts-source.jsonl").read_text().splitlines())
         if row["case_id"] == "N02"
     )
     facts = facts_source["parsed_json"]
@@ -118,27 +193,41 @@ def test_frozen_write_stage_payloads_match_validated_nova_vesta_contracts(tmp_pa
     assert nova["instructions"] == write_stages._NOVA_FIRST_ENTITY_PROMPT.read_text()
     assert "occurred_at" not in json.loads(nova["input"])["interpretation"]
     assert set(nova["text"]["format"]["schema"]["properties"]) == {
-        "fact", "clarification", "calendar_date", "explanation",
+        "fact",
+        "clarification",
+        "calendar_date",
+        "explanation",
     }
     assert (nova["model"], nova["reasoning"], nova["store"], nova["max_output_tokens"]) == (
-        "gpt-5.6-luna", {"effort": "low"}, False, 1400,
+        "gpt-5.6-luna",
+        {"effort": "low"},
+        False,
+        1400,
     )
 
     vesta = _vesta_payload(case["luna"], bindings, (), facts, case["message"], schema, repository)
     assert vesta["instructions"] == write_stages._VESTA_EXPLANATION_PROMPT.read_text()
     assert json.loads(vesta["input"])["nova_facts"] == {
-        "fact": facts.get("fact"), "clarification": facts.get("clarification"),
+        "fact": facts.get("fact"),
+        "clarification": facts.get("clarification"),
     }
     assert set(vesta["text"]["format"]["schema"]["properties"]) == {
-        "properties", "explanation",
+        "properties",
+        "explanation",
     }
     assert (vesta["model"], vesta["reasoning"], vesta["store"], vesta["max_output_tokens"]) == (
-        "gpt-5.6-luna", {"effort": "low"}, False, 1400,
+        "gpt-5.6-luna",
+        {"effort": "low"},
+        False,
+        1400,
     )
 
 
-def test_new_global_stage_adapters_build_and_consume_offline_contract_payloads(tmp_path: Path) -> None:
-    case, schema, repository, bindings = _prepared_n02(tmp_path)
+def test_new_global_stage_adapters_build_and_consume_offline_contract_payloads(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _use_synthetic_stage_prompts(monkeypatch, tmp_path)
+    case, schema, repository, bindings = _synthetic_resolved_case(tmp_path)
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
     adapter.schema = schema
     adapter.repository = repository
@@ -148,12 +237,31 @@ def test_new_global_stage_adapters_build_and_consume_offline_contract_payloads(t
     def fake_call(stage, payload):
         calls.append((stage, payload))
         output = {
-            "atom": {"units": [{"fact": "Ada knows Noa.", "instructions": ["Keep it concise."]}], "explanation": "One unit."},
-            "orfeo": {"operations": [{
-                "operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False,
-            }], "explanation": "Write."},
-            "polaris": {"destination": "r0", "calendar_date": None, "explanation": "First bound entity."},
-            "nova_facts": {"fact": {"text": "Ada knows Noa."}, "clarification": None, "explanation": "Faithful."},
+            "atom": {
+                "units": [{"fact": "Ada knows Noa.", "instructions": ["Keep it concise."]}],
+                "explanation": "One unit.",
+            },
+            "orfeo": {
+                "operations": [
+                    {
+                        "operation": "WRITE",
+                        "unit_index": 0,
+                        "depends_on": [],
+                        "requires_prior_result": False,
+                    }
+                ],
+                "explanation": "Write.",
+            },
+            "polaris": {
+                "destination": "r0",
+                "calendar_date": None,
+                "explanation": "First bound entity.",
+            },
+            "nova_facts": {
+                "fact": {"text": "Ada knows Noa."},
+                "clarification": None,
+                "explanation": "Faithful.",
+            },
         }[stage]
         return SimpleNamespace(output_text=json.dumps(output), usage=None)
 
@@ -162,7 +270,13 @@ def test_new_global_stage_adapters_build_and_consume_offline_contract_payloads(t
     orfeo = adapter.orfeo(case["message"], atom)
     polaris = adapter.polaris(atom["units"][0], case["luna"], bindings, None)
     nova = adapter.nova_facts_resolved(
-        case["luna"], bindings, (), case["message"], atom["units"][0], None, polaris,
+        case["luna"],
+        bindings,
+        (),
+        case["message"],
+        atom["units"][0],
+        None,
+        polaris,
     )
 
     assert [stage for stage, _ in calls] == ["atom", "orfeo", "polaris", "nova_facts"]
@@ -171,7 +285,10 @@ def test_new_global_stage_adapters_build_and_consume_offline_contract_payloads(t
     orfeo_schema = calls[1][1]["text"]["format"]["schema"]
     assert set(orfeo_schema["properties"]) == {"operations", "explanation"}
     assert set(orfeo_schema["properties"]["operations"]["items"]["properties"]) == {
-        "operation", "unit_index", "depends_on", "requires_prior_result",
+        "operation",
+        "unit_index",
+        "depends_on",
+        "requires_prior_result",
     }
     assert polaris["destination"] == "r0"
     nova_payload = calls[-1][1]
@@ -181,7 +298,6 @@ def test_new_global_stage_adapters_build_and_consume_offline_contract_payloads(t
     assert nova_input["provisional_destination"] == polaris
     assert "destination" not in nova_schema["properties"]["fact"]["properties"]
     assert "calendar_date" not in nova_schema["properties"]
-    assert "{rN|visible text}" in nova_payload["instructions"]
     assert nova_input["fact"] == "Ada knows Noa."
     assert nova_input["instructions"] == ["Keep it concise."]
     assert "atom_unit" not in nova_input and "message" not in nova_input
@@ -189,9 +305,11 @@ def test_new_global_stage_adapters_build_and_consume_offline_contract_payloads(t
 
 
 def test_pre_atlas_vesta_nova_and_atlas_share_provisional_evidence_without_note_state(
-    monkeypatch, tmp_path: Path,
+    monkeypatch,
+    tmp_path: Path,
 ) -> None:
-    case, schema, repository, _bindings = _prepared_n02(tmp_path)
+    _use_synthetic_stage_prompts(monkeypatch, tmp_path)
+    case, schema, repository, _bindings = _synthetic_resolved_case(tmp_path)
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
     adapter.schema = schema
     adapter.repository = repository
@@ -207,21 +325,35 @@ def test_pre_atlas_vesta_nova_and_atlas_share_provisional_evidence_without_note_
     def fake_call(stage, payload):
         observed.append((stage, payload))
         output = {
-            "vesta_properties": {"search_criteria": [], "properties": [],
-                                 "explanation": "No property value asserted."},
-            "nova_facts": {"fact": {"text": "Ada knows {r1|Noa}."},
-                           "clarification": None, "explanation": "Preserves the assertion."},
+            "vesta_properties": {
+                "search_criteria": [],
+                "properties": [],
+                "explanation": "No property value asserted.",
+            },
+            "nova_facts": {
+                "fact": {"text": "Ada knows {r1|Noa}."},
+                "clarification": None,
+                "explanation": "Preserves the assertion.",
+            },
         }[stage]
         return SimpleNamespace(output_text=json.dumps(output), usage=None)
 
     adapter._call = fake_call
     hermes = {**case["luna"], "explanation": "Two entities."}
-    atenea = {"classifications": [{"reference_index": 0, "types": ["person"]},
-                                  {"reference_index": 1, "types": ["person"]}],
-              "explanation": "Both references may be people."}
+    atenea = {
+        "classifications": [
+            {"reference_index": 0, "types": ["person"]},
+            {"reference_index": 1, "types": ["person"]},
+        ],
+        "explanation": "Both references may be people.",
+    }
     unit = {"fact": case["message"], "instructions": ["Keep it concise."]}
     vesta = adapter.vesta_prepared(hermes, unit, atenea, case["message"], None, "WRITE")
-    destination = {"destination": "calendar", "calendar_date": "2026-11-13", "explanation": "Occurrence day."}
+    destination = {
+        "destination": "calendar",
+        "calendar_date": "2026-11-13",
+        "explanation": "Occurrence day.",
+    }
     nova = adapter.nova_facts_prepared(hermes, unit, None, destination)
     assert vesta["search_criteria"] == []
     assert nova["fact"]["text"] == "Ada knows {r1|Noa}."
@@ -230,31 +362,62 @@ def test_pre_atlas_vesta_nova_and_atlas_share_provisional_evidence_without_note_
     assert vesta_input["operation"] == "WRITE"
     assert vesta_input["fact"] == unit["fact"]
     assert vesta_input["instructions"] == unit["instructions"]
-    assert set(vesta_input) == {"operation", "fact", "instructions", "references", "note_schema", "metadata_fields", "temporal_interpretation"}
-    assert vesta_input["metadata_fields"] == [row for row in schema["metadata_fields"] if row.get("filterable") is True]
+    assert set(vesta_input) == {
+        "operation",
+        "fact",
+        "instructions",
+        "references",
+        "note_schema",
+        "metadata_fields",
+        "temporal_interpretation",
+    }
+    assert vesta_input["metadata_fields"] == [
+        row for row in schema["metadata_fields"] if row.get("filterable") is True
+    ]
     output_properties = observed[0][1]["text"]["format"]["schema"]["properties"]
     search_items = output_properties["search_criteria"]["items"]["anyOf"]
     write_items = output_properties["properties"]["items"]["anyOf"]
     assert all("created_at" in item["properties"]["field"]["enum"] for item in search_items)
     assert all("updated_at" in item["properties"]["field"]["enum"] for item in search_items)
-    assert all("gte" in item["properties"]["operator"]["enum"] and "lt" in item["properties"]["operator"]["enum"] for item in search_items)
-    assert all(not {"created_at", "updated_at", "type", "tags", "aliases"}.intersection(item["properties"]["field"]["enum"]) for item in write_items)
+    assert all(
+        "gte" in item["properties"]["operator"]["enum"]
+        and "lt" in item["properties"]["operator"]["enum"]
+        for item in search_items
+    )
+    assert all(
+        not {"created_at", "updated_at", "type", "tags", "aliases"}.intersection(
+            item["properties"]["field"]["enum"]
+        )
+        for item in write_items
+    )
     assert "resolved_bindings" not in vesta_input and "current_properties" not in vesta_input
     assert "stable_id" not in json.dumps(vesta_input)
     assert "resolved_destination" not in nova_input and "stable_id" not in json.dumps(nova_input)
     assert nova_input["provisional_destination"] == destination
     assert nova_input["provisional_references"] == [
-        {"ref": f"r{i}", "mention": row.get("mention"), "description": row.get("description"),
-         "state": "provisional", "name": row.get("mention"), "self_claim": row.get("self_claim")}
+        {
+            "ref": f"r{i}",
+            "mention": row.get("mention"),
+            "description": row.get("description"),
+            "state": "provisional",
+            "name": row.get("mention"),
+            "self_claim": row.get("self_claim"),
+        }
         for i, row in enumerate(hermes["references"])
     ]
     self_evidence = "The authenticated speaker is the actor."
-    self_hermes = {**hermes, "references": [
-        {**hermes["references"][0], "self_claim": self_evidence},
-        *hermes["references"][1:],
-    ]}
+    self_hermes = {
+        **hermes,
+        "references": [
+            {**hermes["references"][0], "self_claim": self_evidence},
+            *hermes["references"][1:],
+        ],
+    }
     adapter.nova_facts_prepared(self_hermes, unit, None, destination)
-    assert json.loads(observed[-1][1]["input"])["provisional_references"][0]["self_claim"] == self_evidence
+    assert (
+        json.loads(observed[-1][1]["input"])["provisional_references"][0]["self_claim"]
+        == self_evidence
+    )
     assert nova_input["fact"] == unit["fact"]
     assert nova_input["instructions"] == unit["instructions"]
     assert "atom_unit" not in nova_input and "message" not in nova_input
@@ -262,41 +425,85 @@ def test_pre_atlas_vesta_nova_and_atlas_share_provisional_evidence_without_note_
     assert "explanation" in observed[1][1]["text"]["format"]["schema"]["required"]
 
     captured = {}
+
     class Prepared:
         bindings = ()
+
     def fake_prepare(message, luna, refs, **kwargs):
         captured.update(kwargs)
         return Prepared()
+
     monkeypatch.setattr(write_stages, "_prepare_atlas", fake_prepare)
-    adapter.atlas_prepared(hermes, case["message"], atenea,
-                  [{"target_ref": "r0", "field": "profesion", "operator": "eq", "value": "docente"}],
-                  "Original user wording.", {"expressions": [{"meaning": "yesterday", "normalized": "2026-11-13"}], "explanation": "Temporal context."})
-    assert captured["temporal_interpretation"] == {"expressions": [{"meaning": "yesterday", "normalized": "2026-11-13"}], "explanation": "Temporal context."}
+    adapter.atlas_prepared(
+        hermes,
+        case["message"],
+        atenea,
+        [{"target_ref": "r0", "field": "profesion", "operator": "eq", "value": "docente"}],
+        "Original user wording.",
+        {
+            "expressions": [{"meaning": "yesterday", "normalized": "2026-11-13"}],
+            "explanation": "Temporal context.",
+        },
+    )
+    assert captured["temporal_interpretation"] == {
+        "expressions": [{"meaning": "yesterday", "normalized": "2026-11-13"}],
+        "explanation": "Temporal context.",
+    }
     assert captured["search_criteria"][0]["value"] == "docente"
     assert captured["original_message"] == "Original user wording."
 
     # An abstention is evidence for Vesta, not permission to synthesize its answer.
     for classifications in ([], [{"reference_index": 0, "types": ["person"]}]):
-        adapter.vesta_prepared(hermes, unit, {"classifications": classifications}, case["message"], None, "WRITE")
+        adapter.vesta_prepared(
+            hermes, unit, {"classifications": classifications}, case["message"], None, "WRITE"
+        )
         stage, payload = observed[-1]
         assert stage == "vesta_properties"
         data = json.loads(payload["input"])
         assert data["references"][1]["candidate_types"] == []
-        assert {t["id"] for t in data["note_schema"]} == {t["id"] for t in schema["types"] if not t.get("managed_by")}
-        assert any(item["properties"]["target_ref"]["enum"] == ["r1"] for item in payload["text"]["format"]["schema"]["properties"]["properties"]["items"]["anyOf"])
+        assert {t["id"] for t in data["note_schema"]} == {
+            t["id"] for t in schema["types"] if not t.get("managed_by")
+        }
+        assert any(
+            item["properties"]["target_ref"]["enum"] == ["r1"]
+            for item in payload["text"]["format"]["schema"]["properties"]["properties"]["items"][
+                "anyOf"
+            ]
+        )
 
-
-    adapter.vesta_prepared(hermes, {"fact": None, "instructions": []}, atenea, "What is Ada's profession?", None, "READ")
+    adapter.vesta_prepared(
+        hermes,
+        {"fact": None, "instructions": []},
+        atenea,
+        "What is Ada's profession?",
+        None,
+        "READ",
+    )
     data = json.loads(observed[-1][1]["input"])
     assert data["operation"] == "READ" and data["fact"] is None
     assert data["question"] == "What is Ada's profession?"
-    adapter.vesta_prepared(hermes, {"fact": None, "instructions": ["Create an empty note."]}, atenea, "Create an empty note for Ada.", None, "WRITE")
+    adapter.vesta_prepared(
+        hermes,
+        {"fact": None, "instructions": ["Create an empty note."]},
+        atenea,
+        "Create an empty note for Ada.",
+        None,
+        "WRITE",
+    )
     data = json.loads(observed[-1][1]["input"])
     assert data["operation"] == "WRITE" and data["request"] == "Create an empty note for Ada."
     assert data["instructions"] == ["Create an empty note."]
 
 
-def test_vesta_prepared_schema_accepts_note_schema_string_arrays_and_remove_null(tmp_path: Path) -> None:
+@pytest.mark.historical_experiment
+def test_frozen_first_entity_prompt_keeps_reference_marker_wording() -> None:
+    """Keep the old ignored experiment-prompt expectation visible in the historical gate."""
+    assert "{rN|visible text}" in write_stages._NOVA_FIRST_ENTITY_PROMPT.read_text(encoding="utf-8")
+
+
+def test_vesta_prepared_schema_accepts_note_schema_string_arrays_and_remove_null(
+    tmp_path: Path,
+) -> None:
     schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
     repository = VaultRepository(tmp_path)
     (tmp_path / "people").mkdir()
@@ -315,22 +522,40 @@ def test_vesta_prepared_schema_accepts_note_schema_string_arrays_and_remove_null
         "schema_version": schema["schema_version"],
     }
     repository.create_text("people/alex-test.md", serialize_note(Note(actor_meta, "")))
-    hermes = {"proposition": "Mi padre se llama Juan.", "references": [
-        {"mention": "Mi", "description": "Mi", "self_claim": "Mi"},
-        {"mention": "Mi padre", "description": "Mi padre se llama Juan", "self_claim": None},
-    ]}
-    atenea = {"classifications": [
-        {"reference_index": 0, "types": ["person"]},
-        {"reference_index": 1, "types": ["person"]},
-    ]}
+    hermes = {
+        "proposition": "Mi padre se llama Juan.",
+        "references": [
+            {"mention": "Mi", "description": "Mi", "self_claim": "Mi"},
+            {"mention": "Mi padre", "description": "Mi padre se llama Juan", "self_claim": None},
+        ],
+    }
+    atenea = {
+        "classifications": [
+            {"reference_index": 0, "types": ["person"]},
+            {"reference_index": 1, "types": ["person"]},
+        ]
+    }
     resolved_bindings = [
-        {"ref": "r0", "state": "self", "type": "person", "name": "Alex Test",
-         "stable_id": actor_id},
+        {
+            "ref": "r0",
+            "state": "self",
+            "type": "person",
+            "name": "Alex Test",
+            "stable_id": actor_id,
+        },
         {"ref": "r1", "state": "new", "type": "person", "name": "Juan"},
     ]
-    expected = {"properties": [{
-        "target_ref": "r1", "field": "relationship_to_user", "op": "set", "value": ["padre"],
-    }], "explanation": "The declared property accepts a string array."}
+    expected = {
+        "properties": [
+            {
+                "target_ref": "r1",
+                "field": "relationship_to_user",
+                "op": "set",
+                "value": ["padre"],
+            }
+        ],
+        "explanation": "The declared property accepts a string array.",
+    }
     captured = {}
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
     adapter.schema = schema
@@ -343,15 +568,21 @@ def test_vesta_prepared_schema_accepts_note_schema_string_arrays_and_remove_null
 
     adapter._call = fake_call
     output = adapter.vesta_prepared(
-        hermes, {"fact": "Mi padre se llama Juan.", "instructions": []}, atenea,
-        "Mi padre se llama Juan.", {"expressions": []}, "WRITE", resolved_bindings,
+        hermes,
+        {"fact": "Mi padre se llama Juan.", "instructions": []},
+        atenea,
+        "Mi padre se llama Juan.",
+        {"expressions": []},
+        "WRITE",
+        resolved_bindings,
     )
 
     assert captured["stage"] == "vesta_properties"
     output_schema = captured["payload"]["text"]["format"]["schema"]
     property_items = output_schema["properties"]["properties"]["items"]["anyOf"]
     relationship_item = next(
-        row for row in property_items
+        row
+        for row in property_items
         if row["properties"]["target_ref"]["enum"] == ["r1"]
         and row["properties"]["field"]["enum"] == ["relationship_to_user"]
     )
@@ -370,21 +601,37 @@ def test_hermes_provider_uses_references_schema_and_keeps_self_identity_separate
     def fake_call(stage, payload):
         observed.update(payload)
         return SimpleNamespace(
-            output_text=json.dumps({
-                "references": [
-                    {"mention": "I", "description": "the authenticated user", "self_claim": "speaker", "cardinality": "single"},
-                    {"mention": "Ada", "description": "a person", "self_claim": None, "cardinality": "single"},
-                ],
-                "explanation": "Separate participant identities.",
-            }),
+            output_text=json.dumps(
+                {
+                    "references": [
+                        {
+                            "mention": "I",
+                            "description": "the authenticated user",
+                            "self_claim": "speaker",
+                            "cardinality": "single",
+                        },
+                        {
+                            "mention": "Ada",
+                            "description": "a person",
+                            "self_claim": None,
+                            "cardinality": "single",
+                        },
+                    ],
+                    "explanation": "Separate participant identities.",
+                }
+            ),
             usage=None,
         )
 
     adapter._call = fake_call
-    result = adapter.luna("I met Ada.", (), {"date": "2026-11-30", "time": "12:00:00", "timezone": "Europe/Paris"})
+    result = adapter.luna(
+        "I met Ada.", (), {"date": "2026-11-30", "time": "12:00:00", "timezone": "Europe/Paris"}
+    )
 
     schema = observed["text"]["format"]["schema"]
-    expected_schema = json.loads((ROOT / "odyssey_runtime/hermes-references-schema-d2.json").read_text())
+    expected_schema = json.loads(
+        (ROOT / "odyssey_runtime/hermes-references-schema-d2.json").read_text()
+    )
     assert schema == expected_schema
     assert set(schema["properties"]) == {"references", "explanation"}
     assert schema["required"] == ["references", "explanation"]
@@ -393,11 +640,15 @@ def test_hermes_provider_uses_references_schema_and_keeps_self_identity_separate
     assert "cardinality" in reference_schema["required"]
     assert all(row["cardinality"] == "single" for row in result["references"])
     assert "Cardinality reflects the intended scope of each referent" in observed["instructions"]
-    assert observed["instructions"] == (ROOT / "odyssey_runtime/prompts/hermes-d2-cardinality.txt").read_text()
+    assert (
+        observed["instructions"]
+        == (ROOT / "odyssey_runtime/prompts/hermes-d2-cardinality.txt").read_text()
+    )
     assert "SELF" in observed["instructions"]
     assert "proposition" not in result
 
 
+@pytest.mark.historical_experiment
 def test_all_37_eligible_frozen_pairs_keep_nova_vesta_payload_parity(tmp_path: Path) -> None:
     """Dynamic bindings/schema must render the validated prompt contracts for every pair."""
     facts_rows = {
@@ -416,8 +667,7 @@ def test_all_37_eligible_frozen_pairs_keep_nova_vesta_payload_parity(tmp_path: P
         schema = {**case["schema"], "metadata_fields": _TEST_SCHEMA["metadata_fields"]}
         repository = VaultRepository(vault_path)
         fixtures_by_name = {
-            str(entity["name"]).casefold(): entity
-            for entity in case["fixture_entities"].values()
+            str(entity["name"]).casefold(): entity for entity in case["fixture_entities"].values()
         }
         for entity in case["fixture_entities"].values():
             if entity["type"] not in {row["id"] for row in schema["types"]}:
@@ -435,51 +685,72 @@ def test_all_37_eligible_frozen_pairs_keep_nova_vesta_payload_parity(tmp_path: P
             bindings.append(binding)
 
         facts_payload = _nova_facts_payload(
-            case["luna"], bindings,
+            case["luna"],
+            bindings,
             json.loads(case["payload_facts"]["input"]).get("unbound_mentions", ()),
-            case["message"], schema, repository,
+            case["message"],
+            schema,
+            repository,
         )
         properties_payload = _vesta_payload(
-            case["luna"], bindings,
+            case["luna"],
+            bindings,
             json.loads(case["payload_facts"]["input"]).get("unbound_mentions", ()),
-            facts_row["parsed_json"], case["message"],
-            schema, repository,
+            facts_row["parsed_json"],
+            case["message"],
+            schema,
+            repository,
         )
-        assert facts_payload["instructions"] == write_stages._NOVA_FIRST_ENTITY_PROMPT.read_text(), case_id
-        assert facts_payload["model"] == "gpt-5.6-luna" and facts_payload["reasoning"] == {"effort": "low"}, case_id
-        assert facts_payload["store"] is False and facts_payload["max_output_tokens"] == 1400, case_id
+        assert (
+            facts_payload["instructions"] == write_stages._NOVA_FIRST_ENTITY_PROMPT.read_text()
+        ), case_id
+        assert facts_payload["model"] == "gpt-5.6-luna" and facts_payload["reasoning"] == {
+            "effort": "low"
+        }, case_id
+        assert facts_payload["store"] is False and facts_payload["max_output_tokens"] == 1400, (
+            case_id
+        )
         assert "occurred_at" not in json.loads(facts_payload["input"])["interpretation"], case_id
         assert set(facts_payload["text"]["format"]["schema"]["properties"]) == {
-            "fact", "clarification", "calendar_date", "explanation",
+            "fact",
+            "clarification",
+            "calendar_date",
+            "explanation",
         }, case_id
-        assert properties_payload["instructions"] == write_stages._VESTA_EXPLANATION_PROMPT.read_text(), case_id
-        assert properties_payload["model"] == "gpt-5.6-luna" and properties_payload["reasoning"] == {"effort": "low"}, case_id
-        assert properties_payload["store"] is False and properties_payload["max_output_tokens"] == 1400, case_id
-        assert "explanation" in properties_payload["text"]["format"]["schema"]["properties"], case_id
+        assert (
+            properties_payload["instructions"] == write_stages._VESTA_EXPLANATION_PROMPT.read_text()
+        ), case_id
+        assert properties_payload["model"] == "gpt-5.6-luna" and properties_payload[
+            "reasoning"
+        ] == {"effort": "low"}, case_id
+        assert (
+            properties_payload["store"] is False and properties_payload["max_output_tokens"] == 1400
+        ), case_id
+        assert "explanation" in properties_payload["text"]["format"]["schema"]["properties"], (
+            case_id
+        )
 
 
 def test_kronos_successor_payloads_keep_temporal_result_separate_and_omit_luna_date(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
-    case, schema, repository, bindings = _prepared_case("H11", tmp_path)
-    kronos_row = next(
-        json.loads(line)
-        for line in (ROOT / "docs/experiments/results/kronos-compact-20261129/responses.jsonl")
-        .read_text(encoding="utf-8").splitlines()
-        if json.loads(line)["case_id"] == "H11"
-    )
-    temporal = kronos_row["parsed_json"]
-    facts_row = next(
-        json.loads(line)
-        for line in (OUT / "vesta-facts-source.jsonl").read_text(encoding="utf-8").splitlines()
-        if json.loads(line)["case_id"] == "H11"
-    )
-    facts = dict(facts_row["parsed_json"])
-    # Offline test fixture links Nova's corrected fact to the matching expression in the
-    # actual Kronos output; this is not a new model output or live evaluation.
+    _use_synthetic_stage_prompts(monkeypatch, tmp_path)
+    case, schema, repository, bindings = _synthetic_resolved_case(tmp_path)
+    temporal = {
+        "expressions": [{"meaning": "on January 11", "normalized": {"start": "2025-01-11"}}],
+        "explanation": "A synthetic date was normalized.",
+    }
+    facts = {"fact": {"destination": "calendar", "text": "Ada met Noa."}, "clarification": None}
     facts["calendar_date"] = "2025-01-11"
     nova = _nova_facts_kronos_payload(
-        case["luna"], bindings, (), case["message"], schema, repository, temporal,
+        case["luna"],
+        bindings,
+        (),
+        case["message"],
+        schema,
+        repository,
+        temporal,
     )
     nova_input = json.loads(nova["input"])
     assert nova_input["message"] == case["message"]
@@ -487,50 +758,62 @@ def test_kronos_successor_payloads_keep_temporal_result_separate_and_omit_luna_d
     assert "occurred_at" not in nova_input["interpretation"]
     assert "resolved_occurrence_date" not in nova_input["interpretation"]
     assert set(nova["text"]["format"]["schema"]["properties"]) == {
-        "fact", "clarification", "calendar_date", "explanation",
+        "fact",
+        "clarification",
+        "calendar_date",
+        "explanation",
     }
 
     vesta = _vesta_kronos_payload(
-        case["luna"], bindings, (), facts, case["message"], schema, repository, temporal,
+        case["luna"],
+        bindings,
+        (),
+        facts,
+        case["message"],
+        schema,
+        repository,
+        temporal,
     )
     vesta_input = json.loads(vesta["input"])
     assert vesta_input["temporal_interpretation"] == temporal
     assert "resolved_occurrence_date" not in vesta_input["interpretation"]
     assert vesta_input["nova_facts"]["calendar_date"] == "2025-01-11"
     assert set(vesta["text"]["format"]["schema"]["properties"]) == {
-        "properties", "explanation",
+        "properties",
+        "explanation",
     }
-    assert (nova["model"], nova["reasoning"], nova["store"], nova["max_output_tokens"]) == (
-        facts_row["model"], facts_row["reasoning"], facts_row["store"],
-        facts_row["max_output_tokens"],
-    )
-    vesta_baseline = next(
-        row for row in vesta_compact.prepared().values() if row["facts"]["case_id"] == "H11"
-    )["payload"]
-    assert (vesta["model"], vesta["reasoning"], vesta["store"], vesta["max_output_tokens"]) == (
-        vesta_baseline["model"], vesta_baseline["reasoning"], vesta_baseline["store"],
-        vesta_baseline["max_output_tokens"],
-    )
+    expected_runtime = ("gpt-5.6-luna", {"effort": "low"}, False, 1400)
+    assert (
+        nova["model"],
+        nova["reasoning"],
+        nova["store"],
+        nova["max_output_tokens"],
+    ) == expected_runtime
+    assert (
+        vesta["model"],
+        vesta["reasoning"],
+        vesta["store"],
+        vesta["max_output_tokens"],
+    ) == expected_runtime
 
 
 def test_kronos_adapter_accepts_consumer_outputs_without_diagnostic_explanation(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
-    case, schema, repository, bindings = _prepared_case("N24", tmp_path)
-    kronos_row = json.loads(next(
-        line for line in (ROOT / "docs/experiments/results/kronos-compact-20261129/responses.jsonl")
-        .read_text(encoding="utf-8").splitlines()
-        if json.loads(line)["case_id"] == "N24"
-    ))
-    temporal = json.loads(kronos_row["raw_json"])
+    _use_synthetic_stage_prompts(monkeypatch, tmp_path)
+    case, schema, repository, bindings = _synthetic_resolved_case(tmp_path)
+    temporal = {"expressions": [], "explanation": "No temporal expression in the synthetic input."}
     facts_output = {
         "fact": {"destination": "calendar", "text": "El {r0|Acuerdo Lirio} se firmó."},
         "clarification": None,
         "calendar_date": "2024-06-12",
     }
-    properties_output = {"properties": [
-        {"target_ref": "r0", "field": "fecha_firma", "op": "set", "value": "2024-06-12"}
-    ]}
+    properties_output = {
+        "properties": [
+            {"target_ref": "r0", "field": "fecha_firma", "op": "set", "value": "2024-06-12"}
+        ]
+    }
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
     adapter.schema = schema
     adapter.repository = repository
@@ -540,32 +823,49 @@ def test_kronos_adapter_accepts_consumer_outputs_without_diagnostic_explanation(
 
     def call(stage, payload):
         received.append((stage, payload))
-        return SimpleNamespace(output_text=json.dumps(next(responses), ensure_ascii=False), usage=None)
+        return SimpleNamespace(
+            output_text=json.dumps(next(responses), ensure_ascii=False), usage=None
+        )
 
     adapter._call = call
     nova_result = adapter.nova_facts_kronos(
-        case["luna"], bindings, (), case["message"], temporal,
+        case["luna"],
+        bindings,
+        (),
+        case["message"],
+        temporal,
     )
     vesta_result = adapter.vesta_properties_kronos(
-        case["luna"], bindings, (), nova_result, case["message"], temporal,
+        case["luna"],
+        bindings,
+        (),
+        nova_result,
+        case["message"],
+        temporal,
     )
     assert nova_result == facts_output
     assert vesta_result == properties_output
     assert [stage for stage, _ in received] == ["nova_facts", "vesta_properties"]
 
 
+@pytest.mark.historical_experiment
 def test_all_frozen_nova_41_and_vesta_37_payloads_inject_only_existing_kronos_results(
     tmp_path: Path,
 ) -> None:
     kronos_rows = {
         row["case_id"]: row["parsed_json"]
-        for row in map(json.loads, (ROOT / "docs/experiments/results/kronos-compact-20261129/responses.jsonl")
-                       .read_text(encoding="utf-8").splitlines())
+        for row in map(
+            json.loads,
+            (ROOT / "docs/experiments/results/kronos-compact-20261129/responses.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines(),
+        )
     }
     facts_rows = {
         row["case_id"]: row
-        for row in map(json.loads, (OUT / "vesta-facts-source.jsonl")
-                       .read_text(encoding="utf-8").splitlines())
+        for row in map(
+            json.loads, (OUT / "vesta-facts-source.jsonl").read_text(encoding="utf-8").splitlines()
+        )
     }
     vesta_rows = {}
     for path in sorted(vesta_compact.OUT.glob("vesta-compact-*.jsonl")):
@@ -586,14 +886,14 @@ def test_all_frozen_nova_41_and_vesta_37_payloads_inject_only_existing_kronos_re
         schema = {**case["schema"], "metadata_fields": _TEST_SCHEMA["metadata_fields"]}
         repository = VaultRepository(vault_path)
         fixture_by_name = {
-            str(entity["name"]).casefold(): entity
-            for entity in case["fixture_entities"].values()
+            str(entity["name"]).casefold(): entity for entity in case["fixture_entities"].values()
         }
         for entity in case["fixture_entities"].values():
             if entity["type"] not in {row["id"] for row in schema["types"]}:
                 continue
             repository.create_text(
-                f"{entity['id']}.md", serialize_note(Note(entity["metadata"], "")),
+                f"{entity['id']}.md",
+                serialize_note(Note(entity["metadata"], "")),
             )
         bindings = []
         for original in case["bindings"]:
@@ -605,8 +905,13 @@ def test_all_frozen_nova_41_and_vesta_37_payloads_inject_only_existing_kronos_re
         facts_input = json.loads(case["payload_facts"]["input"])
         temporal = kronos_rows.get(case_id)
         nova_payload = _nova_facts_kronos_payload(
-            case["luna"], bindings, facts_input.get("unbound_mentions", ()),
-            case["message"], schema, repository, temporal,
+            case["luna"],
+            bindings,
+            facts_input.get("unbound_mentions", ()),
+            case["message"],
+            schema,
+            repository,
+            temporal,
         )
         nova_input = json.loads(nova_payload["input"])
         baseline_nova_input = facts_input
@@ -619,7 +924,8 @@ def test_all_frozen_nova_41_and_vesta_37_payloads_inject_only_existing_kronos_re
         assert "occurred_at" not in nova_input["interpretation"]
         assert "resolved_occurrence_date" not in nova_input["interpretation"]
         assert nova_input["interpretation"] == {
-            key: value for key, value in baseline_nova_input["interpretation"].items()
+            key: value
+            for key, value in baseline_nova_input["interpretation"].items()
             if key not in {"resolved_occurrence_date", "intent"}
         }
         for key in set(baseline_nova_input) - {"interpretation"}:
@@ -631,7 +937,10 @@ def test_all_frozen_nova_41_and_vesta_37_payloads_inject_only_existing_kronos_re
         baseline_fact_schema = case["payload_facts"]["text"]["format"]["schema"]
         new_fact_schema = nova_payload["text"]["format"]["schema"]
         assert new_fact_schema["properties"]["fact"] == baseline_fact_schema["properties"]["fact"]
-        assert new_fact_schema["properties"]["clarification"] == baseline_fact_schema["properties"]["clarification"]
+        assert (
+            new_fact_schema["properties"]["clarification"]
+            == baseline_fact_schema["properties"]["clarification"]
+        )
         if case_id in kronos_rows:
             assert nova_input["temporal_interpretation"] == kronos_rows[case_id]
             if not kronos_rows[case_id].get("expressions"):
@@ -646,12 +955,19 @@ def test_all_frozen_nova_41_and_vesta_37_payloads_inject_only_existing_kronos_re
             continue
         assert case_id in vesta_rows
         vesta_result = {
-            key: nova_result[key] for key in ("fact", "clarification", "calendar_date")
+            key: nova_result[key]
+            for key in ("fact", "clarification", "calendar_date")
             if key in nova_result
         }
         vesta_payload = _vesta_kronos_payload(
-            case["luna"], bindings, facts_input.get("unbound_mentions", ()),
-            vesta_result, case["message"], schema, repository, temporal,
+            case["luna"],
+            bindings,
+            facts_input.get("unbound_mentions", ()),
+            vesta_result,
+            case["message"],
+            schema,
+            repository,
+            temporal,
         )
         vesta_input = json.loads(vesta_payload["input"])
         baseline_vesta = baseline_vesta_payloads[case_id]["payload"]
@@ -682,45 +998,75 @@ def test_all_frozen_nova_41_and_vesta_37_payloads_inject_only_existing_kronos_re
 
     assert (nova_payload_count, vesta_payload_count) == (41, 37)
     assert called_with_empty_temporal_result
+
+
 def test_luna_gaia_and_atlas_builders_keep_the_frozen_prompt_settings() -> None:
     luna = luna_v5_log.luna_payload("Hecho sintético")
     assert _sha(luna["instructions"]) == luna_v5_log_live.EXPECTED_EFFECTIVE_PROMPT_SHA256
     assert (luna["model"], luna["reasoning"], luna["store"], luna["max_output_tokens"]) == (
-        "gpt-5.6-luna", {"effort": "low"}, False, 4096,
+        "gpt-5.6-luna",
+        {"effort": "low"},
+        False,
+        4096,
     )
 
     gaia_payload = gaia.build_request(
-        {"intent": "WRITE", "proposition": "Hecho", "references": [
-            {"mention": "Ada", "description": "persona mencionada", "self_claim": None}
-        ]}, ({"outcome": "UNRESOLVED", "mention": "Ada", "description": "persona mencionada"},),
+        {
+            "intent": "WRITE",
+            "proposition": "Hecho",
+            "references": [
+                {"mention": "Ada", "description": "persona mencionada", "self_claim": None}
+            ],
+        },
+        ({"outcome": "UNRESOLVED", "mention": "Ada", "description": "persona mencionada"},),
         json.loads((ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text()),
-        variant="v2-log", prompt_path=gaia.V2_PROMPT_PATH,
+        variant="v2-log",
+        prompt_path=gaia.V2_PROMPT_PATH,
     )
     assert _sha(gaia_payload["instructions"]) == (
         "86a549915d18d907a0be28e298a296c832de67e2995dc65498db6787e85d29ba"
     )
-    assert (gaia_payload["model"], gaia_payload["reasoning"], gaia_payload["store"],
-            gaia_payload["max_output_tokens"]) == ("gpt-5.6-luna", {"effort": "low"}, False, 768)
+    assert (
+        gaia_payload["model"],
+        gaia_payload["reasoning"],
+        gaia_payload["store"],
+        gaia_payload["max_output_tokens"],
+    ) == ("gpt-5.6-luna", {"effort": "low"}, False, 768)
 
     contextual = ContextualResolutionRequest(
-        "Ada", "persona identificada como Ada", "unspecified",
+        "Ada",
+        "persona identificada como Ada",
+        "unspecified",
         (ContextualCandidate("ada-id", "Name: Ada\nType: person"),),
     )
-    call = {"request": {
-        "reference": contextual.reference, "context": contextual.context,
-        "entity_type": contextual.entity_type,
-        "candidates": [{"id": item.id, "evidence": item.evidence} for item in contextual.candidates],
-    }, "description": contextual.context}
+    call = {
+        "request": {
+            "reference": contextual.reference,
+            "context": contextual.context,
+            "entity_type": contextual.entity_type,
+            "candidates": [
+                {"id": item.id, "evidence": item.evidence} for item in contextual.candidates
+            ],
+        },
+        "description": contextual.context,
+    }
     _request, payload = diagnostic_variants.atlas_payload(call)
     assert (payload["model"], payload["reasoning"]["effort"], payload["max_output_tokens"]) == (
-        "gpt-5.6-luna", "medium", 512,
+        "gpt-5.6-luna",
+        "medium",
+        512,
     )
-    assert _sha(payload["input"][0]["content"]) == "63f4687c9062e173f8eecaf9f2cf2c2cbb7dc09724f92737d053d462a4b1b0d7"
+    assert (
+        _sha(payload["input"][0]["content"])
+        == "63f4687c9062e173f8eecaf9f2cf2c2cbb7dc09724f92737d053d462a4b1b0d7"
+    )
 
     raw = {"outcome": "RESOLVED", "id": "ada-id"}
     sent = []
     reasoner = write_stages.GuardedContextualReasoner(
-        lambda stage, request: sent.append(request) or SimpleNamespace(output_text=json.dumps(raw), usage=None),
+        lambda stage, request: (
+            sent.append(request) or SimpleNamespace(output_text=json.dumps(raw), usage=None)
+        ),
         diagnostic_trace={},
     )
     decision, _usage = reasoner.resolve(contextual)
@@ -745,12 +1091,22 @@ def test_write_adapter_calls_frozen_gaia_e_for_only_unresolved_references() -> N
 
     def call(stage, payload):
         received.append((stage, payload))
-        return SimpleNamespace(output_text=json.dumps({"decisions": [{
-            "reference_index": 2,
-            "decision": "create",
-            "name": "Vehículo señalado",
-            "explanation": "El mensaje identifica un vehículo independiente.",
-        }], "explanation": "Solo una referencia sigue sin resolver."}), usage=None)
+        return SimpleNamespace(
+            output_text=json.dumps(
+                {
+                    "decisions": [
+                        {
+                            "reference_index": 2,
+                            "decision": "create",
+                            "name": "Vehículo señalado",
+                            "explanation": "El mensaje identifica un vehículo independiente.",
+                        }
+                    ],
+                    "explanation": "Solo una referencia sigue sin resolver.",
+                }
+            ),
+            usage=None,
+        )
 
     adapter._call = call
     luna = {
@@ -768,9 +1124,14 @@ def test_write_adapter_calls_frozen_gaia_e_for_only_unresolved_references() -> N
         (
             {"ref": "r0", "mention": "Ada", "state": "self"},
             {"ref": "r1", "mention": "el vehículo", "state": "ambiguous"},
-            {"ref": "r2", "mention": "el vehículo señalado", "state": "unresolved",
-             "candidate_ids": ["candidate-a", "candidate-b"],
-             "evidence": "semantic-and-backlink evidence", "resolution_source": "contextual"},
+            {
+                "ref": "r2",
+                "mention": "el vehículo señalado",
+                "state": "unresolved",
+                "candidate_ids": ["candidate-a", "candidate-b"],
+                "evidence": "semantic-and-backlink evidence",
+                "resolution_source": "contextual",
+            },
             {"ref": "r3", "mention": "amarillo", "state": "plain"},
         ),
         "Ada utiliza el vehículo señalado.",
@@ -781,31 +1142,45 @@ def test_write_adapter_calls_frozen_gaia_e_for_only_unresolved_references() -> N
     assert payload_input["original_user_message"] == "Ada utiliza el vehículo señalado."
     assert [item["reference_index"] for item in payload_input["references"]] == [2]
     assert payload_input["references"][0]["proposed_types"] == ["vehicle", "document"]
-    assert "note_type" not in received[0][1]["text"]["format"]["schema"]["properties"]["decisions"]["items"]["properties"]
+    assert (
+        "note_type"
+        not in received[0][1]["text"]["format"]["schema"]["properties"]["decisions"]["items"][
+            "properties"
+        ]
+    )
     assert [item["outcome"] for item in payload_input["references"]] == ["UNRESOLVED"]
     assert payload_input["interpretation"] == luna
     assert "available_note_types" not in payload_input["references"][0]
     assert payload_input["references"][0]["atlas_result"]["candidate_ids"] == [
-        "candidate-a", "candidate-b",
+        "candidate-a",
+        "candidate-b",
     ]
-    assert payload_input["references"][0]["atlas_result"]["evidence"] == "semantic-and-backlink evidence"
+    assert (
+        payload_input["references"][0]["atlas_result"]["evidence"]
+        == "semantic-and-backlink evidence"
+    )
     assert updated[2]["state"] == "new"
     assert updated[2]["type"] == "vehicle"
 
 
 def test_deep_guarded_call_retains_exact_payload_and_complete_raw_output(
-    monkeypatch, tmp_path: Path,
+    monkeypatch,
+    tmp_path: Path,
 ) -> None:
     """Deep mode records the same provider request and raw JSON without affecting the call."""
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
     monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
 
     raw_output = '{"decision":"resolved","identity":"marta-id","explanation":"exact alias"}'
-    response = type("FakeResponse", (), {
-        "output_text": raw_output,
-        "id": "resp-diagnostic-test",
-        "usage": {"input_tokens": 17, "output_tokens": 4},
-    })()
+    response = type(
+        "FakeResponse",
+        (),
+        {
+            "output_text": raw_output,
+            "id": "resp-diagnostic-test",
+            "usage": {"input_tokens": 17, "output_tokens": 4},
+        },
+    )()
     received = []
 
     class FakeResponses:
@@ -819,8 +1194,10 @@ def test_deep_guarded_call_retains_exact_payload_and_complete_raw_output(
     adapters.diagnostic_trace = {"provider_calls": []}
     adapters._evidence_lock = Lock()
     payload = {
-        "model": "gpt-5.6-luna", "reasoning": {"effort": "medium"},
-        "max_output_tokens": 512, "instructions": "frozen synthetic instructions",
+        "model": "gpt-5.6-luna",
+        "reasoning": {"effort": "medium"},
+        "max_output_tokens": 512,
+        "instructions": "frozen synthetic instructions",
         "input": [{"role": "user", "content": "candidate evidence"}],
     }
 
@@ -837,7 +1214,8 @@ def test_deep_guarded_call_retains_exact_payload_and_complete_raw_output(
 
 
 def test_deep_guarded_call_persists_partial_trace_when_provider_fails(
-    monkeypatch, tmp_path: Path,
+    monkeypatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
     monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
@@ -875,8 +1253,12 @@ def test_deep_guarded_call_persists_partial_trace_when_provider_fails(
     assert call["provider_response_id"] == "resp-diagnostic-failure"
     assert call["provider_status"] == 429
     assert adapters.provider_calls[0].error_category == "RuntimeError"
-    partial_path = (tmp_path / "delivery-results" / "diagnostics" /
-                    f"{hashlib.sha256(b'web-trace-failure').hexdigest()}.partial.json")
+    partial_path = (
+        tmp_path
+        / "delivery-results"
+        / "diagnostics"
+        / f"{hashlib.sha256(b'web-trace-failure').hexdigest()}.partial.json"
+    )
     persisted = json.loads(partial_path.read_text(encoding="utf-8"))
     assert persisted["request_fingerprint"] == fingerprint
     assert persisted["trace"]["provider_calls"][0]["outcome"] == "failed"
@@ -899,9 +1281,11 @@ def test_composition_selects_write_chain_only_for_guarded_synthetic_mode(
     }.items():
         monkeypatch.setenv(key, str(path))
     monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
+
     class FakeIndex:
-        def __init__(self, *_args, **_kwargs):
-            pass
+        def __init__(self, path, *_args, **_kwargs):
+            # InsightsService derives its synthetic workspace scope from the index path.
+            self.path = Path(path)
 
         def rebuild(self, *_args, **_kwargs):
             return 0
@@ -928,9 +1312,18 @@ def test_composition_selects_write_chain_only_for_guarded_synthetic_mode(
             self.context_index = kwargs["context_index"]
 
         def orfeo_unified(self, message, context):
-            return {"units": [{"fact": message, "instructions": []}],
-                    "operations": [{"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False}],
-                    "explanation": "Write."}
+            return {
+                "units": [{"fact": message, "instructions": []}],
+                "operations": [
+                    {
+                        "operation": "WRITE",
+                        "unit_index": 0,
+                        "depends_on": [],
+                        "requires_prior_result": False,
+                    }
+                ],
+                "explanation": "Write.",
+            }
 
         def luna(self, *args):
             return {"references": [], "explanation": "Synthetic."}
@@ -946,7 +1339,10 @@ def test_composition_selects_write_chain_only_for_guarded_synthetic_mode(
         execute_calls.append(_request)
         executed.update(kwargs)
         return ApplicationResult(
-            kwargs["request_id_factory"](), ApplicationStatus.COMPLETED, (), ("synthetic-note",),
+            kwargs["request_id_factory"](),
+            ApplicationStatus.COMPLETED,
+            (),
+            ("synthetic-note",),
         )
 
     monkeypatch.setattr(composition, "execute_request", fake_execute)
@@ -963,7 +1359,10 @@ def test_composition_selects_write_chain_only_for_guarded_synthetic_mode(
     assert replay["request_id"] == first["request_id"] == "runtime-write-test"
     assert isinstance(executed["planner"], SequentialWritePlanner)
     assert isinstance(executed["planner"].adapters, FakeAdapters)
-    assert executed["planner"].prepared_execution[0]["interpretations"]["0"]["hermes"]["explanation"] == "Synthetic."
+    assert (
+        executed["planner"].prepared_execution[0]["interpretations"]["0"]["hermes"]["explanation"]
+        == "Synthetic."
+    )
     assert adapter_options["repository"] is runtime.vault_repository
     assert adapter_options["schema"] == runtime.canonical_schema
 
@@ -978,25 +1377,59 @@ def test_apolo_uses_only_selected_atlas_ids_and_preserves_scoped_criteria(monkey
     adapter.semantic_index = object()
     adapter.context_limit = 10
     question = "Who uses the yellow scooter?"
-    package = ContextPackage(question, (
-        ContextItem("vehicle-id", "vehicles/scooter.md", "Scooter", "vehicle", (),
-                    {"color": "yellow"}, "", 0.0),
-    ), (
-        RelatedContextItem("related-source", "vehicle-id", "Scooter", "incoming", "user-id",
-                           "people/user.md", "Ada", "person", "Uses the scooter.", 0.9),
-    ))
-    bindings = [{"ref": "r0", "state": "existing", "stable_id": "vehicle-id",
-                 "mention": "yellow scooter", "type": "vehicle", "name": "Scooter",
-                 "candidate_ids": ["vehicle-id", "irrelevant"]}]
+    package = ContextPackage(
+        question,
+        (
+            ContextItem(
+                "vehicle-id",
+                "vehicles/scooter.md",
+                "Scooter",
+                "vehicle",
+                (),
+                {"color": "yellow"},
+                "",
+                0.0,
+            ),
+        ),
+        (
+            RelatedContextItem(
+                "related-source",
+                "vehicle-id",
+                "Scooter",
+                "incoming",
+                "user-id",
+                "people/user.md",
+                "Ada",
+                "person",
+                "Uses the scooter.",
+                0.9,
+            ),
+        ),
+    )
+    bindings = [
+        {
+            "ref": "r0",
+            "state": "existing",
+            "stable_id": "vehicle-id",
+            "mention": "yellow scooter",
+            "type": "vehicle",
+            "name": "Scooter",
+            "candidate_ids": ["vehicle-id", "irrelevant"],
+        }
+    ]
     criteria = [{"target_ref": "r0", "field": "color", "operator": "eq", "value": "yellow"}]
+
     def unexpected_search(*args, **kwargs):
         raise AssertionError("Resolved Atlas IDs must not trigger global search")
+
     def capture_context(*args, **kwargs):
         assert kwargs == {"query": question, "limit": 10, "resolved_note_ids": ["vehicle-id"]}
         return package
+
     monkeypatch.setattr(write_stages, "find_semantic_entity_candidates", unexpected_search)
     monkeypatch.setattr(write_stages, "get_context", capture_context)
     assert adapter.atlas_read(bindings, question) is package
+
     def fake_call(stage, payload):
         assert stage == "apolo"
         sent = json.loads(payload["input"])
@@ -1006,21 +1439,41 @@ def test_apolo_uses_only_selected_atlas_ids_and_preserves_scoped_criteria(monkey
         assert [row["id"] for row in sent["notes"]] == ["vehicle-id"]
         assert sent["related_facts"][0]["source_id"] == "user-id"
         return SimpleNamespace(
-            output_text=json.dumps({"answer": "Ada.", "note_ids": ["user-id"], "explanation": "Backlink."}),
+            output_text=json.dumps(
+                {"answer": "Ada.", "note_ids": ["user-id"], "explanation": "Backlink."}
+            ),
             usage=None,
         )
+
     adapter._call = fake_call
     assert adapter.apolo(question, package, bindings, criteria, None)["note_ids"] == ["user-id"]
 
 
 def test_recovery_write_bindings_distinguish_missing_identity_from_incomplete_retrieval():
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
-    refs = [{"mention": "Cometa", "description": "Cometa", "cardinality": "single", "self_claim": None},
-            {"mention": "otra persona", "description": "otra persona", "cardinality": "single", "self_claim": None},
-            {"mention": "yo", "description": "SELF", "cardinality": "single", "self_claim": "speaker"},
-            {"mention": "todos", "description": "all", "cardinality": "set", "self_claim": None}]
-    result = {"reference_results": [{"ref": f"r{i}", "status": status, "member_ids": [], "candidate_ids": [], "explanation": "diagnostic"}
-                                    for i, status in enumerate(("not_found", "incomplete", "not_found", "empty"))]}
+    refs = [
+        {"mention": "Cometa", "description": "Cometa", "cardinality": "single", "self_claim": None},
+        {
+            "mention": "otra persona",
+            "description": "otra persona",
+            "cardinality": "single",
+            "self_claim": None,
+        },
+        {"mention": "yo", "description": "SELF", "cardinality": "single", "self_claim": "speaker"},
+        {"mention": "todos", "description": "all", "cardinality": "set", "self_claim": None},
+    ]
+    result = {
+        "reference_results": [
+            {
+                "ref": f"r{i}",
+                "status": status,
+                "member_ids": [],
+                "candidate_ids": [],
+                "explanation": "diagnostic",
+            }
+            for i, status in enumerate(("not_found", "incomplete", "not_found", "empty"))
+        ]
+    }
     bindings = adapter.atlas_write_bindings({"references": refs}, result)
     assert [row["state"] for row in bindings] == ["unresolved", "clarify", "clarify", "collection"]
     assert bindings[-1]["members"] == []
@@ -1036,9 +1489,11 @@ def test_recovery_write_bindings_distinguish_missing_identity_from_incomplete_re
 def test_circe_and_opt_in_orfeo_preserve_frozen_default_payload():
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
     calls = []
+
     def capture(name, prompt, value, schema_name, schema, **options):
         calls.append((name, prompt.read_text(), value, schema_name, schema, options))
         return {"explanation": "test"}
+
     adapter._structured_stage = capture
     adapter.orfeo_unified("Aumenta la prioridad de Nébula.", [])
     base = calls[-1]
@@ -1049,14 +1504,22 @@ def test_circe_and_opt_in_orfeo_preserve_frozen_default_payload():
     adapter.orfeo_unified("Aumenta la prioridad de Nébula.", [], resolve_instructions=True)
     variant = calls[-1]
     assert variant[1].startswith(base[1].rstrip() + "\n\n")
-    assert variant[1] == (ROOT / "odyssey_runtime/prompts/orfeo-unified-instructions-d2.txt").read_text()
+    assert (
+        variant[1]
+        == (ROOT / "odyssey_runtime/prompts/orfeo-unified-instructions-d2.txt").read_text()
+    )
     assert "resolution_requests" in variant[4]["properties"]["operations"]["items"]["required"]
     assert base[5] == variant[5] == {"reasoning_effort": "medium"}
     adapter.circe({"fact": None, "instructions": []}, "message", [], {}, {})
     call = calls[-1]
     assert call[0] == "circe"
     assert call[4]["additionalProperties"] is False
-    assert set(call[4]["required"]) == {"status", "instructions", "confirmed_note_ids", "explanation"}
+    assert set(call[4]["required"]) == {
+        "status",
+        "instructions",
+        "confirmed_note_ids",
+        "explanation",
+    }
 
 
 class _AtlasFactsEmbedder:
@@ -1070,15 +1533,24 @@ class _AtlasFactsEmbedder:
         return [[1.0, 0.0] for _ in texts]
 
 
-def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(tmp_path: Path) -> None:
+def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
+    tmp_path: Path,
+) -> None:
     vault = tmp_path / "vault"
     vault.mkdir()
     repository = VaultRepository(vault)
     metadata = {
-        "id": "", "name": "", "type": "person", "created_at": "2026-01-01T00:00:00Z",
-        "updated_at": "2026-01-01T00:00:00Z", "created_by": {"human": None, "app": "test"},
-        "updated_by": {"human": None, "app": "test"}, "revision": 1, "schema_version": 3,
-        "aliases": [], "tags": [],
+        "id": "",
+        "name": "",
+        "type": "person",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "created_by": {"human": None, "app": "test"},
+        "updated_by": {"human": None, "app": "test"},
+        "revision": 1,
+        "schema_version": 3,
+        "aliases": [],
+        "tags": [],
     }
     for note_id, name, aliases, body in [
         ("accent", "Élodie", ["E\u0301lodie alias"], "Conoce a Iris."),
@@ -1091,12 +1563,26 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(tm
     schema = json.loads((ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text())
     context_index = ContextIndex(tmp_path / "context.sqlite3")
     context_index.rebuild(repository, schema, _AtlasFactsEmbedder())
-    preparation = {"luna": {"references": [
-        {"mention": "e\u0301lodie alias", "description": "Una descripción larga de otra entidad"},
-        {"mention": "Mina", "description": "La entidad homónima cuya prioridad quiero cambiar"},
-        {"mention": "Missing", "description": "Mina"},
-        {"mention": "me", "description": "El usuario que es propietario de la hermana", "self_claim": True},
-    ]}}
+    preparation = {
+        "luna": {
+            "references": [
+                {
+                    "mention": "e\u0301lodie alias",
+                    "description": "Una descripción larga de otra entidad",
+                },
+                {
+                    "mention": "Mina",
+                    "description": "La entidad homónima cuya prioridad quiero cambiar",
+                },
+                {"mention": "Missing", "description": "Mina"},
+                {
+                    "mention": "me",
+                    "description": "El usuario que es propietario de la hermana",
+                    "self_claim": True,
+                },
+            ]
+        }
+    }
     prefetch = write_stages._prefetch_exact_write_candidates(context_index, preparation, "self")
     refs = prefetch["references"]
     assert [row["ref"] for row in refs] == ["r0", "r1", "r2", "r3"]
@@ -1107,7 +1593,12 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(tm
     assert [row["id"] for row in refs[3]["candidates"]] == ["self"]
     assert refs[0]["candidates"][0]["body_text"] == "Conoce a Iris."
     assert set(refs[0]["candidates"][0]) == {
-        "id", "name", "type", "aliases", "indexed_properties", "body_text",
+        "id",
+        "name",
+        "type",
+        "aliases",
+        "indexed_properties",
+        "body_text",
     }
     assert any(p["field"] == "type" for p in refs[0]["candidates"][0]["indexed_properties"])
 
@@ -1121,21 +1612,37 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(tm
 
     class Response:
         output = []
-        output_text = json.dumps({"status": "incomplete", "member_ids": [], "member_result_id": None,
-            "candidate_ids": [], "reference_results": [], "answer": "", "explanation": "No semantic decision."})
+        output_text = json.dumps(
+            {
+                "status": "incomplete",
+                "member_ids": [],
+                "member_result_id": None,
+                "candidate_ids": [],
+                "reference_results": [],
+                "answer": "",
+                "explanation": "No semantic decision.",
+            }
+        )
         usage = None
 
     calls = []
-    adapter._call = lambda stage, payload: (calls.append((stage, payload)) or Response())
+    adapter._call = lambda stage, payload: calls.append((stage, payload)) or Response()
     write_preparation = {"operation": "WRITE", **preparation}
-    adapter.atlas_sql(context_index, "Add a fact.", preparation=write_preparation,
-                      combined_retrieval=True, split_output=True)
+    adapter.atlas_sql(
+        context_index,
+        "Add a fact.",
+        preparation=write_preparation,
+        combined_retrieval=True,
+        split_output=True,
+    )
     write_payload = calls[-1][1]
     write_history = write_payload["input"]
     assert [row["role"] for row in write_history] == ["developer", "user"]
     stable_developer = write_history[0]
     stable_text = "\n".join(block["text"] for block in stable_developer["content"])
-    assert stable_text.startswith((ROOT / "odyssey_runtime/prompts/atlas-recovery-common.txt").read_text())
+    assert stable_text.startswith(
+        (ROOT / "odyssey_runtime/prompts/atlas-recovery-common.txt").read_text()
+    )
     assert "SQLite database schema (read-only structure):" in stable_text
     assert "NoteSchema (authoritative note types and properties):" in stable_text
     assert "instructions" not in write_payload
@@ -1153,8 +1660,13 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(tm
     assert sent["references"][3]["candidates"] == []  # no authenticated binding was supplied
     assert adapter.last_atlas_evidence[0]["tool_name"] == "prefetch_exact_candidates"
     atlas_evidence = tuple(adapter.last_atlas_evidence)
-    adapter.atlas_sql(context_index, "Search.", preparation={"operation": "READ", **preparation},
-                      combined_retrieval=True, split_output=True)
+    adapter.atlas_sql(
+        context_index,
+        "Search.",
+        preparation={"operation": "READ", **preparation},
+        combined_retrieval=True,
+        split_output=True,
+    )
     read_payload = calls[-1][1]
     read_history = read_payload["input"]
     read_input = json.loads(read_history[1]["content"][0]["text"])
@@ -1163,9 +1675,13 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(tm
     assert atlas_evidence[0]["output"] == sent
 
     first_read_history = read_history
-    adapter.atlas_sql(context_index, "Search a different note.",
-                      preparation={"operation": "READ", **preparation},
-                      combined_retrieval=True, split_output=True)
+    adapter.atlas_sql(
+        context_index,
+        "Search a different note.",
+        preparation={"operation": "READ", **preparation},
+        combined_retrieval=True,
+        split_output=True,
+    )
     second_read_payload = calls[-1][1]
     second_read_history = second_read_payload["input"]
     assert second_read_history[0] == first_read_history[0]
@@ -1179,15 +1695,33 @@ def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_p
     vault.mkdir()
     repository = VaultRepository(vault)
     metadata = {
-        "id": "marked", "name": "Marked", "type": "project",
-        "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
-        "created_by": {"human": None, "app": "test"}, "updated_by": {"human": None, "app": "test"},
-        "revision": 1, "schema_version": 3, "aliases": [], "tags": [],
+        "id": "marked",
+        "name": "Marked",
+        "type": "project",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+        "created_by": {"human": None, "app": "test"},
+        "updated_by": {"human": None, "app": "test"},
+        "revision": 1,
+        "schema_version": 3,
+        "aliases": [],
+        "tags": [],
     }
-    repository.create_text("marked.md", serialize_note(Note(metadata,
-        "- Ada owns a blue bicycle.\n<!-- odyssey:fact request=req-a ordinal=2 -->\n")))
-    repository.create_text("legacy.md", serialize_note(Note({**metadata, "id": "legacy", "name": "Legacy"},
-        "Ada owns a red bicycle.\n")))
+    repository.create_text(
+        "marked.md",
+        serialize_note(
+            Note(
+                metadata,
+                "- Ada owns a blue bicycle.\n<!-- odyssey:fact request=req-a ordinal=2 -->\n",
+            )
+        ),
+    )
+    repository.create_text(
+        "legacy.md",
+        serialize_note(
+            Note({**metadata, "id": "legacy", "name": "Legacy"}, "Ada owns a red bicycle.\n")
+        ),
+    )
     schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
     embedder = _AtlasFactsEmbedder()
     context_index = ContextIndex(tmp_path / "context.sqlite3")
@@ -1205,7 +1739,12 @@ def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_p
         arguments = json.dumps({"note_ids": ["marked", "legacy"]})
 
         def model_dump(self, **_kwargs):
-            return {"type": self.type, "name": self.name, "call_id": self.call_id, "arguments": self.arguments}
+            return {
+                "type": self.type,
+                "name": self.name,
+                "call_id": self.call_id,
+                "arguments": self.arguments,
+            }
 
     class Response:
         def __init__(self, output, output_text=""):
@@ -1213,11 +1752,21 @@ def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_p
 
     outputs = [
         Response([FunctionCall()]),
-        Response([], json.dumps({"status": "resolved", "member_ids": ["marked"],
-            "member_result_id": None, "candidate_ids": [], "answer": "Ada owns a blue bicycle.",
-            "explanation": "The marked occurrence matches.",
-            "selected_facts": [{"note_id": "marked", "fact_locator": "req-a:2"}],
-            "candidate_facts": []})),
+        Response(
+            [],
+            json.dumps(
+                {
+                    "status": "resolved",
+                    "member_ids": ["marked"],
+                    "member_result_id": None,
+                    "candidate_ids": [],
+                    "answer": "Ada owns a blue bicycle.",
+                    "explanation": "The marked occurrence matches.",
+                    "selected_facts": [{"note_id": "marked", "fact_locator": "req-a:2"}],
+                    "candidate_facts": [],
+                }
+            ),
+        ),
     ]
 
     def fake_call(_stage, payload):
@@ -1225,17 +1774,26 @@ def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_p
         return outputs.pop(0)
 
     adapter._call = fake_call
-    result = adapter.atlas_sql(context_index, "Which bicycle?", preparation={"operation": "READ"},
-                               combined_retrieval=True, split_output=True, select_facts=True)
+    result = adapter.atlas_sql(
+        context_index,
+        "Which bicycle?",
+        preparation={"operation": "READ"},
+        combined_retrieval=True,
+        split_output=True,
+        select_facts=True,
+    )
     opt_payload = recorded[0]
     first_history = opt_payload["input"][:2]
     continued_history = recorded[1]["input"]
     assert continued_history[:2] == first_history
     assert [row["type"] for row in continued_history[2:]] == [
-        "function_call", "function_call_output",
+        "function_call",
+        "function_call_output",
     ]
     developer_instructions = opt_payload["input"][0]["content"][0]["text"]
-    assert developer_instructions.endswith((ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text())
+    assert developer_instructions.endswith(
+        (ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text()
+    )
     assert "read_atomic_facts" in {tool["name"] for tool in opt_payload["tools"]}
     evidence = result["fact_evidence"]
     assert [(row["note_id"], row["name"], row["atomic_facts"]) for row in evidence] == [
@@ -1246,10 +1804,18 @@ def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_p
     assert result["selected_facts"] == [{"note_id": "marked", "fact_locator": "req-a:2"}]
 
     recorded.clear()
-    direct = adapter.atlas_sql(context_index, "Which bicycle?", preparation={
-        "operation": "READ", "confirmed_note_ids": ["marked", "legacy"],
-        "direct_atomic_note_ids": ["marked", "legacy"],
-    }, combined_retrieval=True, split_output=True, select_facts=True)
+    direct = adapter.atlas_sql(
+        context_index,
+        "Which bicycle?",
+        preparation={
+            "operation": "READ",
+            "confirmed_note_ids": ["marked", "legacy"],
+            "direct_atomic_note_ids": ["marked", "legacy"],
+        },
+        combined_retrieval=True,
+        split_output=True,
+        select_facts=True,
+    )
     assert recorded == []
     assert direct["atomic_scope_confirmed"] is True
     assert "selected_facts" not in direct
@@ -1260,27 +1826,67 @@ def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_p
     assert direct["fact_evidence"][1]["atomic_facts"] == []
     assert adapter.last_atlas_evidence[0]["output"]["notes"] == direct["fact_evidence"]
 
-    adapter._call = lambda _stage, payload: (recorded.append(payload) or Response([], json.dumps({
-        "status": "unknown", "member_ids": [], "member_result_id": None,
-        "candidate_ids": [], "answer": "", "explanation": "No match.",
-    })))
-    unconfirmed = adapter.atlas_sql(context_index, "Which bicycle?", preparation={
-        "operation": "READ", "confirmed_note_ids": [], "direct_atomic_note_ids": ["marked"],
-    }, combined_retrieval=True, split_output=True, select_facts=True)
+    adapter._call = lambda _stage, payload: (
+        recorded.append(payload)
+        or Response(
+            [],
+            json.dumps(
+                {
+                    "status": "unknown",
+                    "member_ids": [],
+                    "member_result_id": None,
+                    "candidate_ids": [],
+                    "answer": "",
+                    "explanation": "No match.",
+                }
+            ),
+        )
+    )
+    unconfirmed = adapter.atlas_sql(
+        context_index,
+        "Which bicycle?",
+        preparation={
+            "operation": "READ",
+            "confirmed_note_ids": [],
+            "direct_atomic_note_ids": ["marked"],
+        },
+        combined_retrieval=True,
+        split_output=True,
+        select_facts=True,
+    )
     assert "atomic_scope_confirmed" not in unconfirmed
     assert recorded  # rejected direct scope falls through to the existing Atlas retrieval
 
     recorded.clear()
-    adapter._call = lambda _stage, payload: (recorded.append(payload) or Response([], json.dumps({
-        "status": "unknown", "member_ids": [], "member_result_id": None,
-        "candidate_ids": [], "answer": "", "explanation": "No match.",
-    })))
-    adapter.atlas_sql(context_index, "Which bicycle?", preparation={"operation": "READ"},
-                      combined_retrieval=True, split_output=True)
+    adapter._call = lambda _stage, payload: (
+        recorded.append(payload)
+        or Response(
+            [],
+            json.dumps(
+                {
+                    "status": "unknown",
+                    "member_ids": [],
+                    "member_result_id": None,
+                    "candidate_ids": [],
+                    "answer": "",
+                    "explanation": "No match.",
+                }
+            ),
+        )
+    )
+    adapter.atlas_sql(
+        context_index,
+        "Which bicycle?",
+        preparation={"operation": "READ"},
+        combined_retrieval=True,
+        split_output=True,
+    )
     default_payload = recorded[0]
     default_schema = default_payload["text"]["format"]["schema"]
     default_developer_instructions = default_payload["input"][0]["content"][0]["text"]
-    assert not default_developer_instructions.endswith((ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text())
+    assert not default_developer_instructions.endswith(
+        (ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text()
+    )
     assert "read_atomic_facts" not in {tool["name"] for tool in default_payload["tools"]}
     assert "selected_facts" not in default_schema["properties"]
     assert "candidate_facts" not in default_schema["properties"]
@@ -1299,15 +1905,25 @@ def test_circe_responses_functions_preserve_call_id_and_return_real_tool_output(
         arguments = json.dumps({"question": "Nébula priority", "note_ids": ["nebula"]})
 
         def model_dump(self, **_kwargs):
-            return {"type": self.type, "name": self.name, "call_id": self.call_id,
-                    "arguments": self.arguments}
+            return {
+                "type": self.type,
+                "name": self.name,
+                "call_id": self.call_id,
+                "arguments": self.arguments,
+            }
 
     class Response:
         def __init__(self, output, output_text=""):
             self.output, self.output_text, self.usage = output, output_text, None
 
-    final = {"status": "default", "actions": [], "explanation": "Atlas supplied the requested evidence.",
-             "resolved_properties": None, "resolved_destination": None, "replacement_fact": None}
+    final = {
+        "status": "default",
+        "actions": [],
+        "explanation": "Atlas supplied the requested evidence.",
+        "resolved_properties": None,
+        "resolved_destination": None,
+        "replacement_fact": None,
+    }
     responses = [Response([FunctionCall()]), Response([], json.dumps(final))]
     payloads = []
 
@@ -1317,34 +1933,66 @@ def test_circe_responses_functions_preserve_call_id_and_return_real_tool_output(
 
     adapter._call = fake_call
     observed = []
-    tools = [{"type": "function", "name": "read_atlas", "strict": True,
-              "parameters": {"type": "object", "properties": {}, "required": [],
-                             "additionalProperties": False}}]
+    tools = [
+        {
+            "type": "function",
+            "name": "read_atlas",
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": False,
+            },
+        }
+    ]
     actual = {"status": "resolved", "member_ids": ["nebula"], "answer": "priority is 2"}
 
     def dispatch(name, arguments):
         observed.append((name, dict(arguments)))
-        tools.append({"type": "function", "name": "prepare_vesta", "strict": True,
-                      "parameters": {"type": "object", "properties": {}, "required": [],
-                                     "additionalProperties": False}})
+        tools.append(
+            {
+                "type": "function",
+                "name": "prepare_vesta",
+                "strict": True,
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": False,
+                },
+            }
+        )
         return actual
 
     result = adapter.circe_after_atlas(
         unit={"fact": None, "instructions": ["When true, update the priority."]},
-        message="When priority is 2, increase it.", hermes={"references": []},
-        temporal_interpretation=None, atlas_result={"reference_results": []},
-        atlas_evidence=(), prior_results={}, reference_time={},
-        function_tools=tools, function_dispatch=dispatch,
+        message="When priority is 2, increase it.",
+        hermes={"references": []},
+        temporal_interpretation=None,
+        atlas_result={"reference_results": []},
+        atlas_evidence=(),
+        prior_results={},
+        reference_time={},
+        function_tools=tools,
+        function_dispatch=dispatch,
     )
 
     assert observed == [("read_atlas", {"question": "Nébula priority", "note_ids": ["nebula"]})]
     assert result["status"] == "default"
-    assert result["function_tool_results"] == [{
-        "name": "read_atlas", "arguments": observed[0][1], "output": actual, "call_id": "call-atlas-17"
-    }]
+    assert result["function_tool_results"] == [
+        {
+            "name": "read_atlas",
+            "arguments": observed[0][1],
+            "output": actual,
+            "call_id": "call-atlas-17",
+        }
+    ]
     assert [row["name"] for row in payloads[0]["tools"]] == ["read_atlas"]
     assert [row["name"] for row in payloads[1]["tools"]] == ["read_atlas", "prepare_vesta"]
     assert payloads[0]["parallel_tool_calls"] is False
     assert payloads[1]["input"][-1] == {
-        "type": "function_call_output", "call_id": "call-atlas-17", "output": json.dumps(actual)
+        "type": "function_call_output",
+        "call_id": "call-atlas-17",
+        "output": json.dumps(actual),
     }

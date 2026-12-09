@@ -206,6 +206,13 @@ def diagnostic_trace_to_activity(
                 projected.append(item)
         return projected
 
+    def summary_with_explanation(summary: dict[str, Any], output: object) -> dict[str, Any]:
+        if isinstance(output, Mapping):
+            explanation = short(output.get("explanation"), 1000)
+            if explanation is not None:
+                summary["explanation"] = explanation
+        return summary
+
     activity: list[dict[str, Any]] = []
     trace_stages = trace.get("stages", ())
     orfeo_units: list[Mapping[str, Any]] = []
@@ -252,7 +259,11 @@ def diagnostic_trace_to_activity(
                         if item:
                             projected.append(item)
                     activity.append(
-                        {"name": "orfeo", "outcome": outcome, "summary": {"units": projected}}
+                        {
+                            "name": "orfeo",
+                            "outcome": outcome,
+                            "summary": summary_with_explanation({"units": projected}, decision),
+                        }
                     )
             elif stage in {"luna", "hermes"} and isinstance(output, Mapping):
                 references = rows(output.get("references"), ("mention", "cardinality"))
@@ -277,7 +288,10 @@ def diagnostic_trace_to_activity(
                     {
                         "name": "hermes",
                         "outcome": outcome,
-                        "summary": {"references": references},
+                        "summary": summary_with_explanation(
+                            {"references": references},
+                            provider_output if isinstance(provider_output, Mapping) else projected,
+                        ),
                         **({"unit_id": unit_id} if unit_id is not None else {}),
                     }
                 )
@@ -308,7 +322,11 @@ def diagnostic_trace_to_activity(
                         }
                     )
                 activity.append(
-                    {"name": "kronos", "outcome": outcome, "summary": {"expressions": expressions}}
+                    {
+                        "name": "kronos",
+                        "outcome": outcome,
+                        "summary": summary_with_explanation({"expressions": expressions}, output),
+                    }
                 )
             elif stage == "atlas.internal" and isinstance(output, Mapping):
                 inputs = evidence.get("input") if isinstance(evidence, Mapping) else None
@@ -346,7 +364,11 @@ def diagnostic_trace_to_activity(
                         }
                     )
                 activity.append(
-                    {"name": "atlas", "outcome": outcome, "summary": {"references": references}}
+                    {
+                        "name": "atlas",
+                        "outcome": outcome,
+                        "summary": summary_with_explanation({"references": references}, output),
+                    }
                 )
             elif stage == "circe" and isinstance(output, Mapping):
                 inputs = evidence.get("input") if isinstance(evidence, Mapping) else None
@@ -375,7 +397,7 @@ def diagnostic_trace_to_activity(
                     {
                         "name": "circe",
                         "outcome": outcome,
-                        "summary": summary,
+                        "summary": summary_with_explanation(summary, output),
                         **({"unit_id": unit_id} if unit_id is not None else {}),
                     }
                 )
@@ -402,7 +424,13 @@ def diagnostic_trace_to_activity(
                     }.items()
                     if value is not None
                 }
-                activity.append({"name": "polaris", "outcome": outcome, "summary": summary})
+                activity.append(
+                    {
+                        "name": "polaris",
+                        "outcome": outcome,
+                        "summary": summary_with_explanation(summary, output),
+                    }
+                )
 
     if not projected_hermes:
         activity.extend(deferred_hermes)
@@ -572,6 +600,7 @@ def diagnostic_trace_to_activity(
                 elif name == "apolo":
                     answer = short(output.get("answer"), 1000)
                     summary = {"answer": answer} if answer is not None else {}
+            summary_with_explanation(summary, output)
             activity.append(
                 {
                     "name": name,

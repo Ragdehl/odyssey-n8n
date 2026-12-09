@@ -36,6 +36,7 @@ from odyssey_core.note_queries import (
     NotesQueryError,
     NoteSummary,
 )
+from odyssey_core.note_result_snapshots import affected_notes_snapshot
 from odyssey_core.observability import (
     OperationalEvidence,
     OperationalOutcome,
@@ -109,6 +110,125 @@ def test_completed_mutation_result_replays_across_runtime_restart(tmp_path: Path
     assert {key: value for key, value in replay.items() if key != "delivery_replayed"} == original
     turns = LocalConversationStore(resolver.resolve(USER_A)).load_main_page()["turns"]
     assert [(turn["request_id"], turn["role"]) for turn in turns] == [("delivery-1", "user")]
+
+
+def test_journey_activity_and_located_note_result_survive_reload_and_same_id_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Durable result recovery keeps the same Journey and note locators without re-executing Core."""
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
+    monkeypatch.setenv("ODYSSEY_WRITE_PIPELINE", "sequential")
+    monkeypatch.setenv("ODYSSEY_ACTOR", "odyssey-dev")
+    resolver = ConversationRootResolver(tmp_path / "state")
+    actor = AuthenticatedActorContext(USER_A)
+    request_id = "journey-durable"
+    calls: list[str] = []
+    snapshot = affected_notes_snapshot(
+        ("synthetic-note",),
+        "2026-12-09T10:00:00Z",
+        (
+            {
+                "note_id": "synthetic-note",
+                "name": "Synthetic note",
+                "type": "person",
+                "facts": ["Synthetic fact."],
+                "fact_occurrences": [{"locator": "journey-durable:0", "text": "Synthetic fact."}],
+            },
+        ),
+    ).to_payload()
+    result = ApplicationResult(
+        request_id,
+        ApplicationStatus.COMPLETED,
+        (),
+        (),
+        note_result_snapshot=snapshot,
+        operational=OperationalEvidence(
+            stages=(
+                OperationalStage(
+                    "planner",
+                    OperationalOutcome.COMPLETED,
+                    provider_calls=(ProviderCallEvidence("orfeo", OperationalOutcome.COMPLETED),),
+                ),
+            ),
+            diagnostic_trace={
+                "stages": [
+                    {
+                        "stage": "orfeo",
+                        "outcome": "completed",
+                        "evidence": {
+                            "output": {
+                                "units": [{"fact": "Synthetic fact.", "instructions": ""}],
+                                "explanation": "One synthetic factual unit was observed.",
+                            }
+                        },
+                    }
+                ],
+                "adapter": {
+                    "provider_calls": [
+                        {
+                            "name": "nova_facts",
+                            "outcome": "completed",
+                            "parsed_output": {
+                                "fact": {"text": "Synthetic fact."},
+                                "explanation": "The synthetic wording is retained.",
+                            },
+                        }
+                    ]
+                },
+            },
+        ),
+    )
+
+    def execute(*_args, **_kwargs):
+        calls.append(request_id)
+        return result
+
+    runtime = RuntimeComposition(
+        core_execute=execute,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    delivered = runtime.execute_product("Synthetic request", request_id, "thread-synthetic", actor)
+    detail = {
+        "request_id": request_id,
+        "operational": {
+            "total_duration_ms": delivered["operational"]["total_duration_ms"],
+            # The n8n conversation route projects stage metadata through safeDetailStage;
+            # this test is specifically about durable Journey activity and note locators.
+            "stages": [],
+            "activity": delivered["operational"]["activity"],
+        },
+    }
+    runtime.append_conversation_turn(
+        "thread-synthetic",
+        request_id,
+        "assistant",
+        "Synthetic result.",
+        "completed",
+        detail,
+        delivered["note_result_snapshot"],
+        actor,
+    )
+
+    restarted = RuntimeComposition(
+        core_execute=lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("must replay")),
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    replay = restarted.execute_product("Synthetic request", request_id, "thread-synthetic", actor)
+    page = restarted.load_conversation("thread-synthetic", actor)
+    assistant = next(turn for turn in page["turns"] if turn["role"] == "assistant")
+
+    assert calls == [request_id]
+    assert replay["delivery_replayed"] is True
+    assert replay["operational"]["activity"] == delivered["operational"]["activity"]
+    assert (
+        assistant["request_detail"]["operational"]["activity"]
+        == delivered["operational"]["activity"]
+    )
+    assert assistant["note_result_snapshot"]["notes"][0]["fact_occurrences"] == [
+        {"locator": "journey-durable:0", "text": "Synthetic fact."}
+    ]
 
 
 def test_duplicate_delivery_waits_for_original_and_executes_core_once(tmp_path: Path) -> None:
@@ -1209,6 +1329,7 @@ def test_runtime_snapshot_carries_only_materialized_facts_per_affected_note() ->
                         persisted_note_name="Ana",
                         persisted_note_type="person",
                         persisted_facts=("Ana vive en Lisboa.",),
+                        persisted_fact_locators=("req-effects:0",),
                     ),
                 ),
             ),
@@ -1224,6 +1345,7 @@ def test_runtime_snapshot_carries_only_materialized_facts_per_affected_note() ->
             "name": "Ana",
             "type": "person",
             "facts": ["Ana vive en Lisboa."],
+            "fact_occurrences": [{"locator": "req-effects:0", "text": "Ana vive en Lisboa."}],
         }
     ]
 

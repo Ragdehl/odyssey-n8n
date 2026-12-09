@@ -4,6 +4,8 @@ import test from "node:test";
 
 import {NotesRequestError} from "../odyssey_web/notes-client.js";
 import {createIcon} from "../odyssey_web/icons.js";
+import {appendReferenceSegments} from "../odyssey_web/notes.js";
+import {typeBadge, typeLabel} from "../odyssey_web/notes.js";
 import {uiPropertyLabel, uiText} from "../odyssey_web/ui-text.js";
 
 let fixtureNumber = 0;
@@ -318,10 +320,17 @@ test("Notes groups and counts come from capabilities and paginate within one typ
   assert.equal(mounted.elements.list.children[1].dataset.type, "project");
   assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-count").textContent, "9");
   assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-toggle").children.at(-1).tagName, "svg");
+  const personChip = mounted.elements.list.children[0].querySelector(".note-chip");
+  assert.ok(personChip.querySelector(".note-type")?.querySelector("svg"));
+  assert.equal(personChip["aria-label"], "Persona · Ada");
+  assert.doesNotMatch(personChip.textContent, /actualizada|updated/);
   assert.equal(mounted.elements.createType.disabled, true);
   assert.equal(mounted.elements.createType["aria-label"], "Crear tipo · próximamente");
   assert.equal(mounted.elements.schemaInfo.disabled, true);
   assert.equal(mounted.elements.schemaInfo["aria-label"], "Información del esquema · próximamente");
+  mounted.document.documentElement.lang = "fr";
+  mounted.document.emit("odyssey:interface-language-change");
+  assert.match(mounted.elements.list.children[0].querySelector(".notes-type-toggle").textContent, /Personne/);
   const next = mounted.elements.list.querySelector(".notes-group-more");
   assert.ok(next);
   next.click();

@@ -534,6 +534,7 @@ def _validate_request_detail(value: Any, request_id: str, role: str) -> dict[str
             "queue_wait_duration_ms",
             "coverage",
             "stages",
+            "activity",
         }
         or not isinstance(operational.get("stages"), list)
         or len(operational["stages"]) > 16
@@ -543,18 +544,70 @@ def _validate_request_detail(value: Any, request_id: str, role: str) -> dict[str
         operational.get("total_duration_ms")
     ):
         raise ConversationError("request detail is invalid")
-    for key in ("product_execution_duration_ms", "browser_product_duration_ms", "queue_wait_duration_ms"):
+    for key in (
+        "product_execution_duration_ms",
+        "browser_product_duration_ms",
+        "queue_wait_duration_ms",
+    ):
         if key in operational and not _safe_number(operational[key]):
             raise ConversationError("request detail is invalid")
     if "coverage" in operational:
         _validate_coverage(operational["coverage"])
     for stage in operational["stages"]:
         _validate_detail_stage(stage, allow_calls=True)
+    if "activity" in operational:
+        _validate_request_activity(operational["activity"])
     if "changes" in value:
         _validate_detail_changes(value["changes"])
     if "estimated_cost" in value:
         _validate_estimated_cost(value["estimated_cost"])
     return json.loads(encoded)
+
+
+def _validate_request_activity(value: Any) -> None:
+    """Keep the already projected, bounded Journey activity in durable assistant turns."""
+    if not isinstance(value, list) or len(value) > 96:
+        raise ConversationError("request detail is invalid")
+
+    def safe_value(item: Any, depth: int = 0) -> bool:
+        if item is None or isinstance(item, (bool, int, float)):
+            return not isinstance(item, float) or math.isfinite(item)
+        if isinstance(item, str):
+            return len(item.encode("utf-8")) <= 4096
+        if depth >= 4:
+            return False
+        if isinstance(item, list):
+            return len(item) <= 64 and all(safe_value(child, depth + 1) for child in item)
+        if isinstance(item, dict):
+            return len(item) <= 32 and all(
+                isinstance(key, str) and len(key) <= 80 and safe_value(child, depth + 1)
+                for key, child in item.items()
+            )
+        return False
+
+    for entry in value:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) - {"name", "outcome", "unit_id", "summary"}
+            or not isinstance(entry.get("name"), str)
+            or not entry["name"]
+            or len(entry["name"]) > 80
+            or not isinstance(entry.get("outcome"), str)
+            or len(entry["outcome"]) > 40
+            or (
+                "unit_id" in entry
+                and (
+                    not isinstance(entry["unit_id"], str)
+                    or not entry["unit_id"].isdigit()
+                    or len(entry["unit_id"]) > 3
+                )
+            )
+            or (
+                "summary" in entry
+                and (not isinstance(entry["summary"], dict) or not safe_value(entry["summary"]))
+            )
+        ):
+            raise ConversationError("request detail is invalid")
 
 
 def _safe_number(value: Any) -> bool:
@@ -645,7 +698,9 @@ def _validate_detail_stage(value: Any, *, allow_calls: bool) -> None:
             raise ConversationError("request detail is invalid")
     if value.get("duration_ms") is not None and not _safe_number(value["duration_ms"]):
         raise ConversationError("request detail is invalid")
-    if value.get("estimated_cost_usd") is not None and not _safe_number(value["estimated_cost_usd"]):
+    if value.get("estimated_cost_usd") is not None and not _safe_number(
+        value["estimated_cost_usd"]
+    ):
         raise ConversationError("request detail is invalid")
     if value.get("start_offset_ms") is not None and not _safe_number(value["start_offset_ms"]):
         raise ConversationError("request detail is invalid")
@@ -684,7 +739,8 @@ def _validate_detail_stage(value: Any, *, allow_calls: bool) -> None:
         "response_id",
     ):
         if value.get(key) is not None and (
-            not isinstance(value[key], str) or len(value[key]) > (160 if key == "response_id" else 120)
+            not isinstance(value[key], str)
+            or len(value[key]) > (160 if key == "response_id" else 120)
         ):
             raise ConversationError("request detail is invalid")
     for key in ("ordinal", "attempt_count", "output_text_chars", "output_text_bytes"):

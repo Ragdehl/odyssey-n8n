@@ -408,6 +408,7 @@ test("reload offers same-ID recovery only after runtime confirms its durable res
   let requests = 0;
   const page = await mountApp({
     turns: [{request_id: "web-recover", role: "user", text: "Guarda este recuerdo"}],
+    progressSnapshot: {complete: true, terminal_status: "completed", observed_stages: [{name: "planner", outcome: "completed", provider_calls: [{name: "hermes", outcome: "completed"}]}], observed_activity: [{name: "hermes", outcome: "completed", summary: {references: [{mention: "Ada", cardinality: "single"}]}}]},
     requestProductResult: () => {
       requests += 1;
       return new Promise((resolve) => { resolveResult = resolve; });
@@ -416,10 +417,18 @@ test("reload offers same-ID recovery only after runtime confirms its durable res
   await openConversation(page);
 
   const userTurn = page.elements.conversation.children[0];
+  const journey = userTurn.querySelector(".message-journey");
+  assert.ok(journey, "retained progress is shown before recovering the response");
+  assert.match(journey.textContent, /Hermes/);
+  assert.match(journey.textContent, /hitos conservados/);
+  assert.equal(journey.dataset?.loaded, undefined);
   const recovery = userTurn.querySelector(".recovery-control");
   const action = recovery.querySelector(".recovery-action");
   assert.equal(recovery.parentNode, userTurn);
   assert.equal(action.textContent, "Recuperar respuesta");
+  assert.ok(action.querySelector("svg"));
+  assert.equal(action.getAttribute("aria-label"), "Recuperar respuesta");
+  assert.equal(action.title, "Recuperar respuesta");
   assert.equal(requests, 0);
   action.click();
   await flush();

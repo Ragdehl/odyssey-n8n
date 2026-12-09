@@ -521,6 +521,9 @@ def test_detailed_affected_note_snapshot_is_durable_across_reload(tmp_path: Path
                 "name": "Ana",
                 "type": "person",
                 "facts": ["Ana vive en Lisboa."],
+                "fact_occurrences": [
+                    {"locator": "affected-detailed-1:0", "text": "Ana vive en Lisboa."}
+                ],
             }
         ],
     }
