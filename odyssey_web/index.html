@@ -10,6 +10,8 @@
   <meta name="odyssey-calendar-endpoint" content="/api/calendar">
   <meta name="odyssey-insights-endpoint" content="/api/insights">
   <title>Odyssey</title>
+  <meta name="theme-color" content="#15121c">
+  <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -28,6 +30,9 @@
         <button id="maps-tab" class="app-nav-button" type="button" aria-label="Maps · Próximamente" title="Maps · Próximamente" disabled aria-disabled="true"></button>
       </nav>
     </header>
+    <svg class="constellation-symbol-library" aria-hidden="true" focusable="false">
+      <symbol id="constellation-mark" viewBox="0 0 100 100"><path class="constellation-arcs" d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17"></path><path class="constellation-star" d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)"></path><circle class="constellation-point" cx="77" cy="24" r="4"></circle></symbol>
+    </svg>
     <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
     <aside id="navigation-drawer" class="navigation-drawer" aria-label="Menú de Odyssey" aria-hidden="true" inert>
       <div class="drawer-heading"><svg class="brand-mark drawer-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path class="constellation-arcs" d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17"></path><path class="constellation-star" d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)"></path><circle class="constellation-point" cx="77" cy="24" r="4"></circle></svg><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
@@ -40,7 +45,7 @@
       </section>
     </aside>
     <section id="chat-surface" class="app-view chat-view" aria-labelledby="chat-title">
-      <h1 id="chat-title" class="sr-only">Feed</h1>
+      <header class="realm-heading"><svg class="realm-mark" viewBox="0 0 100 100" aria-hidden="true"><use href="#constellation-mark"></use></svg><div><h1 id="chat-title" data-i18n="realm.orfeo">Orfeo</h1><p data-i18n="realm.orfeo.subtitle">El comienzo de cada viaje</p></div></header>
       <h2 id="composer-title" class="sr-only" data-i18n="conversation-title">Conversación con Odyssey</h2>
       <p id="feed-status" class="feed-status" role="status" aria-live="polite" hidden></p>
       <section id="chat-content" class="chat-content">
@@ -72,7 +77,7 @@
       </form>
     </section>
     <section id="notes-surface" class="app-view notes-workspace" aria-labelledby="notes-title" hidden>
-      <h1 id="notes-title" class="sr-only">Notes</h1>
+      <header class="realm-heading"><svg class="realm-mark" viewBox="0 0 100 100" aria-hidden="true"><use href="#constellation-mark"></use></svg><div><h1 id="notes-title" data-i18n="realm.hades">Hades</h1><p data-i18n="realm.hades.subtitle">El reino de la memoria</p></div></header>
       <section id="notes-list-view" class="notes-list-view" aria-label="Explorar notas">
         <div class="notes-controls">
           <div class="notes-control-actions">
@@ -94,13 +99,14 @@
         <section id="notes-list" class="notes-list" aria-label="Resultados de notas"></section>
       </section>
       <article id="note-detail" class="note-detail" hidden></article>
-      <form id="notes-search-form" class="notes-search-dock" role="search" novalidate>
+      <form id="notes-search-form" class="notes-search-dock" role="search" novalidate aria-label="Búsqueda en la memoria">
+        <span id="notes-search-icon" class="notes-search-icon" aria-hidden="true"></span>
         <label class="sr-only" for="notes-search">Buscar notas</label>
         <input id="notes-search" type="search" placeholder="Buscar notas…" autocomplete="off">
       </form>
     </section>
     <section id="calendar-surface" class="app-view calendar-workspace" aria-labelledby="calendar-title" hidden>
-      <h1 id="calendar-title" class="sr-only">Calendar</h1>
+      <header class="realm-heading"><svg class="realm-mark" viewBox="0 0 100 100" aria-hidden="true"><use href="#constellation-mark"></use></svg><div><h1 id="calendar-title" data-i18n="realm.kronos">Kronos</h1><p data-i18n="realm.kronos.subtitle">El curso del tiempo</p></div></header>
       <p id="calendar-status" class="calendar-status" aria-live="polite"></p>
       <div class="calendar-toolbar">
         <nav id="calendar-view-switch" class="calendar-view-switch" aria-label="Vista de calendario">
@@ -131,7 +137,8 @@
       </section>
       <article id="calendar-day-view" class="calendar-day-view" hidden></article>
     </section>
-    <section id="insights-surface" class="app-view insights-workspace" aria-label="Insights" hidden>
+    <section id="insights-surface" class="app-view insights-workspace" aria-labelledby="insights-title" hidden>
+      <header class="realm-heading"><svg class="realm-mark" viewBox="0 0 100 100" aria-hidden="true"><use href="#constellation-mark"></use></svg><div><h1 id="insights-title" data-i18n="realm.iris">Iris</h1><p data-i18n="realm.iris.subtitle">Los colores del conocimiento</p></div></header>
       <div class="insights-tools"><button id="insights-layout-toggle" type="button" aria-label="Editar distribución" title="Editar distribución"><span class="sr-only">Editar distribución</span></button></div>
       <p id="insights-status" class="insights-status" role="status" aria-live="polite"></p>
       <section id="insights-grid" class="insights-grid" aria-label="Widgets de Insights" aria-live="polite"></section>

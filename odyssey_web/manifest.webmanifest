@@ -1,0 +1,17 @@
+{
+  "id": "/api/odyssey",
+  "name": "Odyssey",
+  "short_name": "Odyssey",
+  "description": "The Realm of Memory",
+  "start_url": "/api/odyssey",
+  "scope": "/api/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#15121c",
+  "background_color": "#15121c",
+  "icons": [
+    {"src": "/api/icons/odyssey-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/api/icons/odyssey-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/api/icons/odyssey-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

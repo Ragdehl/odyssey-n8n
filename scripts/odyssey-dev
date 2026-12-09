@@ -207,12 +207,19 @@ def visit(path: Path) -> None:
         visit((path.parent / relative).resolve())
 
 visit(entry)
-for name in ("environment.js", "index.html", "styles.css"):
+for name in (
+    "environment.js", "index.html", "styles.css", "manifest.webmanifest",
+    "icons/odyssey-192.png", "icons/odyssey-512.png", "icons/odyssey-maskable-512.png",
+):
     if not (root / name).is_file():
         raise SystemExit(f"browser asset is missing: {name}")
 print("environment.js")
 print("index.html")
 print("styles.css")
+print("manifest.webmanifest")
+print("icons/odyssey-192.png")
+print("icons/odyssey-512.png")
+print("icons/odyssey-maskable-512.png")
 for path in sorted(seen, key=lambda item: item.relative_to(root).as_posix()):
     print(path.relative_to(root).as_posix())
 PY

@@ -55,7 +55,12 @@ def load_inventory(path: Path) -> tuple[ProductRoute, ...]:
         method, route_path, kind = parts
         if method not in {"GET", "POST"} or kind not in {"static", "api"}:
             raise ContractError(f"invalid route inventory contract on line {line_number}")
-        if not re.fullmatch(r"/api/[A-Za-z0-9._-]+", route_path):
+        parts = route_path.removeprefix("/api/").split("/")
+        if (
+            not route_path.startswith("/api/")
+            or any(part in {"", ".", ".."} for part in parts)
+            or any(re.fullmatch(r"[A-Za-z0-9._-]+", part) is None for part in parts)
+        ):
             raise ContractError(f"unsafe route inventory path on line {line_number}")
         routes.append(ProductRoute(method=method, path=route_path, kind=kind))
     if not routes or len({route.path for route in routes}) != len(routes):
@@ -91,21 +96,21 @@ def _routes_from_expression(
                     decoded.append(".")
                     cursor += 2
                     continue
-                if (
-                    allow_legacy_double_escaped_periods
-                    and alternative.startswith(r"\\.", cursor)
-                ):
+                if allow_legacy_double_escaped_periods and alternative.startswith(r"\\.", cursor):
                     decoded.append(".")
                     cursor += 3
                     continue
                 raise ContractError("DEV tunnel path contains unsupported regex semantics")
             if character == ".":
                 raise ContractError("DEV tunnel path contains an unescaped regex wildcard")
-            if not re.fullmatch(r"[A-Za-z0-9_-]", character):
+            if not re.fullmatch(r"[A-Za-z0-9_/-]", character):
                 raise ContractError("DEV tunnel path contains unsupported regex semantics")
             decoded.append(character)
             cursor += 1
-        paths.append(f"/api/{''.join(decoded)}")
+        relative = "".join(decoded)
+        if any(part in {"", ".", ".."} for part in relative.split("/")):
+            raise ContractError("DEV tunnel path contains an empty or traversal segment")
+        paths.append(f"/api/{relative}")
     if len(set(paths)) != len(paths):
         raise ContractError("DEV tunnel path expression contains duplicates")
     return tuple(paths)

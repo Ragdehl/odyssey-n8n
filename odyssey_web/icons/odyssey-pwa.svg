@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#15121c"/>
+  <g transform="translate(64 64) scale(3.84)" color="#b69ae3">
+    <path d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    <path d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)" fill="currentColor"/>
+    <circle cx="77" cy="24" r="4" fill="currentColor"/>
+  </g>
+</svg>

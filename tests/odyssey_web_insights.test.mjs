@@ -38,6 +38,9 @@ test("new Insights actions have labels in all supported interface languages", ()
   for (const key of ["insights.suggestions", "insights.suggest.createdWeekly", "insights.suggest.types", "insights.suggest.referenced", "insights.suggest.updatedRecent"])
     for (const lang of ["es", "ca", "fr", "en"])
       assert.notEqual(uiText(key, {}, {documentElement:{lang}}), key, `${key} should be translated for ${lang}`);
+  for (const key of ["notes.souls", "notes.soulsLabel", "insights.createByIris"])
+    for (const lang of ["es", "ca", "fr", "en"])
+      assert.notEqual(uiText(key, {count: 2}, {documentElement:{lang}}), key, `${key} should be translated for ${lang}`);
 });
 
 test("Insights migrates only untouched defaults, renders charts, and creates from the add card dialog", async () => {

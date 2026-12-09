@@ -191,8 +191,28 @@ const CATALOG = Object.freeze({
 
 export function uiText(key, values = {}, documentImpl = globalThis.document) {
   const language = documentImpl?.documentElement?.lang;
-  const template = CATALOG[language]?.[key] ?? CATALOG.es[key] ?? key;
+  const template = CATALOG[language]?.[key] ?? EXTRA_CATALOG[language]?.[key] ?? CATALOG.es[key] ?? EXTRA_CATALOG.es[key] ?? key;
   return template.replace(/\{([a-zA-Z0-9_]+)\}/gu, (_match, name) => String(values[name] ?? ""));
 }
 
 export function uiCatalog(language) { return CATALOG[language] ?? CATALOG.es; }
+
+const EXTRA_CATALOG = Object.freeze({
+  es: {"notes.souls":"almas", "notes.soulsLabel":"Almas en la memoria: {count}", "insights.createByIris":"Crear gráfico con Iris"},
+  ca: {"notes.souls":"ànimes", "notes.soulsLabel":"Ànimes a la memòria: {count}", "insights.createByIris":"Crea un gràfic amb Iris"},
+  fr: {"notes.souls":"âmes", "notes.soulsLabel":"Âmes dans la mémoire : {count}", "insights.createByIris":"Créer un graphique avec Iris"},
+  en: {"notes.souls":"souls", "notes.soulsLabel":"Souls in memory: {count}", "insights.createByIris":"Create a chart with Iris"},
+});
+
+const PROPERTY_LABELS = Object.freeze({
+  es: {birth_date: "Fecha de nacimiento", description: "Descripción", relationship_to_user: "Relación con el usuario", status: "Estado", target_date: "Fecha prevista", deadline_at: "Fecha límite", planned_start_at: "Inicio previsto", planned_end_at: "Fin previsto", completed_at: "Fecha de finalización", event_status: "Estado del evento", start_date: "Fecha de inicio", end_date: "Fecha de fin", start_at: "Hora de inicio", end_at: "Hora de fin", location: "Lugar", date: "Fecha"},
+  ca: {birth_date: "Data de naixement", description: "Descripció", relationship_to_user: "Relació amb l’usuari", status: "Estat", target_date: "Data prevista", deadline_at: "Data límit", planned_start_at: "Inici previst", planned_end_at: "Final previst", completed_at: "Data de finalització", event_status: "Estat de l’esdeveniment", start_date: "Data d’inici", end_date: "Data de finalització", start_at: "Hora d’inici", end_at: "Hora de finalització", location: "Lloc", date: "Data"},
+  fr: {birth_date: "Date de naissance", description: "Description", relationship_to_user: "Relation avec l’utilisateur", status: "État", target_date: "Date prévue", deadline_at: "Échéance", planned_start_at: "Début prévu", planned_end_at: "Fin prévue", completed_at: "Date d’achèvement", event_status: "État de l’événement", start_date: "Date de début", end_date: "Date de fin", start_at: "Heure de début", end_at: "Heure de fin", location: "Lieu", date: "Date"},
+  en: {birth_date: "Birth date", description: "Description", relationship_to_user: "Relationship to user", status: "Status", target_date: "Target date", deadline_at: "Deadline", planned_start_at: "Planned start", planned_end_at: "Planned end", completed_at: "Completion date", event_status: "Event status", start_date: "Start date", end_date: "End date", start_at: "Start time", end_at: "End time", location: "Location", date: "Date"},
+});
+
+export function uiPropertyLabel(field, documentImpl = globalThis.document) {
+  if (typeof field !== "string") return "";
+  const language = documentImpl?.documentElement?.lang;
+  return PROPERTY_LABELS[language]?.[field] ?? PROPERTY_LABELS.es[field] ?? field.replaceAll("_", " ");
+}

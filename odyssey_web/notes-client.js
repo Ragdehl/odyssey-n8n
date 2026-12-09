@@ -115,6 +115,7 @@ function validateBacklinkSnippet(value) {
     throw new NotesRequestError("Enlace entrante inválido.");
   }
   return {heading: value.heading === undefined ? null : value.heading.map(validateBodySegment),
+    recorded_date: isText(value.recorded_date) ? value.recorded_date : null,
     block: validateBodyBlock(value.block)};
 }
 function count(value) { if (!Number.isInteger(value) || value < 1) throw new NotesRequestError("Conteo inválido."); return value; }

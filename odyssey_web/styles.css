@@ -148,7 +148,9 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .backlink { min-height: 2.35rem; text-align: left; color: #39445d; background: #edf0f8; }
 .backlink-occurrence { border-left: 2px solid #d9deef; padding-left: .55rem; }
 .backlink-heading, .backlink-more { margin: 0; color: #6a7287; font-size: .78rem; }
-.notes-search-dock { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; padding: .55rem; border: 1px solid rgba(23,32,51,.1); border-radius: 1rem; background: rgba(255,255,255,.97); box-shadow: 0 .5rem 1.5rem rgba(34,45,74,.1); }
+.notes-search-dock { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .45rem; padding: .55rem; border: 1px solid rgba(23,32,51,.1); border-radius: 1rem; background: rgba(255,255,255,.97); box-shadow: 0 .5rem 1.5rem rgba(34,45,74,.1); }
+.notes-search-icon { display: grid; width: 2rem; place-items: center; color: var(--accent-strong); }
+.notes-search-icon .odyssey-icon { width: 1.25rem; height: 1.25rem; }
 .notes-search-dock input { min-width: 0; min-height: 2.6rem; border: 0; outline: 0; padding: .45rem .55rem; background: transparent; color: inherit; font: inherit; }
 .notes-search-dock input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: .45rem; }
 .notes-search-dock button { min-width: 2.7rem; padding: .45rem; }
@@ -326,6 +328,21 @@ button:disabled { opacity: .55; }
 
 .app-header-actions { display: grid; grid-column: 3; grid-row: 1; justify-self: end; flex: 0 0 auto; grid-template-columns: repeat(5, 2.4rem); align-items: center; gap: .18rem; margin-left: 0; }
 .app-header-actions .app-nav-button { margin-left: 0; }
+.constellation-symbol-library { position: absolute; width: 0; height: 0; overflow: hidden; }
+.realm-heading { display: flex; min-width: 0; align-items: center; gap: .55rem; min-height: 2.45rem; }
+.realm-mark { width: 2.05rem; height: 2.05rem; flex: 0 0 2.05rem; overflow: visible; color: var(--accent-strong); }
+.realm-heading h1 { margin: 0; color: var(--ink); font-size: .98rem; line-height: 1.15; font-weight: 720; }
+.realm-heading p { margin: .12rem 0 0; color: var(--muted); font-size: .7rem; line-height: 1.2; }
+.chat-view { grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+.chat-view #feed-status { grid-row: 2; }
+.chat-view .chat-content { grid-row: 3; }
+.chat-view #clarification-status { grid-row: 4; }
+.chat-view #odyssey-form { grid-row: 5; }
+.notes-workspace { grid-template-rows: auto minmax(0, 1fr) auto; }
+.calendar-workspace { grid-template-rows: auto auto auto minmax(0, 1fr); }
+.insights-workspace { grid-template-rows: auto auto auto minmax(0, 1fr); overflow: hidden; }
+.notes-status { display: flex; min-width: 0; align-items: center; gap: .45rem; }
+.notes-souls-count { padding: .12rem .45rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .7rem; white-space: nowrap; }
 .calendar-workspace { grid-template-rows: auto minmax(0, 1fr); }
 .insights-workspace { grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
 .insights-tools { display: flex; justify-content: end; min-height: 0; }
@@ -510,6 +527,13 @@ button:disabled { opacity: .55; }
   .brand-mark { width: 1.75rem; height: 1.75rem; }
   .app-header-actions { grid-template-columns: repeat(5, 1.75rem); gap: 0; }
   .app-nav-button { flex-basis: 1.75rem; width: 1.75rem; height: 2.1rem; }
+}
+
+@media (max-width: 28rem) {
+  .realm-heading { min-height: 2.15rem; gap: .4rem; }
+  .realm-mark { width: 1.75rem; height: 1.75rem; flex-basis: 1.75rem; }
+  .realm-heading h1 { font-size: .88rem; }
+  .realm-heading p { font-size: .62rem; }
 }
 
 /* Theme tokens keep the legacy light presentation available while dark remains the default. */

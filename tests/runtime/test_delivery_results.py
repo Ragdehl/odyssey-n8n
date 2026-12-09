@@ -8,10 +8,18 @@ from pathlib import Path
 import pytest
 
 from odyssey_core.application import ApplicationResult, ApplicationStatus
+from odyssey_core.note_queries import (
+    Backlink,
+    BacklinkOccurrence,
+    BacklinkPage,
+    NoteBodyBlock,
+    NoteBodySegment,
+    NoteSummary,
+)
 from odyssey_core.notes import Note, serialize_note
 from odyssey_core.observability import OperationalEvidence
 from odyssey_core.storage import VaultRepository
-from odyssey_runtime.composition import RuntimeComposition
+from odyssey_runtime.composition import RuntimeComposition, _notes_to_response
 from odyssey_runtime.delivery_results import DeliveryResultError, LocalDeliveryResultStore
 from odyssey_runtime.serialization import diagnostic_trace_to_activity, operational_to_response
 
@@ -24,6 +32,24 @@ def _response(request_id: str = "web-delivery-1") -> dict[str, object]:
         "affected_stable_note_ids": ["note-1"],
         "actions": [],
     }
+
+
+def test_notes_backlink_response_exposes_only_the_fact_recording_date() -> None:
+    """Keep the optional fact-level date on the existing Notes response path."""
+    summary = NoteSummary("day", "1956-08-23", "calendar_day", (), "2026-01-01", "2026-12-09", {})
+    block = NoteBodyBlock("list_item", (NoteBodySegment("Birth fact", "target", "person"),))
+    page = BacklinkPage(
+        "target",
+        (Backlink(summary, 1, (BacklinkOccurrence(None, block, "2026-12-07"),), False),),
+        1,
+        None,
+    )
+
+    response = _notes_to_response(page)
+
+    assert response["items"][0]["snippets"][0]["recorded_date"] == "2026-12-07"
+    assert "created_at" not in response["items"][0]["snippets"][0]
+    assert "updated_at" not in response["items"][0]["snippets"][0]
 
 
 def test_completed_result_round_trips_without_persisting_request_text(tmp_path: Path) -> None:

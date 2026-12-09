@@ -23,7 +23,9 @@ function fixture() {
   const doc = {documentElement: root, title: "Odyssey", listeners: new Map(), querySelector: (selector) => selectors.get(selector) ?? null,
     querySelectorAll: (selector) => selector === "[data-i18n]" ? translated : [],
     addEventListener(type, fn) { this.listeners.set(type, fn); }};
-  const translated = [new Element({i18n: "feed"}), new Element({i18n: "preferences"}), new Element({i18n: "dark"})];
+  const translated = [new Element({i18n: "feed"}), new Element({i18n: "preferences"}), new Element({i18n: "dark"}),
+    new Element({i18n: "realm.hades"}), new Element({i18n: "realm.hades.subtitle"}), new Element({i18n: "realm.orfeo"}),
+    new Element({i18n: "realm.orfeo.subtitle"}), new Element({i18n: "realm.kronos.subtitle"}), new Element({i18n: "realm.iris.subtitle"})];
   const add = (selector, element = new Element()) => (selectors.set(selector, element), element);
   const menu = add("#menu-button"), drawer = add("#navigation-drawer"), backdrop = add("#drawer-backdrop"), close = add("#drawer-close");
   const theme = add("#appearance-select"), language = add("#language-select");
@@ -54,6 +56,9 @@ test("drawer preserves preferences and focus without screen navigation", () => {
   assert.equal(page.root.lang, "fr");
   assert.equal(page.translated[0].textContent, "Fil");
   assert.equal(page.translated[1].textContent, "Préférences");
+  assert.equal(page.translated[3].textContent, "Hades");
+  assert.equal(page.translated[4].textContent, "Le royaume de la mémoire");
+  assert.equal(page.translated[5].textContent, "Orfeo");
   assert.equal(page.doc.querySelector("#insights-tab").getAttribute("aria-label"), "Analyses");
   assert.equal(page.doc.querySelector("#maps-tab").getAttribute("aria-label"), "Maps · Bientôt");
   assert.equal(page.values.get("odyssey.appearance"), "light");
@@ -64,3 +69,28 @@ test("drawer preserves preferences and focus without screen navigation", () => {
   assert.equal(page.drawer.classList.contains("is-open"), false);
   assert.equal(page.menu.focused, true);
 });
+
+test("section identity names, subtitles, and action labels cover ES, CA, FR, and EN", () => {
+  const page = fixture();
+  const preferences = mountPreferences({documentImpl: page.doc, storage: page.storage});
+  const expected = {
+    es: ["El comienzo de cada viaje", "El reino de la memoria", "El curso del tiempo", "Los colores del conocimiento"],
+    ca: ["El començament de cada viatge", "El regne de la memòria", "El curs del temps", "Els colors del coneixement"],
+    fr: ["Le début de chaque voyage", "Le royaume de la mémoire", "Le cours du temps", "Les couleurs du savoir"],
+    en: ["The beginning of every journey", "The realm of memory", "The course of time", "The colors of knowledge"],
+  };
+  for (const [language, subtitles] of Object.entries(expected)) {
+    preferences.applyLanguage(language);
+    assert.equal(page.translated[3].textContent, "Hades");
+    assert.equal(page.translated[4].textContent, subtitles[1]);
+    assert.equal(page.translated[5].textContent, "Orfeo");
+    assert.equal(page.translated[6].textContent, subtitles[0]);
+    assert.equal(page.translated[7].textContent, subtitles[2]);
+    assert.equal(page.translated[8].textContent, subtitles[3]);
+    assert.equal(page.doc.querySelector("#send-button").getAttribute("title"), expectedActionLabels[language].send);
+  }
+});
+
+const expectedActionLabels = {
+  es: {send:"Enviar"}, ca: {send:"Envia"}, fr: {send:"Envoyer"}, en: {send:"Send"},
+};

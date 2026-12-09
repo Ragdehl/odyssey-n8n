@@ -82,6 +82,10 @@ def test_inventory_is_the_complete_explicit_ui2_product_surface() -> None:
         ("GET", "/api/preferences.js", "static"),
         ("GET", "/api/ui-text.js", "static"),
         ("GET", "/api/insights.js", "static"),
+        ("GET", "/api/manifest.webmanifest", "static"),
+        ("GET", "/api/icons/odyssey-192.png", "static"),
+        ("GET", "/api/icons/odyssey-512.png", "static"),
+        ("GET", "/api/icons/odyssey-maskable-512.png", "static"),
         ("POST", "/api/request", "api"),
         ("POST", "/api/conversation", "api"),
         ("POST", "/api/notes", "api"),
@@ -124,6 +128,20 @@ def test_inventory_and_expression_allow_bounded_underscores_in_exact_paths(tmp_p
     routes = load_inventory(inventory)
     expression = tunnel_path_expression(routes)
     assert routes_from_expression(expression) == ("/api/deferred_diagnosis.js",)
+
+
+def test_inventory_and_expression_allow_nested_static_assets_without_path_traversal(
+    tmp_path: Path,
+) -> None:
+    """Serve explicit icon paths while keeping route segments literal and bounded."""
+    inventory = tmp_path / "routes.tsv"
+    inventory.write_text("GET\t/api/icons/odyssey-512.png\tstatic\n", encoding="utf-8")
+    routes = load_inventory(inventory)
+    expression = tunnel_path_expression(routes)
+    assert routes_from_expression(expression) == ("/api/icons/odyssey-512.png",)
+    inventory.write_text("GET\t/api/icons/../notes.js\tstatic\n", encoding="utf-8")
+    with pytest.raises(ContractError, match="unsafe route"):
+        load_inventory(inventory)
 
 
 def test_reconciliation_is_idempotent() -> None:

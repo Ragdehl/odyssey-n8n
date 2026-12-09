@@ -75,9 +75,12 @@ for (const [button, icon, label] of [
 }
 
 if (sendButton) {
-  sendButton.replaceChildren(createIcon("send"));
+  sendButton.replaceChildren(createIcon("orfeo"));
   sendButton.setAttribute("aria-label", t("feed.send"));
 }
+
+const notesSearchIcon = document.querySelector("#notes-search-icon");
+if (notesSearchIcon) notesSearchIcon.replaceChildren(createIcon("atlas"));
 
 for (const [selector, iconName, label] of [
   ["#notes-filters", "filter", t("ui.filter")],

@@ -7,12 +7,19 @@ import hashlib
 import json
 import math
 import sqlite3
+import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from odyssey_core.atomic_facts import AtomicFact, AtomicFactError, parse_atomic_facts
+from odyssey_core.atomic_facts import (
+    AtomicFact,
+    AtomicFactError,
+    capture_heading_date,
+    capture_heading_for_fact,
+    parse_atomic_facts,
+)
 from odyssey_core.context import (
     _INDEX_MARKERS as CONTEXT_INDEX_MARKERS,
 )
@@ -146,6 +153,7 @@ class BacklinkOccurrence:
 
     heading: tuple[NoteBodySegment, ...] | None
     block: NoteBodyBlock
+    recorded_date: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,7 +403,12 @@ def _aggregate_links(blocks: Sequence[NoteBodyBlock]) -> dict[tuple[str, str], i
 
 
 def _backlink_occurrences(
-    body: str, target_id: str, resolve: Callable[[str], _GroundedNote | None]
+    body: str,
+    target_id: str,
+    resolve: Callable[[str], _GroundedNote | None],
+    *,
+    repository_root: Any = None,
+    source_path: str = "",
 ) -> tuple[int, tuple[BacklinkOccurrence, ...], bool]:
     """Project only current visible blocks that literally resolve to one backlink target.
 
@@ -407,7 +420,13 @@ def _backlink_occurrences(
     snippets: list[BacklinkOccurrence] = []
     count = 0
     block_count = 0
-    for block in _presentation_blocks(body, resolve):
+    try:
+        atomic_facts = parse_atomic_facts(body)
+    except AtomicFactError:
+        atomic_facts = ()
+    facts_by_locator = {fact.locator: fact for fact in atomic_facts}
+    heading_text = ""
+    for block in _presentation_blocks(body, resolve, atomic_facts):
         occurrences = sum(segment.target_id == target_id for segment in block.segments)
         if block.kind == "heading":
             if occurrences:
@@ -416,14 +435,84 @@ def _backlink_occurrences(
                 if len(snippets) < _BACKLINK_OCCURRENCE_LIMIT:
                     snippets.append(BacklinkOccurrence(None, block))
             heading = block.segments
+            heading_text = "".join(segment.text for segment in block.segments)
             continue
         if not occurrences:
             continue
         count += occurrences
         block_count += 1
         if len(snippets) < _BACKLINK_OCCURRENCE_LIMIT:
-            snippets.append(BacklinkOccurrence(heading, block))
+            recorded_date = capture_heading_date(f"# {heading_text}") if heading_text else None
+            if recorded_date is None and block.fact_locator:
+                fact = facts_by_locator.get(block.fact_locator)
+                if fact is not None:
+                    capture_heading = capture_heading_for_fact(body, fact)
+                    recorded_date = (
+                        capture_heading_date(capture_heading) if capture_heading else None
+                    )
+                    if recorded_date is None:
+                        recorded_date = _git_fact_recorded_date(repository_root, source_path, fact)
+            snippets.append(BacklinkOccurrence(heading, block, recorded_date))
     return count, tuple(snippets), block_count > len(snippets)
+
+
+def _git_fact_recorded_date(repository_root: Any, source_path: str, fact: AtomicFact) -> str | None:
+    """Use the commit that introduced this exact marker when Markdown has no capture heading."""
+    if repository_root is None or not source_path:
+        return None
+    marker = f"odyssey:fact request={fact.request_id} ordinal={fact.ordinal}"
+    try:
+        commits = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repository_root),
+                "log",
+                "--format=%H%x00%cI",
+                f"-S{marker}",
+                "--",
+                source_path,
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if commits.returncode != 0:
+            return None
+        for row in commits.stdout.splitlines():
+            commit, separator, committed_at = row.partition("\0")
+            if not separator:
+                continue
+            patch = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(repository_root),
+                    "show",
+                    "--format=",
+                    "--unified=0",
+                    commit,
+                    "--",
+                    source_path,
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            if patch.returncode != 0:
+                continue
+            if any(
+                line.startswith("+") and line[1:].strip() == f"<!-- {marker} -->"
+                for line in patch.stdout.splitlines()
+            ):
+                parsed = datetime.fromisoformat(committed_at.replace("Z", "+00:00"))
+                if parsed.tzinfo is not None:
+                    return parsed.date().isoformat()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return None
 
 
 def _presentation_text(blocks: Sequence[NoteBodyBlock]) -> str:
@@ -793,7 +882,11 @@ class NotesQueryService:
             if source is None:
                 continue
             count, snippets, snippets_truncated = _backlink_occurrences(
-                source.body, target_id, resolve
+                source.body,
+                target_id,
+                resolve,
+                repository_root=self.repository.root,
+                source_path=source.path,
             )
             if count:
                 evidence.append((source, count, snippets, snippets_truncated))

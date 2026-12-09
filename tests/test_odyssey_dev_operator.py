@@ -42,19 +42,26 @@ def test_dev_runtime_service_loads_the_approved_provider_environment() -> None:
     assert "Environment=ODYSSEY_SEMANTIC_SET_MODEL=gpt-6-luna" in service
 
 
-def test_dev_operator_defaults_to_the_existing_dev_vault_and_allows_only_the_approved_synthetic_vault() -> None:
+def test_dev_operator_defaults_to_the_existing_dev_vault_and_allows_only_the_approved_synthetic_vault() -> (
+    None
+):
     source = SCRIPT.read_text(encoding="utf-8")
-    assert 'DEV_VAULT=${ODYSSEY_DEV_VAULT_ROOT:-$DEV_ROOT/vault}' in source
-    assert 'DEV_STATE=${ODYSSEY_DEV_STATE_ROOT:-$DEV_ROOT/state}' in source
-    assert 'SYNTHETIC_VAULT_ROOT=/home/ragdehl/.local/state/odyssey/mvp-e2e-synthetic-vault' in source
-    assert 'DEV_SCHEMA=$DEV_SOURCE/tests/fixtures/odyssey-test-note-schema.json' in source
-    assert 'synthetic DEV state must remain under DEV runtime' in source
+    assert "DEV_VAULT=${ODYSSEY_DEV_VAULT_ROOT:-$DEV_ROOT/vault}" in source
+    assert "DEV_STATE=${ODYSSEY_DEV_STATE_ROOT:-$DEV_ROOT/state}" in source
+    assert (
+        "SYNTHETIC_VAULT_ROOT=/home/ragdehl/.local/state/odyssey/mvp-e2e-synthetic-vault" in source
+    )
+    assert "DEV_SCHEMA=$DEV_SOURCE/tests/fixtures/odyssey-test-note-schema.json" in source
+    assert "synthetic DEV state must remain under DEV runtime" in source
     assert 'install -d -m 750 "$DEV_STATE"' in source
     assert 'elif [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then' in source
-    assert 'synthetic DEV vault sentinel is missing' in source
-    assert 'synthetic DEV vault path must not resolve through a symlink' in source
-    assert 'if [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then\n    # Acceptance fixtures supply their own SELF note and actor binding.' in source
-    assert 'DEV vault must be the default vault or the approved synthetic vault' in source
+    assert "synthetic DEV vault sentinel is missing" in source
+    assert "synthetic DEV vault path must not resolve through a symlink" in source
+    assert (
+        'if [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then\n    # Acceptance fixtures supply their own SELF note and actor binding.'
+        in source
+    )
+    assert "DEV vault must be the default vault or the approved synthetic vault" in source
 
 
 def test_dev_operator_rejects_an_unapproved_vault_override() -> None:
@@ -69,7 +76,9 @@ def test_dev_operator_rejects_the_persistent_dev_state_with_the_synthetic_vault(
 ) -> None:
     synthetic_vault = tmp_path / "synthetic-vault"
     synthetic_vault.mkdir()
-    (synthetic_vault / ".odyssey-mvp-synthetic-fixture.json").write_text('{"schema": 1, "synthetic": true}', encoding="utf-8")
+    (synthetic_vault / ".odyssey-mvp-synthetic-fixture.json").write_text(
+        '{"schema": 1, "synthetic": true}', encoding="utf-8"
+    )
     subprocess.run(["git", "init", "--quiet", str(synthetic_vault)], check=True)
     temporary_dev_root = tmp_path / "dev-root"
     command = f"""
@@ -329,6 +338,10 @@ def valid_publication_rows() -> list[dict[str, object]]:
                 ("GET", "preferences.js"),
                 ("GET", "ui-text.js"),
                 ("GET", "insights.js"),
+                ("GET", "manifest.webmanifest"),
+                ("GET", "icons/odyssey-192.png"),
+                ("GET", "icons/odyssey-512.png"),
+                ("GET", "icons/odyssey-maskable-512.png"),
             ),
         },
     ]
@@ -398,6 +411,10 @@ def test_dev_route_inventory_lists_every_browser_and_workflow_product_path() -> 
         "/api/calendar.js",
         "/api/calendar-client.js",
         "/api/insights.js",
+        "/api/manifest.webmanifest",
+        "/api/icons/odyssey-192.png",
+        "/api/icons/odyssey-512.png",
+        "/api/icons/odyssey-maskable-512.png",
         "/api/environment.js",
         "/api/request",
         "/api/conversation",
@@ -419,7 +436,13 @@ def test_publication_and_readiness_require_the_notes_and_complete_module_routes(
     inventory = (Path(__file__).parents[1] / "deploy" / "odyssey-dev-product-routes.tsv").read_text(
         encoding="utf-8"
     )
-    for route in ("notes.js", "notes-client.js", "calendar.js", "calendar-client.js", "insights.js"):
+    for route in (
+        "notes.js",
+        "notes-client.js",
+        "calendar.js",
+        "calendar-client.js",
+        "insights.js",
+    ):
         assert route in inventory
     assert '"http://$N8N_HOST:$N8N_PORT/api/notes"' in source
     assert '"http://$N8N_HOST:$N8N_PORT/api/calendar"' in source

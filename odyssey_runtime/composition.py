@@ -2833,6 +2833,11 @@ def _notes_to_response(
                     "snippets": [
                         {
                             **(
+                                {"recorded_date": occurrence.recorded_date}
+                                if occurrence.recorded_date is not None
+                                else {}
+                            ),
+                            **(
                                 {"heading": _segments_to_response(occurrence.heading)}
                                 if occurrence.heading is not None
                                 else {}

@@ -607,18 +607,21 @@ test("Notes browser validation accepts typed pages, detail, and explicit backlin
     ]}],
     links: [{target_id: "project", target_name: "Proyecto", target_type: "project", label: "Proyecto", occurrences: 1}],
   }).body_blocks[0].segments[1].target_id, "thales");
-  assert.equal(validateNotesResponse({
+  const backlinks = validateNotesResponse({
     kind: "backlinks",
     target_id: "marta",
     total: 1,
     next_cursor: null,
     items: [{source: noteSummary("alice"), occurrences: 2, snippets_truncated: false, snippets: [{
+      recorded_date: "2026-12-07",
       heading: [{text: "21/09/2026"}],
       block: {kind: "list_item", segments: [
         {text: "Con "}, {text: "Marta", target_id: "marta", target_type: "person"},
       ]},
     }]}],
-  }).items[0].occurrences, 2);
+  });
+  assert.equal(backlinks.items[0].occurrences, 2);
+  assert.equal(backlinks.items[0].snippets[0].recorded_date, "2026-12-07");
 });
 
 test("Notes browser validation accepts only bounded direct-mutation metadata", () => {

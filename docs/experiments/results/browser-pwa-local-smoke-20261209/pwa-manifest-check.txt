@@ -1,0 +1,2 @@
+Chromium DOM check result:
+{"display":"standalone","start_url":"/api/odyssey","scope":"/api/","icons":["200:image/png","200:image/png","200:image/png"]}

@@ -284,7 +284,9 @@ export function mountInsights(surface, {endpoint = "/api/insights", fetchImpl = 
     add.type = "button";
     add.className = "insight-add-card";
     add.setAttribute("aria-label", t("insights.addWidget"));
-    add.append(createIcon("plus"), document.createTextNode(t("insights.addWidget")));
+    add.append(createIcon("iris"), document.createTextNode(t("insights.addWidget")));
+    add.title = t("insights.createByIris");
+    add.setAttribute("aria-label", t("insights.createByIris"));
     add.addEventListener("click", () => openDialog(null, add));
     return add;
   }

@@ -505,6 +505,14 @@ test("feed renders persisted status and response count, then opens the selected 
   assert.equal(page.elements.conversation.children[0].textContent.includes("Primer recuerdo"), true);
 });
 
+test("feed keeps the oldest conversation first and the newest last", async () => {
+  const page = await mountApp({turns: [], conversations: [
+    {conversation_id: "newer", initial_message: "Más reciente", created_at: "2026-12-09T10:00:00Z"},
+    {conversation_id: "older", initial_message: "Más antigua", created_at: "2026-12-01T10:00:00Z"},
+  ]});
+  assert.deepEqual(page.elements.feed.children.map((card) => card.dataset.conversationId), ["older", "newer"]);
+});
+
 test("persisted preparing, prepared, and executing states keep an active donut", async () => {
   const page = await mountApp({
     turns: [],

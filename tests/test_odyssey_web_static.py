@@ -67,14 +67,16 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert "appendNoteSetAffordance(message, result.note_result_snapshot)" in app
     assert 'selectSurface("notes")' in app
     assert 'new CustomEvent("odyssey:open-note-snapshot"' in app
-    assert '"feed.continuity": "La respuesta se ha obtenido' in (WEB_ROOT / "ui-text.js").read_text(encoding="utf-8")
+    assert '"feed.continuity": "La respuesta se ha obtenido' in (WEB_ROOT / "ui-text.js").read_text(
+        encoding="utf-8"
+    )
     # Initial feed and thread-load failures both return to the feed and surface
     # their status through the shared accessible status element.
     assert "renderFeedStatus(" in app
     assert "showFeed()" in app
     assert "findRecoverableSubmission(data.turns, conversationId)" in app
     assert 'action.setAttribute("aria-label", t("feed.recovering"))' in app
-    assert 'text.textContent = t("feed.recoveringText")' in app
+    assert 'label.textContent = t("feed.recovering")' in app
     assert "appendRecoveryControl(recoverable, userMessages.get(recoverable.requestId))" in app
     assert "removeRecoveryControl(activeRecoveryControl)" in app
     assert "restoreRecoveryControl(activeRecoveryControl)" in app
@@ -117,13 +119,27 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert 'name="color-scheme" content="dark light"' in index
     preferences = (WEB_ROOT / "preferences.js").read_text(encoding="utf-8")
     assert 'readPreference(storage, KEYS.theme, "dark"' in preferences
-    assert 'id="chat-tab"' in index and 'aria-label="Feed"' in index and 'title="Feed"></button>' in index
-    assert 'id="notes-tab"' in index and 'aria-label="Notes"' in index and 'title="Notes"></button>' in index
-    assert 'id="calendar-tab"' in index and 'aria-label="Calendar"' in index and 'title="Calendar"></button>' in index
+    assert (
+        'id="chat-tab"' in index
+        and 'aria-label="Feed"' in index
+        and 'title="Feed"></button>' in index
+    )
+    assert (
+        'id="notes-tab"' in index
+        and 'aria-label="Notes"' in index
+        and 'title="Notes"></button>' in index
+    )
+    assert (
+        'id="calendar-tab"' in index
+        and 'aria-label="Calendar"' in index
+        and 'title="Calendar"></button>' in index
+    )
     assert "theme-toggle" not in index
     assert "hamburger" not in index
     assert "notes-type-group" in styles
-    assert "calendar-day-cell { display: flex; min-width: 0; min-height: 9rem; height: auto;" in styles
+    assert (
+        "calendar-day-cell { display: flex; min-width: 0; min-height: 9rem; height: auto;" in styles
+    )
     assert ".continuity-warning" in styles
     assert ".recovery-control" in styles
 
@@ -160,9 +176,9 @@ def test_chat_notes_and_calendar_are_exclusive_application_views_with_safe_no_js
     assert 'selectSurface("notes")' in app
     assert 'selectSurface("calendar")' in app
     assert 'id="insights-tab"' in index
-    assert 'data-view=' not in index
+    assert "data-view=" not in index
     assert '["chat", "notes", "calendar", "insights"]' in app
-    assert 'mountInsights' in app
+    assert "mountInsights" in app
 
     styles = (WEB_ROOT / "styles.css").read_text(encoding="utf-8")
     assert "[hidden] { display: none !important; }" in styles
@@ -345,6 +361,27 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
         assert f"/odyssey-web/{route}" in workflow
         assert "text/javascript; charset=utf-8" in workflow
 
+    manifest = json.loads((WEB_ROOT / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert manifest["start_url"] == "/api/odyssey"
+    assert manifest["scope"] == "/api/"
+    assert manifest["display"] == "standalone"
+    assert all(
+        "token" not in manifest[key].lower() and "credential" not in manifest[key].lower()
+        for key in ("start_url", "scope")
+    )
+    for icon in manifest["icons"]:
+        path = WEB_ROOT / icon["src"].removeprefix("/api/")
+        assert path.is_file()
+        assert icon["type"] == "image/png"
+    assert "path: 'manifest.webmanifest'" in workflow
+    assert "application/manifest+json" in workflow
+    assert "icons/odyssey-maskable-512.png" in workflow
+    index = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
+    assert 'rel="manifest" href="./manifest.webmanifest"' in index
+    assert "serviceWorker.register" not in index
+    assert 'transform="rotate(-30 50 50)"' in index
+    assert 'data-i18n="realm.hades.subtitle"' in index
+
     operator = Path("scripts/odyssey-dev").read_text(encoding="utf-8")
     assert "browser_assets()" in operator
     assert "browser module is unavailable" in operator
@@ -352,8 +389,8 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
     assert "assert_dev_product_route_inventory" in operator
 
 
-def test_frontend_has_no_external_asset_or_browser_persistence_dependency() -> None:
-    """Keep the frontend self-contained without persisting browser state."""
+def test_frontend_avoids_external_assets_and_private_data_caching() -> None:
+    """Keep UI assets local and avoid an offline cache for authenticated product data."""
 
     index = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
     app = (WEB_ROOT / "app.js").read_text(encoding="utf-8")
@@ -363,15 +400,19 @@ def test_frontend_has_no_external_asset_or_browser_persistence_dependency() -> N
     calendar = (WEB_ROOT / "calendar.js").read_text(encoding="utf-8")
     calendar_client = (WEB_ROOT / "calendar-client.js").read_text(encoding="utf-8")
     preferences = (WEB_ROOT / "preferences.js").read_text(encoding="utf-8")
-    combined = "\n".join((index, app, client, notes, notes_client, calendar, calendar_client, preferences))
+    combined = "\n".join(
+        (index, app, client, notes, notes_client, calendar, calendar_client, preferences)
+    )
 
     assert "https://" not in index
     assert "http://" not in index
-    assert "localStorage" not in app
+    assert "localStorage.getItem(`odyssey.journey.open.${requestId}`)" in app
     assert "globalThis.localStorage" in preferences
     assert '"odyssey.appearance"' in preferences
     assert '"odyssey.interface-language"' in preferences
     assert "sessionStorage" not in combined
+    assert "serviceWorker.register" not in combined
+    assert "caches.open" not in combined
     assert "innerHTML" not in combined
     assert "request_id" in client
     assert 'credentials: "same-origin"' in client

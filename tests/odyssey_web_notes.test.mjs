@@ -4,7 +4,7 @@ import test from "node:test";
 
 import {NotesRequestError} from "../odyssey_web/notes-client.js";
 import {createIcon} from "../odyssey_web/icons.js";
-import {uiText} from "../odyssey_web/ui-text.js";
+import {uiPropertyLabel, uiText} from "../odyssey_web/ui-text.js";
 
 let fixtureNumber = 0;
 
@@ -127,6 +127,7 @@ function clickFirstNote(mounted) {
 
 async function mountNotes({requestNotes, confirmImpl = () => true}) {
   const document = new FakeDocument();
+  document.documentElement = {lang: "es"};
   const root = new FakeElement("section");
   const elements = {
     search: new FakeElement("input"), searchForm: new FakeElement("form"), list: new FakeElement("section"),
@@ -157,7 +158,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
   };
   globalThis.__odysseyTestNotesClient = {NotesRequestError, requestNotes};
   globalThis.__odysseyTestIcons = {createIcon};
-  globalThis.__odysseyTestUiText = {uiText};
+  globalThis.__odysseyTestUiText = {uiPropertyLabel, uiText};
   const source = await readFile(new URL("../odyssey_web/notes.js", import.meta.url), "utf8");
   const testable = source
     .replace(
@@ -168,7 +169,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
       'import {createIcon} from "./icons.js";',
       "const {createIcon} = globalThis.__odysseyTestIcons;",
     )
-    .replace('import {uiText as t} from "./ui-text.js";', "const {uiText: t} = globalThis.__odysseyTestUiText;");
+    .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;");
   const {mountNotes: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,
   );
@@ -649,7 +650,8 @@ test("returning from a normal note detail restores list status without reloading
   mounted.elements.detail.querySelector("button").click();
   await flush();
 
-  assert.equal(mounted.elements.status.textContent, "1 notas");
+  assert.equal(mounted.elements.status.textContent, "1 notas1 almas");
+  assert.equal(mounted.elements.status.children[1]["aria-label"], "Almas en la memoria: 1");
   assert.equal(mounted.controller.state.query, "A");
   assert.deepEqual(mounted.controller.state.filters, [{field: "type", op: "eq", value: "person"}]);
   assert.equal(feedQueries, initialQueries);
@@ -740,6 +742,62 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
   assert.equal(mounted.elements.detail.querySelector(".note-fact-delete")["aria-label"], "Eliminar esta información");
   assert.equal(operations.includes("backlinks"), true);
+});
+
+test("backlink marker dates remain registration dates and property labels react to language changes", async () => {
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") return {
+        types: [{id: "person", name: "Persona"}],
+        fields: [{id: "birth_date", value_type: "date", operators: ["eq"], applies_to: ["person"]}],
+      };
+      if (operation === "detail") {
+        const value = detail(payload.note_id, "Marta", {revision: 2, source_hash: "b".repeat(64)});
+        value.note.properties = {birth_date: "1995-11-17"};
+        value.editable_properties = [{id: "birth_date", value_type: "date"}];
+        return value;
+      }
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 1, items: [{
+        source: {id: "date-source", name: "1956-08-23", type: "calendar_day"}, occurrences: 3,
+        snippets: [
+          {recorded_date: "2026-12-07", block: {kind: "list_item", segments: [{text: "Nació este día"}]}},
+          {recorded_date: "2026-12-08", block: {kind: "list_item", segments: [{text: "Otro hecho registrado después"}]}},
+          {block: {kind: "list_item", segments: [{text: "Hecho antiguo sin fecha acreditada"}]}},
+        ],
+        snippets_truncated: false,
+      }]};
+      return page({items: [pageItem("marta", "Marta")]});
+    },
+  });
+  clickFirstNote(mounted);
+  await flush();
+  const propertyTerms = () => mounted.elements.detail.querySelectorAll("dt").map((term) => term.textContent);
+  const recordedGroup = () => mounted.elements.detail.querySelectorAll(".note-fact-group").find((group) => group.dataset.date === "2026-12-07");
+  assert.equal(propertyTerms().includes("Fecha de nacimiento"), true);
+  assert.equal(recordedGroup()?.textContent.includes("Nació este día"), true);
+  assert.equal(mounted.elements.detail.querySelectorAll(".note-fact-group").some((group) => group.dataset.date === "2026-12-08" && group.textContent.includes("Otro hecho registrado después")), true);
+  assert.equal(mounted.elements.detail.querySelectorAll(".note-fact-group").some((group) => group.dataset.date === "undated" && group.textContent.includes("sin fecha acreditada")), true);
+
+  mounted.document.documentElement.lang = "fr";
+  mounted.document.emit("odyssey:interface-language-change", {detail: {language: "fr"}});
+  await flush();
+
+  assert.equal(propertyTerms().includes("Date de naissance"), true);
+  assert.equal(propertyTerms().some((term) => term.includes("birth_date")), false);
+  const filterType = mounted.elements.filterFields.querySelector("#filter-type");
+  filterType.value = "person";
+  filterType.emit("change");
+  assert.equal(mounted.elements.filterFields.textContent.includes("Date de naissance"), true);
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+  assert.equal(mounted.elements.detail.querySelector(".note-metadata-editor").textContent.includes("Date de naissance"), true);
+  assert.equal(recordedGroup()?.textContent.includes("Nació este día"), true);
+  for (const [language, label] of [["ca", "Data de naixement"], ["en", "Birth date"], ["es", "Fecha de nacimiento"]]) {
+    mounted.document.documentElement.lang = language;
+    mounted.document.emit("odyssey:interface-language-change", {detail: {language}});
+    await flush();
+    assert.equal(propertyTerms().includes(label), true);
+    assert.equal(propertyTerms().some((term) => term.includes("birth_date")), false);
+  }
 });
 
 test("deleting a backlink source invalidates cached SELF backlinks and ignores an obsolete response", async () => {

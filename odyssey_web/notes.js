@@ -1,7 +1,7 @@
 /** In-memory presentation/state controller for the dependency-free Notes application view. */
 import {NotesRequestError, requestNotes} from "./notes-client.js";
 import {createIcon} from "./icons.js";
-import {uiText as t} from "./ui-text.js";
+import {uiPropertyLabel, uiText as t} from "./ui-text.js";
 
 const TYPE_PRESENTATION = Object.freeze({
   project: {label: "Proyecto", paths: ["m12 3 8 4.5-8 4.5L4 7.5 12 3Z", "m4 12.5 8 4.5 8-4.5", "m4 17 8 4.5 8-4.5"]},
@@ -194,7 +194,14 @@ export function mountNotes(root, {
 
   function renderStatus(total = state.total) {
     if (!state.historical || !state.snapshot) {
-      status.textContent = total ? t("notes.count", {count: total}) : t("notes.empty");
+      const count = Number.isFinite(total) ? Math.max(0, total) : 0;
+      const countText = document.createElement("span");
+      countText.textContent = count ? t("notes.count", {count}) : t("notes.empty");
+      const souls = document.createElement("span");
+      souls.className = "notes-souls-count";
+      souls.textContent = `${count} ${t("notes.souls")}`;
+      souls.setAttribute("aria-label", t("notes.soulsLabel", {count}));
+      status.replaceChildren(countText, souls);
       return;
     }
     const count = state.snapshot.truncated
@@ -475,7 +482,7 @@ export function mountNotes(root, {
     const properties = document.createElement("dl");
     properties.className = "note-properties";
     for (const [key, raw] of Object.entries(value.note.properties).slice(0, 6)) {
-      property(properties, key, raw);
+      property(properties, uiPropertyLabel(key), raw);
     }
     property(properties, t("notes.createdAt"), readableDate(value.note.created_at));
     property(properties, t("notes.updatedAt"), readableDate(value.note.updated_at));
@@ -501,12 +508,13 @@ export function mountNotes(root, {
     for (const [control, key] of [[createTypeButton, "notes.createTypeSoon"], [schemaInfoButton, "notes.schemaInfoSoon"]]) {
       if (control) { control.setAttribute("aria-label", t(key)); control.title = t(key); }
     }
+    const selectedFilterType = filterFields?.querySelector("#filter-type")?.value;
+    renderFilterFields();
+    if (selectedFilterType) renderTypeSpecificFields(selectedFilterType);
     if (state.current) renderDetail();
     else {
       renderList();
       renderStatus();
-      renderFilterChips();
-      renderFilterFields();
     }
   });
 
@@ -602,7 +610,7 @@ export function mountNotes(root, {
     ];
     for (const field of fields) {
       const label = document.createElement("label");
-      label.textContent = field.id === "name" ? t("notes.metadataName") : field.id;
+      label.textContent = field.id === "name" ? t("notes.metadataName") : uiPropertyLabel(field.id);
       let input;
       if (field.value_type === "boolean") {
         input = document.createElement("input");
@@ -669,7 +677,7 @@ export function mountNotes(root, {
           icon.setAttribute("class", "note-origin-type");
           origin.append(icon, document.createTextNode(t("notes.origin", {name: incomingSourceLabel(item.source)})));
           entry.append(content, origin);
-          timeline.ensure(snippet.heading).list.append(entry);
+          timeline.ensure(snippet.heading, snippet.recorded_date).list.append(entry);
         }
         if (item.snippets_truncated) {
           const more = document.createElement("p");
@@ -937,10 +945,10 @@ function createFactTimeline(parent, open) {
   const root = document.createElement("section");
   root.className = "note-timeline";
   return {
-    ensure(segments) {
+    ensure(segments, recordedDate = null) {
       parent.querySelector(".note-empty-body")?.remove();
       if (!root.parentNode) parent.append(root);
-      const date = captureDate(segments);
+      const date = captureDate(segments) ?? (typeof recordedDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(recordedDate) ? recordedDate : null);
       const key = date ?? "undated";
       if (groups.has(key)) return groups.get(key);
       const section = document.createElement("section");
@@ -1178,7 +1186,7 @@ function numberRangeField(prefix, label, field) {
 }
 function filterLabel(field) {
   const key = ({type: "notes.filterType", tags: "notes.filterTag", created_at: "notes.createdAt", updated_at: "notes.updatedAt"})[field];
-  return key ? t(key) : field.replaceAll("_", " ");
+  return key ? t(key) : uiPropertyLabel(field);
 }
 function filterValueLabel(filter) {
   if (filter.field === "type" && typeof filter.value === "string") return typeLabel(filter.value);

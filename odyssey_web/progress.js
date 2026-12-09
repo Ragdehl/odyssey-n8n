@@ -1,4 +1,4 @@
-import {uiText as t} from "./ui-text.js";
+import {uiPropertyLabel, uiText as t} from "./ui-text.js";
 
 const POLL_MS = 350;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -344,8 +344,7 @@ function summarizeJourneyActivity(entry, key) {
   if (key === "vesta" || key === "vesta_properties") {
     if (!Array.isArray(summary.properties)) return "";
     return summary.properties.map((row) => {
-      const propertyKey = `journey.property.${display(row.property)}`;
-      const propertyLabel = t(propertyKey) === propertyKey ? t("journey.propertyChange") : t(propertyKey);
+      const propertyLabel = uiPropertyLabel(display(row.property)) || t("journey.propertyChange");
       return [propertyLabel, display(row.value)].filter(Boolean).join(": ");
     }).filter(Boolean).join("; ");
   }

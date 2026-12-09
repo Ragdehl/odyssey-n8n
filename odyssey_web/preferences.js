@@ -5,6 +5,13 @@ const STRINGS = Object.freeze({
   en: {insights: "Insights", mapsSoon: "Maps · Coming soon", feed: "Feed", notes: "Notes", calendar: "Calendar", menu: "Open menu", close: "Close menu", preferences: "Preferences", appearance: "Appearance", dark: "Dark", light: "Light", language: "Interface language", "interface-language": "Interface language", today: "Go to today", previous: "Previous month", next: "Next month", searchNotes: "Search notes…", filterNotes: "Filter notes", send: "Send", backFeed: "Back to feed", newMessage: "New message", requestPlaceholder: "Ask Odyssey something", "conversation-title": "Conversation with Odyssey", "request-label": "Ask Odyssey a question", "input-hint": "Enter to send · Shift+Enter for a new line", sort: "Sort", relevance: "Relevance", "updated-recently": "Recently updated", "created-recently": "Recently created", "created-first": "Oldest first"},
 });
 
+const EXTRA_STRINGS = Object.freeze({
+  es: {"realm.orfeo":"Orfeo", "realm.orfeo.subtitle":"El comienzo de cada viaje", "realm.hades":"Hades", "realm.hades.subtitle":"El reino de la memoria", "realm.kronos":"Kronos", "realm.kronos.subtitle":"El curso del tiempo", "realm.iris":"Iris", "realm.iris.subtitle":"Los colores del conocimiento", atlasSearch:"Buscar en la memoria con Atlas", createChart:"Crear gráfico con Iris", souls:"almas", soulsLabel:"Almas en la memoria: {count}"},
+  ca: {"realm.orfeo":"Orfeo", "realm.orfeo.subtitle":"El començament de cada viatge", "realm.hades":"Hades", "realm.hades.subtitle":"El regne de la memòria", "realm.kronos":"Kronos", "realm.kronos.subtitle":"El curs del temps", "realm.iris":"Iris", "realm.iris.subtitle":"Els colors del coneixement", atlasSearch:"Cerca a la memòria amb Atlas", createChart:"Crea un gràfic amb Iris", souls:"ànimes", soulsLabel:"Ànimes a la memòria: {count}"},
+  fr: {"realm.orfeo":"Orfeo", "realm.orfeo.subtitle":"Le début de chaque voyage", "realm.hades":"Hades", "realm.hades.subtitle":"Le royaume de la mémoire", "realm.kronos":"Kronos", "realm.kronos.subtitle":"Le cours du temps", "realm.iris":"Iris", "realm.iris.subtitle":"Les couleurs du savoir", atlasSearch:"Rechercher dans la mémoire avec Atlas", createChart:"Créer un graphique avec Iris", souls:"âmes", soulsLabel:"Âmes dans la mémoire : {count}"},
+  en: {"realm.orfeo":"Orfeo", "realm.orfeo.subtitle":"The beginning of every journey", "realm.hades":"Hades", "realm.hades.subtitle":"The realm of memory", "realm.kronos":"Kronos", "realm.kronos.subtitle":"The course of time", "realm.iris":"Iris", "realm.iris.subtitle":"The colors of knowledge", atlasSearch:"Search memory with Atlas", createChart:"Create a chart with Iris", souls:"souls", soulsLabel:"Souls in memory: {count}"},
+});
+
 const KEYS = Object.freeze({theme: "odyssey.appearance", language: "odyssey.interface-language"});
 
 function readPreference(storage, key, fallback, allowed) {
@@ -25,7 +32,7 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
   let returnFocus = null;
 
   function applyLanguage(language) {
-    const labels = STRINGS[language] ?? STRINGS.es;
+    const labels = {...STRINGS[language] ?? STRINGS.es, ...EXTRA_STRINGS[language]};
     root.lang = language;
     documentImpl.title = "Odyssey";
     for (const element of documentImpl.querySelectorAll?.("[data-i18n]") ?? []) {
@@ -45,14 +52,19 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
     attr("#calendar-today", "aria-label", labels.today);
     attr("#notes-filters", "aria-label", labels.filterNotes);
     attr("#send-button", "aria-label", labels.send);
+    attr("#send-button", "title", labels.send);
+    attr("#notes-search-form", "aria-label", labels.atlasSearch);
+    attr("#notes-search", "aria-label", labels.atlasSearch);
+    const searchIcon = documentImpl.querySelector("#notes-search-icon");
+    if (searchIcon) searchIcon.title = labels.atlasSearch;
     const search = documentImpl.querySelector("#notes-search"); if (search) search.placeholder = labels.searchNotes;
     const input = documentImpl.querySelector("#request-input"); if (input) input.placeholder = `${labels.requestPlaceholder}…`;
     const back = documentImpl.querySelector("#back-to-feed"); if (back) { back.setAttribute("aria-label", labels.backFeed); back.title = labels.backFeed; }
     const newMessage = documentImpl.querySelector("#new-request"); if (newMessage) { newMessage.setAttribute("aria-label", labels.newMessage); newMessage.title = labels.newMessage; }
-    text("#chat-title", labels.feed);
-    text("#notes-title", labels.notes);
-    text("#calendar-title", labels.calendar);
-    text("#insights-title", labels.insights);
+    for (const element of documentImpl.querySelectorAll?.("[data-i18n]") ?? []) {
+      const key = element.dataset?.i18n;
+      if (key && labels[key]) element.textContent = labels[key];
+    }
   }
 
   function applyTheme(theme) {

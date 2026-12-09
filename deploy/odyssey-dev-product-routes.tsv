@@ -13,6 +13,10 @@ GET	/api/progress.js	static
 GET	/api/preferences.js	static
 GET	/api/ui-text.js	static
 GET	/api/insights.js	static
+GET	/api/manifest.webmanifest	static
+GET	/api/icons/odyssey-192.png	static
+GET	/api/icons/odyssey-512.png	static
+GET	/api/icons/odyssey-maskable-512.png	static
 POST	/api/request	api
 POST	/api/conversation	api
 POST	/api/notes	api

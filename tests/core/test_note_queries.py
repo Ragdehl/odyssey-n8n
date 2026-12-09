@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -495,6 +497,126 @@ def test_backlink_occurrences_are_bounded_without_changing_source_order(
     assert backlink.occurrences == 7
     assert len(backlink.snippets) == 6
     assert backlink.snippets_truncated is True
+
+
+def test_backlink_capture_dates_are_per_fact_and_never_note_lifecycle_dates(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Use explicit Added sections per fact and leave unproven occurrences undated."""
+    notes = service(tmp_path, schema)
+    vault = tmp_path / "vault"
+    write(
+        vault,
+        "people/target.md",
+        "target",
+        "Target",
+        "",
+        updated="2026-12-09T00:00:00Z",
+        note_type="person",
+    )
+    write(
+        vault,
+        "calendar/days/1956-08-23.md",
+        "day",
+        "1956-08-23",
+        "# Added 01-12-2026\n\n- One [[people/target|Target]].\n  <!-- odyssey:fact request=unit-one ordinal=0 -->\n\n# Added 04-12-2026\n\n- Two [[people/target|Target]].\n  <!-- odyssey:fact request=unit-two ordinal=0 -->\n\n# Context\n\n- Legacy [[people/target|Target]].",
+        updated="2026-12-09T00:00:00Z",
+        note_type="calendar_day",
+        properties={"date": "1956-08-23"},
+    )
+    notes.context_index.rebuild(notes.repository, schema, Embedder())
+
+    backlink = next(item for item in notes.backlinks("target").items if item.source.id == "day")
+
+    assert [item.recorded_date for item in backlink.snippets] == [
+        "2026-12-01",
+        "2026-12-04",
+        None,
+    ]
+
+
+def test_marker_only_backlink_uses_exact_git_fact_addition_date(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Recover a marker-only fact's registration day from the commit that added its marker."""
+    notes = service(tmp_path, schema)
+    vault = tmp_path / "vault"
+    write(
+        vault,
+        "people/target.md",
+        "target",
+        "Target",
+        "",
+        updated="2026-12-09T00:00:00Z",
+        note_type="person",
+    )
+    write(
+        vault,
+        "calendar/days/1956-08-23.md",
+        "day",
+        "1956-08-23",
+        "Legacy [[people/target|Target]].",
+        created="2026-01-01T00:00:00Z",
+        updated="2026-12-09T00:00:00Z",
+        note_type="calendar_day",
+        properties={"date": "1956-08-23"},
+    )
+    subprocess.run(["git", "init", "-q", str(vault)], check=True)
+    subprocess.run(["git", "-C", str(vault), "add", "--", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(vault),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "fixture baseline",
+        ],
+        check=True,
+    )
+    write(
+        vault,
+        "calendar/days/1956-08-23.md",
+        "day",
+        "1956-08-23",
+        "Legacy [[people/target|Target]].\n\n- Fact recorded later [[people/target|Target]].\n  <!-- odyssey:fact request=unit-capture ordinal=0 -->",
+        created="2026-01-01T00:00:00Z",
+        updated="2026-12-09T00:00:00Z",
+        note_type="calendar_day",
+        properties={"date": "1956-08-23"},
+    )
+    env = os.environ | {
+        "GIT_AUTHOR_DATE": "2026-12-07T22:15:00+01:00",
+        "GIT_COMMITTER_DATE": "2026-12-07T22:15:00+01:00",
+    }
+    subprocess.run(
+        ["git", "-C", str(vault), "add", "--", "calendar/days/1956-08-23.md"], check=True
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(vault),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "odyssey: apply request",
+        ],
+        check=True,
+        env=env,
+    )
+    notes.context_index.rebuild(notes.repository, schema, Embedder())
+
+    backlink = next(item for item in notes.backlinks("target").items if item.source.id == "day")
+
+    assert [item.recorded_date for item in backlink.snippets] == [None, "2026-12-07"]
 
 
 def test_shared_filters_apply_to_current_markdown(tmp_path: Path, schema: dict) -> None:
