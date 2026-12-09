@@ -31,6 +31,9 @@ class FakeElement {
           .filter(Boolean)
           .join(" ");
       },
+      remove: (...names) => {
+        this.className = this.className.split(" ").filter((name) => name && !names.includes(name)).join(" ");
+      },
     };
   }
 
@@ -251,7 +254,7 @@ function createPage() {
   return {document, elements};
 }
 
-async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission, notesController = {}, environment = "DEV", progressSnapshot = {}}) {
+async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission, notesController = {}, environment = "DEV", progressSnapshot = {complete: true}, browserStorage = new Map()}) {
   const {document, elements} = createPage();
   const persisted = [];
   const progressRequests = [];
@@ -267,8 +270,8 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   globalThis.ODYSSEY_DEPLOYMENT = {environment};
   const storedTheme = {value: null};
   globalThis.localStorage = {
-    getItem: () => storedTheme.value,
-    setItem: (_key, value) => { storedTheme.value = value; },
+    getItem: (key) => browserStorage.get(key) ?? null,
+    setItem: (key, value) => { browserStorage.set(key, value); storedTheme.value = value; },
   };
   globalThis.__odysseyTestClient = {
     ProductRequestError,
@@ -301,7 +304,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
         conversation_id: "main", turns, has_older: olderTurns.length > 0,
         before: olderTurns.length > 0 ? "older-page" : null,
       };
-      if (operation === "progress") { progressRequests.push(payload); return progressSnapshot; }
+      if (operation === "progress") { progressRequests.push(payload); return {...progressSnapshot, request_id: payload.request_id}; }
       persisted.push(payload);
       return {};
     },
@@ -400,7 +403,7 @@ test("feed archive asks for confirmation and removes only the feed entry through
   assert.equal(page.elements.archiveDialog.open, false);
 });
 
-test("reload mounts one recovery control on its unmatched user turn and removes it before recovery result", async () => {
+test("reload offers same-ID recovery only after runtime confirms its durable result", async () => {
   let resolveResult;
   let requests = 0;
   const page = await mountApp({
@@ -416,14 +419,12 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
   const recovery = userTurn.querySelector(".recovery-control");
   const action = recovery.querySelector(".recovery-action");
   assert.equal(recovery.parentNode, userTurn);
+  assert.equal(action.textContent, "Recuperar respuesta");
   assert.equal(requests, 0);
   action.click();
   await flush();
-  assert.equal(action.textContent, "");
-  assert.equal(action.children.length, 1);
-  assert.equal(action.children[0].tagName, "svg");
+  assert.equal(action.querySelector(".recovery-label").textContent, "Recuperando el resultado");
   assert.equal(action.getAttribute("aria-label"), "Recuperando el resultado");
-  assert.equal(recovery.querySelector("p").textContent, "Recuperando el resultado…");
   assert.equal(action.disabled, true);
 
   resolveResult({request_id: "web-recover", status: "completed", kind: "acknowledgement", message: "Guardado."});
@@ -439,6 +440,16 @@ test("reload mounts one recovery control on its unmatched user turn and removes 
   assert.equal(page.elements.conversation.children[1].textContent.includes("Guardado."), true);
   assert.equal(page.persisted.length, 1);
   assert.equal(page.persisted[0].request_id, "web-recover");
+});
+
+test("an unmatched user turn still active in the runtime has no recovery control", async () => {
+  const page = await mountApp({
+    turns: [{request_id: "web-still-active", role: "user", text: "Guarda este recuerdo"}],
+    progressSnapshot: {request_id: "web-still-active", complete: false, available: true, stage: "action.write.started", progress: 84},
+  });
+  await openConversation(page);
+  assert.equal(page.progressRequests.length, 1);
+  assert.equal(page.elements.conversation.querySelector(".recovery-control"), null);
 });
 
 test("the shell keeps five header destinations and limits the drawer to preferences", async () => {
@@ -562,10 +573,10 @@ test("DEV detail loads actor-scoped stage summaries from the existing progress o
   assert.match(page.elements.detailContent.textContent, /Ada joined the studio/);
 });
 
-test("Journey is folded in persisted threads and expands from existing actor-scoped receipts", async () => {
+test("Journey is folded in persisted threads and expands from structured actor-scoped receipts", async () => {
   const detail = {request_id: "req-journey", operational: {stages: [{name: "write", outcome: "completed", provider_calls: [
     {name: "hermes", outcome: "completed", model: "private-model-name"},
-  ]}]}};
+  ]}], activity: [{name: "luna", outcome: "completed", summary: {references: [{mention: "Ada", cardinality: "single"}]}}]}};
   const page = await mountApp({
     turnsByConversation: {"thread-journey": [{request_id: "req-journey", role: "assistant", text: "Guardado", status: "completed", request_detail: detail, note_result_snapshot: {kind: "affected_notes", total: 2}}]},
     turns: [],
@@ -596,7 +607,23 @@ test("Journey is folded in persisted threads and expands from existing actor-sco
   assert.match(journey.textContent, /La hermana estudia en el conservatorio/);
 });
 
-test("Journey reflects live observed stages, then folds after the product result", async () => {
+test("Journey fold preference survives a thread reload", async () => {
+  const browserStorage = new Map();
+  const turn = {request_id: "folded-request", role: "assistant", text: "Respuesta", status: "completed", request_detail: {request_id: "folded-request", operational: {activity: [{name: "apolo", outcome: "completed", summary: {answer: "Respuesta"}}]}}};
+  const options = {turns: [], conversations: [{conversation_id: "thread-folded"}], turnsByConversation: {"thread-folded": [turn]}, browserStorage};
+  const first = await mountApp(options);
+  await openConversation(first, "thread-folded");
+  const journey = first.elements.conversation.querySelector(".message-journey");
+  journey.querySelector("summary").click();
+  journey.open = true;
+  journey.emit("toggle");
+  assert.equal(browserStorage.get("odyssey.journey.open.folded-request"), "true");
+  const reloaded = await mountApp(options);
+  await openConversation(reloaded, "thread-folded");
+  assert.equal(reloaded.elements.conversation.querySelector(".message-journey").open, true);
+});
+
+test("Journey keeps one live bubble and preserves its open state after the product result", async () => {
   let resolveResult;
   const liveEvidence = {request_id: "live-journey", sequence: 1, observed_stages: [{name: "planner", outcome: "completed", provider_calls: [
     {name: "hermes", outcome: "completed", model: "private-model-name"},
@@ -618,13 +645,15 @@ test("Journey reflects live observed stages, then folds after the product result
   assert.match(journey.textContent, /Hermes/);
   assert.match(journey.textContent, /Ada · individual/);
   assert.doesNotMatch(journey.textContent, /private-model-name/);
-  assert.equal(journey.querySelector(".live-progress"), null);
-  assert.ok(loading.querySelector(".live-progress"));
+  assert.ok(journey.querySelector(".live-progress"));
+  assert.equal(loading.children.some((child) => child.className === "live-progress"), false);
   resolveResult({request_id: "live-journey", status: "completed", kind: "acknowledgement", message: "Hecho."});
   await flush();
   const finalMessage = page.elements.conversation.children.find((message) => message.className.includes("message-odyssey") && !message.className.includes("message-loading"));
   assert.ok(finalMessage);
-  assert.equal(Boolean(finalMessage.querySelector(".message-journey").open), false);
+  assert.equal(finalMessage, loading);
+  assert.equal(Boolean(finalMessage.querySelector(".message-journey").open), true);
+  assert.equal(finalMessage.querySelector(".message-journey").querySelector(".message-journey"), null);
 });
 
 test("Journey falls back to structured activity stored with the assistant turn", async () => {
@@ -643,6 +672,7 @@ test("Journey falls back to structured activity stored with the assistant turn",
   await flush();
   assert.match(journey.textContent, /Apolo/);
   assert.match(journey.textContent, /Necesito saber qué fecha quieres decir/);
+  assert.ok(journey.querySelector(".journey-terminal-clarification"));
 });
 
 test("five messages keep distinct threads across out-of-order replies and reload", async () => {
@@ -720,13 +750,16 @@ test("retryable recovery failure restores its bounded action without a global er
 
   assert.equal(recovery.parentNode, userTurn);
   assert.equal(recovery.dataset.state, "retryable");
-  assert.equal(action.textContent, "");
-  assert.equal(action.children.length, 1);
-  assert.equal(action.children[0].tagName, "svg");
-  assert.equal(action.getAttribute("aria-label"), "Recuperar resultado");
-  assert.equal(recovery.querySelector("p").textContent, "Esta solicitud no tiene una respuesta guardada.");
+  assert.equal(action.querySelector(".recovery-label").textContent, "Recuperar respuesta");
+  assert.equal(action.getAttribute("aria-label"), "Recuperar respuesta");
+  assert.equal(recovery.querySelector("p"), null);
   assert.equal(action.disabled, false);
-  assert.equal(page.elements.conversation.children.length, 1);
+  assert.equal(page.elements.conversation.children.length, 2);
+  assert.equal(page.elements.conversation.children.filter((node) => node.className.includes("message-odyssey")).length, 1);
+  const failedJourney = page.elements.conversation.children[1].querySelector(".message-journey");
+  assert.ok(failedJourney.querySelector(".journey-terminal-error"));
+  assert.equal(failedJourney.querySelector(".live-progress-donut")?.getAttribute("aria-valuenow") ?? null, null);
+  assert.equal(failedJourney.textContent.includes("100%"), false);
 });
 
 test("resumable clarification presents grounded choices and keeps the composer usable", async () => {

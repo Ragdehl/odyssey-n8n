@@ -88,7 +88,25 @@ function safeOperational(value) {
   const coverage = value.coverage == null ? undefined : safeCoverage(value.coverage);
   const product = value.product_execution_duration_ms == null ? undefined : safeMs(value.product_execution_duration_ms);
   const queueWait = value.queue_wait_duration_ms == null ? undefined : safeMs(value.queue_wait_duration_ms);
-  return { total_duration_ms: total, stages, ...(coverage ? { coverage } : {}), ...(product !== undefined ? { product_execution_duration_ms: product } : {}), ...(queueWait !== undefined ? { queue_wait_duration_ms: queueWait } : {}) };
+  const activity = Array.isArray(value.activity) ? value.activity.slice(0, 96).flatMap(entry => {
+    if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string' || entry.name.length > 80) return [];
+    const result = { name: entry.name, outcome: typeof entry.outcome === 'string' ? entry.outcome.slice(0, 40) : 'observed' };
+    if (typeof entry.unit_id === 'string' && /^\d{1,3}$/.test(entry.unit_id)) result.unit_id = entry.unit_id;
+    const source = entry.summary && typeof entry.summary === 'object' && !Array.isArray(entry.summary) ? entry.summary : {};
+    const short = (item, limit = 1000) => typeof item === 'string' && item.length <= limit ? item : undefined;
+    if (entry.name === 'orfeo' && Array.isArray(source.units)) result.summary = { units: source.units.slice(0, 32).flatMap(unit => unit && typeof unit === 'object' ? [{ ...(short(unit.fact) ? { fact: short(unit.fact) } : {}), ...(short(unit.instructions) ? { instructions: short(unit.instructions) } : {}), ...(Number.isInteger(unit.unit) ? { unit: unit.unit } : {}), ...(short(unit.operation, 40) ? { operation: short(unit.operation, 40) } : {}) }] : []) };
+    else if (['luna', 'hermes'].includes(entry.name) && Array.isArray(source.references)) result.summary = { references: source.references.slice(0, 32).flatMap(row => row && typeof row === 'object' ? [{ ...(short(row.mention, 300) ? { mention: short(row.mention, 300) } : {}), ...(short(row.cardinality, 30) ? { cardinality: short(row.cardinality, 30) } : {}) }] : []) };
+    else if (entry.name === 'kronos' && Array.isArray(source.expressions)) result.summary = { expressions: source.expressions.slice(0, 32).flatMap(row => row && typeof row === 'object' ? [{ ...(short(row.meaning, 300) ? { meaning: short(row.meaning, 300) } : {}), ...(short(row.start, 80) ? { start: short(row.start, 80) } : {}), ...(short(row.end, 80) ? { end: short(row.end, 80) } : {}), ...(short(row.precision, 80) ? { precision: short(row.precision, 80) } : {}) }] : []) };
+    else if (['atlas', 'atlas_recovery', 'atlas_bindings'].includes(entry.name) && Array.isArray(source.references || source.bindings)) result.summary = { references: (source.references || source.bindings).slice(0, 32).flatMap(row => row && typeof row === 'object' ? [{ ...(short(row.mention, 300) ? { mention: short(row.mention, 300) } : {}), ...(short(row.status || row.state, 60) ? { status: short(row.status || row.state, 60) } : {}) }] : []) };
+    else if (entry.name === 'circe') result.summary = { ...(Array.isArray(source.instructions) ? { instructions: source.instructions.slice(0, 32).flatMap(item => short(item, 1000) ? [short(item, 1000)] : []) } : {}), ...(short(source.status, 60) ? { status: short(source.status, 60) } : {}) };
+    else if (entry.name === 'gaia' && Array.isArray(source.identities)) result.summary = { identities: source.identities.slice(0, 32).flatMap(row => row && typeof row === 'object' ? [{ ...(short(row.decision, 40) ? { decision: short(row.decision, 40) } : {}), ...(short(row.name, 300) ? { name: short(row.name, 300) } : {}), ...(short(row.note_type, 60) ? { note_type: short(row.note_type, 60) } : {}) }] : []) };
+    else if (entry.name === 'polaris') result.summary = { ...(short(source.destination, 300) ? { destination: short(source.destination, 300) } : {}), ...(short(source.calendar_date, 80) ? { calendar_date: short(source.calendar_date, 80) } : {}) };
+    else if (entry.name === 'vesta_properties' && Array.isArray(source.properties)) result.summary = { properties: source.properties.slice(0, 32).flatMap(row => row && typeof row === 'object' ? [{ ...(short(row.field, 80) ? { property: short(row.field, 80) } : {}), ...(typeof row.value === 'string' || typeof row.value === 'number' || typeof row.value === 'boolean' || Array.isArray(row.value) ? { value: row.value } : {}) }] : []) };
+    else if (entry.name === 'nova_facts' && short(source.fact, 1000)) result.summary = { fact: short(source.fact, 1000) };
+    else if (entry.name === 'apolo' && short(source.answer, 1000)) result.summary = { answer: short(source.answer, 1000) };
+    return [result];
+  }) : [];
+  return { total_duration_ms: total, stages, ...(activity.length ? { activity } : {}), ...(coverage ? { coverage } : {}), ...(product !== undefined ? { product_execution_duration_ms: product } : {}), ...(queueWait !== undefined ? { queue_wait_duration_ms: queueWait } : {}) };
 }
 `;
 const routeCode = `const r = $input.first().json; const userRequest = $('Odyssey product request').item.json.body?.request; const inputText = typeof userRequest === 'string' ? userRequest : ''; const id = $('Odyssey product request').item.json.body?.request_id; const error = { route: 'direct', request_id: id, status: 'failed', kind: 'error', message: inputText };

@@ -163,16 +163,25 @@ class LocalDeliveryResultStore:
             raise DeliveryResultError("diagnostic request fingerprint is invalid")
         if not isinstance(trace, Mapping):
             raise DeliveryResultError("diagnostic trace is invalid")
-        record = {"version": 1, "request_id": request_id,
-                  "request_fingerprint": fingerprint, "trace": dict(trace)}
+        path = self._partial_path(request_id)
+        merged = dict(trace)
+        if path.exists():
+            previous = self._read_partial(path, request_id, fingerprint)
+            # Adapter callbacks publish their latest cumulative provider trace. Keep the
+            # already recorded preparation stages beside it so live projection can show both.
+            merged = {**previous, **merged}
+        record = {
+            "version": 1,
+            "request_id": request_id,
+            "request_fingerprint": fingerprint,
+            "trace": merged,
+        }
         try:
             encoded = json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
         except (TypeError, ValueError) as error:
             raise DeliveryResultError("diagnostic trace is not JSON-compatible") from error
         if len(encoded) > _MAX_DIAGNOSTIC_BYTES:
             raise DeliveryResultError("diagnostic trace is too large")
-        digest = hashlib.sha256(request_id.encode("utf-8")).hexdigest()
-        path = self._root / "diagnostics" / f"{digest}.partial.json"
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
         try:
@@ -186,6 +195,38 @@ class LocalDeliveryResultStore:
             if os.path.exists(temporary):
                 os.unlink(temporary)
         return path
+
+    def load_incremental_diagnostic_trace(
+        self, request_id: str, fingerprint: str
+    ) -> dict[str, Any] | None:
+        """Read an in-flight trace only when its actor-local request binding matches."""
+        path = self._partial_path(request_id)
+        if not path.exists():
+            return None
+        return self._read_partial(path, request_id, fingerprint)
+
+    def _partial_path(self, request_id: str) -> Path:
+        self._validate_request_id(request_id)
+        digest = hashlib.sha256(request_id.encode("utf-8")).hexdigest()
+        return self._root / "diagnostics" / f"{digest}.partial.json"
+
+    def _read_partial(self, path: Path, request_id: str, fingerprint: str) -> dict[str, Any]:
+        try:
+            raw = path.read_bytes()
+            if len(raw) > _MAX_DIAGNOSTIC_BYTES:
+                raise DeliveryResultError("diagnostic trace is too large")
+            record = json.loads(raw)
+        except (OSError, json.JSONDecodeError) as error:
+            raise DeliveryResultError("diagnostic trace is unavailable") from error
+        if (
+            not isinstance(record, dict)
+            or record.get("version") != 1
+            or record.get("request_id") != request_id
+            or record.get("request_fingerprint") != fingerprint
+            or not isinstance(record.get("trace"), dict)
+        ):
+            raise DeliveryResultError("diagnostic trace binding is invalid")
+        return dict(record["trace"])
 
     def _read(self, path: Path) -> dict[str, Any]:
         try:

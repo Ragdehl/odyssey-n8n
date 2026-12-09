@@ -15,7 +15,6 @@ const STAGE_LABELS = Object.freeze({
 
 const AI_PRESENTATION = Object.freeze({
   hermes: {label: "Hermes", paths: ["M12 3a7 7 0 0 0-7 7v2a7 7 0 0 0 14 0v-2a7 7 0 0 0-7-7Z", "M9 10h.01M15 10h.01M9 15h6"]},
-  luna: {label: "Hermes", paths: ["M12 3a7 7 0 0 0-7 7v2a7 7 0 0 0 14 0v-2a7 7 0 0 0-7-7Z", "M9 10h.01M15 10h.01M9 15h6"]},
   polaris: {label: "Polaris", paths: ["m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"]},
   nova: {label: "Nova", paths: ["M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"]},
   vesta: {label: "Vesta", paths: ["M5 10 12 4l7 6v10H5z", "M9 20v-6h6v6"]},
@@ -46,7 +45,8 @@ function svgIcon(doc, key) {
 
 function aiKey(value = "") {
   const tokens = String(value).toLowerCase().split(/[._-]/u);
-  return tokens.find((token) => Object.hasOwn(AI_PRESENTATION, token)) ?? null;
+  const found = tokens.find((token) => token === "luna" || Object.hasOwn(AI_PRESENTATION, token)) ?? null;
+  return found === "luna" ? "hermes" : found;
 }
 
 function stageLabel(stage) {
@@ -55,10 +55,10 @@ function stageLabel(stage) {
 }
 
 export function createProcessingIndicator(doc = document) {
-  const devDetailsEnabled = globalThis.ODYSSEY_DEPLOYMENT?.environment === "DEV";
+  const devPercentEnabled = globalThis.ODYSSEY_DEPLOYMENT?.environment === "DEV";
   const root = doc.createElement("section");
-  root.className = `live-progress${devDetailsEnabled ? "" : " live-progress-public"}`;
-  root.setAttribute("aria-label", "Progreso aproximado por hitos observados");
+  root.className = "live-progress live-progress-public";
+  root.setAttribute("aria-label", t("journey.progress"));
   const donut = doc.createElement("span");
   donut.className = "live-progress-donut";
   donut.setAttribute("role", "progressbar");
@@ -66,51 +66,35 @@ export function createProcessingIndicator(doc = document) {
   donut.setAttribute("aria-valuemax", "100");
   const percent = doc.createElement("strong");
   percent.className = "live-progress-percent";
-  const label = doc.createElement("span");
-  label.className = "live-progress-stage";
-  const note = doc.createElement("span");
-  note.className = "live-progress-note";
-  note.textContent = "Estimación aproximada por hitos observados; no estima tiempo restante.";
-  const observed = doc.createElement("div");
-  observed.className = "live-progress-observed";
-  if (!devDetailsEnabled) {
-    label.hidden = true;
-    note.hidden = true;
-    observed.hidden = true;
-    root.setAttribute("aria-label", "Odyssey está trabajando");
-  }
   donut.append(percent);
-  root.append(donut, label, note, observed);
+  root.append(donut);
 
   return {
     element: root,
     update(snapshot) {
-      const progress = Number.isFinite(snapshot?.progress) ? Math.min(94, Math.max(0, Math.round(snapshot.progress))) : null;
-      const hasObservedStage = snapshot?.available !== false && Boolean(snapshot?.stage);
+      const progress = Number.isFinite(snapshot?.progress)
+        ? Math.min(snapshot?.successful === true && snapshot.progress === 100 ? 100 : 94, Math.max(0, Math.round(snapshot.progress)))
+        : null;
       donut.className = `live-progress-donut${progress === null || progress === 0 ? " is-indeterminate" : ""}`;
       if (progress === null) {
         donut.removeAttribute?.("aria-valuenow");
         percent.textContent = "";
       } else {
         donut.setAttribute("aria-valuenow", String(progress));
-        percent.textContent = `${progress}%`;
+        percent.textContent = devPercentEnabled ? `${progress}%` : "";
         donut.style?.setProperty?.("--progress", `${progress}%`);
       }
-      label.textContent = !devDetailsEnabled ? "" : hasObservedStage
-        ? (snapshot.stage_view?.label || stageLabel(snapshot.stage))
-        : "Esperando el primer hito real del runtime";
-      observed.replaceChildren();
-      if (devDetailsEnabled && ((Array.isArray(snapshot?.observed_stages) && snapshot.observed_stages.length) ||
-          (Array.isArray(snapshot?.observed_activity) && snapshot.observed_activity.length))) {
-        observed.append(renderExecutionFlow(doc, {stages: snapshot.observed_stages, activity: snapshot.observed_activity}));
-      }
-      if (!devDetailsEnabled) percent.textContent = "";
     },
-    complete() {
-      label.textContent = "Respuesta recibida";
-      percent.textContent = "";
-      donut.removeAttribute?.("aria-valuenow");
+    complete({success = false} = {}) {
       donut.className = "live-progress-donut";
+      if (success) {
+        donut.setAttribute("aria-valuenow", "100");
+        percent.textContent = devPercentEnabled ? "100%" : "";
+        donut.style?.setProperty?.("--progress", "100%");
+      } else {
+        percent.textContent = "";
+        donut.removeAttribute?.("aria-valuenow");
+      }
     },
   };
 }
@@ -266,18 +250,20 @@ function summarizeActivity(entry) {
 export function renderJourneyFlow(doc, operational = {}) {
   const root = doc.createElement("ol");
   root.className = "journey-steps";
-  const stages = Array.isArray(operational?.stages) ? operational.stages : [];
   const activities = Array.isArray(operational?.activity) ? operational.activity : [];
-  const activityQueues = new Map();
+  const groups = new Map();
   for (const entry of activities) {
-    const key = aiKey(entry?.name) ?? "other";
-    const queue = activityQueues.get(key) ?? [];
-    queue.push(entry);
-    activityQueues.set(key, queue);
+    if (!entry || typeof entry.name !== "string") continue;
+    if (entry.name.trim().toLowerCase() === "hades") continue;
+    const key = aiKey(entry.name) ?? "other";
+    const unitId = typeof entry.unit_id === "string" && /^\d+$/.test(entry.unit_id) ? entry.unit_id : null;
+    const groupKey = `${key}\u0000${unitId ?? ""}`;
+    const group = groups.get(groupKey) ?? {key, entries: [], unitId};
+    group.entries.push(entry);
+    groups.set(groupKey, group);
   }
-  const matched = new Set();
-  const append = (name, outcome, entry = null) => {
-    const key = aiKey(name) ?? "other";
+  const append = ({key, entries, unitId}) => {
+    const last = entries.at(-1);
     const card = doc.createElement("li");
     card.className = "journey-step";
     card.append(svgIcon(doc, key));
@@ -286,44 +272,40 @@ export function renderJourneyFlow(doc, operational = {}) {
     const header = doc.createElement("div");
     header.className = "journey-step-heading";
     const title = doc.createElement("strong");
-    title.textContent = key === "other" ? String(name || t("journey.ai.other")) : AI_PRESENTATION[key].label;
+    title.textContent = key === "other" ? t("journey.ai.other") : AI_PRESENTATION[key].label;
     const status = doc.createElement("span");
     status.className = "journey-step-status";
-    const statusKey = `journey.outcome.${outcome}`;
+    const statusKey = `journey.outcome.${last?.outcome ?? "observed"}`;
     status.textContent = t(statusKey) === statusKey ? t("journey.outcome.observed") : t(statusKey);
     header.append(title, status);
     const description = doc.createElement("p");
     description.className = "journey-step-description";
     description.textContent = t(`journey.ai.${key}.description`);
     content.append(header, description);
-    const summary = summarizeJourneyActivity(entry, key);
-    if (summary) {
+    if (unitId !== null) {
+      const unit = doc.createElement("span");
+      unit.className = "journey-unit";
+      unit.textContent = t("journey.unit", {value: String(Number(unitId) + 1)});
+      header.append(unit);
+    }
+    const rendered = new Set();
+    for (const entry of entries) {
+      const summary = summarizeJourneyActivity(entry, key);
+      if (!summary || rendered.has(summary)) continue;
+      rendered.add(summary);
       const output = doc.createElement("p");
       output.className = "journey-step-output";
-      const label = doc.createElement("span");
-      label.className = "journey-output-label";
-      label.textContent = `${t("journey.output")}: `;
-      output.append(label, doc.createTextNode(summary));
+      output.textContent = summary;
       content.append(output);
     }
     card.append(content);
     root.append(card);
   };
-  for (const stage of stages) {
-    for (const call of Array.isArray(stage?.provider_calls) ? stage.provider_calls : []) {
-      const key = aiKey(call?.name);
-      // Provider/stage labels (for example "planner") are not proof of an AI identity.
-      if (!key) continue;
-      const entry = activityQueues.get(key)?.shift() ?? null;
-      if (entry) matched.add(entry);
-      append(call?.name, call?.outcome, entry);
-    }
-  }
-  for (const entry of activities) if (!matched.has(entry)) append(entry.name, entry.outcome, entry);
+  for (const group of groups.values()) append(group);
   if (!root.children.length) {
     const empty = doc.createElement("li");
     empty.className = "journey-empty";
-    empty.textContent = t("journey.empty");
+    empty.textContent = operational?.live ? t("journey.waiting") : t("journey.empty");
     root.append(empty);
   }
   return root;
@@ -346,18 +328,56 @@ function summarizeJourneyActivity(entry, key) {
   if (key === "kronos" && Array.isArray(summary.expressions)) {
     return summary.expressions.map((row) => [display(row.meaning), display(row.start) && t("journey.from", {value: display(row.start)}), display(row.end) && t("journey.to", {value: display(row.end)}), display(row.precision)].filter(Boolean).join(" · ")).join("; ");
   }
+  if (key === "orfeo" && Array.isArray(summary.units)) {
+    return summary.units.map((row) => [t("journey.unit", {value: display(row.unit)}), localizedOperation(row.operation), row.fact && t("journey.fact", {value: display(row.fact)}), row.instructions && t("journey.instructions", {value: display(row.instructions)})].filter(Boolean).join(" · ")).filter(Boolean).join("; ");
+  }
+  if (key === "circe") {
+    return [summary.status && localizedOutcome(summary.status), summary.instructions && t("journey.instructions", {value: display(summary.instructions)})].filter(Boolean).join(" · ");
+  }
   if ((key === "atlas" || key === "atlas_recovery" || key === "atlas_bindings") && Array.isArray(summary.references || summary.bindings)) {
-    return (summary.references || summary.bindings).map((row) => [display(row.mention || row.ref), display(row.name), display(row.type), display(row.state || row.status)].filter(Boolean).join(" · ")).join("; ");
+    return (summary.references || summary.bindings).map((row) => [display(row.mention), localizedOutcome(row.state || row.status)].filter(Boolean).join(" · ")).filter(Boolean).join("; ");
   }
   if (key === "gaia" && Array.isArray(summary.identities)) {
-    return summary.identities.map((row) => [display(row.decision), display(row.name), display(row.note_type)].filter(Boolean).join(" · ")).join("; ");
+    return summary.identities.map((row) => [localizedOutcome(row.decision), display(row.name), localizedNoteType(row.note_type)].filter(Boolean).join(" · ")).join("; ");
   }
-  if (key === "polaris") return [display(summary.destination) && t("journey.destination", {value: display(summary.destination)}), display(summary.calendar_date) && t("journey.date", {value: display(summary.calendar_date)})].filter(Boolean).join(" · ");
+  if (key === "polaris") return [localizedDestination(summary.destination) && t("journey.destination", {value: localizedDestination(summary.destination)}), display(summary.calendar_date) && t("journey.date", {value: display(summary.calendar_date)})].filter(Boolean).join(" · ");
   if (key === "vesta" || key === "vesta_properties") {
     if (!Array.isArray(summary.properties)) return "";
-    return summary.properties.map((row) => [display(row.field), display(row.op), display(row.value)].filter(Boolean).join(": ")).filter(Boolean).join("; ");
+    return summary.properties.map((row) => {
+      const propertyKey = `journey.property.${display(row.property)}`;
+      const propertyLabel = t(propertyKey) === propertyKey ? t("journey.propertyChange") : t(propertyKey);
+      return [propertyLabel, display(row.value)].filter(Boolean).join(": ");
+    }).filter(Boolean).join("; ");
   }
   if (key === "nova" || key === "nova_facts") return display(summary.fact);
   if (key === "apolo") return display(summary.answer);
   return "";
+}
+
+function localizedOutcome(value) {
+  const special = {resolved: "resolved", ambiguous: "ambiguous", incomplete: "incomplete", not_found: "notFound", not_required: "notRequired", create: "create", update: "update", clarify: "clarification", ready: "completed", no_op: "skipped"}[value];
+  const key = `journey.outcome.${special ?? value}`;
+  return t(key) === key ? "" : t(key);
+}
+
+function localizedOperation(value) {
+  if (typeof value !== "string") return "";
+  const normalized = value.toUpperCase();
+  const key = `journey.operation.${normalized}`;
+  return t(key) === key ? "" : t(key);
+}
+
+function localizedNoteType(value) {
+  if (typeof value !== "string") return "";
+  const key = `type.${value}`;
+  return t(key) === key ? "" : t(key);
+}
+
+function localizedDestination(value) {
+  if (typeof value !== "string") return "";
+  const normalized = value.toLowerCase();
+  if (normalized === "calendar") return t("journey.calendar");
+  if (normalized === "self" || normalized === "user") return t("journey.self");
+  const noteType = localizedNoteType(value);
+  return noteType || value;
 }

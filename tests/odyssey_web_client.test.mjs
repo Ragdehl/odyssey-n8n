@@ -361,10 +361,17 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
       name: "orfeo", outcome: "completed", duration_ms: 3, model: "model-orfeo",
       input_sizes: {request_bytes: 247}, provider_calls: [],
     }],
-  }]});
+  }], activity: [
+    {name: "orfeo", outcome: "completed", summary: {units: [{unit: 1, operation: "WRITE", fact: "Mara estudia.", instructions: ""}]}},
+    {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Mara", status: "resolved", ref: "r0", stable_id: "private-id"}]}},
+    {name: "vesta_properties", outcome: "completed", summary: {properties: [{field: "birth_date", value: "1995-11-17"}]}},
+  ]});
   assert.equal(projected.stages.length, 1);
   assert.equal(projected.stages[0].provider_calls[0].input_sizes.request_bytes, 247);
   assert.equal(projected.queue_wait_duration_ms, 17);
+  assert.equal(projected.activity.length, 3);
+  assert.deepEqual(projected.activity[1].summary.references[0], {mention: "Mara", status: "resolved"});
+  assert.deepEqual(projected.activity[2].summary.properties[0], {property: "birth_date", value: "1995-11-17"});
 });
 
 test("n8n Notes transport admits and forwards revision-bound metadata edits", async () => {

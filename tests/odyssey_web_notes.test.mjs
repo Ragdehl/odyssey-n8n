@@ -390,7 +390,9 @@ test("manual metadata editing submits only changed name and existing properties,
   });
   mounted.document.emit("odyssey:open-note", {detail: {note_id: "self"}});
   await flush();
-  mounted.elements.detail.querySelector(".note-metadata-edit").click();
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+  assert.equal(mounted.elements.detail.querySelectorAll(".note-edit-toggle").length, 1);
+  assert.equal(mounted.elements.detail.querySelector(".note-metadata-edit"), null);
   const form = mounted.elements.detail.querySelector(".note-metadata-editor");
   const fields = form.querySelectorAll("[data-metadata-field]");
   fields.find((field) => field.dataset.metadataField === "name").value = "Usuario";

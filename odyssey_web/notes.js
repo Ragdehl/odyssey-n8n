@@ -439,18 +439,11 @@ export function mountNotes(root, {
     headerControls.className = "note-edit-controls";
     const edit = iconButton(state.editing ? "check" : "edit", state.editing ? t("notes.finishEdit") : t("notes.edit"), () => {
       state.editing = !state.editing;
+      state.metadataEditing = state.editing && Boolean(value.mutation);
       renderDetail();
     });
     edit.className = "note-edit-toggle";
     headerControls.append(edit);
-    if (value.mutation) {
-      const metadataEdit = iconButton("edit", t("notes.editProperties"), () => {
-        state.metadataEditing = !state.metadataEditing;
-        renderDetail();
-      });
-      metadataEdit.className = "note-metadata-edit";
-      headerControls.append(metadataEdit);
-    }
     if (state.editing && value.mutation) {
       const removeNote = iconButton("trash", t("notes.delete"), () => void deleteNote(value, removeNote));
       removeNote.className = "note-danger-button note-delete-button";

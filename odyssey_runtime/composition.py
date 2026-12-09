@@ -106,7 +106,11 @@ from odyssey_core.write_pipeline import SequentialWritePlanner
 
 from .delivery_results import DeliveryResultError, LocalDeliveryResultStore
 from .insights import InsightsProviderUnavailable, InsightsService
-from .serialization import application_result_to_response, operational_to_response
+from .serialization import (
+    application_result_to_response,
+    diagnostic_trace_to_activity,
+    operational_to_response,
+)
 
 _VAULT_REPOSITORY_TYPE = VaultRepository
 
@@ -716,6 +720,8 @@ class RuntimeComposition:
             "details": [],
             "sequence": 0,
             "complete": False,
+            "successful": False,
+            "terminal_status": None,
             "available": False,
             "observed_stages": [],
             "observed_activity": [],
@@ -768,6 +774,23 @@ class RuntimeComposition:
                 if isinstance(entry, Mapping) and isinstance(entry.get("name"), str):
                     observed_activity.append({**dict(entry), "unit_id": unit_id})
 
+        # Provider outputs are persisted incrementally in an actor-scoped private receipt.
+        # Project only the existing safe summary; never return the diagnostic trace itself.
+        if deep_write_trace_enabled() and self.conversation_root_resolver is not None:
+            try:
+                conversation_id = receipt.get("conversation_id") or MAIN_CONVERSATION_ID
+                trace_store = LocalDeliveryResultStore(
+                    self.conversation_root_resolver.resolve(actor) / "delivery-results"
+                )
+                fingerprint = trace_store.fingerprint(receipt["message"], conversation_id)
+                trace = trace_store.load_incremental_diagnostic_trace(request_id, fingerprint)
+                trace_activity = diagnostic_trace_to_activity(trace)
+                if trace_activity:
+                    observed_activity = trace_activity
+            except (DeliveryResultError, KeyError, TypeError, ValueError, OSError):
+                # Private diagnostics are optional; queue progress remains available.
+                pass
+
         status = str(state.get("status", "received"))
         status_progress = {
             QueueStatus.RECEIVED: ("received", 0),
@@ -796,6 +819,8 @@ class RuntimeComposition:
             (list(status_progress).index(status) + 1) * 1000 + completed_units * 100 + call_count
         )
         complete = False
+        successful = False
+        terminal_status = None
         if (
             status in {QueueStatus.COMPLETED, QueueStatus.CLARIFICATION, QueueStatus.ERROR}
             and self.conversation_root_resolver
@@ -805,9 +830,21 @@ class RuntimeComposition:
                 self.conversation_root_resolver.resolve(actor) / "delivery-results"
             )
             fingerprint = store.fingerprint(receipt["message"], conversation_id)
-            complete = store.load(request_id, fingerprint) is not None
+            delivery_result = store.load(request_id, fingerprint)
+            complete = delivery_result is not None
             if complete:
-                stage, progress = "complete", 100
+                terminal_status = (
+                    "completed"
+                    if status == QueueStatus.COMPLETED
+                    else "clarification"
+                    if status == QueueStatus.CLARIFICATION
+                    else "error"
+                )
+                successful = (
+                    terminal_status == "completed" and delivery_result.get("status") == "completed"
+                )
+                stage = "complete" if successful else terminal_status
+                progress = 100 if successful else 94
                 sequence += 1_000_000
         details = [
             call.get("name", "")
@@ -823,6 +860,8 @@ class RuntimeComposition:
             "details": details[-6:],
             "sequence": sequence,
             "complete": complete,
+            "successful": successful,
+            "terminal_status": terminal_status,
             "available": True,
             "observed_stages": observed,
             "observed_activity": observed_activity,
@@ -888,6 +927,7 @@ class RuntimeComposition:
         }
         if queue_wait_duration_ms is not None:
             operational["queue_wait_duration_ms"] = queue_wait_duration_ms
+        observed_activity: list[dict[str, Any]] = []
         sources = [(None, state.get("preparation_evidence"))] + [
             (op["unit_id"], r["operational"]) for op, r in results
         ]
@@ -910,6 +950,44 @@ class RuntimeComposition:
                 operational.setdefault("decisions", []).append(
                     {**decision, "request_id": request_id, "unit_id": unit_id}
                 )
+            for entry in evidence.get("activity", ()):
+                if isinstance(entry, Mapping) and isinstance(entry.get("name"), str):
+                    observed_activity.append({**dict(entry), "unit_id": unit_id})
+        if observed_activity:
+            operational["activity"] = observed_activity
+        if (
+            deep_write_trace_enabled()
+            and self.operation_queue is not None
+            and self.conversation_root_resolver is not None
+        ):
+            try:
+                receipt = self.operation_queue.receipt(self.queue_workspace, request_id)
+                actor = receipt.get("actor")
+                if isinstance(actor, str) and isinstance(receipt.get("message"), str):
+                    conversation_id = receipt.get("conversation_id") or MAIN_CONVERSATION_ID
+                    trace_store = LocalDeliveryResultStore(
+                        self.conversation_root_resolver.resolve(actor) / "delivery-results"
+                    )
+                    trace = trace_store.load_incremental_diagnostic_trace(
+                        request_id,
+                        trace_store.fingerprint(receipt["message"], conversation_id),
+                    )
+                    preparation_activity = diagnostic_trace_to_activity(
+                        trace, include_adapter=False
+                    )
+                    if preparation_activity:
+                        operational["activity"] = preparation_activity + operational.get(
+                            "activity", []
+                        )
+            except (
+                DeliveryResultError,
+                OperationQueueError,
+                KeyError,
+                TypeError,
+                ValueError,
+                OSError,
+            ):
+                pass
         response["operational"] = operational
         if state["status"] == QueueStatus.ERROR:
             response.update(

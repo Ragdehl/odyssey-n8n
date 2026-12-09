@@ -63,20 +63,43 @@ test("DEV activity graph renders only recorded AI summaries and keeps repeated c
   assert.equal(summaries.children[3].textContent.includes("Ada joined the studio."), true);
 });
 
-test("Journey omits technical provider labels and keeps persisted AI summaries", () => {
+test("Journey is one AI result list, ignores technical stage labels, groups Atlas rounds, and hides internal codes", () => {
   const journey = renderJourneyFlow(doc, {
     stages: [{name: "planner", outcome: "completed", provider_calls: [{name: "planner", outcome: "completed", model: "secret"}]}],
-    activity: [{name: "nova_facts", outcome: "completed", summary: {fact: "Ada estudia música."}}],
+    activity: [
+      {name: "luna", outcome: "completed", summary: {references: [{mention: "Ada", cardinality: "single"}]}},
+      {name: "hermes", outcome: "completed", unit_id: "1", summary: {references: [{mention: "Mara", cardinality: "single"}]}},
+      {name: "orfeo", outcome: "completed", summary: {units: [{unit: 1, operation: "write", fact: "Ada moved.", instructions: "Keep the original date."}]}},
+      {name: "gaia", outcome: "completed", summary: {identities: [{decision: "create", name: "Ada", note_type: "person"}]}},
+      {name: "polaris", outcome: "completed", summary: {destination: "self"}},
+      {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Ada", status: "resolved"}]}},
+      {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Ada", status: "resolved"}]}},
+      {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Mara", status: "ambiguous"}]}},
+      {name: "atlas", outcome: "completed", unit_id: "1", summary: {references: [{mention: "Mara", status: "resolved"}]}},
+      {name: "vesta_properties", outcome: "completed", summary: {properties: [{property: "birth_date", value: "1990-03-02"}]}},
+      {name: "nova_facts", outcome: "completed", summary: {fact: "Ada estudia música."}},
+      {name: "hades", outcome: "completed", summary: {saved: 2}},
+    ],
   });
   assert.match(journey.textContent, /Nova/);
   assert.match(journey.textContent, /Ada estudia música/);
   assert.doesNotMatch(journey.textContent, /planner|secret/);
+  assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Atlas")).length, 2);
+  assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Hermes")).length, 2);
+  assert.match(journey.textContent, /Ada · Encontrada/);
+  assert.match(journey.textContent, /Mara · Ambigua/);
+  assert.match(journey.textContent, /Fecha de nacimiento/);
+  assert.match(journey.textContent, /Escritura/);
+  assert.match(journey.textContent, /Persona/);
+  assert.match(journey.textContent, /Usuario/);
+  assert.doesNotMatch(journey.textContent, /r0|resolved|ambiguous|birth_date|person|self/);
+  assert.doesNotMatch(journey.textContent, /Hades/);
 });
 
 test("Journey presentation names and descriptions are localized in all supported languages", () => {
   for (const language of ["es", "ca", "fr", "en"]) {
     const catalog = uiCatalog(language);
-    for (const key of ["journey.title", "journey.empty", "journey.output", "journey.memorySaved", "journey.single", "journey.set", "journey.ai.atenea.description", "journey.ai.iris.description"]) {
+    for (const key of ["journey.title", "journey.empty", "journey.waiting", "journey.progress", "journey.output", "journey.memorySaved", "journey.self", "journey.single", "journey.set", "journey.ai.atenea.description", "journey.ai.iris.description", "journey.terminal.error", "journey.terminal.clarification", "journey.outcome.ambiguous", "journey.operation.WRITE"]) {
       assert.equal(typeof catalog[key], "string", `${language} is missing ${key}`);
     }
     for (const outcome of ["completed", "failed", "skipped", "observed", "started"]) assert.equal(typeof catalog[`journey.outcome.${outcome}`], "string");
@@ -88,11 +111,13 @@ test("the progress donut shows only reported milestone percentages and current q
   indicator.update({request_id: "web-live", sequence: 4, available: true, stage: "action.write.started", progress: 84});
   assert.equal(indicator.element.querySelector(".live-progress-donut").getAttribute("aria-valuenow"), "84");
   assert.equal(indicator.element.textContent.includes("84%"), true);
-  assert.equal(indicator.element.textContent.includes("Operación Core en ejecución"), true);
-  assert.equal(indicator.element.textContent.includes("tiempo restante"), true);
+  assert.equal(indicator.element.textContent.includes("Operación Core en ejecución"), false);
+  assert.equal(indicator.element.textContent.includes("tiempo restante"), false);
   indicator.update({request_id: "web-live", sequence: 5, available: true, stage: "finalizing", progress: 94});
   assert.equal(indicator.element.querySelector(".live-progress-donut").getAttribute("aria-valuenow"), "94");
   assert.notEqual(indicator.element.querySelector(".live-progress-donut").getAttribute("aria-valuenow"), "100");
+  indicator.complete({success: true});
+  assert.equal(indicator.element.querySelector(".live-progress-donut").getAttribute("aria-valuenow"), "100");
 });
 
 test("production progress keeps the ring compact and omits technical stage names", () => {

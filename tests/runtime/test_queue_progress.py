@@ -77,6 +77,7 @@ def test_progress_tracks_real_queue_milestones_and_provider_calls_until_durable_
 
     result = {
         "request_id": request_id,
+        "status": "completed",
         "operational": {
             "stages": [
                 {
@@ -137,6 +138,8 @@ def test_progress_tracks_real_queue_milestones_and_provider_calls_until_durable_
         100,
         True,
     )
+    assert complete["successful"] is True
+    assert complete["terminal_status"] == "completed"
     assert complete["sequence"] > finalizing["sequence"]
     assert complete["observed_activity"] == [
         {
@@ -187,3 +190,62 @@ def test_queue_terminal_without_persisted_delivery_never_reports_100(tmp_path):
     assert progress["complete"] is False
     assert progress["progress"] == 94
     assert progress["stage"] == "finalizing"
+
+
+def test_progress_projects_private_incremental_ai_results_without_exposing_trace(
+    monkeypatch, tmp_path
+):
+    actor = "44444444-5555-4666-8777-888888888888"
+    request_id = "web-live-journey"
+    conversation_id = "thread-live-journey"
+    message = "synthetic request"
+    queue = OperationQueue(tmp_path / "queue.sqlite3")
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        lambda *_args, **_kwargs: None,
+        lambda: None,
+        operation_queue=queue,
+        conversation_root_resolver=resolver,
+    )
+    queue_id = hashlib.sha256(json.dumps([actor, request_id]).encode()).hexdigest()
+    queue.receive(
+        "vault",
+        queue_id,
+        message,
+        "fingerprint",
+        receipt={
+            "request_id": request_id,
+            "actor": actor,
+            "authenticated": True,
+            "conversation_id": conversation_id,
+        },
+    )
+    store = LocalDeliveryResultStore(resolver.resolve(actor) / "delivery-results")
+    store.save_incremental_diagnostic_trace(
+        request_id,
+        store.fingerprint(message, conversation_id),
+        {
+            "stages": [
+                {
+                    "stage": "orfeo",
+                    "outcome": "completed",
+                    "evidence": {
+                        "output": {"units": [{"fact": "Mara estudia."}], "operations": []},
+                    },
+                }
+            ],
+        },
+    )
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
+    monkeypatch.setenv("ODYSSEY_WRITE_PIPELINE", "sequential")
+    monkeypatch.setenv("ODYSSEY_ACTOR", "odyssey-dev")
+    progress = runtime.product_progress(request_id, AuthenticatedActorContext(actor))
+    assert progress["observed_activity"] == [
+        {
+            "name": "orfeo",
+            "outcome": "completed",
+            "summary": {"units": [{"fact": "Mara estudia.", "unit": 1}]},
+        }
+    ]
+    assert "trace" not in progress
+    assert "stages" not in progress["observed_activity"][0]

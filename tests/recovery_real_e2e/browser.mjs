@@ -7,7 +7,7 @@ const ui = new URL(uiOrigin);
 if (ui.protocol !== "http:" || ui.hostname !== "127.0.0.1" || ui.port !== "18790" || ui.pathname !== "/") {
   throw new Error("E2E UI must use the original local synthetic Odyssey host");
 }
-const browser = await puppeteer.launch({executablePath: chrome, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]});
+const browser = await puppeteer.launch({executablePath: chrome, headless: true, args: ["--disable-dev-shm-usage", "--disable-gpu"]});
 try {
   const page = await browser.newPage();
   const apiRequests = [];

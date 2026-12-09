@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -147,7 +148,7 @@ def operational_to_response(
         "total_duration_ms": evidence.total_duration_ms,
         "stages": [_stage_response(stage) for stage in evidence.stages],
     }
-    activity = _dev_activity_summary(evidence.diagnostic_trace)
+    activity = diagnostic_trace_to_activity(evidence.diagnostic_trace)
     if activity:
         operational["activity"] = activity
     if evidence.decisions:
@@ -169,8 +170,10 @@ def operational_to_response(
     return operational
 
 
-def _dev_activity_summary(trace: object) -> list[dict[str, Any]]:
-    """Project only structured model results for the authenticated DEV detail view."""
+def diagnostic_trace_to_activity(
+    trace: object, *, include_adapter: bool = True
+) -> list[dict[str, Any]]:
+    """Project observed structured results for the opted-in DEV message journey."""
     if (
         os.environ.get("ODYSSEY_OBSERVABILITY_MODE", "").strip().lower() != "deep"
         or os.environ.get("ODYSSEY_ACTOR", "") != "odyssey-dev"
@@ -180,7 +183,11 @@ def _dev_activity_summary(trace: object) -> list[dict[str, Any]]:
         return []
 
     def short(value: object, limit: int = 800) -> str | None:
-        return value[:limit] if isinstance(value, str) and value else None
+        if not isinstance(value, str) or not value:
+            return None
+        if re.fullmatch(r"(?:[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{24,}|r\d+)", value, re.IGNORECASE):
+            return None
+        return value[:limit]
 
     def rows(value: object, fields: tuple[str, ...]) -> list[dict[str, Any]]:
         if not isinstance(value, list):
@@ -189,46 +196,277 @@ def _dev_activity_summary(trace: object) -> list[dict[str, Any]]:
         for row in value[:32]:
             if not isinstance(row, Mapping):
                 continue
-            item = {key: row[key] for key in fields if key in row and isinstance(row[key], (str, int, float, bool, list, dict, type(None)))}
+            item = {
+                key: row[key]
+                for key in fields
+                if key in row
+                and isinstance(row[key], (str, int, float, bool, list, dict, type(None)))
+            }
             if item:
                 projected.append(item)
         return projected
 
     activity: list[dict[str, Any]] = []
     trace_stages = trace.get("stages", ())
-    binding_activity: list[dict[str, Any]] = []
+    orfeo_units: list[Mapping[str, Any]] = []
+    deferred_hermes: list[dict[str, Any]] = []
+    projected_hermes = False
     if isinstance(trace_stages, list):
         for event in trace_stages:
+            if not isinstance(event, Mapping):
+                continue
+            evidence = event.get("evidence")
+            output = evidence.get("output") if isinstance(evidence, Mapping) else None
+            stage = event.get("stage")
+            outcome = event.get("outcome") if isinstance(event.get("outcome"), str) else "observed"
+            if stage == "orfeo" and isinstance(output, Mapping):
+                decision = output.get("decision", output)
+                units = decision.get("units") if isinstance(decision, Mapping) else None
+                if isinstance(units, list):
+                    orfeo_units = [row for row in units if isinstance(row, Mapping)]
+                    projected = []
+                    operations = (
+                        decision.get("operations", ()) if isinstance(decision, Mapping) else ()
+                    )
+                    operation_by_index = (
+                        {
+                            row.get("unit_index"): row.get("operation")
+                            for row in operations
+                            if isinstance(row, Mapping)
+                        }
+                        if isinstance(operations, list)
+                        else {}
+                    )
+                    for index, row in enumerate(units[:32]):
+                        if not isinstance(row, Mapping):
+                            continue
+                        item = {
+                            key: short(row.get(key), 1000)
+                            for key in ("fact", "instructions")
+                            if isinstance(row.get(key), str) and row.get(key)
+                        }
+                        item["unit"] = index + 1
+                        operation = operation_by_index.get(index)
+                        if isinstance(operation, str):
+                            item["operation"] = operation
+                        if item:
+                            projected.append(item)
+                    activity.append(
+                        {"name": "orfeo", "outcome": outcome, "summary": {"units": projected}}
+                    )
+            elif stage in {"luna", "hermes"} and isinstance(output, Mapping):
+                references = rows(output.get("references"), ("mention", "cardinality"))
+                deferred_hermes.append(
+                    {"name": "hermes", "outcome": outcome, "summary": {"references": references}}
+                )
+            elif stage == "hermes.projection" and isinstance(evidence, Mapping):
+                provider_output = evidence.get("provider_output")
+                projected = evidence.get("projected_output")
+                source_unit = evidence.get("orfeo_unit")
+                unit_id = next(
+                    (str(index) for index, row in enumerate(orfeo_units) if row == source_unit),
+                    None,
+                )
+                references = (
+                    rows(provider_output.get("references"), ("mention", "cardinality"))
+                    if isinstance(provider_output, Mapping)
+                    else []
+                )
+                projected_hermes = True
+                activity.append(
+                    {
+                        "name": "hermes",
+                        "outcome": outcome,
+                        "summary": {"references": references},
+                        **({"unit_id": unit_id} if unit_id is not None else {}),
+                    }
+                )
+            elif stage == "kronos" and isinstance(output, Mapping):
+                expressions = []
+                for expression in (
+                    output.get("expressions", ())[:32]
+                    if isinstance(output.get("expressions"), list)
+                    else ()
+                ):
+                    if not isinstance(expression, Mapping):
+                        continue
+                    normalized = expression.get("normalized")
+                    expressions.append(
+                        {
+                            key: value
+                            for key, value in {
+                                "meaning": short(expression.get("meaning"), 300),
+                                "start": short(normalized.get("start"), 80)
+                                if isinstance(normalized, Mapping)
+                                else None,
+                                "end": short(normalized.get("end"), 80)
+                                if isinstance(normalized, Mapping)
+                                else None,
+                                "precision": short(expression.get("precision"), 80),
+                            }.items()
+                            if value is not None
+                        }
+                    )
+                activity.append(
+                    {"name": "kronos", "outcome": outcome, "summary": {"expressions": expressions}}
+                )
+            elif stage == "atlas.internal" and isinstance(output, Mapping):
+                inputs = evidence.get("input") if isinstance(evidence, Mapping) else None
+                preparation = (
+                    inputs[1]
+                    if isinstance(inputs, list)
+                    and len(inputs) > 1
+                    and isinstance(inputs[1], Mapping)
+                    else {}
+                )
+                hermes = preparation.get("luna") if isinstance(preparation, Mapping) else None
+                hermes_refs = hermes.get("references", ()) if isinstance(hermes, Mapping) else ()
+                references = []
+                for row in (
+                    output.get("reference_results", ())[:32]
+                    if isinstance(output.get("reference_results"), list)
+                    else ()
+                ):
+                    if not isinstance(row, Mapping):
+                        continue
+                    ref = row.get("ref")
+                    mention = None
+                    if isinstance(ref, str) and re.fullmatch(r"r\d+", ref):
+                        index = int(ref[1:])
+                        if index < len(hermes_refs) and isinstance(hermes_refs[index], Mapping):
+                            mention = short(hermes_refs[index].get("mention"), 300)
+                    references.append(
+                        {
+                            key: value
+                            for key, value in {
+                                "mention": mention,
+                                "status": short(row.get("status"), 60),
+                            }.items()
+                            if value is not None
+                        }
+                    )
+                activity.append(
+                    {"name": "atlas", "outcome": outcome, "summary": {"references": references}}
+                )
+            elif stage == "circe" and isinstance(output, Mapping):
+                inputs = evidence.get("input") if isinstance(evidence, Mapping) else None
+                source_unit = (
+                    inputs[0]
+                    if isinstance(inputs, list) and inputs and isinstance(inputs[0], Mapping)
+                    else None
+                )
+                unit_id = next(
+                    (str(index) for index, row in enumerate(orfeo_units) if row == source_unit),
+                    None,
+                )
+                instructions = output.get("instructions")
+                summary = (
+                    {
+                        "instructions": [
+                            short(item, 1000) for item in instructions[:32] if isinstance(item, str)
+                        ]
+                    }
+                    if isinstance(instructions, list)
+                    else {}
+                )
+                if output.get("status"):
+                    summary["status"] = short(output.get("status"), 60)
+                activity.append(
+                    {
+                        "name": "circe",
+                        "outcome": outcome,
+                        "summary": summary,
+                        **({"unit_id": unit_id} if unit_id is not None else {}),
+                    }
+                )
+            elif stage == "polaris" and isinstance(output, Mapping):
+                inputs = evidence.get("input") if isinstance(evidence, Mapping) else None
+                mentions = _trace_hermes_references(inputs)
+                destination = output.get("destination")
+                if isinstance(destination, str):
+                    match = re.fullmatch(r"r(\d+)", destination)
+                    if match:
+                        index = int(match.group(1))
+                        destination = (
+                            mentions[index].get("mention") if index < len(mentions) else None
+                        )
+                    elif re.search(r"[0-9a-f]{16,}", destination, re.IGNORECASE):
+                        destination = None
+                summary = {
+                    key: value
+                    for key, value in {
+                        "destination": short(destination, 300)
+                        if isinstance(destination, str)
+                        else None,
+                        "calendar_date": short(output.get("calendar_date"), 80),
+                    }.items()
+                    if value is not None
+                }
+                activity.append({"name": "polaris", "outcome": outcome, "summary": summary})
+
+    if not projected_hermes:
+        activity.extend(deferred_hermes)
+    has_hermes = any(item.get("name") == "hermes" for item in activity)
+    has_kronos = any(item.get("name") == "kronos" for item in activity)
+    if not has_hermes or not has_kronos:
+        for event in trace_stages if isinstance(trace_stages, list) else ():
             if not isinstance(event, Mapping) or event.get("stage") != "atlas":
                 continue
             evidence = event.get("evidence")
             inputs = evidence.get("input") if isinstance(evidence, Mapping) else None
-            source = next((item for item in inputs if isinstance(item, Mapping) and "luna" in item), None) if isinstance(inputs, list) else None
+            source = (
+                next(
+                    (item for item in inputs if isinstance(item, Mapping) and "luna" in item), None
+                )
+                if isinstance(inputs, list)
+                else None
+            )
             if not isinstance(source, Mapping):
                 continue
-            hermes = source.get("luna")
-            references = rows(hermes.get("references"), ("mention", "cardinality")) if isinstance(hermes, Mapping) else []
-            if references:
-                activity.append({"name": "hermes", "outcome": "observed", "summary": {"references": references}})
-            kronos = source.get("kronos")
-            expressions = []
-            if isinstance(kronos, Mapping):
-                for expression in kronos.get("expressions", ())[:32] if isinstance(kronos.get("expressions"), list) else ():
+            if not has_hermes and isinstance(source.get("luna"), Mapping):
+                references = rows(source["luna"].get("references"), ("mention", "cardinality"))
+                activity.append(
+                    {"name": "hermes", "outcome": "observed", "summary": {"references": references}}
+                )
+                has_hermes = True
+            if not has_kronos and isinstance(source.get("kronos"), Mapping):
+                expressions = []
+                for expression in (
+                    source["kronos"].get("expressions", ())[:32]
+                    if isinstance(source["kronos"].get("expressions"), list)
+                    else ()
+                ):
                     if not isinstance(expression, Mapping):
                         continue
                     normalized = expression.get("normalized")
-                    expressions.append({
-                        key: value for key, value in {
-                            "meaning": short(expression.get("meaning"), 300),
-                            "start": short(normalized.get("start"), 80) if isinstance(normalized, Mapping) else None,
-                            "end": short(normalized.get("end"), 80) if isinstance(normalized, Mapping) else None,
-                            "precision": short(expression.get("precision"), 80),
-                        }.items() if value is not None
-                    })
-            activity.append({"name": "kronos", "outcome": "observed", "summary": {"expressions": expressions}})
-            break
+                    expressions.append(
+                        {
+                            key: value
+                            for key, value in {
+                                "meaning": short(expression.get("meaning"), 300),
+                                "start": short(normalized.get("start"), 80)
+                                if isinstance(normalized, Mapping)
+                                else None,
+                                "end": short(normalized.get("end"), 80)
+                                if isinstance(normalized, Mapping)
+                                else None,
+                                "precision": short(expression.get("precision"), 80),
+                            }.items()
+                            if value is not None
+                        }
+                    )
+                activity.append(
+                    {
+                        "name": "kronos",
+                        "outcome": "observed",
+                        "summary": {"expressions": expressions},
+                    }
+                )
+                has_kronos = True
+            if has_hermes and has_kronos:
+                break
 
-    adapter = trace.get("adapter")
+    adapter = trace.get("adapter") if include_adapter else None
     calls = adapter.get("provider_calls", ()) if isinstance(adapter, Mapping) else ()
     if isinstance(calls, list):
         for call in calls[:32]:
@@ -239,38 +477,134 @@ def _dev_activity_summary(trace: object) -> list[dict[str, Any]]:
             summary: dict[str, Any] = {}
             if isinstance(output, Mapping):
                 if name == "atlas_recovery":
-                    summary = {"status": output.get("status"), "references": rows(output.get("reference_results"), ("ref", "status"))}
+                    payload = call.get("input")
+                    hermes_refs = _trace_hermes_references(payload)
+                    references = []
+                    for row in (
+                        output.get("reference_results", ())[:32]
+                        if isinstance(output.get("reference_results"), list)
+                        else ()
+                    ):
+                        if not isinstance(row, Mapping):
+                            continue
+                        ref = row.get("ref")
+                        mention = None
+                        if isinstance(ref, str) and re.fullmatch(r"r\d+", ref):
+                            index = int(ref[1:])
+                            if index < len(hermes_refs):
+                                mention = short(hermes_refs[index].get("mention"), 300)
+                        references.append(
+                            {
+                                key: value
+                                for key, value in {
+                                    "mention": mention,
+                                    "status": short(row.get("status"), 60),
+                                }.items()
+                                if value is not None
+                            }
+                        )
+                    summary = {"references": references}
                 elif name == "gaia":
-                    summary = {"identities": rows(output.get("decisions"), ("decision", "name", "note_type"))}
+                    summary = {
+                        "identities": rows(
+                            output.get("decisions"), ("decision", "name", "note_type")
+                        )
+                    }
                 elif name == "polaris":
-                    summary = {key: output[key] for key in ("destination", "calendar_date") if isinstance(output.get(key), str)}
+                    payload = call.get("input")
+                    mentions = _trace_hermes_references(payload)
+                    destination = output.get("destination")
+                    if isinstance(destination, str):
+                        match = re.fullmatch(r"r(\d+)", destination)
+                        if match:
+                            index = int(match.group(1))
+                            destination = (
+                                mentions[index].get("mention") if index < len(mentions) else None
+                            )
+                        elif re.search(r"[0-9a-f]{16,}", destination, re.IGNORECASE):
+                            destination = None
+                    summary = {
+                        key: value
+                        for key, value in {
+                            "destination": short(destination, 300)
+                            if isinstance(destination, str)
+                            else None,
+                            "calendar_date": short(output.get("calendar_date"), 80),
+                        }.items()
+                        if value is not None
+                    }
                 elif name == "vesta_properties":
-                    summary = {"properties": rows(output.get("properties"), ("field", "op", "value"))}
+                    properties = rows(output.get("properties"), ("field", "value"))
+                    summary = {
+                        "properties": [
+                            {
+                                key: value
+                                for key, value in {
+                                    "property": short(row.get("field"), 120),
+                                    "value": row.get("value"),
+                                }.items()
+                                if value is not None
+                            }
+                            for row in properties
+                        ]
+                    }
                 elif name == "nova_facts":
                     fact = output.get("fact")
-                    summary = {"fact": short(fact.get("text"), 1000) if isinstance(fact, Mapping) else None}
+                    text = fact.get("text") if isinstance(fact, Mapping) else None
+                    if isinstance(text, str):
+                        references = _trace_hermes_references(call.get("input"))
+                        for index, reference in enumerate(references):
+                            mention = reference.get("mention")
+                            if isinstance(mention, str):
+                                text = re.sub(
+                                    rf"(?<![A-Za-z0-9_])r{index}(?![A-Za-z0-9_])",
+                                    lambda _match, mention=mention: mention,
+                                    text,
+                                )
+                        text = re.sub(r"\[\[([^\]]+)\]\]", r"\1", text)
+                        text = re.sub(r"(?<![A-Za-z0-9_])r\d+(?![A-Za-z0-9_])", "", text)
+                        text = re.sub(r"\b[0-9a-f]{24,}\b", "", text, flags=re.IGNORECASE)
+                    summary = (
+                        {"fact": short(text, 1000)}
+                        if isinstance(text, str) and text.strip()
+                        else {}
+                    )
                 elif name == "apolo":
                     answer = short(output.get("answer"), 1000)
                     summary = {"answer": answer} if answer is not None else {}
-            activity.append({
-                "name": name,
-                "outcome": call.get("outcome") if isinstance(call.get("outcome"), str) else "observed",
-                **({"summary": summary} if summary else {}),
-            })
+            activity.append(
+                {
+                    "name": name,
+                    "outcome": call.get("outcome")
+                    if isinstance(call.get("outcome"), str)
+                    else "observed",
+                    **({"summary": summary} if summary else {}),
+                }
+            )
 
-    if isinstance(trace_stages, list):
-        for event in trace_stages:
-            if not isinstance(event, Mapping) or event.get("stage") != "atlas.bindings":
-                continue
-            evidence = event.get("evidence")
-            output = evidence.get("output") if isinstance(evidence, Mapping) else None
-            bindings = rows(output, ("mention", "state", "name", "type"))
-            if bindings:
-                binding_activity.append({"name": "atlas_bindings", "outcome": event.get("outcome", "observed"), "summary": {"bindings": bindings}})
-    if binding_activity:
-        atlas_index = max((index for index, event in enumerate(activity) if event.get("name") == "atlas_recovery"), default=-1)
-        activity[atlas_index + 1:atlas_index + 1] = binding_activity
     return activity
+
+
+def _trace_hermes_references(value: object) -> list[Mapping[str, Any]]:
+    """Find only a same-call Hermes reference list carried in the Atlas input payload."""
+    pending = [value]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, Mapping):
+            references = current.get("references")
+            if (
+                isinstance(references, list)
+                and references
+                and all(
+                    isinstance(row, Mapping) and isinstance(row.get("mention"), str)
+                    for row in references
+                )
+            ):
+                return references
+            pending.extend(current.values())
+        elif isinstance(current, (list, tuple)):
+            pending.extend(current)
+    return []
 
 
 def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:
@@ -318,8 +652,12 @@ def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:
     }
     if result.message is not None:
         response["message"] = result.message
-    elif result.action_results and all(action.apolo is not None for action in result.action_results):
-        response["message"] = "\n\n".join(action.apolo["answer"] for action in result.action_results)
+    elif result.action_results and all(
+        action.apolo is not None for action in result.action_results
+    ):
+        response["message"] = "\n\n".join(
+            action.apolo["answer"] for action in result.action_results
+        )
     elif result.no_op_message is not None:
         response["message"] = result.no_op_message
     elif result.clarification_message is not None:
@@ -352,7 +690,8 @@ def _product_outcome(result: ApplicationResult) -> tuple[str, str | None]:
         if action.kind == "write" and (
             action.reason == "ambiguous_existing_target"
             or any(
-                unit.reason in {
+                unit.reason
+                in {
                     "ambiguous_existing_target",
                     "ambiguous_existing_reference",
                 }
