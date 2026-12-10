@@ -56,6 +56,7 @@ from odyssey_core.identity_boundary import (
     AuthenticatedActorContext,
     ExternalPrincipal,
     IdentityMappingRepository,
+    SelfBindingError,
     SelfBindingRepository,
 )
 from odyssey_core.local_conversations import (
@@ -236,6 +237,7 @@ class RuntimeComposition:
     core_execute: Callable[..., ApplicationResult]
     refresh_indexes: Callable[[], None]
     identity_mapping_repository: IdentityMappingRepository | None = None
+    self_binding_repository: SelfBindingRepository | None = None
     conversation_root_resolver: ConversationRootResolver | None = None
     notes_service: NotesQueryService | None = None
     calendar_service: CalendarQueryService | None = None
@@ -590,12 +592,22 @@ class RuntimeComposition:
                 )
                 queue_state = queue.status(workspace, operation.request_id)
                 prior_confirmed_effects: list[dict[str, Any]] = []
+                prior_shared_identity_ids: dict[int, set[str]] = {}
                 for queued in queue_state["operations"]:
                     if queued["unit_id"] == operation.unit_id:
                         break
                     prior_result = queued.get("result") or {}
                     if queued.get("status") != "completed" or not isinstance(prior_result, Mapping):
                         continue
+                    for pair in prior_result.get("_shared_identity_ids", ()):
+                        if (
+                            isinstance(pair, (list, tuple))
+                            and len(pair) == 2
+                            and type(pair[0]) is int
+                            and isinstance(pair[1], str)
+                            and pair[1]
+                        ):
+                            prior_shared_identity_ids.setdefault(pair[0], set()).add(pair[1])
                     prior_confirmed_effects.append(
                         {
                             "unit_id": str(queued["unit_id"]),
@@ -619,6 +631,11 @@ class RuntimeComposition:
                         int(operation.unit_id),
                         dict(operation.dependency_results or {}),
                         tuple(prior_confirmed_effects),
+                        {
+                            group: next(iter(ids))
+                            for group, ids in prior_shared_identity_ids.items()
+                            if len(ids) == 1
+                        },
                     ),
                 )
                 result = self._complete_execution(result, started, started)
@@ -688,6 +705,10 @@ class RuntimeComposition:
                         result=response,
                     )
                 else:
+                    if result._shared_identity_ids:
+                        response["_shared_identity_ids"] = [
+                            list(row) for row in result._shared_identity_ids
+                        ]
                     queue.finish(workspace, operation.request_id, operation.unit_id, response)
             except Exception as error:
                 # A Core/refresh exception can leave a physical effect uncertain. Reconcile
@@ -879,6 +900,7 @@ class RuntimeComposition:
         results = [(op, op["result"]) for op in operations if op["result"] is not None]
         if len(operations) == 1 and len(results) == 1:
             response = dict(results[0][1])
+            response.pop("_shared_identity_ids", None)
         else:
             response = application_result_to_response(
                 ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
@@ -1558,43 +1580,58 @@ class RuntimeComposition:
         Actor resolution occurs even though current local-first Notes storage is root-bound. This
         preserves the existing outer isolation contract and prevents a route from bypassing it.
         """
-        self._resolve_actor(authenticated_actor, external_principal)
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        self_note_id = self._bound_self_note_id(
+            actor, authenticated_actor is not None or external_principal is not None
+        )
         if self.notes_service is None:
             raise ValueError("Notes service is unavailable")
         if operation == "capabilities":
             if payload:
                 raise ValueError("Notes capabilities payload is invalid")
-            return _notes_to_response(self.notes_service.capabilities())
+            return _project_identity_presentation(
+                _notes_to_response(self.notes_service.capabilities()), self_note_id
+            )
         if operation == "query":
-            return _notes_to_response(
-                self.notes_service.query(
-                    mode=str(payload.get("mode", "feed")),
-                    query=str(payload.get("query", "")),
-                    filters=payload.get("filters", ()),
-                    sort=str(payload.get("sort", "relevance")),
-                    page_size=payload.get("page_size", 20),
-                    cursor=payload.get("cursor"),
-                    snapshot_ids=payload.get("snapshot_ids", ()),
-                    as_of=payload.get("as_of"),
-                    embedder=self.notes_embedder if payload.get("mode") == "intelligent" else None,
-                )
+            return _project_identity_presentation(
+                _notes_to_response(
+                    self.notes_service.query(
+                        mode=str(payload.get("mode", "feed")),
+                        query=str(payload.get("query", "")),
+                        filters=payload.get("filters", ()),
+                        sort=str(payload.get("sort", "relevance")),
+                        page_size=payload.get("page_size", 20),
+                        cursor=payload.get("cursor"),
+                        snapshot_ids=payload.get("snapshot_ids", ()),
+                        as_of=payload.get("as_of"),
+                        embedder=self.notes_embedder
+                        if payload.get("mode") == "intelligent"
+                        else None,
+                    )
+                ),
+                self_note_id,
             )
         if operation == "detail":
             if set(payload) != {"note_id"} or not isinstance(payload["note_id"], str):
                 raise ValueError("Notes detail payload is invalid")
-            return _notes_to_response(self.notes_service.detail(payload["note_id"]))
+            return _project_identity_presentation(
+                _notes_to_response(self.notes_service.detail(payload["note_id"])), self_note_id
+            )
         if operation == "backlinks":
             allowed = {"note_id", "page_size", "cursor"}
             if set(payload) - allowed or not isinstance(payload.get("note_id"), str):
                 raise ValueError("Notes backlinks payload is invalid")
-            return _notes_to_response(
-                self.notes_service.backlinks(
-                    payload["note_id"],
-                    page_size=payload.get("page_size", 20),
-                    cursor=payload.get("cursor"),
-                )
+            return _project_identity_presentation(
+                _notes_to_response(
+                    self.notes_service.backlinks(
+                        payload["note_id"],
+                        page_size=payload.get("page_size", 20),
+                        cursor=payload.get("cursor"),
+                    )
+                ),
+                self_note_id,
             )
-        if operation in {"delete_fact", "delete_note", "edit_metadata"}:
+        if operation in {"delete_fact", "delete_note", "edit_metadata", "update_fact_reference"}:
             if self.direct_notes_mutations is None or self.notes_mutation_actor is None:
                 raise ValueError("Notes mutation service is unavailable")
             request_id = payload.get("request_id")
@@ -1634,6 +1671,26 @@ class RuntimeComposition:
                         result = self.direct_notes_mutations.delete_fact(
                             **common, fact_locator=payload["fact_locator"]
                         )
+                    elif operation == "update_fact_reference":
+                        if set(payload) != {
+                            "note_id",
+                            "fact_locator",
+                            "reference_index",
+                            "target_id",
+                            "expected_revision",
+                            "expected_source_hash",
+                            "request_id",
+                        } or (
+                            payload.get("target_id") is not None
+                            and not isinstance(payload.get("target_id"), str)
+                        ):
+                            raise ValueError("Notes fact reference payload is invalid")
+                        result = self.direct_notes_mutations.update_fact_reference(
+                            **common,
+                            fact_locator=payload["fact_locator"],
+                            reference_index=payload["reference_index"],
+                            target_id=payload["target_id"],
+                        )
                     else:
                         if set(payload) != {
                             "note_id",
@@ -1672,11 +1729,14 @@ class RuntimeComposition:
             execution = self.intelligent_notes_execute(payload["query"], payload.get("filters", ()))
             if isinstance(execution, tuple):
                 page, operational = execution
-                return {
-                    **_notes_to_response(page),
-                    "operational": operational_to_response(operational),
-                }
-            return _notes_to_response(execution)
+                return _project_identity_presentation(
+                    {
+                        **_notes_to_response(page),
+                        "operational": operational_to_response(operational),
+                    },
+                    self_note_id,
+                )
+            return _project_identity_presentation(_notes_to_response(execution), self_note_id)
         raise ValueError("Notes operation is unsupported")
 
     def calendar(
@@ -1687,17 +1747,24 @@ class RuntimeComposition:
         external_principal: ExternalPrincipal | None = None,
     ) -> dict[str, object]:
         """Execute one deterministic Calendar projection for the authenticated actor boundary."""
-        self._resolve_actor(authenticated_actor, external_principal)
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        self_note_id = self._bound_self_note_id(
+            actor, authenticated_actor is not None or external_principal is not None
+        )
         if self.calendar_service is None:
             raise ValueError("Calendar service is unavailable")
         if operation == "month":
             if set(payload) != {"month"} or not isinstance(payload.get("month"), str):
                 raise ValueError("Calendar month payload is invalid")
-            return _calendar_to_response(self.calendar_service.month(payload["month"]))
+            return _project_identity_presentation(
+                _calendar_to_response(self.calendar_service.month(payload["month"])), self_note_id
+            )
         if operation == "day":
             if set(payload) != {"date"} or not isinstance(payload.get("date"), str):
                 raise ValueError("Calendar day payload is invalid")
-            return _calendar_to_response(self.calendar_service.day(payload["date"]))
+            return _project_identity_presentation(
+                _calendar_to_response(self.calendar_service.day(payload["date"])), self_note_id
+            )
         raise ValueError("Calendar operation is unsupported")
 
     def insights(
@@ -2004,7 +2071,13 @@ class RuntimeComposition:
         with self._conversation_lock:
             store = self._conversation_store(actor, conversation_id)
             store.load_or_create_main(now=_current_time()["timestamp"])
-            return store.load_main_page(limit=40 if limit is None else limit, before=before)
+            page = store.load_main_page(limit=40 if limit is None else limit, before=before)
+        return _project_identity_presentation(
+            page,
+            self._bound_self_note_id(
+                actor, authenticated_actor is not None or external_principal is not None
+            ),
+        )
 
     def list_conversations(
         self,
@@ -2059,7 +2132,12 @@ class RuntimeComposition:
                     if result is not None:
                         item["summary"] = str(result.get("message") or "")[:240]
                         item["note_result_snapshot"] = result.get("note_result_snapshot")
-            return conversations
+            return _project_identity_presentation(
+                conversations,
+                self._bound_self_note_id(
+                    actor, authenticated_actor is not None or external_principal is not None
+                ),
+            )
 
     def archive_conversation(
         self,
@@ -2124,9 +2202,15 @@ class RuntimeComposition:
         """Load one actor-owned durable conversation for browser resume."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
         with self._conversation_lock:
-            return self._conversation_store(actor, conversation_id).load_main_page(
+            page = self._conversation_store(actor, conversation_id).load_main_page(
                 limit=limit, before=before
             )
+        return _project_identity_presentation(
+            page,
+            self._bound_self_note_id(
+                actor, authenticated_actor is not None or external_principal is not None
+            ),
+        )
 
     def append_conversation_turn(
         self,
@@ -2195,6 +2279,28 @@ class RuntimeComposition:
             if authenticated_actor is not None
             else "odyssey-runtime"
         )
+
+    def _bound_self_note_id(self, actor_id: str, authenticated: bool) -> str | None:
+        """Return the active workspace's SELF target only for a trusted authenticated actor."""
+        if not authenticated or self.self_binding_repository is None:
+            return None
+        try:
+            return self.self_binding_repository.resolve(actor_id).person_note_id
+        except (SelfBindingError, OSError, ValueError):
+            return None
+
+    def project_identity_presentation(
+        self,
+        payload: dict[str, Any],
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+    ) -> dict[str, Any]:
+        """Add transient SELF presentation from the authenticated binding, never from text."""
+        actor_id = self._resolve_actor(authenticated_actor, external_principal)
+        self_note_id = self._bound_self_note_id(
+            actor_id, authenticated_actor is not None or external_principal is not None
+        )
+        return _project_identity_presentation(payload, self_note_id)
 
 
 def build_runtime_from_environment() -> RuntimeComposition:
@@ -2369,6 +2475,13 @@ def build_runtime_from_environment() -> RuntimeComposition:
         prepared_execution: tuple[Mapping[str, Any], int]
         | tuple[Mapping[str, Any], int, Mapping[str, Any]]
         | tuple[Mapping[str, Any], int, Mapping[str, Any], Sequence[Mapping[str, Any]]]
+        | tuple[
+            Mapping[str, Any],
+            int,
+            Mapping[str, Any],
+            Sequence[Mapping[str, Any]],
+            Mapping[int, str],
+        ]
         | None = None,
     ) -> ApplicationResult:
         """Execute one request with fresh Luna-first planning and persistence clock context."""
@@ -2428,6 +2541,36 @@ def build_runtime_from_environment() -> RuntimeComposition:
             clarification_choice=clarification_choice,
             managed_resource_reader=managed_resource_reader,
         )
+        if (
+            result.status is ApplicationStatus.COMPLETED
+            and isinstance(planner, SequentialWritePlanner)
+            and planner.last_shared_targets
+        ):
+            confirmed_shared_ids = []
+            for group_index, (
+                action_index,
+                lowered_unit_index,
+            ) in planner.last_shared_targets.items():
+                action_result = next(
+                    (row for row in result.action_results if row.action_index == action_index), None
+                )
+                unit_result = (
+                    next(
+                        (
+                            row
+                            for row in action_result.unit_results
+                            if row.unit_index == lowered_unit_index
+                            and row.status.value == "succeeded"
+                        ),
+                        None,
+                    )
+                    if action_result is not None
+                    else None
+                )
+                if unit_result is not None and isinstance(unit_result.stable_note_id, str):
+                    confirmed_shared_ids.append((group_index, unit_result.stable_note_id))
+            if confirmed_shared_ids:
+                result = replace(result, _shared_identity_ids=tuple(confirmed_shared_ids))
         if isinstance(planner, SequentialWritePlanner):
             result = planner.communicate_result(user_request, result)
         calls = getattr(planner, "last_provider_calls", ())
@@ -2666,6 +2809,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
         refresh_indexes=refresh_indexes,
         refresh_affected_indexes=refresh_affected_indexes,
         identity_mapping_repository=identity_mapping_repository,
+        self_binding_repository=self_binding_repository,
         conversation_root_resolver=conversation_root_resolver,
         notes_service=notes_service,
         calendar_service=calendar_service,
@@ -2717,6 +2861,55 @@ def _calendar_block_to_response(block: object) -> dict[str, object]:
         "kind": block.kind,
         "segments": _segments_to_response(block.segments),
     }
+
+
+def _project_identity_presentation(value: object, self_note_id: str | None) -> Any:
+    """Decorate only typed public note summaries/segments with the current authenticated SELF."""
+    if isinstance(value, Mapping):
+        projected = {
+            key: _project_identity_presentation(item, self_note_id) for key, item in value.items()
+        }
+        is_summary = (
+            isinstance(projected.get("id"), str)
+            and isinstance(projected.get("name"), str)
+            and isinstance(projected.get("type"), str)
+        )
+        is_snapshot_note = (
+            isinstance(projected.get("note_id"), str)
+            and isinstance(projected.get("name"), str)
+            and isinstance(projected.get("type"), str)
+        )
+        is_segment = (
+            isinstance(projected.get("text"), str)
+            and isinstance(projected.get("target_id"), str)
+            and isinstance(projected.get("target_type"), str)
+        )
+        is_reference_chip = (
+            projected.get("status") == "confirmed"
+            and isinstance(projected.get("target_id"), str)
+            and isinstance(projected.get("target_type"), str)
+        )
+        candidate_id = (
+            projected.get("id")
+            if is_summary
+            else projected.get("note_id")
+            if is_snapshot_note
+            else projected.get("target_id")
+            if is_segment
+            else projected.get("target_id")
+            if is_reference_chip
+            else None
+        )
+        if is_summary or is_snapshot_note or is_segment or is_reference_chip:
+            projected.pop("identity_role", None)
+            if self_note_id is not None and candidate_id == self_note_id:
+                projected["identity_role"] = "self"
+        return projected
+    if isinstance(value, list):
+        return [_project_identity_presentation(item, self_note_id) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_project_identity_presentation(item, self_note_id) for item in value)
+    return value
 
 
 def _calendar_to_response(value: CalendarMonth | CalendarDayView) -> dict[str, object]:
@@ -2791,12 +2984,37 @@ def _notes_to_response(
             "body_blocks": [
                 {
                     "kind": block.kind,
+                    **({"structural_title": True} if block.structural_title else {}),
                     **(
                         {
                             "fact_locator": block.fact_locator,
                             "deletable": True,
                         }
                         if block.deletable
+                        else {}
+                    ),
+                    **(
+                        {
+                            "reference_chips": [
+                                {
+                                    key: value
+                                    for key, value in {
+                                        "reference_index": chip.get("reference_index"),
+                                        "role": chip.get("role"),
+                                        "status": chip.get("status"),
+                                        "mention": chip.get("mention"),
+                                        "target_id": chip.get("target_id"),
+                                        "target_name": chip.get("target_name"),
+                                        "target_type": chip.get("target_type"),
+                                        "description": chip.get("description"),
+                                        "reason": chip.get("reason"),
+                                    }.items()
+                                    if value is not None
+                                }
+                                for chip in block.reference_chips
+                            ]
+                        }
+                        if block.reference_chips
                         else {}
                     ),
                     "segments": [
@@ -2855,6 +3073,30 @@ def _notes_to_response(
                             "block": {
                                 "kind": occurrence.block.kind,
                                 "segments": _segments_to_response(occurrence.block.segments),
+                                **(
+                                    {
+                                        "reference_chips": [
+                                            {
+                                                key: item
+                                                for key, item in {
+                                                    "reference_index": chip.get("reference_index"),
+                                                    "role": chip.get("role"),
+                                                    "status": chip.get("status"),
+                                                    "mention": chip.get("mention"),
+                                                    "target_id": chip.get("target_id"),
+                                                    "target_name": chip.get("target_name"),
+                                                    "target_type": chip.get("target_type"),
+                                                    "description": chip.get("description"),
+                                                    "reason": chip.get("reason"),
+                                                }.items()
+                                                if item is not None
+                                            }
+                                            for chip in occurrence.block.reference_chips
+                                        ]
+                                    }
+                                    if occurrence.block.reference_chips
+                                    else {}
+                                ),
                             },
                         }
                         for occurrence in item.snippets

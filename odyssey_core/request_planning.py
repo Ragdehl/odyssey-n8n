@@ -13,6 +13,7 @@ from functools import wraps
 from time import perf_counter
 from typing import Any, Protocol
 
+from odyssey_core.atomic_facts import FactReference
 from odyssey_core.context import ContextFilter, ContextPackage, validate_context_filters
 from odyssey_core.notes.validation import NoteValidationError, validate_field_value
 from odyssey_core.observability import (
@@ -108,6 +109,7 @@ Planner retrieval/selection capabilities (derived dynamically from the canonical
 Planner writable type/property capabilities (derived dynamically from the same canonical schema):
 
 {{WRITE_CAPABILITIES}}"""
+
 
 class PlannerValidationStage(StrEnum):
     """Allowlisted local boundary that rejected decoded planner output."""
@@ -311,6 +313,8 @@ class KnowledgeUnit:
     destination_type: str | None = None
     reference_lookup_only: bool = False
     occurrence_date: str | None = None
+    # Storage-only metadata aligned by fact ordinal; this never participates in target resolution.
+    fact_references_by_fact: tuple[tuple[FactReference, ...], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,10 +352,17 @@ class WriteAction:
             if not isinstance(row, tuple) or len(row) != 3:
                 raise ValueError("Authorized CREATE binding is malformed")
             index, name, note_type = row
-            if (isinstance(index, bool) or not isinstance(index, int)
-                    or not 0 <= index < len(self.units) or index in new_seen
-                    or index in seen or not isinstance(name, str) or not name.strip()
-                    or not isinstance(note_type, str) or not note_type.strip()):
+            if (
+                isinstance(index, bool)
+                or not isinstance(index, int)
+                or not 0 <= index < len(self.units)
+                or index in new_seen
+                or index in seen
+                or not isinstance(name, str)
+                or not name.strip()
+                or not isinstance(note_type, str)
+                or not note_type.strip()
+            ):
                 raise ValueError("Authorized CREATE binding is invalid")
             new_seen.add(index)
 
@@ -401,7 +412,14 @@ class DirectMoveAction:
     kind: str = "direct_move"
 
 
-RequestAction = RetrieveAction | WriteAction | DelegateAction | DirectDeleteAction | DirectReplaceAction | DirectMoveAction
+RequestAction = (
+    RetrieveAction
+    | WriteAction
+    | DelegateAction
+    | DirectDeleteAction
+    | DirectReplaceAction
+    | DirectMoveAction
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -479,6 +497,7 @@ def render_semantic_write_planner_prompt(
         conversation_context,
         size_components=size_components,
     )
+
 
 def _render_request_planner_prompt_template(
     template: str,
@@ -569,7 +588,11 @@ def request_plan_json_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
                             "type": "object",
                             "properties": {
                                 "kind": {"type": "string", "enum": ["retrieve"]},
-                                "result_shape": {"type": "string", "enum": ["single"], "description": "Select notes directly by identity or structured type and property filters."},
+                                "result_shape": {
+                                    "type": "string",
+                                    "enum": ["single"],
+                                    "description": "Select notes directly by identity or structured type and property filters.",
+                                },
                                 "plan": single_retrieval_selection_schema,
                             },
                             "required": ["kind", "result_shape", "plan"],
@@ -579,7 +602,11 @@ def request_plan_json_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
                             "type": "object",
                             "properties": {
                                 "kind": {"type": "string", "enum": ["retrieve"]},
-                                "result_shape": {"type": "string", "enum": ["collection"], "description": "Select members from visible facts and links, including source notes whose references satisfy the requested relationship."},
+                                "result_shape": {
+                                    "type": "string",
+                                    "enum": ["collection"],
+                                    "description": "Select members from visible facts and links, including source notes whose references satisfy the requested relationship.",
+                                },
                                 "plan": collection_selection_schema,
                             },
                             "required": ["kind", "result_shape", "plan"],
@@ -656,9 +683,9 @@ def request_plan_json_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
                                                         "selection": reference_selection_schema,
                                                         "role": {"type": "string"},
                                                         "mention": {
-                                                                "type": "string",
-                                                                "minLength": 1,
-                                                                "description": "Visible output mention used as the identity link label.",
+                                                            "type": "string",
+                                                            "minLength": 1,
+                                                            "description": "Visible output mention used as the identity link label.",
                                                         },
                                                     },
                                                     "required": ["selection", "role", "mention"],
@@ -1254,9 +1281,7 @@ def _planner_result_counts(result: PlannerResult) -> dict[str, int]:
     return counts
 
 
-def _planner_result_metadata(
-    result: PlannerResult, schema: Mapping[str, Any]
-) -> dict[str, object]:
+def _planner_result_metadata(result: PlannerResult, schema: Mapping[str, Any]) -> dict[str, object]:
     """Expose only schema-owned resource selection metadata, never request content."""
     resources = {
         item["id"]: item
@@ -1274,9 +1299,7 @@ def _planner_result_metadata(
             elif isinstance(action, DelegateAction) and action.selection is not None:
                 candidates = (("delegate", action.selection),)
             elif isinstance(action, WriteAction):
-                candidates = tuple(
-                    ("write", unit.target) for unit in action.units
-                )
+                candidates = tuple(("write", unit.target) for unit in action.units)
             for kind, selection in candidates:
                 resource = resources.get(selection.type or "")
                 if resource is None:
@@ -1910,7 +1933,11 @@ def _validate_selection(
                 code=PlannerValidationCode.INVALID_SELECTION_FIELDS,
             )
         try:
-            date_scope = normalize_iso_date(raw_date_scope.strip()) if isinstance(raw_date_scope, str) else None
+            date_scope = (
+                normalize_iso_date(raw_date_scope.strip())
+                if isinstance(raw_date_scope, str)
+                else None
+            )
         except (TypeError, TemporalValueError) as error:
             raise RequestPlanningError(
                 f"{label} date scope must be an exact ISO date",
@@ -1939,7 +1966,10 @@ def _validate_selection(
                 f"{label} date scope conflicts with direct identity or filters",
                 code=PlannerValidationCode.INVALID_SELECTION_FIELDS,
             )
-        if any(raw.get(field) is not None for field in ("self_target", "relational_reference", "semantic_set")):
+        if any(
+            raw.get(field) is not None
+            for field in ("self_target", "relational_reference", "semantic_set")
+        ):
             raise RequestPlanningError(
                 f"{label} date scope conflicts with identity or semantic collection scope",
                 code=PlannerValidationCode.INVALID_SELECTION_FIELDS,
@@ -1947,9 +1977,7 @@ def _validate_selection(
         query = date_scope
         note_type = resources[0]
     application_resource = capabilities.get("application_resources", {}).get(note_type)
-    if application_resource is not None and (
-        label in {"KnowledgeUnit target", "RetrievalPlan"}
-    ):
+    if application_resource is not None and (label in {"KnowledgeUnit target", "RetrievalPlan"}):
         if application_resource.get("managed_by") != "calendar":
             raise RequestPlanningError(
                 f"{label} application owner is not enabled",
@@ -2488,7 +2516,10 @@ def _validate_knowledge_unit(
     # Absence means no occurrence-date override; non-null dates are validated
     # strictly below. This is backward compatibility, not a special case.
     minimum = required - {
-        "cardinality", "destination_type", "tag_changes", "occurrence_date",
+        "cardinality",
+        "destination_type",
+        "tag_changes",
+        "occurrence_date",
     }
     if not isinstance(unit, dict) or not minimum.issubset(unit) or set(unit) - required:
         raise RequestPlanningError("KnowledgeUnit fields are invalid")

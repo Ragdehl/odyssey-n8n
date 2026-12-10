@@ -275,6 +275,22 @@ recovery remains a separate infrastructure lifecycle and needs separate authoriz
 
 The host shell command `odyssey` is the convenience entry point: it changes to `/home/ragdehl/projects/odyssey`, starts Codex from the repository so `AGENTS.md` is loaded, and grants the approved writable paths `/data/odyssey` and `/home/ragdehl/docker/n8n` used by environment-sensitive work.
 
+For an explicitly authorized DEV release, use the existing `scripts/odyssey-dev deploy <full-commit>`
+operator from the logged-in owner account. Its user-level systemd calls require that account's
+session bus; on this Raspberry host the verified preflight is:
+
+```bash
+XDG_RUNTIME_DIR=/run/user/$(id -u)
+DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+systemctl --user is-active odyssey-dev-runtime.service
+```
+
+Run the operator in that same user session so it inherits the bus environment. This documents the
+host prerequisite; it does not authorize restarting a service or bypassing native approval. The
+current pre-commit pytest hook also contains absolute checkout and virtual-environment paths in
+`.pre-commit-config.yaml`. That is known portability debt; leave it unchanged during UX work and
+run the documented gate from this host until portability is handled as its own approved change.
+
 The n8n MCP connection allows authorized workflow inspection/change/testing under restricted OAuth scopes. Credentials remain in their proper stores and must not be committed.
 
 From Android the normal administrative path is:

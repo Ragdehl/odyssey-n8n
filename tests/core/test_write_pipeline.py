@@ -24,10 +24,10 @@ from odyssey_core.context import ContextIndex, ContextItem, ContextPackage
 from odyssey_core.materialization import WriterRequest
 from odyssey_core.note_queries import NotesQueryService
 from odyssey_core.notes import Note, parse_note, serialize_note
+from odyssey_core.observability import OperationalOutcome, ProviderCallEvidence
 from odyssey_core.request_planning import PlannerClarification, RequestPlan
 from odyssey_core.storage import VaultRepository
 from odyssey_core.temporal import calendar_day_path
-from odyssey_core.observability import OperationalOutcome, ProviderCallEvidence
 from odyssey_core.write_pipeline import SequentialWritePlanner
 
 
@@ -127,7 +127,8 @@ def test_write_pipeline_calls_approved_stages_sequentially_and_allows_empty_note
 def test_vesta_clarification_is_reported_without_discarding_the_factual_write() -> None:
     stages = Stages(unresolved=False)
     stages.vesta_properties = lambda *args: {
-        "clarification": "Optional property is uncertain.", "explanation": "Property only.",
+        "clarification": "Optional property is uncertain.",
+        "explanation": "Property only.",
     }
     planner = SequentialWritePlanner(
         stages,
@@ -148,37 +149,77 @@ def test_global_stage_callers_route_operation_and_destination_outside_hermes_and
         "proposition": "Ada joined the studio.",
         "references": [{"mention": "Ada", "description": "person", "self_claim": None}],
     }
-    stages.atlas = lambda *args, **kwargs: [{
-        "ref": "r0", "state": "existing", "type": "person", "mention": "Ada",
-        "name": "Ada", "stable_id": "ada-id",
-    }]
+    stages.atlas = lambda *args, **kwargs: [
+        {
+            "ref": "r0",
+            "state": "existing",
+            "type": "person",
+            "mention": "Ada",
+            "name": "Ada",
+            "stable_id": "ada-id",
+        }
+    ]
     calls = []
-    stages.atom = lambda message, context: calls.append("atom") or {
-        "units": [{"fact": "Ada joined the studio.", "instructions": []}],
-        "explanation": "One factual unit.",
-    }
-    stages.orfeo = lambda message, atom: calls.append("orfeo") or {
-        "operation": "WRITE", "unit_index": 0, "explanation": "Record the fact.",
-    }
-    stages.polaris = lambda unit, hermes, bindings, temporal: calls.append("polaris") or {
-        "destination": "r0", "calendar_date": None, "explanation": "First entity.",
-    }
-    stages.vesta_prepared = lambda *args: calls.append("vesta") or {
-        "search_criteria": [], "properties": [], "explanation": "No property change.",
-    }
+    stages.atom = lambda message, context: (
+        calls.append("atom")
+        or {
+            "units": [{"fact": "Ada joined the studio.", "instructions": []}],
+            "explanation": "One factual unit.",
+        }
+    )
+    stages.orfeo = lambda message, atom: (
+        calls.append("orfeo")
+        or {
+            "operation": "WRITE",
+            "unit_index": 0,
+            "explanation": "Record the fact.",
+        }
+    )
+    stages.polaris = lambda unit, hermes, bindings, temporal: (
+        calls.append("polaris")
+        or {
+            "destination": "r0",
+            "calendar_date": None,
+            "explanation": "First entity.",
+        }
+    )
+    stages.vesta_prepared = lambda *args: (
+        calls.append("vesta")
+        or {
+            "search_criteria": [],
+            "properties": [],
+            "explanation": "No property change.",
+        }
+    )
+
     def nova_prepared(*args):
-        assert args[3] == {"destination": "r0", "calendar_date": None, "explanation": "First entity."}
+        assert args[3] == {
+            "destination": "r0",
+            "calendar_date": None,
+            "explanation": "First entity.",
+        }
         calls.append("nova")
-        return {"fact": {"text": "Ada joined the studio."}, "clarification": None, "explanation": "Faithful fact."}
+        return {
+            "fact": {"text": "Ada joined the studio."},
+            "clarification": None,
+            "explanation": "Faithful fact.",
+        }
+
     stages.nova_facts_prepared = nova_prepared
+
     def atlas_prepared(*args):
         assert args[4] == "Ada joined the studio."
         calls.append("atlas")
         return stages.atlas(*args[:2])
+
     stages.atlas_prepared = atlas_prepared
-    stages.nova_facts_resolved = lambda *args: calls.append("nova") or {
-        "fact": {"text": "Ada joined the studio."}, "clarification": None,
-    }
+    stages.nova_facts_resolved = lambda *args: (
+        calls.append("nova")
+        or {
+            "fact": {"text": "Ada joined the studio."},
+            "clarification": None,
+        }
+    )
     stages.vesta_properties = lambda *args: {"properties": []}
     planner = SequentialWritePlanner(
         stages,
@@ -207,8 +248,18 @@ def test_orfeo_routes_every_unit_with_individual_context_and_mixed_read_write() 
     }
     stages.orfeo = lambda message, atom: {
         "operations": [
-            {"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
-            {"operation": "READ", "unit_index": 1, "depends_on": [0], "requires_prior_result": False},
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            },
+            {
+                "operation": "READ",
+                "unit_index": 1,
+                "depends_on": [0],
+                "requires_prior_result": False,
+            },
         ],
         "explanation": "Write first, then retrieve the requested context.",
     }
@@ -217,17 +268,25 @@ def test_orfeo_routes_every_unit_with_individual_context_and_mixed_read_write() 
         observed["hermes"].append(message) or original_luna(message, *args, **kwargs)
     )
     stages.polaris = lambda unit, *args: (
-        observed["polaris"].append(unit["fact"]) or {
-            "destination": "r0", "calendar_date": None, "explanation": "Resolved destination."
-        }
+        observed["polaris"].append(unit["fact"])
+        or {"destination": "r0", "calendar_date": None, "explanation": "Resolved destination."}
     )
     stages.nova_facts_resolved = lambda *args: (
-        observed["nova"].append(args[4]["fact"]) or {
-            "fact": {"text": args[4]["fact"]}, "clarification": None,
+        observed["nova"].append(args[4]["fact"])
+        or {
+            "fact": {"text": args[4]["fact"]},
+            "clarification": None,
         }
     )
     stages.atlas = lambda luna, message: [
-        {"ref": "r0", "state": "existing", "type": "person", "mention": "Ada", "name": "Ada", "stable_id": "ada-id"}
+        {
+            "ref": "r0",
+            "state": "existing",
+            "type": "person",
+            "mention": "Ada",
+            "name": "Ada",
+            "stable_id": "ada-id",
+        }
     ]
     stages.vesta_properties = lambda *args: {"properties": []}
     planner = SequentialWritePlanner(
@@ -247,7 +306,9 @@ def test_orfeo_routes_every_unit_with_individual_context_and_mixed_read_write() 
     assert observed["nova"] == ["Ada joined the studio."]
 
 
-def test_orfeo_preserves_dependency_that_requires_prior_physical_result(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_orfeo_preserves_dependency_that_requires_prior_physical_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "deep")
     monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
     stages = Stages()
@@ -260,8 +321,18 @@ def test_orfeo_preserves_dependency_that_requires_prior_physical_result(monkeypa
     }
     stages.orfeo = lambda message, atom: {
         "operations": [
-            {"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
-            {"operation": "WRITE", "unit_index": 1, "depends_on": [0], "requires_prior_result": True},
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            },
+            {
+                "operation": "WRITE",
+                "unit_index": 1,
+                "depends_on": [0],
+                "requires_prior_result": True,
+            },
         ],
         "explanation": "The second destination depends on the first write result.",
     }
@@ -275,7 +346,10 @@ def test_orfeo_preserves_dependency_that_requires_prior_physical_result(monkeypa
 
     assert result == PlannerClarification("ORFEO_DEPENDENCY_REQUIRES_EXECUTION")
     assert stages.calls == []
-    assert planner.last_diagnostic_trace["stages"][-1]["evidence"]["reason"] == "PRIOR_PHYSICAL_RESULT_UNAVAILABLE"
+    assert (
+        planner.last_diagnostic_trace["stages"][-1]["evidence"]["reason"]
+        == "PRIOR_PHYSICAL_RESULT_UNAVAILABLE"
+    )
 
 
 def test_hermes_projection_keeps_orfeo_fact_instructions_read_question_and_context_separate(
@@ -294,8 +368,18 @@ def test_hermes_projection_keeps_orfeo_fact_instructions_read_question_and_conte
     stages.orfeo_unified = lambda *_: {
         "units": units,
         "operations": [
-            {"operation": "READ", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
-            {"operation": "WRITE", "unit_index": 1, "depends_on": [], "requires_prior_result": False},
+            {
+                "operation": "READ",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            },
+            {
+                "operation": "WRITE",
+                "unit_index": 1,
+                "depends_on": [],
+                "requires_prior_result": False,
+            },
         ],
         "explanation": "Separate retrieval and assertion.",
     }
@@ -303,10 +387,16 @@ def test_hermes_projection_keeps_orfeo_fact_instructions_read_question_and_conte
 
     def hermes(message, conversation_context, reference_time):
         provider_inputs.append((message, conversation_context))
-        return {"proposition": "Hermes rewrote this.", "references": [], "explanation": "Raw Hermes."}
+        return {
+            "proposition": "Hermes rewrote this.",
+            "references": [],
+            "explanation": "Raw Hermes.",
+        }
 
     stages.luna = hermes
-    planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={}, kronos_write_opt_in=False)
+    planner = SequentialWritePlanner(
+        stages, schema={"types": []}, reference_time={}, kronos_write_opt_in=False
+    )
     prepared = planner.prepare_request(original, context)
 
     read = prepared["interpretations"]["0"]["hermes"]
@@ -319,18 +409,24 @@ def test_hermes_projection_keeps_orfeo_fact_instructions_read_question_and_conte
     assert prepared["conversation_context"] == context
     assert prepared["interpretations"]["1"]["hermes_projection"] == "orfeo-unit-v1"
     assert json.loads(provider_inputs[1][0]) == {
-        "fact": "Ada coordina Beta.", "instructions": ["Registra también el equipo."]
+        "fact": "Ada coordina Beta.",
+        "instructions": ["Registra también el equipo."],
     }
     assert provider_inputs[0][0] == "¿Qué informe está asociado a Beta?"
     assert provider_inputs[0][1] == context
-    projections = [row for row in planner.last_diagnostic_trace["stages"]
-                   if row["stage"] == "hermes.projection"]
+    projections = [
+        row
+        for row in planner.last_diagnostic_trace["stages"]
+        if row["stage"] == "hermes.projection"
+    ]
     assert len(projections) == 2
     assert projections[1]["evidence"]["provider_output"]["proposition"] == "Hermes rewrote this."
     assert projections[1]["evidence"]["projected_output"]["proposition"] == "Ada coordina Beta."
 
 
-def test_legacy_preparation_resume_reprojects_read_from_orfeo_and_preserves_dependency_context() -> None:
+def test_legacy_preparation_resume_reprojects_read_from_orfeo_and_preserves_dependency_context() -> (
+    None
+):
     stages = Stages()
     stages.context_index = object()
     context = [{"role": "user", "content": "The first operation created Beta."}]
@@ -342,13 +438,34 @@ def test_legacy_preparation_resume_reprojects_read_from_orfeo_and_preserves_depe
         "message": original,
         "conversation_context": context,
         "reference_time": {},
-        "decision": {"units": [unit0, unit1], "operations": [
-            {"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
-            {"operation": "READ", "unit_index": 1, "depends_on": [0], "requires_prior_result": True},
-        ]},
+        "decision": {
+            "units": [unit0, unit1],
+            "operations": [
+                {
+                    "operation": "WRITE",
+                    "unit_index": 0,
+                    "depends_on": [],
+                    "requires_prior_result": False,
+                },
+                {
+                    "operation": "READ",
+                    "unit_index": 1,
+                    "depends_on": [0],
+                    "requires_prior_result": True,
+                },
+            ],
+        },
         # A previous durable receipt stored Hermes's old rewritten proposition.
-        "interpretations": {"0": {"hermes": {"proposition": "Legacy rewrite", "references": [],
-                                                  "explanation": "Legacy."}, "temporal": None}},
+        "interpretations": {
+            "0": {
+                "hermes": {
+                    "proposition": "Legacy rewrite",
+                    "references": [],
+                    "explanation": "Legacy.",
+                },
+                "temporal": None,
+            }
+        },
     }
     calls = []
 
@@ -358,19 +475,28 @@ def test_legacy_preparation_resume_reprojects_read_from_orfeo_and_preserves_depe
 
     stages.luna = hermes
     stages.orfeo_unified = lambda *_: {
-        "units": [unit0, unit1], "operations": [], "explanation": "Already prepared."
+        "units": [unit0, unit1],
+        "operations": [],
+        "explanation": "Already prepared.",
     }
     prior = {"0": {"affected_stable_note_ids": ["project-beta"], "product_outcome": "COMPLETED"}}
     observed = {}
 
     def atlas(question_value, request_preparation):
         observed.update({"question": question_value, "preparation": request_preparation})
-        return {"status": "resolved", "member_ids": ["project-beta"], "candidate_ids": [],
-                "answer": "Active", "explanation": "Read-only result."}
+        return {
+            "status": "resolved",
+            "member_ids": ["project-beta"],
+            "candidate_ids": [],
+            "answer": "Active",
+            "explanation": "Read-only result.",
+        }
 
     stages.atlas_recovery = atlas
     stages.atlas_read_selected = lambda question_value, result: ContextPackage(question_value, ())
-    planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={}, kronos_write_opt_in=False)
+    planner = SequentialWritePlanner(
+        stages, schema={"types": []}, reference_time={}, kronos_write_opt_in=False
+    )
     planner.prepared_execution = (preparation, 1, prior)
     result = planner.plan_prepared_unit(preparation, 1)
 
@@ -378,6 +504,7 @@ def test_legacy_preparation_resume_reprojects_read_from_orfeo_and_preserves_depe
     assert observed["question"] == question
     assert observed["preparation"]["luna"]["proposition"] == question
     assert observed["preparation"]["prior_results"] == prior
+    assert observed["preparation"]["original_user_message"] == original
     assert observed["preparation"]["operation"] == "READ"
     assert preparation["message"] == original and preparation["conversation_context"] == context
     assert calls == [(question, context)]
@@ -393,48 +520,90 @@ def test_prepared_dependency_result_reaches_only_dependent_circe_unit() -> None:
             {"fact": "Ada started the created project.", "instructions": []},
         ],
         "operations": [
-            {"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
-            {"operation": "WRITE", "unit_index": 1, "depends_on": [0], "requires_prior_result": True},
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            },
+            {
+                "operation": "WRITE",
+                "unit_index": 1,
+                "depends_on": [0],
+                "requires_prior_result": True,
+            },
         ],
         "explanation": "The second unit consumes the first physical result.",
     }
+
     def luna(*_):
         stages.calls.append("luna")
         return {"proposition": "Ada started the created project.", "references": []}
 
     stages.luna = luna
     stages.atlas_recovery = lambda *_: {
-        "status": "resolved", "reference_results": [], "explanation": "Synthetic Atlas result."
+        "status": "resolved",
+        "reference_results": [],
+        "explanation": "Synthetic Atlas result.",
     }
     expected = {"0": {"affected_stable_note_ids": ["project-1"], "product_outcome": "COMPLETED"}}
 
     def circe(**kwargs):
         assert kwargs["prior_results"] == expected
+        assert kwargs["message"] == "Ada started the created project."
+        assert kwargs["unit"] == {"fact": "Ada started the created project.", "instructions": []}
         return {"status": "unsupported", "explanation": "Stop after checking the dependency input."}
 
     stages.circe_after_atlas = circe
     observed_outcome = {}
     stages.apolo = lambda _question, _knowledge, _bindings, _criteria, _temporal, outcome: (
-        observed_outcome.update(outcome) or {
+        observed_outcome.update(outcome)
+        or {
             "answer": "Se guardó el proyecto y también el dato de Iris.",
-            "note_ids": [], "explanation": "Efectos confirmados por unidades completadas.",
+            "note_ids": [],
+            "explanation": "Efectos confirmados por unidades completadas.",
         }
     )
     planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={})
     preparation = planner.prepare_request("Create a project, then link it to Ada.")
-    planner.prepared_execution = (preparation, 1, expected, ({
-        "unit_id": "independent-0", "status": "completed", "product_outcome": "ANSWER",
-        "reason": None, "affected_note_ids": ["iris-note"], "message": None,
-    },))
+    planner.prepared_execution = (
+        preparation,
+        1,
+        expected,
+        (
+            {
+                "unit_id": "independent-0",
+                "status": "completed",
+                "product_outcome": "ANSWER",
+                "reason": None,
+                "affected_note_ids": ["iris-note"],
+                "message": None,
+            },
+        ),
+    )
 
     result = planner.plan_prepared_unit(preparation, 1)
 
-    assert result == PlannerClarification("UNREPRESENTABLE_REQUEST", "Se guardó el proyecto y también el dato de Iris.")
+    assert result == PlannerClarification(
+        "UNREPRESENTABLE_REQUEST", "Se guardó el proyecto y también el dato de Iris."
+    )
     assert observed_outcome["confirmed_effects"] == [
-        {"unit_id": "0", "status": None, "product_outcome": "COMPLETED", "reason": None,
-         "affected_note_ids": ["project-1"], "message": None},
-        {"unit_id": "independent-0", "status": "completed", "product_outcome": "ANSWER", "reason": None,
-         "affected_note_ids": ["iris-note"], "message": None},
+        {
+            "unit_id": "0",
+            "status": None,
+            "product_outcome": "COMPLETED",
+            "reason": None,
+            "affected_note_ids": ["project-1"],
+            "message": None,
+        },
+        {
+            "unit_id": "independent-0",
+            "status": "completed",
+            "product_outcome": "ANSWER",
+            "reason": None,
+            "affected_note_ids": ["iris-note"],
+            "message": None,
+        },
     ]
     assert stages.calls.count("luna") == 2
 
@@ -450,8 +619,18 @@ def test_dependent_read_passes_actual_result_to_atlas_recovery() -> None:
             {"fact": None, "instructions": ["Read the project created above."]},
         ],
         "operations": [
-            {"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
-            {"operation": "READ", "unit_index": 1, "depends_on": [0], "requires_prior_result": True},
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            },
+            {
+                "operation": "READ",
+                "unit_index": 1,
+                "depends_on": [0],
+                "requires_prior_result": True,
+            },
         ],
         "explanation": "The read depends on the completed creation.",
     }
@@ -460,8 +639,13 @@ def test_dependent_read_passes_actual_result_to_atlas_recovery() -> None:
 
     def recovery(question, preparation):
         assert preparation["prior_results"] == prior
-        return {"status": "resolved", "member_ids": ["project-1"], "candidate_ids": [],
-                "answer": "The project is active.", "explanation": "Read from current index."}
+        return {
+            "status": "resolved",
+            "member_ids": ["project-1"],
+            "candidate_ids": [],
+            "answer": "The project is active.",
+            "explanation": "Read from current index.",
+        }
 
     stages.atlas_recovery = recovery
     stages.atlas_read_selected = lambda question, result: package
@@ -544,7 +728,11 @@ def test_write_pipeline_stops_before_properties_on_fact_clarification() -> None:
     communicated = []
     stages.apolo = lambda question, knowledge, bindings, criteria, temporal, cycle: (
         communicated.append(dict(cycle))
-        or {"answer": "No pude continuar con el hecho solicitado.", "note_ids": [], "explanation": "La etapa pidió aclaración."}
+        or {
+            "answer": "No pude continuar con el hecho solicitado.",
+            "note_ids": [],
+            "explanation": "La etapa pidió aclaración.",
+        }
     )
     planner = SequentialWritePlanner(
         stages,
@@ -586,10 +774,14 @@ def test_orfeo_clarification_reason_is_preserved_for_apolo() -> None:
     observed = {}
     stages.orfeo_unified = lambda *_args, **_kwargs: {
         "units": [{"fact": None, "instructions": ["Add the sales plan."]}],
-        "operations": [{
-            "operation": "CLARIFY", "unit_index": 0,
-            "depends_on": [], "requires_prior_result": False,
-        }],
+        "operations": [
+            {
+                "operation": "CLARIFY",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
         "explanation": "Falta el contenido del plan de ventas.",
     }
 
@@ -597,7 +789,8 @@ def test_orfeo_clarification_reason_is_preserved_for_apolo() -> None:
         observed.update(cycle_outcome)
         return {
             "answer": "¿Qué contenido del plan de ventas quieres registrar?",
-            "note_ids": [], "explanation": "La petición no incluye ese contenido.",
+            "note_ids": [],
+            "explanation": "La petición no incluye ese contenido.",
         }
 
     stages.apolo = apolo
@@ -621,7 +814,11 @@ def test_apolo_communicates_partial_execution_with_only_confirmed_effects() -> N
 
     def apolo(question, knowledge, bindings, criteria, temporal, cycle_outcome):
         observed.update(cycle_outcome)
-        return {"answer": "Se guardó una parte; queda otra operación pendiente.", "note_ids": [], "explanation": "Efectos y pendiente provienen del resultado Core."}
+        return {
+            "answer": "Se guardó una parte; queda otra operación pendiente.",
+            "note_ids": [],
+            "explanation": "Efectos y pendiente provienen del resultado Core.",
+        }
 
     stages.apolo = apolo
     planner = SequentialWritePlanner(
@@ -632,10 +829,14 @@ def test_apolo_communicates_partial_execution_with_only_confirmed_effects() -> N
     result = ApplicationResult(
         "partial-request",
         ApplicationStatus.PARTIAL,
-        (ActionResult(
-            0, "write", ActionStatus.DEFERRED,
-            unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="identity_ambiguous"),),
-        ),),
+        (
+            ActionResult(
+                0,
+                "write",
+                ActionStatus.DEFERRED,
+                unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="identity_ambiguous"),),
+            ),
+        ),
         ("iris-note",),
         planning_error="DEPENDENT_UNIT_PENDING",
     )
@@ -652,9 +853,9 @@ def test_apolo_communicates_partial_execution_with_only_confirmed_effects() -> N
 def test_apolo_does_not_run_again_after_provider_failure_or_success() -> None:
     stages = Stages()
     calls = []
-    stages.apolo = lambda *args: calls.append(args) or {
-        "answer": "mensaje", "note_ids": [], "explanation": "evidencia"
-    }
+    stages.apolo = lambda *args: (
+        calls.append(args) or {"answer": "mensaje", "note_ids": [], "explanation": "evidencia"}
+    )
     planner = SequentialWritePlanner(
         stages,
         schema={"types": [{"id": "person", "properties": []}]},
@@ -662,13 +863,24 @@ def test_apolo_does_not_run_again_after_provider_failure_or_success() -> None:
     )
     completed = ApplicationResult("ok", ApplicationStatus.COMPLETED, (), ())
     failed_provider = ApplicationResult(
-        "failed", ApplicationStatus.FAILED, (), (), planning_error="APIConnectionError",
-        operational=OperationalEvidence(stages=(OperationalStage(
-            "planner.preparation", OperationalOutcome.FAILED,
-            provider_calls=(ProviderCallEvidence(
-                "orfeo", OperationalOutcome.FAILED, error_category="APIConnectionError"
-            ),),
-        ),)),
+        "failed",
+        ApplicationStatus.FAILED,
+        (),
+        (),
+        planning_error="APIConnectionError",
+        operational=OperationalEvidence(
+            stages=(
+                OperationalStage(
+                    "planner.preparation",
+                    OperationalOutcome.FAILED,
+                    provider_calls=(
+                        ProviderCallEvidence(
+                            "orfeo", OperationalOutcome.FAILED, error_category="APIConnectionError"
+                        ),
+                    ),
+                ),
+            )
+        ),
     )
 
     assert planner.communicate_result("normal write", completed) is completed
@@ -695,7 +907,10 @@ def test_apolo_communicates_completed_result_with_optional_limitations() -> None
         reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
     )
     result = ApplicationResult(
-        "limited-request", ApplicationStatus.COMPLETED, (), ("juan-note",),
+        "limited-request",
+        ApplicationStatus.COMPLETED,
+        (),
+        ("juan-note",),
         limitations=("optional_property_not_applied",),
     )
 
@@ -714,52 +929,43 @@ def test_apolo_communicates_only_a_grounded_material_write_ambiguity() -> None:
     def atlas_read(bindings, question):
         observed["ids"] = tuple(bindings[1]["candidate_ids"])
         observed["question"] = question
-        return ContextPackage(question, tuple(
-            ContextItem(note_id, f"people/{note_id}.md", name, "person", (), {}, content, 0.9)
-            for note_id, name, content in (
-                ("noa-1", "Noa de Lyon", "Vive en Lyon."),
-                ("noa-2", "Noa de Madrid", "Vive en Madrid."),
-            )
-        ))
+        return ContextPackage(
+            question,
+            tuple(
+                ContextItem(note_id, f"people/{note_id}.md", name, "person", (), {}, content, 0.9)
+                for note_id, name, content in (
+                    ("noa-1", "Noa de Lyon", "Vive en Lyon."),
+                    ("noa-2", "Noa de Madrid", "Vive en Madrid."),
+                )
+            ),
+        )
 
     def apolo(question, knowledge, bindings, criteria, temporal, cycle_outcome):
         observed["apolo_ids"] = tuple(bindings[1]["candidate_ids"])
         observed["cycle_outcome"] = dict(cycle_outcome)
-        return {"answer": "¿Te refieres a Noa de Lyon o a Noa de Madrid?", "note_ids": [], "explanation": "Dos identidades candidatas."}
+        return {
+            "answer": "¿Te refieres a Noa de Lyon o a Noa de Madrid?",
+            "note_ids": [],
+            "explanation": "Dos identidades candidatas.",
+        }
 
     stages.atlas_read = atlas_read
     stages.apolo = apolo
     planner = SequentialWritePlanner(
         stages,
-        schema={"types": [{"id": "person", "properties": [{"id": "profesion", "value_type": "string"}]}]},
+        schema={
+            "types": [{"id": "person", "properties": [{"id": "profesion", "value_type": "string"}]}]
+        },
         reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
     )
 
     result = planner.plan("Ada conoce a Noa")
 
-    assert isinstance(result, PlannerClarification)
-    assert result.message == "¿Te refieres a Noa de Lyon o a Noa de Madrid?"
-    assert result.resume_plan is not None
-    assert result.candidates == (
-        {"id": "noa-1", "label": "Noa de Lyon", "note_type": "person", "evidence": "Vive en Lyon."},
-        {"id": "noa-2", "label": "Noa de Madrid", "note_type": "person", "evidence": "Vive en Madrid."},
-    )
-    assert observed == {
-        "ids": ("noa-1", "noa-2"),
-        "question": "Ada conoce a Noa",
-        "apolo_ids": ("noa-1", "noa-2"),
-        "cycle_outcome": {
-            "status": "needs_attention",
-            "reason": "WRITE_CLARIFICATION",
-            "message": None,
-            "candidates": [
-                {"id": "noa-1", "label": "Noa de Lyon", "note_type": "person", "evidence": "Vive en Lyon."},
-                {"id": "noa-2", "label": "Noa de Madrid", "note_type": "person", "evidence": "Vive en Madrid."},
-            ],
-            "confirmed_effects": [],
-            "pending_unit_index": None,
-        },
-    }
+    assert isinstance(result, RequestPlan)
+    reference = result.actions[0].units[0].fact_references_by_fact[0][0]
+    assert reference.mention == "Noa"
+    assert reference.candidate_ids == ("noa-1", "noa-2")
+    assert observed == {}
     assert stages.calls == ["luna", "atlas", "nova", "vesta"]
 
 
@@ -1074,10 +1280,18 @@ def test_explicit_no_op_plan_completes_without_actions_or_history(tmp_path: Path
             return RequestPlan((), (), no_op=True, no_op_message="The condition is false.")
 
     result = execute_request(
-        "do nothing when false", planner=NoOpPlanner(), repository=repository, schema=schema,
-        context_index=object(), semantic_index=object(), embedder=object(),
-        contextual_reasoner=object(), actor="no-op-test", now="2026-11-28T12:00:00+01:00",
-        context_limit=10, request_id_factory=lambda: "no-op-request",
+        "do nothing when false",
+        planner=NoOpPlanner(),
+        repository=repository,
+        schema=schema,
+        context_index=object(),
+        semantic_index=object(),
+        embedder=object(),
+        contextual_reasoner=object(),
+        actor="no-op-test",
+        now="2026-11-28T12:00:00+01:00",
+        context_limit=10,
+        request_id_factory=lambda: "no-op-request",
     )
 
     assert result.status is ApplicationStatus.COMPLETED
@@ -1171,24 +1385,46 @@ def test_facts_clarification_through_core_leaves_vault_unchanged(tmp_path: Path)
     assert "profesion" not in owner.metadata
 
 
-def test_atlas_ambiguity_and_gaia_clarification_leave_vault_unchanged(tmp_path: Path) -> None:
+def test_atlas_and_gaia_secondary_ambiguity_preserve_fact_without_guessing(tmp_path: Path) -> None:
+    from odyssey_core.atomic_facts import parse_atomic_facts
+
+    # Both fixtures resolve r0 (Ada), the destination; only r1 (Noa) is pending.
     for case, options, calls in (
         ("atlas", {"atlas_ambiguous": True}, ["luna", "atlas", "nova", "vesta"]),
-        ("gaia", {"unresolved": True, "gaia_clarify": True}, ["luna", "atlas", "gaia", "nova", "vesta"]),
+        (
+            "gaia",
+            {"unresolved": True, "gaia_clarify": True},
+            ["luna", "atlas", "gaia", "nova", "vesta"],
+        ),
     ):
         case_root = tmp_path / case
         case_root.mkdir()
         result, planner, repository, _schema = _integration_dependencies(case_root, **options)
-        assert result.status is ApplicationStatus.NEEDS_ATTENTION, case
+        assert result.status is ApplicationStatus.COMPLETED, case
         assert planner.adapters.calls == calls, case
         assert repository.list_markdown_paths() == ["people/ada.md"], case
-        assert parse_note(repository.read_text("people/ada.md")).content == "Earlier fact.", case
+        note = parse_note(repository.read_text("people/ada.md"))
+        assert "Earlier fact." in note.content
+        assert "profesion" not in note.metadata
+        (fact,) = parse_atomic_facts(note.content)
+        assert fact.text == "Ada knows Noa."
+        (reference,) = fact.references
+        assert reference.mention == "Noa" and reference.target_id is None
+        assert reference.candidate_ids == (("noa-1", "noa-2") if case == "atlas" else ())
+        assert any(
+            reference in unit.pending_references
+            for action in result.action_results
+            for unit in action.unit_results
+        )
 
 
-@pytest.mark.parametrize("options", [
-    {"atlas_ambiguous": True},
-    {"unresolved": True, "gaia_clarify": True},
-])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"atlas_ambiguous": True},
+        {"unresolved": True, "gaia_clarify": True},
+    ],
+)
 def test_unrelated_unresolved_reference_does_not_block_independent_fact(
     tmp_path: Path, options: dict[str, Any]
 ) -> None:
@@ -1223,24 +1459,29 @@ def test_integrated_read_calls_apolo_with_atlas_evidence_not_global_filters() ->
 
     stages = Stages()
     stages.luna = lambda *args: {
-        "intent": "READ", "proposition": "Find facts about Ada",
+        "intent": "READ",
+        "proposition": "Find facts about Ada",
         "references": [{"mention": "Ada", "description": "person", "self_claim": None}],
     }
     package = ContextPackage("What do I know about Ada?", ())
+
     def retrieve(bindings, question):
         stages.calls.append("atlas.knowledge")
         assert bindings[0]["stable_id"] == "ada-id"
         assert question == package.query
         return package
+
     def answer(question, knowledge, bindings, criteria, temporal):
         stages.calls.append("apolo")
         assert knowledge is package
         assert question == package.query
         return {"answer": "No facts found.", "note_ids": [], "explanation": "Empty evidence."}
+
     stages.atlas_read = retrieve
     stages.apolo = answer
     planner = SequentialWritePlanner(
-        stages, schema={"types": []},
+        stages,
+        schema={"types": []},
         reference_time={"date": "2026-11-30", "time": "12:00:00", "timezone": "Europe/Paris"},
     )
     result = planner.plan(package.query)
@@ -1257,30 +1498,71 @@ def test_frozen_unified_preparation_is_reusable_per_unit_without_repeating_calls
     def make_planner():
         stages = Stages()
         stages.context_index = object()
-        stages.orfeo_unified = lambda message, context: stages.calls.append("orfeo") or {
-            "units": [{"fact": "Ada knows Noa.", "instructions": []},
-                      {"fact": None, "instructions": ["What do I know about Ada?"]}],
-            "operations": [{"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
-                           {"operation": "READ", "unit_index": 1, "depends_on": [0], "requires_prior_result": False}],
-            "explanation": "Write then read.",
-        }
+        stages.orfeo_unified = lambda message, context: (
+            stages.calls.append("orfeo")
+            or {
+                "units": [
+                    {"fact": "Ada knows Noa.", "instructions": []},
+                    {"fact": None, "instructions": ["What do I know about Ada?"]},
+                ],
+                "operations": [
+                    {
+                        "operation": "WRITE",
+                        "unit_index": 0,
+                        "depends_on": [],
+                        "requires_prior_result": False,
+                    },
+                    {
+                        "operation": "READ",
+                        "unit_index": 1,
+                        "depends_on": [0],
+                        "requires_prior_result": False,
+                    },
+                ],
+                "explanation": "Write then read.",
+            }
+        )
         stages.kronos = lambda *args: stages.calls.append("kronos") or {"expressions": []}
-        stages.atlas_recovery = lambda question, context: stages.calls.append("atlas_recovery") or {
-            "status": "resolved", "member_ids": ["ada-id"], "candidate_ids": [],
-            "answer": "Ada", "explanation": "Selected Ada.",
-        }
-        stages.atlas_read_selected = lambda question, result: stages.calls.append("atlas.knowledge") or ContextPackage(question, ())
+        stages.atlas_recovery = lambda question, context: (
+            stages.calls.append("atlas_recovery")
+            or {
+                "status": "resolved",
+                "member_ids": ["ada-id"],
+                "candidate_ids": [],
+                "answer": "Ada",
+                "explanation": "Selected Ada.",
+            }
+        )
+        stages.atlas_read_selected = lambda question, result: (
+            stages.calls.append("atlas.knowledge") or ContextPackage(question, ())
+        )
         stages.atlas_write_bindings = lambda hermes, result: [
-            {"ref": "r0", "state": "existing", "type": "person", "name": "Ada", "mention": "Ada", "stable_id": "ada-id"},
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "person",
+                "name": "Ada",
+                "mention": "Ada",
+                "stable_id": "ada-id",
+            },
             {"ref": "r1", "state": "new", "type": "person", "name": "Noa", "mention": "Noa"},
         ]
-        stages.polaris = lambda *args: stages.calls.append("polaris") or {"destination": "r0", "calendar_date": None}
-        stages.nova_facts_prepared = lambda *args: stages.calls.append("nova") or {
-            "fact": {"text": "Ada knows {r1|Noa}."}, "clarification": None,
-        }
+        stages.polaris = lambda *args: (
+            stages.calls.append("polaris") or {"destination": "r0", "calendar_date": None}
+        )
+        stages.nova_facts_prepared = lambda *args: (
+            stages.calls.append("nova")
+            or {
+                "fact": {"text": "Ada knows {r1|Noa}."},
+                "clarification": None,
+            }
+        )
         stages.vesta_prepared = lambda *args: stages.calls.append("vesta") or {"properties": []}
-        return SequentialWritePlanner(stages, schema={"types": [{"id": "person", "properties": []}]},
-                                      reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"})
+        return SequentialWritePlanner(
+            stages,
+            schema={"types": [{"id": "person", "properties": []}]},
+            reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+        )
 
     message = "Ada knows Noa. What do I know about Ada?"
     baseline = make_planner().plan(message)
@@ -1293,7 +1575,11 @@ def test_frozen_unified_preparation_is_reusable_per_unit_without_repeating_calls
     first = executor.plan_prepared_unit(prepared_payload, 0)
     assert isinstance(first, RequestPlan)
     assert first.actions == baseline.actions[:1]
-    assert "orfeo" not in executor.adapters.calls and "luna" not in executor.adapters.calls and "kronos" not in executor.adapters.calls
+    assert (
+        "orfeo" not in executor.adapters.calls
+        and "luna" not in executor.adapters.calls
+        and "kronos" not in executor.adapters.calls
+    )
     second = executor.plan_prepared_unit(prepared_payload, 1)
     assert isinstance(second, RequestPlan)
     assert second.actions == baseline.actions[1:]
@@ -1305,16 +1591,33 @@ def test_preparation_preserves_unresolved_prior_result_without_running_atlas():
     stages = Stages()
     stages.context_index = object()
     stages.orfeo_unified = lambda *args: {
-        "units": [{"fact": "Ada knows Noa.", "instructions": []}, {"fact": "Record result.", "instructions": []}],
-        "operations": [{"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False},
-                       {"operation": "WRITE", "unit_index": 1, "depends_on": [0], "requires_prior_result": True}],
+        "units": [
+            {"fact": "Ada knows Noa.", "instructions": []},
+            {"fact": "Record result.", "instructions": []},
+        ],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            },
+            {
+                "operation": "WRITE",
+                "unit_index": 1,
+                "depends_on": [0],
+                "requires_prior_result": True,
+            },
+        ],
         "explanation": "Second needs real output.",
     }
     planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={})
     prepared = planner.prepare_request("Two actions")
     assert list(prepared["interpretations"]) == ["0"]
     assert stages.calls == ["luna"]
-    assert planner.plan_prepared_unit(prepared, 1) == PlannerClarification("ORFEO_DEPENDENCY_REQUIRES_EXECUTION")
+    assert planner.plan_prepared_unit(prepared, 1) == PlannerClarification(
+        "ORFEO_DEPENDENCY_REQUIRES_EXECUTION"
+    )
     assert stages.calls == ["luna"]
 
 
@@ -1341,13 +1644,28 @@ def test_two_preparations_overlap_but_atlas_claims_follow_receipt_order(tmp_path
                 assert second_prepared.wait(5)
             else:
                 assert first_inside.wait(5)
-            return {"units": [{"fact": None, "instructions": [message]}],
-                    "operations": [{"operation": "READ", "unit_index": 0, "depends_on": [], "requires_prior_result": False}],
-                    "explanation": "Read."}
+            return {
+                "units": [{"fact": None, "instructions": [message]}],
+                "operations": [
+                    {
+                        "operation": "READ",
+                        "unit_index": 0,
+                        "depends_on": [],
+                        "requires_prior_result": False,
+                    }
+                ],
+                "explanation": "Read.",
+            }
 
         def atlas(question, context):
             ordered_atlas.append(request_id)
-            return {"answer": request_id, "status": "resolved", "member_ids": [], "candidate_ids": [], "explanation": "Read."}
+            return {
+                "answer": request_id,
+                "status": "resolved",
+                "member_ids": [],
+                "candidate_ids": [],
+                "explanation": "Read.",
+            }
 
         stages.orfeo_unified = orfeo
         stages.atlas_recovery = atlas
@@ -1386,10 +1704,21 @@ def test_circe_internal_read_reuses_atlas_and_preserves_canonical_evidence():
     question = "¿Cuál es la prioridad actual de Nébula?"
     original = "Aumenta en uno la prioridad de Nébula."
     unit = {"fact": None, "instructions": [original]}
-    decision = {"units": [unit], "operations": [{"operation": "WRITE", "unit_index": 0,
-                "depends_on": [], "requires_prior_result": False,
-                "resolution_requests": [{"question": question, "purpose": "Calcular el incremento."}]}],
-                "explanation": "Requires current value."}
+    decision = {
+        "units": [unit],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+                "resolution_requests": [
+                    {"question": question, "purpose": "Calcular el incremento."}
+                ],
+            }
+        ],
+        "explanation": "Requires current value.",
+    }
 
     def orfeo(message, context, *, resolve_instructions=False):
         assert resolve_instructions
@@ -1398,8 +1727,13 @@ def test_circe_internal_read_reuses_atlas_and_preserves_canonical_evidence():
 
     stages.orfeo_unified = orfeo
     stages.kronos = lambda *args: stages.calls.append("kronos") or {"expressions": []}
-    recovery = {"status": "resolved", "member_ids": ["nebula-id"], "candidate_ids": [],
-                "answer": "2", "explanation": "Property priority is 2."}
+    recovery = {
+        "status": "resolved",
+        "member_ids": ["nebula-id"],
+        "candidate_ids": [],
+        "answer": "2",
+        "explanation": "Property priority is 2.",
+    }
 
     def atlas(query, preparation):
         assert query == question and preparation["operation"] == "READ"
@@ -1407,8 +1741,21 @@ def test_circe_internal_read_reuses_atlas_and_preserves_canonical_evidence():
         return recovery
 
     stages.atlas_recovery = atlas
-    stages.atlas_read_selected = lambda query, result: ContextPackage(query, (ContextItem(
-        "nebula-id", "projects/nebula.md", "Nébula", "project", (), {"prioridad": 2}, "", 1.0),))
+    stages.atlas_read_selected = lambda query, result: ContextPackage(
+        query,
+        (
+            ContextItem(
+                "nebula-id",
+                "projects/nebula.md",
+                "Nébula",
+                "project",
+                (),
+                {"prioridad": 2},
+                "",
+                1.0,
+            ),
+        ),
+    )
 
     def circe(selected, message, resolutions, prior, reference_time):
         stages.calls.append("circe")
@@ -1417,11 +1764,17 @@ def test_circe_internal_read_reuses_atlas_and_preserves_canonical_evidence():
         assert resolutions[0]["knowledge"]["items"][0]["metadata"]["prioridad"] == 2
         assert resolutions[0]["knowledge"]["items"][0]["id"] == "nebula-id"
         assert prior == {}
-        return {"status": "ready", "instructions": ["Fija la prioridad de Nébula en 3."],
-                "confirmed_note_ids": ["nebula-id"], "explanation": "2 + 1."}
+        return {
+            "status": "ready",
+            "instructions": ["Fija la prioridad de Nébula en 3."],
+            "confirmed_note_ids": ["nebula-id"],
+            "explanation": "2 + 1.",
+        }
 
     stages.circe = circe
-    planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={"date": "2026-11-28"})
+    planner = SequentialWritePlanner(
+        stages, schema={"types": []}, reference_time={"date": "2026-11-28"}
+    )
     prepared = planner.prepare_request(original, resolve_instructions=True)
     assert stages.calls == ["orfeo"] and prepared["interpretations"] == {}
     result = planner.resolve_prepared_instructions(prepared, 0)
@@ -1434,18 +1787,33 @@ def test_circe_not_called_for_ordinary_unit_and_prior_results_are_passed_without
     stages = Stages()
     stages.context_index = object()
     planner = SequentialWritePlanner(stages, schema={}, reference_time={})
-    preparation = {"message": "Continue.", "conversation_context": [], "reference_time": {},
-                   "decision": {"units": [{"fact": None, "instructions": []}], "operations": [
-                       {"unit_index": 0, "operation": "WRITE", "requires_prior_result": False}]}}
+    preparation = {
+        "message": "Continue.",
+        "conversation_context": [],
+        "reference_time": {},
+        "decision": {
+            "units": [{"fact": None, "instructions": []}],
+            "operations": [{"unit_index": 0, "operation": "WRITE", "requires_prior_result": False}],
+        },
+    }
     assert planner.resolve_prepared_instructions(preparation, 0) is None
     assert stages.calls == []
     preparation["decision"]["operations"][0]["requires_prior_result"] = True
     actual = {"0": {"affected_stable_note_ids": ["confirmed-id"]}}
+
     def circe(unit, message, resolutions, prior, clock):
         assert resolutions == [] and prior == actual
-        return {"status": "ready", "instructions": [], "confirmed_note_ids": ["confirmed-id"], "explanation": "Prior operation."}
+        return {
+            "status": "ready",
+            "instructions": [],
+            "confirmed_note_ids": ["confirmed-id"],
+            "explanation": "Prior operation.",
+        }
+
     stages.circe = circe
-    assert planner.resolve_prepared_instructions(preparation, 0, actual)["confirmed_note_ids"] == ["confirmed-id"]
+    assert planner.resolve_prepared_instructions(preparation, 0, actual)["confirmed_note_ids"] == [
+        "confirmed-id"
+    ]
     assert stages.calls == []
 
 
@@ -1455,33 +1823,70 @@ def test_unified_explicit_null_fact_preserves_nonfactual_write_without_nova(crea
     """Existing R01/H10 semantics; exercise both normal and queued planner entry points."""
     stages = Stages()
     stages.context_index = object()
-    message = ("Crea una nota de receta llamada Bizcocho de mandarina." if create_note
-               else "Aumenta en uno la prioridad de Nébula.")
+    message = (
+        "Crea una nota de receta llamada Bizcocho de mandarina."
+        if create_note
+        else "Aumenta en uno la prioridad de Nébula."
+    )
     stages.orfeo_unified = lambda *args: {
         "units": [{"fact": None, "instructions": [message]}],
-        "operations": [{"operation": "WRITE", "unit_index": 0, "depends_on": [], "requires_prior_result": False}],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
         "explanation": "Instruction, no factual assertion.",
     }
     stages.kronos = lambda *args: {"expressions": []}
     stages.atlas_recovery = lambda *args: {}
-    binding = ({"ref": "r0", "state": "new", "type": "document", "name": "Bizcocho de mandarina",
-                "mention": "Bizcocho de mandarina"} if create_note else
-               {"ref": "r0", "state": "existing", "type": "project", "name": "Nébula",
-                "mention": "Nébula", "stable_id": "nebula"})
+    binding = (
+        {
+            "ref": "r0",
+            "state": "new",
+            "type": "document",
+            "name": "Bizcocho de mandarina",
+            "mention": "Bizcocho de mandarina",
+        }
+        if create_note
+        else {
+            "ref": "r0",
+            "state": "existing",
+            "type": "project",
+            "name": "Nébula",
+            "mention": "Nébula",
+            "stable_id": "nebula",
+        }
+    )
     stages.atlas_write_bindings = lambda *args: [binding]
-    proposed = [] if create_note else [{"target_ref": "r0", "field": "prioridad", "op": "set", "value": 3}]
+    proposed = (
+        [] if create_note else [{"target_ref": "r0", "field": "prioridad", "op": "set", "value": 3}]
+    )
     stages.vesta_prepared = lambda *args: stages.calls.append("vesta") or {"properties": proposed}
+
     def unexpected_factual_stage(*args):
         raise AssertionError("An explicitly absent fact needs neither destination nor redaction")
+
     stages.polaris = unexpected_factual_stage
     stages.nova_facts_prepared = unexpected_factual_stage
     stages.nova_facts_resolved = unexpected_factual_stage
-    planner = SequentialWritePlanner(stages, schema={"types": [
-        {"id": "document", "properties": []},
-        {"id": "project", "properties": [{"id": "prioridad", "value_type": "integer"}]},
-    ]}, reference_time={})
-    result = (planner.plan_prepared_unit(planner.prepare_request(message), 0)
-              if prepared else planner.plan(message))
+    planner = SequentialWritePlanner(
+        stages,
+        schema={
+            "types": [
+                {"id": "document", "properties": []},
+                {"id": "project", "properties": [{"id": "prioridad", "value_type": "integer"}]},
+            ]
+        },
+        reference_time={},
+    )
+    result = (
+        planner.plan_prepared_unit(planner.prepare_request(message), 0)
+        if prepared
+        else planner.plan(message)
+    )
     assert isinstance(result, RequestPlan)
     action = result.actions[0]
     assert len(action.units) == 1
@@ -1496,370 +1901,936 @@ def test_unified_explicit_null_fact_preserves_nonfactual_write_without_nova(crea
         assert [(p.field, p.op, p.value) for p in unit.properties] == [("prioridad", "set", 3)]
 
 
-@pytest.mark.parametrize('mode', ['properties', 'destination', 'default', 'complement', 'repeat', 'false', 'unsupported', 'ordinary', 'delegate_property', 'delegate_fact'])
+@pytest.mark.parametrize("authenticated_self", [False, True])
+def test_prepared_polaris_without_destination_clarifies_factual_write(authenticated_self):
+    stages = Stages()
+    stages.context_index = object()
+    message = "I visited the museums yesterday."
+    unit = {"fact": message, "instructions": []}
+    stages.orfeo_unified = lambda *args: {
+        "units": [unit],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
+        "explanation": "WRITE",
+    }
+    stages.kronos = lambda *args: {"expressions": []}
+    stages.luna = lambda *args: {
+        "proposition": message,
+        "references": [{"mention": "museums", "description": "place", "self_claim": None}],
+    }
+    stages.atlas_recovery = lambda *args: {
+        "status": "resolved",
+        "reference_results": [{"ref": "r0", "status": "resolved", "member_ids": ["museums"]}],
+    }
+    stages.atlas_write_bindings = lambda *args: [
+        {
+            "ref": "r0",
+            "state": "existing",
+            "type": "place",
+            "name": "Museums",
+            "mention": "museums",
+            "stable_id": "museums",
+        }
+    ]
+    prepared_destination = {
+        "destination": None,
+        "calendar_date": None,
+        "explanation": "No destination identified.",
+    }
+    stages.polaris = lambda *args: prepared_destination
+    nova_outputs = []
+
+    def nova_prepared(*args):
+        nova_outputs.append(args)
+        return {
+            "fact": {"text": "I visited the museums yesterday."},
+            "clarification": None,
+            "explanation": "Faithful fact.",
+        }
+
+    stages.nova_facts_prepared = nova_prepared
+    stages.vesta_prepared = lambda *args: {"properties": []}
+    stages.authenticated_self_binding = lambda: (
+        {"stable_id": "self-id", "type": "person", "name": "Test user"}
+        if authenticated_self
+        else None
+    )
+
+    planner = SequentialWritePlanner(stages, schema={"types": []}, reference_time={})
+    result = planner.plan_prepared_unit(planner.prepare_request(message), 0)
+
+    assert result == PlannerClarification("WRITE_DESTINATION_UNRESOLVED")
+    assert len(nova_outputs) == 1 and nova_outputs[0][3] is prepared_destination
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "properties",
+        "destination",
+        "default",
+        "complement",
+        "repeat",
+        "false",
+        "unsupported",
+        "ordinary",
+        "delegate_property",
+        "delegate_fact",
+    ],
+)
 def test_circe_after_atlas_consumes_only_resolved_components(mode):
     """Existing R01/R02/T02 contracts, planner dispatch rather than new semantic holdouts."""
     stages = Stages()
     stages.context_index = object()
-    fact = 'Ada knows Noa.' if mode in {'destination', 'default', 'ordinary', 'delegate_fact'} else None
-    message = fact or 'Aumenta en uno la prioridad de Nébula.'
-    unit = {'fact': fact, 'instructions': [] if mode == 'ordinary' else [message]}
-    stages.orfeo_unified = lambda *a: {'units': [unit], 'operations': [{'operation': 'WRITE', 'unit_index': 0, 'depends_on': [], 'requires_prior_result': False}], 'explanation': 'WRITE'}
-    stages.kronos = lambda *a: {'expressions': []}
-    reference = {'mention': 'Nébula', 'description': 'project', 'self_claim': None}
-    stages.luna = lambda *a: {'proposition': message, 'references': [reference]}
-    extra = {'gaia': ['Identity supplement'], 'polaris': ['Destination supplement'], 'vesta': ['Condition confirmed', 'Property supplement'], 'nova': ['Fact supplement']}
-    if mode == 'delegate_fact':
-        reference2 = {'mention': 'Noa', 'description': 'person', 'self_claim': None}
-        stages.luna = lambda *a: {'proposition': message, 'references': [reference, reference2]}
-    initial = {'status': 'resolved', 'reference_results': [{'ref': 'r0', 'status': 'resolved', 'member_ids': ['nebula']}]}
-    evidence = [{'tool_name': 'read_notes', 'output': {'notes': [{'id': 'nebula', 'properties': {'prioridad': 2}}]}}]
+    fact = (
+        "Ada knows Noa."
+        if mode in {"destination", "default", "ordinary", "delegate_fact"}
+        else None
+    )
+    message = fact or "Aumenta en uno la prioridad de Nébula."
+    unit = {"fact": fact, "instructions": [] if mode == "ordinary" else [message]}
+    stages.orfeo_unified = lambda *a: {
+        "units": [unit],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
+        "explanation": "WRITE",
+    }
+    stages.kronos = lambda *a: {"expressions": []}
+    reference = {"mention": "Nébula", "description": "project", "self_claim": None}
+    stages.luna = lambda *a: {"proposition": message, "references": [reference]}
+    extra = {
+        "gaia": ["Identity supplement"],
+        "polaris": ["Destination supplement"],
+        "vesta": ["Condition confirmed", "Property supplement"],
+        "nova": ["Fact supplement"],
+    }
+    if mode == "delegate_fact":
+        reference2 = {"mention": "Noa", "description": "person", "self_claim": None}
+        stages.luna = lambda *a: {"proposition": message, "references": [reference, reference2]}
+    initial = {
+        "status": "resolved",
+        "reference_results": [{"ref": "r0", "status": "resolved", "member_ids": ["nebula"]}],
+    }
+    evidence = [
+        {
+            "tool_name": "read_notes",
+            "output": {"notes": [{"id": "nebula", "properties": {"prioridad": 2}}]},
+        }
+    ]
+
     def atlas(question, context):
-        stages.calls.append('atlas-' + context['operation'])
-        stages.last_atlas_evidence = evidence if context['operation'] == 'WRITE' else [{'tool_name': 'execute_sql', 'output': {'rows': [[2]]}}]
-        return initial if context['operation'] == 'WRITE' else {'status': 'resolved', 'answer': '2', 'member_ids': ['nebula']}
+        stages.calls.append("atlas-" + context["operation"])
+        stages.last_atlas_evidence = (
+            evidence
+            if context["operation"] == "WRITE"
+            else [{"tool_name": "execute_sql", "output": {"rows": [[2]]}}]
+        )
+        return (
+            initial
+            if context["operation"] == "WRITE"
+            else {"status": "resolved", "answer": "2", "member_ids": ["nebula"]}
+        )
+
     stages.atlas_recovery = atlas
+
     def bindings(hermes, result):
         assert result is initial
-        rows = [{'ref': 'r0', 'state': 'existing', 'type': 'project', 'name': 'Nébula', 'mention': 'Nébula', 'stable_id': 'nebula'}]
-        if mode == 'delegate_fact': rows.append({'ref': 'r1', 'state': 'unresolved', 'mention': 'Noa'})
+        rows = [
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "project",
+                "name": "Nébula",
+                "mention": "Nébula",
+                "stable_id": "nebula",
+            }
+        ]
+        if mode == "delegate_fact":
+            rows.append({"ref": "r1", "state": "unresolved", "mention": "Noa"})
         return rows
+
     stages.atlas_write_bindings = bindings
-    props = [{'target_ref': 'r0', 'field': 'prioridad', 'op': 'set', 'value': 3}]
+    props = [{"target_ref": "r0", "field": "prioridad", "op": "set", "value": 3}]
+
     def circe(**kw):
-        stages.calls.append('circe')
-        assert kw['atlas_result'] is initial and kw['atlas_evidence'][0] == evidence[0]
-        status, actions, resolved_props, dest = 'default', [], None, None
-        if mode in {'complement', 'repeat'} and (stages.calls.count('circe') == 1 or mode == 'repeat'):
-            status, actions = 'needs_evidence', [{'capability': 'atlas', 'instructions': ['Prioridad actual'], 'note_ids': ['nebula']}]
-        elif mode in {'properties', 'complement'}:
-            if mode == 'complement':
-                assert kw['atlas_evidence'][-1]['output']['answer'] == '2'
-                assert kw['atlas_evidence'][-1]['completed'] is True
-            status, actions, resolved_props = 'plan', [{'capability': 'core_record'}], props
-        elif mode in {'delegate_property', 'delegate_fact'}:
-            status = 'plan'
-            delegated = ['vesta'] if mode == 'delegate_property' else list(extra)
-            actions = [{'capability': stage, 'instructions': [instruction]} for stage in delegated for instruction in extra[stage]] + [{'capability': 'core_record', 'instructions': []}]
-        elif mode == 'destination':
-            dest = {'destination': 'r0', 'calendar_date': None}
-        elif mode == 'false': status = 'no_op'
-        elif mode == 'unsupported': status, actions = 'plan', [{'capability': 'core_delete_fact'}]
-        return {'status': status, 'actions': actions, 'resolved_properties': resolved_props, 'resolved_destination': dest, 'explanation': 'Decision'}
+        stages.calls.append("circe")
+        assert kw["atlas_result"] is initial and kw["atlas_evidence"][0] == evidence[0]
+        assert kw["message"] == message
+        status, actions, resolved_props, dest = "default", [], None, None
+        if mode in {"complement", "repeat"} and (
+            stages.calls.count("circe") == 1 or mode == "repeat"
+        ):
+            status, actions = (
+                "needs_evidence",
+                [
+                    {
+                        "capability": "atlas",
+                        "instructions": ["Prioridad actual"],
+                        "note_ids": ["nebula"],
+                    }
+                ],
+            )
+        elif mode in {"properties", "complement"}:
+            if mode == "complement":
+                assert kw["atlas_evidence"][-1]["output"]["answer"] == "2"
+                assert kw["atlas_evidence"][-1]["completed"] is True
+            status, actions, resolved_props = "plan", [{"capability": "core_record"}], props
+        elif mode in {"delegate_property", "delegate_fact"}:
+            status = "plan"
+            delegated = ["vesta"] if mode == "delegate_property" else list(extra)
+            actions = [
+                {"capability": stage, "instructions": [instruction]}
+                for stage in delegated
+                for instruction in extra[stage]
+            ] + [{"capability": "core_record", "instructions": []}]
+        elif mode == "destination":
+            dest = {"destination": "r0", "calendar_date": None}
+        elif mode == "false":
+            status = "no_op"
+        elif mode == "unsupported":
+            status, actions = "plan", [{"capability": "core_delete_fact"}]
+        return {
+            "status": status,
+            "actions": actions,
+            "resolved_properties": resolved_props,
+            "resolved_destination": dest,
+            "explanation": "Decision",
+        }
+
     stages.circe_after_atlas = circe
+
     def gaia(hermes, rows, request, supplied_unit):
-        stages.calls.append('gaia')
-        assert supplied_unit == {'fact': fact, 'instructions': unit['instructions'] + extra['gaia']}
+        stages.calls.append("gaia")
+        assert supplied_unit == {"fact": fact, "instructions": unit["instructions"] + extra["gaia"]}
         assert json.loads(request) == supplied_unit
-        return [rows[0], {**rows[1], 'state': 'plain'}]
+        return [rows[0], {**rows[1], "state": "plain"}]
+
     stages.gaia_typed = gaia
+
     def polaris(supplied_unit, *a):
-        stages.calls.append('polaris')
-        assert supplied_unit['instructions'] == unit['instructions'] + (extra['polaris'] if mode == 'delegate_fact' else [])
-        return {'destination': 'r0', 'calendar_date': None}
+        stages.calls.append("polaris")
+        assert supplied_unit["instructions"] == unit["instructions"] + (
+            extra["polaris"] if mode == "delegate_fact" else []
+        )
+        return {"destination": "r0", "calendar_date": None}
+
     stages.polaris = polaris
+
     def vesta(hermes, supplied_unit, atenea, request, *a):
-        stages.calls.append('vesta')
-        expected = unit['instructions'] + (extra['vesta'] if mode.startswith('delegate_') else [])
-        assert supplied_unit['instructions'] == expected
-        if mode.startswith('delegate_'): assert json.loads(request)['instructions'] == expected
-        return {'properties': props}
+        stages.calls.append("vesta")
+        expected = unit["instructions"] + (extra["vesta"] if mode.startswith("delegate_") else [])
+        assert supplied_unit["instructions"] == expected
+        if mode.startswith("delegate_"):
+            assert json.loads(request)["instructions"] == expected
+        return {"properties": props}
+
     stages.vesta_prepared = vesta
+
     def nova(*args):
-        stages.calls.append('nova')
-        assert args[3]['destination'] == 'r0'
-        assert args[1]['instructions'] == unit['instructions'] + (extra['nova'] if mode == 'delegate_fact' else [])
-        return {'fact': {'text': 'Ada knows Noa.'}, 'clarification': None}
+        stages.calls.append("nova")
+        assert args[3]["destination"] == "r0"
+        assert args[1]["instructions"] == unit["instructions"] + (
+            extra["nova"] if mode == "delegate_fact" else []
+        )
+        return {"fact": {"text": "Ada knows Noa."}, "clarification": None}
+
     stages.nova_facts_prepared = nova
-    planner = SequentialWritePlanner(stages, schema={'types': [{'id': 'project', 'properties': [{'id': 'prioridad', 'value_type': 'integer'}]}]}, reference_time={})
+    planner = SequentialWritePlanner(
+        stages,
+        schema={
+            "types": [
+                {"id": "project", "properties": [{"id": "prioridad", "value_type": "integer"}]}
+            ]
+        },
+        reference_time={},
+    )
     result = planner.plan_prepared_unit(planner.prepare_request(message), 0)
-    if mode == 'ordinary': assert 'circe' not in stages.calls
-    else: assert stages.calls.index('atlas-WRITE') < stages.calls.index('circe')
-    if mode in {'properties', 'complement'}:
-        assert isinstance(result, RequestPlan) and result.actions[0].units[0].properties[0].value == 3
-        assert not {'vesta', 'polaris', 'nova'}.intersection(stages.calls)
-    if mode == 'destination':
-        assert isinstance(result, RequestPlan) and 'polaris' not in stages.calls and {'nova', 'vesta'} <= set(stages.calls)
-    if mode in {'default', 'ordinary'}:
-        assert isinstance(result, RequestPlan) and {'polaris', 'nova', 'vesta'} <= set(stages.calls)
-    if mode == 'delegate_property':
-        assert isinstance(result, RequestPlan) and result.actions[0].units[0].properties[0].value == 3
-        assert 'vesta' in stages.calls and not {'gaia', 'polaris', 'nova'}.intersection(stages.calls)
-    if mode == 'delegate_fact':
-        assert isinstance(result, RequestPlan) and {'gaia', 'polaris', 'nova', 'vesta'} <= set(stages.calls)
-    assert unit['instructions'] == ([] if mode == 'ordinary' else [message])
-    if mode == 'false': assert isinstance(result, RequestPlan) and result.no_op and not result.actions
-    if mode in {'unsupported', 'repeat'}: assert isinstance(result, PlannerClarification)
-    if mode in {'complement', 'repeat'}: assert stages.calls.count('atlas-READ') == 1 and stages.calls.count('circe') == 2
+    if mode == "ordinary":
+        assert "circe" not in stages.calls
+    else:
+        assert stages.calls.index("atlas-WRITE") < stages.calls.index("circe")
+    if mode in {"properties", "complement"}:
+        assert (
+            isinstance(result, RequestPlan) and result.actions[0].units[0].properties[0].value == 3
+        )
+        assert not {"vesta", "polaris", "nova"}.intersection(stages.calls)
+    if mode == "destination":
+        assert (
+            isinstance(result, RequestPlan)
+            and "polaris" not in stages.calls
+            and {"nova", "vesta"} <= set(stages.calls)
+        )
+    if mode in {"default", "ordinary"}:
+        assert isinstance(result, RequestPlan) and {"polaris", "nova", "vesta"} <= set(stages.calls)
+    if mode == "delegate_property":
+        assert (
+            isinstance(result, RequestPlan) and result.actions[0].units[0].properties[0].value == 3
+        )
+        assert "vesta" in stages.calls and not {"gaia", "polaris", "nova"}.intersection(
+            stages.calls
+        )
+    if mode == "delegate_fact":
+        assert isinstance(result, RequestPlan) and {"gaia", "polaris", "nova", "vesta"} <= set(
+            stages.calls
+        )
+    assert unit["instructions"] == ([] if mode == "ordinary" else [message])
+    if mode == "false":
+        assert isinstance(result, RequestPlan) and result.no_op and not result.actions
+    if mode in {"unsupported", "repeat"}:
+        assert isinstance(result, PlannerClarification)
+    if mode in {"complement", "repeat"}:
+        assert stages.calls.count("atlas-READ") == 1 and stages.calls.count("circe") == 2
 
 
-@pytest.mark.parametrize('mode', ['fact', 'direct', 'direct_stale', 'direct_invented', 'direct_ambiguous', 'scope_candidate', 'note', 'stale', 'unconfirmed', 'ambiguous'])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "fact",
+        "direct",
+        "direct_stale",
+        "direct_invented",
+        "direct_ambiguous",
+        "scope_candidate",
+        "note",
+        "stale",
+        "unconfirmed",
+        "ambiguous",
+    ],
+)
 def test_circe_direct_delete_reuses_canonical_mutations(tmp_path, mode):
     """Technical dispatch/physical integrity for existing singular deletion contracts."""
-    from tests.core.test_direct_note_mutations import build, write, mutation_tokens, NOW
     from odyssey_core.request_planning import DirectDeleteAction
+    from tests.core.test_direct_note_mutations import NOW, build, mutation_tokens, write
+
     repository, notes, _, schema = build(tmp_path)
-    write(repository.root, 'people/source.md', 'source', 'Source', 'See [[people/ada|Ada]].')
-    before = repository.read_text('people/ada.md')
-    source_before = repository.read_text('people/source.md')
-    detail = notes.detail('ada')
-    revision, source_hash = mutation_tokens(repository, 'people/ada.md')
+    write(repository.root, "people/source.md", "source", "Source", "See [[people/ada|Ada]].")
+    before = repository.read_text("people/ada.md")
+    source_before = repository.read_text("people/source.md")
+    detail = notes.detail("ada")
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
     locator = detail.atomic_facts[0][0]
-    target = {'note_id': 'ada', 'fact_locator': locator}
-    message = 'Delete the selected note.' if mode in {'note', 'unconfirmed'} else 'Delete the selected fact.'
-    unit = {'fact': None, 'instructions': [message]}
+    target = {"note_id": "ada", "fact_locator": locator}
+    message = (
+        "Delete the selected note."
+        if mode in {"note", "unconfirmed"}
+        else "Delete the selected fact."
+    )
+    unit = {"fact": None, "instructions": [message]}
     stages = Stages()
     stages.context_index = notes.context_index
-    stages.orfeo_unified = lambda *a: {'units': [unit], 'operations': [{'operation': 'WRITE', 'unit_index': 0, 'depends_on': [], 'requires_prior_result': False}], 'explanation': 'WRITE'}
-    stages.luna = lambda *a: {'proposition': message, 'references': [{'mention': 'Ada', 'description': 'person', 'self_claim': None}]}
-    stages.kronos = lambda *a: {'expressions': []}
+    stages.orfeo_unified = lambda *a: {
+        "units": [unit],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
+        "explanation": "WRITE",
+    }
+    stages.luna = lambda *a: {
+        "proposition": message,
+        "references": [{"mention": "Ada", "description": "person", "self_claim": None}],
+    }
+    stages.kronos = lambda *a: {"expressions": []}
+
     def atlas(question, preparation):
-        stages.calls.append('atlas-' + preparation['operation'])
+        stages.calls.append("atlas-" + preparation["operation"])
         stages.last_atlas_evidence = []
-        if preparation['operation'] == 'WRITE':
-            unresolved = mode in {'unconfirmed', 'scope_candidate'}
-            return {'status': 'resolved', 'reference_results': [{'ref': 'r0', 'status': 'ambiguous' if unresolved else 'resolved', 'member_ids': [] if unresolved else ['ada'], 'candidate_ids': ['ada'] if unresolved else []}]}
-        assert preparation['select_facts'] is True
-        if 'direct_atomic_note_ids' in preparation:
-            assert preparation['direct_atomic_note_ids'] == ('ada',)
-            return {'status': 'resolved', 'atomic_scope_confirmed': True,
-                    'fact_evidence': [{'note_id': 'ada', 'revision': revision, 'source_hash': source_hash,
-                                       'atomic_facts': [{'fact_locator': x, 'text': y} for x, y in detail.atomic_facts]}]}
-        if mode == 'scope_candidate':
-            assert 'direct_atomic_note_ids' not in preparation
-        return {'status': 'fact_ambiguous' if mode == 'ambiguous' else 'resolved', 'selected_facts': [] if mode == 'ambiguous' else [target], 'fact_evidence': [{'note_id': 'ada', 'revision': revision, 'source_hash': source_hash, 'atomic_facts': [{'fact_locator': x, 'text': y} for x, y in detail.atomic_facts]}]}
+        if preparation["operation"] == "WRITE":
+            unresolved = mode in {"unconfirmed", "scope_candidate"}
+            return {
+                "status": "resolved",
+                "reference_results": [
+                    {
+                        "ref": "r0",
+                        "status": "ambiguous" if unresolved else "resolved",
+                        "member_ids": [] if unresolved else ["ada"],
+                        "candidate_ids": ["ada"] if unresolved else [],
+                    }
+                ],
+            }
+        assert preparation["select_facts"] is True
+        if "direct_atomic_note_ids" in preparation:
+            assert preparation["direct_atomic_note_ids"] == ("ada",)
+            return {
+                "status": "resolved",
+                "atomic_scope_confirmed": True,
+                "fact_evidence": [
+                    {
+                        "note_id": "ada",
+                        "revision": revision,
+                        "source_hash": source_hash,
+                        "atomic_facts": [
+                            {"fact_locator": x, "text": y} for x, y in detail.atomic_facts
+                        ],
+                    }
+                ],
+            }
+        if mode == "scope_candidate":
+            assert "direct_atomic_note_ids" not in preparation
+        return {
+            "status": "fact_ambiguous" if mode == "ambiguous" else "resolved",
+            "selected_facts": [] if mode == "ambiguous" else [target],
+            "fact_evidence": [
+                {
+                    "note_id": "ada",
+                    "revision": revision,
+                    "source_hash": source_hash,
+                    "atomic_facts": [
+                        {"fact_locator": x, "text": y} for x, y in detail.atomic_facts
+                    ],
+                }
+            ],
+        }
+
     stages.atlas_recovery = atlas
+
     def circe(**kw):
-        stages.calls.append('circe')
-        if mode in {'note', 'unconfirmed'}:
-            return {'status': 'plan', 'actions': [{'capability': 'core_delete_note', 'note_ids': ['ada'], 'fact_targets': []}], 'explanation': 'Note selected.'}
-        if stages.calls.count('circe') == 1:
-            return {'status': 'needs_evidence', 'actions': [{'capability': 'atlas_atomic', 'instructions': ['Find exact fact.'], 'note_ids': ['ada']}], 'explanation': 'Need locator.'}
-        assert kw['atlas_evidence'][-1]['output']['fact_evidence'][0]['source_hash'] == source_hash
-        if mode.startswith('direct'):
-            facts = kw['atlas_evidence'][-1]['output']['fact_evidence'][0]['atomic_facts']
+        stages.calls.append("circe")
+        if mode in {"note", "unconfirmed"}:
+            return {
+                "status": "plan",
+                "actions": [
+                    {"capability": "core_delete_note", "note_ids": ["ada"], "fact_targets": []}
+                ],
+                "explanation": "Note selected.",
+            }
+        if stages.calls.count("circe") == 1:
+            return {
+                "status": "needs_evidence",
+                "actions": [
+                    {
+                        "capability": "atlas_atomic",
+                        "instructions": ["Find exact fact."],
+                        "note_ids": ["ada"],
+                    }
+                ],
+                "explanation": "Need locator.",
+            }
+        assert kw["atlas_evidence"][-1]["output"]["fact_evidence"][0]["source_hash"] == source_hash
+        if mode.startswith("direct"):
+            facts = kw["atlas_evidence"][-1]["output"]["fact_evidence"][0]["atomic_facts"]
             assert len(facts) == len(detail.atomic_facts) and len(facts) > 1
-            assert {row['fact_locator'] for row in facts} == {row[0] for row in detail.atomic_facts}
-        if mode in {'direct_ambiguous', 'ambiguous'}:
-            return {'status': 'clarify', 'actions': [], 'explanation': 'Two occurrences remain possible.'}
-        selected_target = {'note_id': 'ada', 'fact_locator': 'invented:999'} if mode == 'direct_invented' else target
-        return {'status': 'plan', 'actions': [{'capability': 'core_delete_fact', 'note_ids': ['ada'], 'fact_targets': [selected_target]}], 'explanation': 'Fact selected.'}
+            assert {row["fact_locator"] for row in facts} == {row[0] for row in detail.atomic_facts}
+        if mode in {"direct_ambiguous", "ambiguous"}:
+            return {
+                "status": "clarify",
+                "actions": [],
+                "explanation": "Two occurrences remain possible.",
+            }
+        selected_target = (
+            {"note_id": "ada", "fact_locator": "invented:999"}
+            if mode == "direct_invented"
+            else target
+        )
+        return {
+            "status": "plan",
+            "actions": [
+                {
+                    "capability": "core_delete_fact",
+                    "note_ids": ["ada"],
+                    "fact_targets": [selected_target],
+                }
+            ],
+            "explanation": "Fact selected.",
+        }
+
     stages.circe_after_atlas = circe
+
     def unexpected(*a):
-        raise AssertionError('Deletion must not enter ordinary recording stages')
+        raise AssertionError("Deletion must not enter ordinary recording stages")
+
     stages.atlas_write_bindings = unexpected
     stages.polaris = unexpected
     stages.vesta_prepared = unexpected
     stages.nova_facts_prepared = unexpected
     planner = SequentialWritePlanner(stages, schema=schema, reference_time={})
     plan = planner.plan_prepared_unit(planner.prepare_request(message), 0)
-    if mode in {'unconfirmed', 'ambiguous', 'direct_ambiguous'}:
+    if mode in {"unconfirmed", "ambiguous", "direct_ambiguous"}:
         assert isinstance(plan, PlannerClarification)
-        assert repository.read_text('people/ada.md') == before
+        assert repository.read_text("people/ada.md") == before
         return
-    if mode == 'direct_invented':
+    if mode == "direct_invented":
         assert isinstance(plan, PlannerClarification)
-        assert repository.read_text('people/ada.md') == before
+        assert repository.read_text("people/ada.md") == before
         return
     assert isinstance(plan, RequestPlan) and len(plan.actions) == 1
     assert isinstance(plan.actions[0], DirectDeleteAction)
-    assert plan.actions[0].note_id == 'ada'
-    if mode == 'note':
-        assert plan.actions[0].expected_revision is None and stages.calls.count('atlas-READ') == 0
+    assert plan.actions[0].note_id == "ada"
+    if mode == "note":
+        assert plan.actions[0].expected_revision is None and stages.calls.count("atlas-READ") == 0
     else:
-        assert plan.actions[0].fact_locator == locator and plan.actions[0].expected_source_hash == source_hash
-        assert stages.calls.count('atlas-READ') == 1
-    if mode in {'stale', 'direct_stale'}:
-        repository.replace_text('people/ada.md', before + '\n')
-        before += '\n'
+        assert (
+            plan.actions[0].fact_locator == locator
+            and plan.actions[0].expected_source_hash == source_hash
+        )
+        assert stages.calls.count("atlas-READ") == 1
+    if mode in {"stale", "direct_stale"}:
+        repository.replace_text("people/ada.md", before + "\n")
+        before += "\n"
+
     class Prepared:
-        def plan(self, *a): return plan
-    result = execute_request(message, planner=Prepared(), repository=repository, schema=schema,
-        context_index=notes.context_index, semantic_index=object(), embedder=object(), contextual_reasoner=object(),
-        actor='test', now=NOW, context_limit=10, request_id_factory=lambda: 'circe-delete-test')
-    assert repository.read_text('people/source.md') == source_before
-    if mode in {'stale', 'direct_stale'}:
+        def plan(self, *a):
+            return plan
+
+    result = execute_request(
+        message,
+        planner=Prepared(),
+        repository=repository,
+        schema=schema,
+        context_index=notes.context_index,
+        semantic_index=object(),
+        embedder=object(),
+        contextual_reasoner=object(),
+        actor="test",
+        now=NOW,
+        context_limit=10,
+        request_id_factory=lambda: "circe-delete-test",
+    )
+    assert repository.read_text("people/source.md") == source_before
+    if mode in {"stale", "direct_stale"}:
         assert result.status is ApplicationStatus.FAILED and not result.affected_stable_note_ids
-        assert result.action_results[0].reason == 'STALE_NOTE'
-        assert repository.read_text('people/ada.md') == before
+        assert result.action_results[0].reason == "STALE_NOTE"
+        assert repository.read_text("people/ada.md") == before
     else:
-        assert result.status is ApplicationStatus.COMPLETED and result.affected_stable_note_ids == ('ada',)
-        after = parse_note(repository.read_text('people/ada.md'))
-        if mode == 'note':
-            assert result.action_results[0].unit_results[0].operation == 'note_deleted'
-            assert after.metadata['deleted'] is True and after.content == parse_note(before).content
+        assert result.status is ApplicationStatus.COMPLETED and result.affected_stable_note_ids == (
+            "ada",
+        )
+        after = parse_note(repository.read_text("people/ada.md"))
+        if mode == "note":
+            assert result.action_results[0].unit_results[0].operation == "note_deleted"
+            assert after.metadata["deleted"] is True and after.content == parse_note(before).content
         else:
-            assert result.action_results[0].unit_results[0].operation == 'fact_deleted'
-            assert 'Ada works at Airbus.' not in after.content and 'Ada plays piano.' in after.content
+            assert result.action_results[0].unit_results[0].operation == "fact_deleted"
+            assert (
+                "Ada works at Airbus." not in after.content and "Ada plays piano." in after.content
+            )
 
 
 def test_direct_delete_action_cannot_retire_managed_calendar_resource(tmp_path):
     """The chat mutation boundary preserves application-managed resource ownership."""
-    from tests.core.test_context import calendar_day, write_note
     from odyssey_core.request_planning import DirectDeleteAction
-    schema = json.loads((Path(__file__).resolve().parents[2] / 'tests/fixtures/odyssey-test-note-schema.json').read_text())
-    root = tmp_path / 'vault'
+    from tests.core.test_context import calendar_day, write_note
+
+    schema = json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "tests/fixtures/odyssey-test-note-schema.json"
+        ).read_text()
+    )
+    root = tmp_path / "vault"
     root.mkdir()
-    date = '2026-11-14'
+    date = "2026-11-14"
     path = calendar_day_path(date)
-    fixture = calendar_day(date, 'Existing calendar content.')
+    fixture = calendar_day(date, "Existing calendar content.")
     write_note(root, path, fixture)
     repository = VaultRepository(root)
     before = repository.read_text(path)
+
     class Planner:
         def plan(self, *args):
-            return RequestPlan((DirectDeleteAction(fixture.metadata['id']),), ())
-    result = execute_request('Delete selected resource', planner=Planner(), repository=repository, schema=schema,
-        context_index=object(), semantic_index=object(), embedder=object(), contextual_reasoner=object(),
-        actor='test', now='2026-11-14T12:00:00+01:00', context_limit=10, request_id_factory=lambda: 'managed-delete-test')
+            return RequestPlan((DirectDeleteAction(fixture.metadata["id"]),), ())
+
+    result = execute_request(
+        "Delete selected resource",
+        planner=Planner(),
+        repository=repository,
+        schema=schema,
+        context_index=object(),
+        semantic_index=object(),
+        embedder=object(),
+        contextual_reasoner=object(),
+        actor="test",
+        now="2026-11-14T12:00:00+01:00",
+        context_limit=10,
+        request_id_factory=lambda: "managed-delete-test",
+    )
     assert result.status == ApplicationStatus.FAILED
-    assert result.action_results[0].reason == 'MANAGED_RESOURCE'
+    assert result.action_results[0].reason == "MANAGED_RESOURCE"
     assert result.affected_stable_note_ids == () and repository.read_text(path) == before
 
 
 def test_conversational_delete_cannot_retire_self_note(tmp_path):
-    from tests.core.test_direct_note_mutations import build, NOW
     from odyssey_core.identity_boundary import SelfBindingRepository
     from odyssey_core.request_planning import DirectDeleteAction
+    from tests.core.test_direct_note_mutations import NOW, build
+
     repository, notes, _, schema = build(tmp_path)
-    state = tmp_path / 'state'
+    state = tmp_path / "state"
     state.mkdir()
     bindings = SelfBindingRepository(state, repository, schema)
-    bindings.bind('00000000-0000-4000-8000-000000000001', 'ada')
-    original = repository.read_text('people/ada.md')
+    bindings.bind("00000000-0000-4000-8000-000000000001", "ada")
+    original = repository.read_text("people/ada.md")
+
     class Planner:
-        def plan(self, *args): return RequestPlan((DirectDeleteAction('ada'),), ())
-    result = execute_request('Delete selected note', planner=Planner(), repository=repository, schema=schema,
-        context_index=notes.context_index, semantic_index=object(), embedder=object(), contextual_reasoner=object(),
-        actor='test', now=NOW, context_limit=10, self_binding_repository=bindings, request_id_factory=lambda: 'self-delete-test')
+        def plan(self, *args):
+            return RequestPlan((DirectDeleteAction("ada"),), ())
+
+    result = execute_request(
+        "Delete selected note",
+        planner=Planner(),
+        repository=repository,
+        schema=schema,
+        context_index=notes.context_index,
+        semantic_index=object(),
+        embedder=object(),
+        contextual_reasoner=object(),
+        actor="test",
+        now=NOW,
+        context_limit=10,
+        self_binding_repository=bindings,
+        request_id_factory=lambda: "self-delete-test",
+    )
     assert result.status == ApplicationStatus.FAILED
-    assert result.action_results[0].reason == 'SELF_NOTE_PROTECTED'
-    assert not result.affected_stable_note_ids and repository.read_text('people/ada.md') == original
+    assert result.action_results[0].reason == "SELF_NOTE_PROTECTED"
+    assert not result.affected_stable_note_ids and repository.read_text("people/ada.md") == original
 
 
-@pytest.mark.parametrize('mode', ['direct', 'nova', 'owner_not_mentioned', 'unchanged', 'stale', 'new_raw_link', 'unknown_ref'])
+@pytest.mark.parametrize(
+    "mode",
+    ["direct", "nova", "owner_not_mentioned", "unchanged", "stale", "new_raw_link", "unknown_ref"],
+)
 def test_circe_exact_replacement_uses_existing_reference_renderer(tmp_path, mode):
     """Existing F01 operation contract: exact selection, preparation and physical effects."""
-    from tests.core.test_direct_note_mutations import build, write, mutation_tokens, NOW
     from odyssey_core.request_planning import DirectReplaceAction
+    from tests.core.test_direct_note_mutations import NOW, build, mutation_tokens, write
+
     repository, notes, _, schema = build(tmp_path)
-    write(repository.root, 'people/other.md', 'other', 'Other', 'Unrelated note.')
-    original = repository.read_text('people/ada.md')
-    other = repository.read_text('people/other.md')
-    revision, source_hash = mutation_tokens(repository, 'people/ada.md')
-    detail = notes.detail('ada')
-    target = {'note_id': 'ada', 'fact_locator': detail.atomic_facts[0][0]}
-    message = 'Replace the selected fact.'
-    unit = {'fact': 'Old fact; corrected fact.', 'instructions': [message]}
-    stages = Stages(); stages.context_index = notes.context_index
-    stages.orfeo_unified = lambda *a: {'units': [unit], 'operations': [{'operation': 'WRITE', 'unit_index': 0, 'depends_on': [], 'requires_prior_result': False}], 'explanation': 'WRITE'}
-    stages.luna = lambda *a: {'proposition': message, 'references': [{'mention': 'Ada', 'description': 'person', 'self_claim': None}, {'mention': 'Other', 'description': 'person', 'self_claim': None}]}
-    stages.kronos = lambda *a: {'expressions': []}
+    write(repository.root, "people/other.md", "other", "Other", "Unrelated note.")
+    original = repository.read_text("people/ada.md")
+    other = repository.read_text("people/other.md")
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    detail = notes.detail("ada")
+    target = {"note_id": "ada", "fact_locator": detail.atomic_facts[0][0]}
+    message = "Replace the selected fact."
+    unit = {"fact": "Old fact; corrected fact.", "instructions": [message]}
+    stages = Stages()
+    stages.context_index = notes.context_index
+    stages.orfeo_unified = lambda *a: {
+        "units": [unit],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
+        "explanation": "WRITE",
+    }
+    stages.luna = lambda *a: {
+        "proposition": message,
+        "references": [
+            {"mention": "Ada", "description": "person", "self_claim": None},
+            {"mention": "Other", "description": "person", "self_claim": None},
+        ],
+    }
+    stages.kronos = lambda *a: {"expressions": []}
+
     def atlas(question, preparation):
-        stages.calls.append('atlas-' + preparation['operation'])
+        stages.calls.append("atlas-" + preparation["operation"])
         stages.last_atlas_evidence = []
-        if preparation['operation'] == 'WRITE':
-            return {'status': 'resolved', 'reference_results': [{'ref': 'r0', 'status': 'resolved', 'member_ids': ['ada']}, {'ref': 'r1', 'status': 'resolved', 'member_ids': ['other']}]}
-        assert preparation['select_facts'] is True
-        if 'direct_atomic_note_ids' in preparation:
-            assert preparation['direct_atomic_note_ids'] == ('ada',)
-            return {'status': 'resolved', 'atomic_scope_confirmed': True,
-                    'fact_evidence': [{'note_id': 'ada', 'revision': revision, 'source_hash': source_hash,
-                                       'atomic_facts': [{'fact_locator': locator, 'text': text}
-                                                        for locator, text in detail.atomic_facts]}]}
-        return {'status': 'resolved', 'selected_facts': [target], 'fact_evidence': [{'note_id': 'ada', 'revision': revision, 'source_hash': source_hash, 'atomic_facts': [{'fact_locator': target['fact_locator'], 'text': 'Ada works at Airbus.'}]}]}
+        if preparation["operation"] == "WRITE":
+            return {
+                "status": "resolved",
+                "reference_results": [
+                    {"ref": "r0", "status": "resolved", "member_ids": ["ada"]},
+                    {"ref": "r1", "status": "resolved", "member_ids": ["other"]},
+                ],
+            }
+        assert preparation["select_facts"] is True
+        if "direct_atomic_note_ids" in preparation:
+            assert preparation["direct_atomic_note_ids"] == ("ada",)
+            return {
+                "status": "resolved",
+                "atomic_scope_confirmed": True,
+                "fact_evidence": [
+                    {
+                        "note_id": "ada",
+                        "revision": revision,
+                        "source_hash": source_hash,
+                        "atomic_facts": [
+                            {"fact_locator": locator, "text": text}
+                            for locator, text in detail.atomic_facts
+                        ],
+                    }
+                ],
+            }
+        return {
+            "status": "resolved",
+            "selected_facts": [target],
+            "fact_evidence": [
+                {
+                    "note_id": "ada",
+                    "revision": revision,
+                    "source_hash": source_hash,
+                    "atomic_facts": [
+                        {"fact_locator": target["fact_locator"], "text": "Ada works at Airbus."}
+                    ],
+                }
+            ],
+        }
+
     stages.atlas_recovery = atlas
-    rows = [{'ref': 'r0', 'state': 'existing', 'type': 'person', 'stable_id': 'ada', 'name': 'Ada', 'mention': 'Ada'}, {'ref': 'r1', 'state': 'existing', 'type': 'person', 'stable_id': 'other', 'name': 'Other', 'mention': 'Other'}]
-    stages.atlas_write_bindings = lambda *a: rows[1:] if mode == 'owner_not_mentioned' else rows
+    rows = [
+        {
+            "ref": "r0",
+            "state": "existing",
+            "type": "person",
+            "stable_id": "ada",
+            "name": "Ada",
+            "mention": "Ada",
+        },
+        {
+            "ref": "r1",
+            "state": "existing",
+            "type": "person",
+            "stable_id": "other",
+            "name": "Other",
+            "mention": "Other",
+        },
+    ]
+    stages.atlas_write_bindings = lambda *a: rows[1:] if mode == "owner_not_mentioned" else rows
+
     def circe(**kw):
-        stages.calls.append('circe')
-        if stages.calls.count('circe') == 1:
-            return {'status': 'needs_evidence', 'actions': [{'capability': 'atlas_atomic', 'instructions': ['Find occurrence'], 'note_ids': ['ada']}], 'explanation': 'Need locator.'}
-        actions = ([{'capability': 'nova', 'instructions': ['Prepare only the resulting assertion.']}] if mode == 'nova' else []) + [{'capability': 'core_replace_fact', 'fact_targets': [target], 'note_ids': ['ada']}]
-        text = {'nova': 'Ada works with Other.', 'unchanged': 'Ada works at Airbus.', 'new_raw_link': 'Ada works with [[people/other|Other]].', 'unknown_ref': 'Ada works with {r42|Other}.'}.get(mode, 'Ada works with {r1|Other}.')
-        return {'status': 'plan', 'actions': actions, 'replacement_fact': text, 'explanation': 'Selected replacement.'}
+        stages.calls.append("circe")
+        if stages.calls.count("circe") == 1:
+            return {
+                "status": "needs_evidence",
+                "actions": [
+                    {
+                        "capability": "atlas_atomic",
+                        "instructions": ["Find occurrence"],
+                        "note_ids": ["ada"],
+                    }
+                ],
+                "explanation": "Need locator.",
+            }
+        actions = (
+            [{"capability": "nova", "instructions": ["Prepare only the resulting assertion."]}]
+            if mode == "nova"
+            else []
+        ) + [{"capability": "core_replace_fact", "fact_targets": [target], "note_ids": ["ada"]}]
+        text = {
+            "nova": "Ada works with Other.",
+            "unchanged": "Ada works at Airbus.",
+            "new_raw_link": "Ada works with [[people/other|Other]].",
+            "unknown_ref": "Ada works with {r42|Other}.",
+        }.get(mode, "Ada works with {r1|Other}.")
+        return {
+            "status": "plan",
+            "actions": actions,
+            "replacement_fact": text,
+            "explanation": "Selected replacement.",
+        }
+
     stages.circe_after_atlas = circe
+
     def nova(hermes, supplied_unit, temporal, destination, bindings):
-        stages.calls.append('nova')
-        assert supplied_unit == {'fact': 'Ada works with Other.', 'instructions': ['Prepare only the resulting assertion.']}
-        assert destination['destination'] == 'r0'
-        return {'fact': {'text': 'Ada works with {r1|Other}.'}, 'clarification': None}
+        stages.calls.append("nova")
+        assert supplied_unit == {
+            "fact": "Ada works with Other.",
+            "instructions": ["Prepare only the resulting assertion."],
+        }
+        assert destination["destination"] == "r0"
+        return {"fact": {"text": "Ada works with {r1|Other}."}, "clarification": None}
+
     stages.nova_facts_prepared = nova
-    def unexpected(*args): raise AssertionError('No ordinary recording stages in an exact replacement')
-    stages.polaris = unexpected; stages.vesta_prepared = unexpected
+
+    def unexpected(*args):
+        raise AssertionError("No ordinary recording stages in an exact replacement")
+
+    stages.polaris = unexpected
+    stages.vesta_prepared = unexpected
     planner = SequentialWritePlanner(stages, schema=schema, reference_time={})
     plan = planner.plan_prepared_unit(planner.prepare_request(message), 0)
-    assert isinstance(plan, RequestPlan) and len(plan.actions) == 1 and isinstance(plan.actions[0], DirectReplaceAction)
-    assert ('nova' in stages.calls) == (mode == 'nova')
-    assert stages.calls.count('atlas-READ') == 1
-    if mode == 'stale':
-        original += '\nIntervening edit.'
-        repository.replace_text('people/ada.md', original)
+    assert (
+        isinstance(plan, RequestPlan)
+        and len(plan.actions) == 1
+        and isinstance(plan.actions[0], DirectReplaceAction)
+    )
+    assert ("nova" in stages.calls) == (mode == "nova")
+    assert stages.calls.count("atlas-READ") == 1
+    if mode == "stale":
+        original += "\nIntervening edit."
+        repository.replace_text("people/ada.md", original)
+
     class Prepared:
-        def plan(self, *a): return plan
-    result = execute_request(message, planner=Prepared(), repository=repository, schema=schema,
-        context_index=notes.context_index, semantic_index=object(), embedder=object(), contextual_reasoner=object(), actor='test', now=NOW, context_limit=10, request_id_factory=lambda: 'replace-test')
-    assert repository.read_text('people/other.md') == other
-    if mode in {'stale', 'new_raw_link', 'unknown_ref'}:
+        def plan(self, *a):
+            return plan
+
+    result = execute_request(
+        message,
+        planner=Prepared(),
+        repository=repository,
+        schema=schema,
+        context_index=notes.context_index,
+        semantic_index=object(),
+        embedder=object(),
+        contextual_reasoner=object(),
+        actor="test",
+        now=NOW,
+        context_limit=10,
+        request_id_factory=lambda: "replace-test",
+    )
+    assert repository.read_text("people/other.md") == other
+    if mode in {"stale", "new_raw_link", "unknown_ref"}:
         assert result.status == ApplicationStatus.FAILED and not result.affected_stable_note_ids
-        assert result.action_results[0].reason == ('STALE_NOTE' if mode == 'stale' else 'UNBOUND_REPLACEMENT_REFERENCE')
-        assert repository.read_text('people/ada.md') == original
-    elif mode == 'unchanged':
+        assert result.action_results[0].reason == (
+            "STALE_NOTE" if mode == "stale" else "UNBOUND_REPLACEMENT_REFERENCE"
+        )
+        assert repository.read_text("people/ada.md") == original
+    elif mode == "unchanged":
         assert result.status == ApplicationStatus.COMPLETED and not result.affected_stable_note_ids
-        assert repository.read_text('people/ada.md') == original
+        assert repository.read_text("people/ada.md") == original
     else:
-        assert result.status == ApplicationStatus.COMPLETED and result.affected_stable_note_ids == ('ada',), result
-        assert result.action_results[0].unit_results[0].operation == 'fact_replaced'
-        assert parse_note(repository.read_text('people/ada.md')).content == parse_note(original).content.replace('Ada works at Airbus.', 'Ada works with [[people/other|Other]].')
+        assert result.status == ApplicationStatus.COMPLETED and result.affected_stable_note_ids == (
+            "ada",
+        ), result
+        assert result.action_results[0].unit_results[0].operation == "fact_replaced"
+        assert parse_note(repository.read_text("people/ada.md")).content == parse_note(
+            original
+        ).content.replace("Ada works at Airbus.", "Ada works with [[people/other|Other]].")
 
 
 def test_planner_and_core_execute_exact_atlas_grounded_fact_move(tmp_path):
-    from tests.core.test_direct_note_mutations import build, write, mutation_tokens, NOW
     from odyssey_core.atomic_facts import parse_atomic_facts
     from odyssey_core.request_planning import DirectMoveAction
+    from tests.core.test_direct_note_mutations import NOW, build, mutation_tokens, write
+
     repository, notes, _, schema = build(tmp_path)
-    write(repository.root, 'people/grace.md', 'grace', 'Grace', 'Grace has unrelated content.')
-    source_before = repository.read_text('people/ada.md')
-    destination_before = repository.read_text('people/grace.md')
+    write(repository.root, "people/grace.md", "grace", "Grace", "Grace has unrelated content.")
+    source_before = repository.read_text("people/ada.md")
+    destination_before = repository.read_text("people/grace.md")
     source_note = parse_note(source_before)
     selected = parse_atomic_facts(source_note.content)[0]
-    source_revision, source_hash = mutation_tokens(repository, 'people/ada.md')
-    unit = {'fact': None, 'instructions': ['Move the selected fact to Grace.']}
-    stages = Stages(); stages.context_index = notes.context_index
-    stages.orfeo_unified = lambda *a: {'units': [unit], 'operations': [{'operation': 'WRITE', 'unit_index': 0, 'depends_on': [], 'requires_prior_result': False}], 'explanation': 'WRITE'}
-    stages.luna = lambda *a: {'proposition': 'Move fact.', 'references': [{'mention': 'Ada', 'description': 'person', 'self_claim': None}, {'mention': 'Grace', 'description': 'person', 'self_claim': None}]}
-    stages.kronos = lambda *a: {'expressions': []}
+    source_revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    unit = {"fact": None, "instructions": ["Move the selected fact to Grace."]}
+    stages = Stages()
+    stages.context_index = notes.context_index
+    stages.orfeo_unified = lambda *a: {
+        "units": [unit],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
+        "explanation": "WRITE",
+    }
+    stages.luna = lambda *a: {
+        "proposition": "Move fact.",
+        "references": [
+            {"mention": "Ada", "description": "person", "self_claim": None},
+            {"mention": "Grace", "description": "person", "self_claim": None},
+        ],
+    }
+    stages.kronos = lambda *a: {"expressions": []}
+
     def atlas(question, preparation):
         stages.last_atlas_evidence = []
-        if preparation['operation'] == 'WRITE':
-            return {'status': 'resolved', 'reference_results': [
-                {'ref': 'r0', 'status': 'resolved', 'member_ids': ['ada']},
-                {'ref': 'r1', 'status': 'resolved', 'member_ids': ['grace']}]}
-        return {'status': 'resolved', 'selected_facts': [{'note_id': 'ada', 'fact_locator': selected.locator}],
-                'fact_evidence': [{'note_id': 'ada', 'revision': source_revision, 'source_hash': source_hash,
-                                   'atomic_facts': [{'fact_locator': selected.locator, 'text': selected.text}]}]}
+        if preparation["operation"] == "WRITE":
+            return {
+                "status": "resolved",
+                "reference_results": [
+                    {"ref": "r0", "status": "resolved", "member_ids": ["ada"]},
+                    {"ref": "r1", "status": "resolved", "member_ids": ["grace"]},
+                ],
+            }
+        return {
+            "status": "resolved",
+            "selected_facts": [{"note_id": "ada", "fact_locator": selected.locator}],
+            "fact_evidence": [
+                {
+                    "note_id": "ada",
+                    "revision": source_revision,
+                    "source_hash": source_hash,
+                    "atomic_facts": [{"fact_locator": selected.locator, "text": selected.text}],
+                }
+            ],
+        }
+
     stages.atlas_recovery = atlas
+
     def circe(**kwargs):
-        if not any(row.get('tool_name') == 'atlas_read_result' for row in kwargs['atlas_evidence']):
-            return {'status': 'needs_evidence', 'actions': [{'capability': 'atlas_atomic', 'instructions': ['Select the exact fact.'], 'note_ids': ['ada']}], 'explanation': 'Need exact occurrence.'}
-        return {'status': 'plan', 'actions': [{'capability': 'core_move_fact', 'note_ids': ['grace'],
-            'fact_targets': [{'note_id': 'ada', 'fact_locator': selected.locator}], 'instructions': []}], 'explanation': 'Exact move.'}
+        if not any(row.get("tool_name") == "atlas_read_result" for row in kwargs["atlas_evidence"]):
+            return {
+                "status": "needs_evidence",
+                "actions": [
+                    {
+                        "capability": "atlas_atomic",
+                        "instructions": ["Select the exact fact."],
+                        "note_ids": ["ada"],
+                    }
+                ],
+                "explanation": "Need exact occurrence.",
+            }
+        return {
+            "status": "plan",
+            "actions": [
+                {
+                    "capability": "core_move_fact",
+                    "note_ids": ["grace"],
+                    "fact_targets": [{"note_id": "ada", "fact_locator": selected.locator}],
+                    "instructions": [],
+                }
+            ],
+            "explanation": "Exact move.",
+        }
+
     stages.circe_after_atlas = circe
     planner = SequentialWritePlanner(stages, schema=schema, reference_time={})
-    plan = planner.plan_prepared_unit(planner.prepare_request('Move the selected fact to Grace.'), 0)
-    assert isinstance(plan, RequestPlan) and len(plan.actions) == 1 and isinstance(plan.actions[0], DirectMoveAction)
+    plan = planner.plan_prepared_unit(
+        planner.prepare_request("Move the selected fact to Grace."), 0
+    )
+    assert (
+        isinstance(plan, RequestPlan)
+        and len(plan.actions) == 1
+        and isinstance(plan.actions[0], DirectMoveAction)
+    )
+
     class Prepared:
-        def plan(self, *args): return plan
-    result = execute_request('Move the selected fact to Grace.', planner=Prepared(), repository=repository,
-        schema=schema, context_index=notes.context_index, semantic_index=object(), embedder=object(),
-        contextual_reasoner=object(), actor='test', now=NOW, context_limit=10,
-        request_id_factory=lambda: 'planner-move-test')
+        def plan(self, *args):
+            return plan
+
+    result = execute_request(
+        "Move the selected fact to Grace.",
+        planner=Prepared(),
+        repository=repository,
+        schema=schema,
+        context_index=notes.context_index,
+        semantic_index=object(),
+        embedder=object(),
+        contextual_reasoner=object(),
+        actor="test",
+        now=NOW,
+        context_limit=10,
+        request_id_factory=lambda: "planner-move-test",
+    )
     assert result.status == ApplicationStatus.COMPLETED
-    assert result.affected_stable_note_ids == ('ada', 'grace')
-    source_after = parse_note(repository.read_text('people/ada.md')).content
-    destination_after = parse_note(repository.read_text('people/grace.md')).content
+    assert result.affected_stable_note_ids == ("ada", "grace")
+    source_after = parse_note(repository.read_text("people/ada.md")).content
+    destination_after = parse_note(repository.read_text("people/grace.md")).content
     assert selected.text not in source_after and selected.text in destination_after
-    assert 'Ada plays piano.' in source_after and 'Grace has unrelated content.' in destination_after
+    assert (
+        "Ada plays piano." in source_after and "Grace has unrelated content." in destination_after
+    )
     assert destination_after.count(selected.text) == 1
-    assert repository.read_text('people/ada.md') != source_before
-    assert repository.read_text('people/grace.md') != destination_before
+    assert repository.read_text("people/ada.md") != source_before
+    assert repository.read_text("people/grace.md") != destination_before

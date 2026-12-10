@@ -124,9 +124,7 @@ def _is_calendar_managed_type(schema: dict[str, Any], type_id: str) -> bool:
     )
 
 
-def _validate_request_atomic_facts_preserved(
-    before: str, after: str, request_id: str
-) -> None:
+def _validate_request_atomic_facts_preserved(before: str, after: str, request_id: str) -> None:
     """Reject bounded edits that alter facts already materialized by this request."""
     try:
         before_facts = tuple(
@@ -193,6 +191,9 @@ def materialize_create(
             raise MaterializationError("Rendered facts do not match the KnowledgeUnit") from error
 
     prepared_facts = rendered_facts if rendered_facts is not None else unit.facts
+    references_by_fact = unit.fact_references_by_fact or None
+    if references_by_fact and request_id is None:
+        raise MaterializationError("Fact reference metadata requires atomic request identity")
     if any("{{ref:" in fact for fact in prepared_facts):
         raise MaterializationError("Raw reference markers cannot reach CREATE persistence")
     metadata = _stage_create_metadata(unit, preflight)
@@ -229,6 +230,7 @@ def materialize_create(
             fact_ordinals or (),
             now,
             capture_heading=not calendar_managed_target,
+            references_by_fact=references_by_fact,
         )
         if request_id is not None and prepared_facts
         else "\n".join(prepared_facts)
@@ -241,7 +243,9 @@ def materialize_create(
         try:
             CalendarDayRepository(repository, schema).ensure_directory()
         except (CalendarDayCollisionError, OSError, ValueError) as error:
-            raise MaterializationError("Calendar Day directory cannot be prepared safely") from error
+            raise MaterializationError(
+                "Calendar Day directory cannot be prepared safely"
+            ) from error
     return create_entity(
         repository,
         schema,
@@ -539,6 +543,9 @@ def materialize_update(
         existing, unit.properties, unit.tag_changes
     )
     prepared_facts = rendered_facts if rendered_facts is not None else unit.facts
+    references_by_fact = unit.fact_references_by_fact or None
+    if references_by_fact and request_id is None:
+        raise MaterializationError("Fact reference metadata requires atomic request identity")
     remaining_facts = (
         prepared_facts
         if unit.intent == "remove"
@@ -568,9 +575,7 @@ def materialize_update(
                 content = remove_atomic_fact(content, target)
             remaining_facts = ()
         elif existing_atomic:
-            prior_atomic = tuple(
-                fact for fact in existing_atomic if fact.request_id != request_id
-            )
+            prior_atomic = tuple(fact for fact in existing_atomic if fact.request_id != request_id)
             if not prior_atomic:
                 # Earlier units in this request may already have appended facts to this
                 # note. They are not historical candidates for a later correction/removal.
@@ -597,24 +602,23 @@ def materialize_update(
             raise MaterializationError("Atomic UPDATE requires one deterministic ordinal per fact")
         try:
             existing_atomic = parse_atomic_facts(existing.content)
-            known = {normalize_atomic_fact(item.text) for item in existing_atomic}
             replayed_ordinals = {
                 item.ordinal for item in existing_atomic if item.request_id == request_id
             }
         except ValueError as error:
             raise MaterializationError("Existing atomic facts are malformed") from error
-        additions = tuple(
-            fact
-            for fact, ordinal in zip(prepared_facts, fact_ordinals, strict=True)
-            if ordinal not in replayed_ordinals and normalize_atomic_fact(fact) not in known
+        addition_indexes = tuple(
+            index for index, ordinal in enumerate(fact_ordinals) if ordinal not in replayed_ordinals
         )
-        addition_ordinals = tuple(
-            ordinal
-            for fact, ordinal in zip(prepared_facts, fact_ordinals, strict=True)
-            if ordinal not in replayed_ordinals and normalize_atomic_fact(fact) not in known
-        )
+        additions = tuple(prepared_facts[index] for index in addition_indexes)
+        addition_ordinals = tuple(fact_ordinals[index] for index in addition_indexes)
         remaining_facts = ()
         if additions:
+            addition_references = (
+                tuple(references_by_fact[index] for index in addition_indexes)
+                if references_by_fact is not None
+                else None
+            )
             content = append_atomic_facts(
                 existing.content,
                 additions,
@@ -622,6 +626,7 @@ def materialize_update(
                 addition_ordinals,
                 now,
                 capture_heading=not _is_calendar_managed_type(schema, existing.metadata["type"]),
+                references_by_fact=addition_references,
             )
     if remaining_facts and unit.intent == "remove" and not existing_atomic:
         matching_lines = _matching_visible_markdown_lines(existing.content, remaining_facts)

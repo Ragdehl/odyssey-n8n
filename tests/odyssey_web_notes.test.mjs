@@ -4,7 +4,7 @@ import test from "node:test";
 
 import {NotesRequestError} from "../odyssey_web/notes-client.js";
 import {createIcon} from "../odyssey_web/icons.js";
-import {appendReferenceSegments} from "../odyssey_web/notes.js";
+import {appendReferenceSegments, createReferenceChip} from "../odyssey_web/notes.js";
 import {typeBadge, typeLabel} from "../odyssey_web/notes.js";
 import {uiPropertyLabel, uiText} from "../odyssey_web/ui-text.js";
 
@@ -113,6 +113,33 @@ function detail(id, name = id, mutation = null, body_blocks = []) {
     ...(mutation ? {mutation} : {}),
   };
 }
+
+test("shared reference chip keeps SELF presentation, accessible activation and pending state", () => {
+  const documentImpl = new FakeDocument();
+  let opened = 0;
+  const chip = createReferenceChip({id: "self-1", name: "Usuario", type: "person", identity_role: "self"}, () => { opened += 1; }, {
+    documentImpl,
+    typeBadge: () => new FakeElement("svg"),
+    typeLabel: (type) => type,
+    ariaLabel: "Person: Usuario",
+  });
+  assert.match(chip.className, /type-person/);
+  assert.match(chip.className, /is-self/);
+  assert.equal(chip.getAttribute?.("aria-label") ?? chip["aria-label"], "Person: Usuario");
+  assert.equal(chip.children[0].className.includes("reference-chip-icon"), true);
+  chip.click();
+  assert.equal(opened, 1);
+
+  const pending = createReferenceChip({name: "Mara", type: "person", status: "pending"}, null, {
+    documentImpl,
+    typeBadge: () => new FakeElement("svg"),
+    typeLabel: (type) => type,
+    pendingLabel: "Referencia pendiente",
+  });
+  assert.equal(pending.tagName, "span");
+  assert.match(pending.className, /is-pending/);
+  assert.equal(pending.getAttribute?.("role") ?? pending.role, "status");
+});
 
 async function flush() {
   await Promise.resolve();
@@ -741,9 +768,8 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   const incoming = group.querySelector(".note-fact-incoming");
   assert.equal(incoming.querySelector(".note-fact-content").textContent, "Hecho entrante");
   const origin = incoming.querySelector(".note-fact-origin");
-  assert.equal(origin.children[0].tagName, "svg");
-  assert.equal(origin.children[0].class, "note-origin-type");
-  assert.equal(origin.children[0].children[0].d, "M5 5h14v14H5z");
+  assert.match(origin.children[0].className, /reference-chip-icon/);
+  assert.equal(origin.querySelector("svg").children[0].d, "M5 5h14v14H5z");
   assert.match(origin.textContent, /2026|oct|10/iu);
   origin.click();
   await flush();

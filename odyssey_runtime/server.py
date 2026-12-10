@@ -286,6 +286,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "delete_fact",
                         "delete_note",
                         "edit_metadata",
+                        "update_fact_reference",
                     }:
                         raise ValueError("Notes operation is invalid")
                     actor_payload = {
@@ -383,6 +384,9 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     authenticated_actor,
                     external_principal,
                 )
+                identity_projector = getattr(runtime, "project_identity_presentation", None)
+                if callable(identity_projector):
+                    response = identity_projector(response, authenticated_actor, external_principal)
                 operational = response.get("operational")
                 if isinstance(operational, dict):
                     response = {

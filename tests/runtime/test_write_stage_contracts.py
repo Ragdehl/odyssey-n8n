@@ -1213,6 +1213,110 @@ def test_deep_guarded_call_retains_exact_payload_and_complete_raw_output(
     assert adapters.provider_calls[0].response_id == "resp-diagnostic-test"
 
 
+@pytest.mark.parametrize("stage", ["vesta_properties", "gaia", "nova_facts", "atenea"])
+def test_guarded_one_shot_cache_transport_preserves_instruction_and_user_text(
+    monkeypatch,
+    stage: str,
+) -> None:
+    monkeypatch.setenv("ODYSSEY_WRITE_MODEL", "gpt-6-luna")
+    original_instructions = "Exact frozen instructions.\nSecond line."
+    original_input = '{"message":"texto exacto","facts":[1,2]}'
+    received = []
+
+    class FakeResponses:
+        def create(self, **payload):
+            received.append(payload)
+            return SimpleNamespace(
+                output_text='{"explanation":"ok"}',
+                id="resp-cache-transport",
+                usage={"input_tokens": 9, "output_tokens": 2},
+            )
+
+    adapters = object.__new__(write_stages.GuardedWriteStageAdapters)
+    adapters.client = SimpleNamespace(responses=FakeResponses())
+    adapters.provider_calls = []
+    adapters.diagnostic_trace = None
+    adapters._evidence_lock = Lock()
+    payload = {
+        "model": "gpt-5.6-luna",
+        "instructions": original_instructions,
+        "input": original_input,
+        "reasoning": {"effort": "low"},
+        "text": {
+            "format": {
+                "type": "json_schema",
+                "name": "frozen",
+                "strict": True,
+                "schema": {"type": "object"},
+            }
+        },
+    }
+
+    adapters._call(stage, payload)
+
+    request = received[0]
+    assert "instructions" not in request
+    assert request["prompt_cache_options"] == {"mode": "explicit"}
+    assert request["input"] == [
+        {
+            "role": "developer",
+            "content": [
+                {
+                    "type": "input_text",
+                    "text": original_instructions,
+                    "prompt_cache_breakpoint": {"mode": "explicit"},
+                }
+            ],
+        },
+        {"role": "user", "content": original_input},
+    ]
+    assert request["model"] == "gpt-6-luna"
+    assert request["reasoning"] == payload["reasoning"]
+    assert request["text"] == payload["text"]
+    assert payload["instructions"] == original_instructions
+    assert payload["input"] == original_input
+
+
+@pytest.mark.parametrize(
+    "stage,model,input_value,tools",
+    [
+        ("atlas", "gpt-6-luna", "plain input", None),
+        ("circe", "gpt-6-luna", "plain input", None),
+        ("polaris", "gpt-6-luna", "plain input", None),
+        ("nova_facts", "gpt-5.6-luna", "plain input", None),
+        ("nova_facts", "gpt-6-luna", [{"type": "function_call", "id": "call-1"}], None),
+        ("nova_facts", "gpt-6-luna", "plain input", [{"type": "function"}]),
+    ],
+)
+def test_guarded_cache_transport_leaves_other_calls_unchanged(
+    monkeypatch,
+    stage: str,
+    model: str,
+    input_value,
+    tools,
+) -> None:
+    monkeypatch.setenv("ODYSSEY_WRITE_MODEL", model)
+    received = []
+
+    class FakeResponses:
+        def create(self, **payload):
+            received.append(payload)
+            return SimpleNamespace(output_text="{}", id="resp-unchanged", usage={})
+
+    adapters = object.__new__(write_stages.GuardedWriteStageAdapters)
+    adapters.client = SimpleNamespace(responses=FakeResponses())
+    adapters.provider_calls = []
+    adapters.diagnostic_trace = None
+    adapters._evidence_lock = Lock()
+    payload = {"model": model, "instructions": "unchanged", "input": input_value}
+    if tools is not None:
+        payload["tools"] = tools
+
+    adapters._call(stage, payload)
+
+    assert received == [payload]
+
+
 def test_deep_guarded_call_persists_partial_trace_when_provider_fails(
     monkeypatch,
     tmp_path: Path,
@@ -1499,8 +1603,16 @@ def test_circe_and_opt_in_orfeo_preserve_frozen_default_payload():
     base = calls[-1]
     candidate = (ROOT / "odyssey_runtime/prompts/orfeo-unified-d2.txt").read_text()
     assert base[1] == candidate
-    assert set(base[4]["properties"]) == {"units", "operations", "explanation"}
-    assert base[4]["required"] == ["units", "operations", "explanation"]
+    assert set(base[4]["properties"]) == {"units", "operations", "explanation", "shared_entities"}
+    assert base[4]["required"] == ["units", "operations", "explanation", "shared_entities"]
+    shared_schema = base[4]["properties"]["shared_entities"]
+    assert "shared_entities" in base[4]["required"]
+    assert shared_schema["type"] == "array"
+    assert shared_schema["items"]["required"] == ["mentions"]
+    assert shared_schema["items"]["properties"]["mentions"]["items"]["required"] == [
+        "unit_index",
+        "mention",
+    ]
     adapter.orfeo_unified("Aumenta la prioridad de Nébula.", [], resolve_instructions=True)
     variant = calls[-1]
     assert variant[1].startswith(base[1].rstrip() + "\n\n")
@@ -1508,6 +1620,13 @@ def test_circe_and_opt_in_orfeo_preserve_frozen_default_payload():
         variant[1]
         == (ROOT / "odyssey_runtime/prompts/orfeo-unified-instructions-d2.txt").read_text()
     )
+    common_prompt = base[1].rstrip() + "\n\n"
+    assert variant[1].startswith(common_prompt)
+    assert variant[1].index("SHARED IDENTITIES") < variant[1].index(
+        "For each operation also return resolution_requests"
+    )
+    assert variant[4]["properties"]["shared_entities"] == base[4]["properties"]["shared_entities"]
+    assert "shared_entities" in variant[4]["required"]
     assert "resolution_requests" in variant[4]["properties"]["operations"]["items"]["required"]
     assert base[5] == variant[5] == {"reasoning_effort": "medium"}
     adapter.circe({"fact": None, "instructions": []}, "message", [], {}, {})
@@ -1688,6 +1807,59 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
     assert second_read_history[1] != first_read_history[1]
     assert second_read_payload["tools"] == read_payload["tools"]
     assert second_read_payload["text"] == read_payload["text"]
+
+    prior_result = {
+        "status": "completed",
+        "product_outcome": "ANSWER",
+        "product_reason": None,
+        "affected_stable_note_ids": ["same-b"],
+        "message": "Confirmed prior effect.",
+        "operational": {"stages": [{"provider_calls": []}]},
+        "history": {"commit_sha": "test"},
+        "_shared_identity_ids": [[0, "same-b"]],
+        "actions": [{"kind": "write", "status": "completed"}],
+    }
+    multi_read = {
+        "operation": "READ",
+        **preparation,
+        "confirmed_reference_ids": {"r1": "same-b"},
+        "original_user_message": "Record a fact about Mina and read more about her.",
+        "prior_results": {"0": prior_result},
+    }
+    adapter.atlas_recovery("Search.", multi_read)
+    effective = calls[-1][1]["input"]
+    actual = json.loads(effective[1]["content"][0]["text"])["preparation"]
+    assert actual["original_user_message"] == multi_read["original_user_message"]
+    assert actual["prior_results"] == {
+        "0": {
+            key: prior_result[key]
+            for key in (
+                "status",
+                "product_outcome",
+                "product_reason",
+                "affected_stable_note_ids",
+                "message",
+            )
+        }
+    }
+    assert actual["confirmed_reference_anchors"]["r1"]["id"] == "same-b"
+    assert (
+        "When original_user_message is provided, use it only as semantic context"
+        in effective[0]["content"][0]["text"]
+    )
+    assert (
+        "operational" in multi_read["prior_results"]["0"]
+    )  # preserve durable input for other consumers
+    previous_read = {
+        **prior_result,
+        "actions": [{"kind": "retrieve", "apolo": {"note_ids": ["same-b"], "answer": "Mina"}}],
+    }
+    adapter.atlas_recovery("Search.", {**multi_read, "prior_results": {"0": previous_read}})
+    actual = json.loads(calls[-1][1]["input"][1]["content"][0]["text"])["preparation"][
+        "prior_results"
+    ]["0"]
+    assert actual["actions"] == previous_read["actions"]
+    assert "operational" not in actual and "_shared_identity_ids" not in actual
 
 
 def test_atlas_opt_in_reads_only_marked_atomic_facts_and_preserves_default(tmp_path: Path) -> None:

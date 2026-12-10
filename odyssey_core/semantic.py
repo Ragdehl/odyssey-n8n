@@ -181,6 +181,16 @@ class _ProjectedNote:
 
 def _humanize_wikilinks(markdown: str) -> str:
     """Replace ordinary wikilinks with their human-readable label or target text."""
+    visible: list[str] = []
+    offset = 0
+    while (start := markdown.find("<!--", offset)) >= 0:
+        visible.append(markdown[offset:start])
+        end = markdown.find("-->", start + 4)
+        if end < 0:
+            return "".join(visible)
+        offset = end + 3
+    visible.append(markdown[offset:])
+    markdown = "".join(visible)
 
     def replace(match: re.Match[str]) -> str:
         return (match.group(2) if match.group(2) is not None else match.group(1)).strip()
@@ -283,7 +293,8 @@ def _refresh_index_rows(
     texts: list[str],
     incoming: list[tuple],
     extra_tables: Sequence[tuple[str, tuple[str, ...], list[tuple]]] = (),
-    *, verify_source: Callable[[], None] | None = None,
+    *,
+    verify_source: Callable[[], None] | None = None,
 ) -> None:
     """Reconcile derived rows and reuse vectors for unchanged notes and incoming text.
 
@@ -321,7 +332,8 @@ def _refresh_index_rows(
             incoming_vectors = {row[4]: row[-1] for row in old_incoming}
             note_vectors = [
                 old_notes[row[0]][-1]
-                if row[0] in old_notes and old_notes[row[0]][:-1] == row else None
+                if row[0] in old_notes and old_notes[row[0]][:-1] == row
+                else None
                 for row in notes
             ]
             evidence_vectors = [incoming_vectors.get(row[4]) for row in incoming]
@@ -331,25 +343,40 @@ def _refresh_index_rows(
             if missing:
                 embedded = list(embedder.embed_documents([all_texts[i] for i in missing]))
                 if len(embedded) != len(missing):
-                    raise SemanticIndexError("Embedding runtime returned the wrong number of vectors")
+                    raise SemanticIndexError(
+                        "Embedding runtime returned the wrong number of vectors"
+                    )
                 for i, vector in zip(missing, embedded, strict=True):
                     normalized = _normalized_vector(vector)
                     if dimension and len(normalized) != dimension:
-                        raise SemanticIndexError("Embedding runtime returned inconsistent dimensions")
+                        raise SemanticIndexError(
+                            "Embedding runtime returned inconsistent dimensions"
+                        )
                     dimension = len(normalized)
                     vectors[i] = _vector_blob(normalized)
             if not vectors:
                 dimension = 0
-            _replace_changed_rows(db, "notes", ("id",), [
-                (*row, vector) for row, vector in zip(notes, vectors[:len(notes)], strict=True)
-            ])
-            _replace_changed_rows(db, "incoming_evidence", ("target_id", "source_id", "locator"), [
-                (*row, vector) for row, vector in zip(incoming, vectors[len(notes):], strict=True)
-            ])
+            _replace_changed_rows(
+                db,
+                "notes",
+                ("id",),
+                [(*row, vector) for row, vector in zip(notes, vectors[: len(notes)], strict=True)],
+            )
+            _replace_changed_rows(
+                db,
+                "incoming_evidence",
+                ("target_id", "source_id", "locator"),
+                [
+                    (*row, vector)
+                    for row, vector in zip(incoming, vectors[len(notes) :], strict=True)
+                ],
+            )
             for table, keys, rows in extra_tables:
                 _replace_changed_rows(db, table, keys, rows)
             if str(dimension) != stored["dimension"]:
-                db.execute("UPDATE metadata SET value = ? WHERE key = 'dimension'", (str(dimension),))
+                db.execute(
+                    "UPDATE metadata SET value = ? WHERE key = 'dimension'", (str(dimension),)
+                )
             seal_index_content(db)
             if verify_source is not None:
                 verify_source()
@@ -376,9 +403,10 @@ def _replace_changed_rows(
     predicate = " AND ".join(f"{key} = ?" for key in keys)
     db.executemany(f"DELETE FROM {table} WHERE {predicate}", changed)
     placeholders = ", ".join("?" for _ in columns)
-    db.executemany(f"INSERT INTO {table} VALUES ({placeholders})", (
-        row for key in changed for row in current[key].elements()
-    ))
+    db.executemany(
+        f"INSERT INTO {table} VALUES ({placeholders})",
+        (row for key in changed for row in current[key].elements()),
+    )
 
 
 class SemanticEntityIndex:
@@ -429,7 +457,9 @@ class SemanticEntityIndex:
             raise SemanticIndexError("Semantic index must be stored outside the Markdown vault")
         try:
             snapshot = source_snapshot(repository, schema, self.path, note_ids)
-            relationship_projector = RelationshipEvidenceProjector.from_source_snapshot(repository, schema, snapshot.notes)
+            relationship_projector = RelationshipEvidenceProjector.from_source_snapshot(
+                repository, schema, snapshot.notes
+            )
         except SourceInventoryError as error:
             raise SemanticIndexError(str(error)) from error
         except RelationshipEvidenceError as error:
@@ -477,14 +507,22 @@ class SemanticEntityIndex:
 
         if note_ids is not None:
             _refresh_index_rows(
-                self.path, embedder, note_ids,
-                {**_INDEX_MARKERS, "model_name": embedder.model_name,
-                 "model_version": embedder.model_version,
-                     "schema_digest": schema_digest(schema),
-                 "canonical_types": json.dumps(canonical_types)},
-                [(item.id, item.path, item.type, item.primary_name, item.source_hash)
-                 for item in projected],
-                [item.text for item in projected], evidence_rows,
+                self.path,
+                embedder,
+                note_ids,
+                {
+                    **_INDEX_MARKERS,
+                    "model_name": embedder.model_name,
+                    "model_version": embedder.model_version,
+                    "schema_digest": schema_digest(schema),
+                    "canonical_types": json.dumps(canonical_types),
+                },
+                [
+                    (item.id, item.path, item.type, item.primary_name, item.source_hash)
+                    for item in projected
+                ],
+                [item.text for item in projected],
+                evidence_rows,
                 ((INVENTORY_TABLE, ("path",), snapshot.rows),),
                 verify_source=lambda: snapshot.verify_current(repository),
             )
@@ -534,7 +572,9 @@ class SemanticEntityIndex:
                     """
                 )
                 connection.execute(INVENTORY_DDL)
-                connection.executemany("INSERT INTO vault_inventory VALUES (?, ?, ?, ?, ?, ?, ?)", snapshot.rows)
+                connection.executemany(
+                    "INSERT INTO vault_inventory VALUES (?, ?, ?, ?, ?, ?, ?)", snapshot.rows
+                )
                 connection.executemany(
                     "INSERT INTO metadata(key, value) VALUES (?, ?)",
                     (
@@ -582,8 +622,12 @@ class SemanticEntityIndex:
         return len(projected)
 
     def refresh_notes(
-        self, repository: VaultRepository, schema: dict[str, Any], embedder: TextEmbedder,
-        *, note_ids: Sequence[str],
+        self,
+        repository: VaultRepository,
+        schema: dict[str, Any],
+        embedder: TextEmbedder,
+        *,
+        note_ids: Sequence[str],
     ) -> int:
         """Incrementally update changed note and backlink projections in one transaction."""
         return self._update_index(repository, schema, embedder, note_ids=note_ids)
@@ -721,7 +765,9 @@ class SemanticEntityIndex:
                         continue
                     vector = _blob_vector(blob)
                     if len(vector) != len(query_vector):
-                        raise SemanticIndexError("Stored incoming evidence dimension is inconsistent")
+                        raise SemanticIndexError(
+                            "Stored incoming evidence dimension is inconsistent"
+                        )
                     similarity = sum(
                         left * right for left, right in zip(vector, query_vector, strict=True)
                     )
@@ -782,6 +828,10 @@ def find_semantic_entity_candidates(
         SemanticIndexError: If retrieval cannot safely use the derived index or embedder.
     """
     return index.find_candidates(
-        embedder, reference, context=context, type=type, limit=limit,
+        embedder,
+        reference,
+        context=context,
+        type=type,
+        limit=limit,
         eligible_types=eligible_types,
     )

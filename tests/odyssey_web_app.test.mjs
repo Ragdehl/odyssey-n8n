@@ -317,6 +317,20 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   globalThis.__odysseyTestNotes = {
     mountNotes() { return notesController; },
     typeIcon() { return createIcon("notes"); },
+    createReferenceChip(note, activate, options = {}) {
+      const chip = document.createElement(options.tagName ?? "button");
+      chip.className = options.className ?? "reference-chip";
+      chip.setAttribute("aria-label", options.ariaLabel ?? note.name);
+      const icon = globalThis.__odysseyTestNotes.typeIcon(note.type);
+      icon.className += " reference-chip-icon";
+      icon.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.className = "reference-chip-label";
+      label.textContent = note.name;
+      chip.append(icon, label);
+      chip.addEventListener("click", activate);
+      return chip;
+    },
     appendBodySegments(parent, segments, open) {
       for (const segment of segments) {
         if (!segment.target_id || !segment.target_type) {
@@ -354,7 +368,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   const source = await readFile(new URL("../odyssey_web/app.js", import.meta.url), "utf8");
   const testable = source
     .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
-    .replace('import {appendBodySegments, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
+    .replace('import {appendBodySegments, createReferenceChip, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, createReferenceChip, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
     .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
     .replace('import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
@@ -879,7 +893,7 @@ test("conversation shows persisted facts beside each affected note", async () =>
   const bubble = page.elements.conversation.children[1].querySelector(".message-note-effect");
   assert.equal(bubble.textContent, "AnaAna vive en Lisboa.DocumentoNota enlazada");
   assert.equal(bubble.textContent.includes("uuid"), false);
-  assert.equal(bubble.querySelector(".message-note-effect-type").tagName, "svg");
+  assert.equal(bubble.querySelector(".reference-chip-icon").tagName, "svg");
   bubble.querySelector(".message-note-effect-name").click();
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "ana");
@@ -887,7 +901,7 @@ test("conversation shows persisted facts beside each affected note", async () =>
 
 test("thread fact SVGs use the current text color in dark and light themes", async () => {
   const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
-  assert.match(styles, /\.message-note-effect-type\s*\{[^}]*fill:\s*none;[^}]*stroke:\s*currentColor;/u);
+  assert.match(styles, /:root \.reference-chip \.note-type svg \{ color: currentColor; stroke: currentColor; \}/u);
   assert.match(styles, /\.note-inline-link\s*\{[^}]*color:\s*var\(--accent-strong\);/u);
 });
 

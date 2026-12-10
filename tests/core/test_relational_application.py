@@ -42,9 +42,10 @@ ACTOR = AuthenticatedActorContext("8c1a06bc-17cc-4f81-a026-e3ba04c971e5")
 
 def test_humanize_fact_links_handles_visible_participant_alias_without_leaking_path() -> None:
     """Keep a model-provided visible participant mention readable in evidence context."""
-    assert _humanize_fact_links(
-        "[[people/alex-test|I]] completed the repair."
-    ) == "I completed the repair."
+    assert (
+        _humanize_fact_links("[[people/alex-test|I]] completed the repair.")
+        == "I completed the repair."
+    )
 
 
 class EmptyIndex:
@@ -514,8 +515,7 @@ def test_explicit_type_narrows_mixed_relational_read_evidence(
             "context",
             anchor_name,
             fact(
-                "The related identities are [[people/alice|Alice]] and "
-                "[[projects/aurora|Aurora]]."
+                "The related identities are [[people/alice|Alice]] and [[projects/aurora|Aurora]]."
             ),
             note_type="document",
         )
@@ -619,18 +619,14 @@ def test_explicit_type_read_fails_closed_when_selected_evidence_is_incomplete(
         ),
         type_explicit=True,
     )
-    before = {
-        path.relative_to(vault).as_posix(): path.read_bytes()
-        for path in vault.rglob("*.md")
-    }
+    before = {path.relative_to(vault).as_posix(): path.read_bytes() for path in vault.rglob("*.md")}
 
     result = run(vault, schema, RequestPlan((RetrieveAction(selection),), ()))
 
     assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
     assert calls == []
     assert {
-        path.relative_to(vault).as_posix(): path.read_bytes()
-        for path in vault.rglob("*.md")
+        path.relative_to(vault).as_posix(): path.read_bytes() for path in vault.rglob("*.md")
     } == before
 
 
@@ -1407,9 +1403,7 @@ def test_qualified_self_relation_uses_verified_singleton_without_second_guess(
         "people/edgar.md",
         "edgar",
         "Edgar",
-        fact("Vivo en Toulouse.")
-        + "\n\n"
-        + fact("[[people/cloe|Cloe]] es mi hija.", 1),
+        fact("Vivo en Toulouse.") + "\n\n" + fact("[[people/cloe|Cloe]] es mi hija.", 1),
     )
     write_note(vault, "people/cloe.md", "cloe", "Cloe", "")
     before_source = (vault / "people/edgar.md").read_bytes()
@@ -1669,15 +1663,12 @@ def test_explicit_type_narrows_mixed_relational_candidates(
             anchor_id,
             anchor_name,
             fact(
-                "The related identities are [[people/alice|Alice]] and "
-                "[[projects/aurora|Aurora]]."
+                "The related identities are [[people/alice|Alice]] and [[projects/aurora|Aurora]]."
             ),
             note_type="document",
         )
         write_note(vault, "people/alice.md", "alice", "Alice", "", note_type="person")
-        write_note(
-            vault, "projects/aurora.md", "aurora", "Aurora", "", note_type="project"
-        )
+        write_note(vault, "projects/aurora.md", "aurora", "Aurora", "", note_type="project")
     else:
         anchor_path = "books/context.md"
         anchor_id = "context"
@@ -1755,17 +1746,13 @@ def test_explicit_type_does_not_skip_incomplete_relationship_evidence(
         type_explicit=True,
     )
     unit = KnowledgeUnit(selection, "record", (), (), ("The person was reviewed.",), ())
-    before = {
-        path.relative_to(vault).as_posix(): path.read_bytes()
-        for path in vault.rglob("*.md")
-    }
+    before = {path.relative_to(vault).as_posix(): path.read_bytes() for path in vault.rglob("*.md")}
 
     result = run(vault, schema, RequestPlan((WriteAction((unit,)),), ()))
 
     assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
     assert {
-        path.relative_to(vault).as_posix(): path.read_bytes()
-        for path in vault.rglob("*.md")
+        path.relative_to(vault).as_posix(): path.read_bytes() for path in vault.rglob("*.md")
     } == before
 
 
@@ -1789,7 +1776,9 @@ def test_unresolved_relational_source_has_a_correlated_decision_trace(
     result = run(
         vault,
         schema,
-        RequestPlan((WriteAction((KnowledgeUnit(selection, "record", (), (), ("A fact.",), ()),)),), ()),
+        RequestPlan(
+            (WriteAction((KnowledgeUnit(selection, "record", (), (), ("A fact.",), ()),)),), ()
+        ),
     )
 
     assert result.action_results[0].reason == "relational_source_unresolved"
@@ -2195,9 +2184,7 @@ def test_complete_set_write_regrounds_members_across_selected_facts(
         "events/visit.md",
         "visit",
         "Visita",
-        fact("Asistieron [[Marta]] y [[Juan]].")
-        + "\n\n"
-        + fact("También asistió [[Pedro]].", 1),
+        fact("Asistieron [[Marta]] y [[Juan]].") + "\n\n" + fact("También asistió [[Pedro]].", 1),
         note_type="project",
     )
     unit = KnowledgeUnit(
@@ -2276,7 +2263,9 @@ def test_explicit_type_filters_complete_set_across_mixed_selected_facts(
     assert (vault / "projects/aurora.md").read_bytes() == before_project
 
 
-def test_complete_set_query_without_grounded_full_scope_defers(tmp_path: Path, schema: dict) -> None:
+def test_complete_set_query_without_grounded_full_scope_defers(
+    tmp_path: Path, schema: dict
+) -> None:
     """Do not expand a broad anchor when the full query has no selected canonical evidence."""
     vault = tmp_path / "vault"
     vault.mkdir()
@@ -2959,7 +2948,7 @@ def test_relational_fact_reference_never_escapes_to_global_semantic_candidate(
     assert reasoner.requests == []
 
 
-def test_ambiguous_semantic_reference_defers_source_write_without_guessing(
+def test_ambiguous_secondary_reference_persists_fact_without_guessing(
     tmp_path: Path, schema: dict
 ) -> None:
     """Require clarification before a new semantic reference can affect the source fact."""
@@ -3022,13 +3011,14 @@ def test_ambiguous_semantic_reference_defers_source_write_without_guessing(
 
     result = run(vault, schema, plan, reasoner=reasoner, semantic_index=index)
 
-    assert result.status is application.ApplicationStatus.NEEDS_ATTENTION
-    assert result.affected_stable_note_ids == ()
-    assert all(path.read_bytes() == content for path, content in before.items())
+    assert result.status is application.ApplicationStatus.COMPLETED
+    assert result.affected_stable_note_ids == ("bruno",)
+    assert any(path.read_bytes() != content for path, content in before.items())
     assert len(list(vault.rglob("*.md"))) == 3
     source_result, lookup_result = result.action_results[0].unit_results
-    assert source_result.status is application.UnitStatus.DEFERRED
-    assert source_result.reason == "DEPENDENCY_FAILED"
+    assert source_result.status is application.UnitStatus.SUCCEEDED
+    assert source_result.pending_references[0].mention == "la amiga que vive en Lyon"
+    assert lookup_result.operation == "REFERENCE_PENDING"
     assert lookup_result.reason == "ambiguous_existing_reference"
     assert set(lookup_result.candidates) == {"marta", "ana"}
 

@@ -248,9 +248,10 @@ def test_notes_detail_uses_safe_structured_presentation_and_complete_type_icons(
 
     assert "renderBody(body, value.body_blocks, open, state.editing" in notes
     assert "appendBodySegments" in notes
-    assert 'documentImpl.createElement("a")' in notes
+    assert 'documentImpl.createElement(pending ? "span" : tagName)' in notes
+    assert "export function createReferenceChip" in notes
     assert 'segment?.status === "pending"' in notes
-    assert 'segment?.identity_role === "self"' in notes
+    assert "identity_role: segment?.identity_role" in notes
     assert "encodeURIComponent(targetId)" in notes
     assert "note-links" not in notes
     ui_text = (WEB_ROOT / "ui-text.js").read_text(encoding="utf-8")

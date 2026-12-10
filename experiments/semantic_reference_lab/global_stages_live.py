@@ -1,26 +1,36 @@
 """Focused guarded live calls for the approved Atom/Orfeo/Hermes/Polaris contracts."""
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
 import tempfile
-from threading import Lock
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
 from zoneinfo import ZoneInfo
 
 from experiments.semantic_reference_lab.first_luna_live import _provider_client
 from experiments.semantic_reference_lab.nova_v34_sequential_properties import prepared_cases
-from odyssey_core.notes import Note, serialize_note
-from odyssey_core.identity_boundary import AuthenticatedActorContext, SelfBindingRepository
 from odyssey_core.context import ContextFilter
-from odyssey_core.request_planning import PlannerClarification, RequestPlan, RetrieveAction, SelectionCriteria
+from odyssey_core.identity_boundary import AuthenticatedActorContext, SelfBindingRepository
+from odyssey_core.notes import Note, serialize_note
+from odyssey_core.request_planning import (
+    PlannerClarification,
+    RequestPlan,
+    RetrieveAction,
+    SelectionCriteria,
+)
 from odyssey_core.semantic import FastEmbedTextEmbedder, SemanticEntityIndex
 from odyssey_core.storage import VaultRepository
-from odyssey_core.write_proposals import lower_write_proposal
 from odyssey_core.write_pipeline import _trace_json
-from odyssey_runtime.write_stages import GuardedContextualReasoner, GuardedWriteStageAdapters, _atenea_types
+from odyssey_core.write_proposals import lower_write_proposal
+from odyssey_runtime.write_stages import (
+    GuardedContextualReasoner,
+    GuardedWriteStageAdapters,
+    _atenea_types,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 ORIGINAL45 = ROOT / "docs/experiments/results/first-luna-original45-input-20261127.json"
@@ -39,6 +49,44 @@ MULTI_MESSAGE = (
 )
 N10_MESSAGE = "El patinete amarillo es mío."
 
+# Fixtures have independent vaults and indexes; only the stateless model is shared.
+_atlas_embedder: FastEmbedTextEmbedder | None = None
+_atlas_embedder_init_lock = Lock()
+_atlas_embedding_lock = Lock()
+
+
+def _lock_shared_embeddings(embedder: FastEmbedTextEmbedder) -> FastEmbedTextEmbedder:
+    """Keep the shared local model's transient inference buffers single-flight."""
+    embed_documents = embedder.embed_documents
+    embed_queries = embedder.embed_queries
+
+    def documents(texts):
+        with _atlas_embedding_lock:
+            return embed_documents(texts)
+
+    def queries(texts):
+        with _atlas_embedding_lock:
+            return embed_queries(texts)
+
+    embedder.embed_documents = documents
+    embedder.embed_queries = queries
+    return embedder
+
+
+def _shared_atlas_embedder() -> FastEmbedTextEmbedder:
+    global _atlas_embedder
+    with _atlas_embedder_init_lock:
+        if _atlas_embedder is None:
+            _atlas_embedder = _lock_shared_embeddings(
+                FastEmbedTextEmbedder(
+                    cache_dir=Path(
+                        "/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/embedding-cache"
+                    ),
+                    local_files_only=True,
+                )
+            )
+        return _atlas_embedder
+
 
 def _sha(value: object) -> str:
     raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -55,8 +103,11 @@ def _load(path: Path) -> dict:
 def _original_cases(case_ids: set[str] | None = None) -> dict[str, dict]:
     rows = json.loads(ORIGINAL45.read_text(encoding="utf-8"))
     schema = json.loads(TEST_SCHEMA.read_text(encoding="utf-8"))
-    selected = {row["case_id"]: {"message": row["text"], "schema": schema}
-                for row in rows if case_ids is None or row.get("case_id") in case_ids}
+    selected = {
+        row["case_id"]: {"message": row["text"], "schema": schema}
+        for row in rows
+        if case_ids is None or row.get("case_id") in case_ids
+    }
     if case_ids is not None and set(selected) != case_ids:
         raise ValueError("requested case IDs are outside the frozen original45 manifest")
     return selected
@@ -76,7 +127,11 @@ def _adapter(schema: dict) -> GuardedWriteStageAdapters:
     adapter.provider_calls = []
     adapter._evidence_lock = Lock()
     adapter.client = _provider_client().with_options(max_retries=0)
-    adapter.diagnostic_trace = {"provider_calls": [], "atlas_resolutions": [], "atlas_contextual": []}
+    adapter.diagnostic_trace = {
+        "provider_calls": [],
+        "atlas_resolutions": [],
+        "atlas_contextual": [],
+    }
     return adapter
 
 
@@ -87,35 +142,57 @@ def _atlas_fixture(schema: dict):
     vault.mkdir()
     repository = VaultRepository(vault)
     fixtures = (
-        ("people/nadia.md", "person-nadia", "Nadia", "person", {},
-         "Nadia presentó el informe Bruma para el proyecto Nébula."),
-        ("people/synthetic-user.md", "person-synthetic-user", "Synthetic User", "person", {},
-         "Synthetic authenticated user fixture."),
-        ("documents/bruma.md", "document-bruma", "Bruma", "document", {},
-         "Informe Bruma presentado para el proyecto Nébula."),
-        ("projects/nebula.md", "project-nebula", "Nébula", "project", {},
-         "Proyecto Nébula."),
-        ("books/livre-bleu.md", "book-livre-bleu", "Livre Bleu", "book",
-         {"idioma": "francés", "paginas": 325},
-         "Libro en francés de 325 páginas."),
+        (
+            "people/nadia.md",
+            "person-nadia",
+            "Nadia",
+            "person",
+            {},
+            "Nadia presentó el informe Bruma para el proyecto Nébula.",
+        ),
+        (
+            "people/synthetic-user.md",
+            "person-synthetic-user",
+            "Synthetic User",
+            "person",
+            {},
+            "Synthetic authenticated user fixture.",
+        ),
+        (
+            "documents/bruma.md",
+            "document-bruma",
+            "Bruma",
+            "document",
+            {},
+            "Informe Bruma presentado para el proyecto Nébula.",
+        ),
+        ("projects/nebula.md", "project-nebula", "Nébula", "project", {}, "Proyecto Nébula."),
+        (
+            "books/livre-bleu.md",
+            "book-livre-bleu",
+            "Livre Bleu",
+            "book",
+            {"idioma": "francés", "paginas": 325},
+            "Libro en francés de 325 páginas.",
+        ),
     )
     for path, note_id, name, note_type, fields, body in fixtures:
         metadata = {
-            "id": note_id, "name": name, "type": note_type,
+            "id": note_id,
+            "name": name,
+            "type": note_type,
             "created_at": "2026-11-14T12:00:00+01:00",
             "updated_at": "2026-11-14T12:00:00+01:00",
             "created_by": {"human": None, "app": "synthetic-fixture"},
             "updated_by": {"human": None, "app": "synthetic-fixture"},
-            "revision": 1, "schema_version": 3,
+            "revision": 1,
+            "schema_version": 3,
             **fields,
         }
         target = vault / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(serialize_note(Note(metadata=metadata, content=body)), encoding="utf-8")
-    embedder = FastEmbedTextEmbedder(
-        cache_dir=Path("/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/embedding-cache"),
-        local_files_only=True,
-    )
+    embedder = _shared_atlas_embedder()
     index = SemanticEntityIndex(root / "semantic.sqlite3")
     count = index.rebuild(repository, schema, embedder)
     state = root / "state"
@@ -126,9 +203,14 @@ def _atlas_fixture(schema: dict):
     return temporary, repository, index, embedder, count, actor, self_bindings
 
 
-def _atlas_adapter(schema: dict, repository: VaultRepository, index: SemanticEntityIndex,
-                   embedder: FastEmbedTextEmbedder, actor: AuthenticatedActorContext,
-                   self_bindings: SelfBindingRepository) -> GuardedWriteStageAdapters:
+def _atlas_adapter(
+    schema: dict,
+    repository: VaultRepository,
+    index: SemanticEntityIndex,
+    embedder: FastEmbedTextEmbedder,
+    actor: AuthenticatedActorContext,
+    self_bindings: SelfBindingRepository,
+) -> GuardedWriteStageAdapters:
     adapter = _adapter(schema)
     adapter.repository = repository
     adapter.semantic_index = index
@@ -146,16 +228,15 @@ def _original_atlas_fixture(case_id: str, schema: dict, fixture_rows=None):
     root = Path(temporary.name)
     vault = root / "vault"
     vault.mkdir()
-    fixture_notes = odyssey_mvp_fixtures.fixture_notes(case_id) if fixture_rows is None else fixture_rows
+    fixture_notes = (
+        odyssey_mvp_fixtures.fixture_notes(case_id) if fixture_rows is None else fixture_rows
+    )
     for fixture in fixture_notes:
         target = vault / fixture.path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(odyssey_mvp_fixtures._markdown(fixture, schema), encoding="utf-8")
     repository = VaultRepository(vault)
-    embedder = FastEmbedTextEmbedder(
-        cache_dir=Path("/home/ragdehl/.local/state/odyssey/recovery-e2e-continuous/embedding-cache"),
-        local_files_only=True,
-    )
+    embedder = _shared_atlas_embedder()
     index = SemanticEntityIndex(root / "semantic.sqlite3")
     count = index.rebuild(repository, schema, embedder)
     state = root / "state"
@@ -192,17 +273,24 @@ def _planned_result(case: dict, stages: dict) -> dict:
         vesta = stages.get("vesta_prepared", {}).get("output", {})
         search_criteria = vesta.get("search_criteria", ())
         bindings = stages.get("atlas", {}).get("output", ())
-        references = [str(row.get("name") or row.get("mention") or "")
-                      for row in bindings if row.get("state") in {"existing", "self"}]
+        references = [
+            str(row.get("name") or row.get("mention") or "")
+            for row in bindings
+            if row.get("state") in {"existing", "self"}
+        ]
         hermes = stages.get("hermes", {}).get("output", {})
         query = str(hermes.get("proposition") or message)
         if search_criteria:
             query += "\n" + json.dumps(search_criteria, ensure_ascii=False, separators=(",", ":"))
-        filters = tuple(ContextFilter(row["field"], row["operator"], row["value"])
-                        for row in search_criteria
-                        if isinstance(row, dict) and isinstance(row.get("field"), str)
-                        and isinstance(row.get("operator"), str)
-                        and row.get("operator") != "identify" and row.get("value") is not None)
+        filters = tuple(
+            ContextFilter(row["field"], row["operator"], row["value"])
+            for row in search_criteria
+            if isinstance(row, dict)
+            and isinstance(row.get("field"), str)
+            and isinstance(row.get("operator"), str)
+            and row.get("operator") != "identify"
+            and row.get("value") is not None
+        )
         temporal = stages.get("kronos", {}).get("output", {})
         expressions = temporal.get("expressions") if isinstance(temporal, dict) else None
         if isinstance(expressions, list) and expressions:
@@ -210,9 +298,15 @@ def _planned_result(case: dict, stages: dict) -> dict:
         if references:
             query += "\n" + "\n".join(references)
         plan = RequestPlan(
-            actions=(RetrieveAction(SelectionCriteria(entity=None, query=query, type=None,
-                                                      filters=filters, link_scope=None)),),
-            limitations=(), presentation_intent="note_set",
+            actions=(
+                RetrieveAction(
+                    SelectionCriteria(
+                        entity=None, query=query, type=None, filters=filters, link_scope=None
+                    )
+                ),
+            ),
+            limitations=(),
+            presentation_intent="note_set",
         )
         return {"operation": "READ", "plan": _trace_json(plan), "physical_retrieval": False}
     if action != "WRITE":
@@ -222,7 +316,9 @@ def _planned_result(case: dict, stages: dict) -> dict:
     atlas_bindings = stages.get("atlas", {}).get("output", ())
     gaia = stages.get("gaia", {}).get("output")
     bindings = gaia if isinstance(gaia, list) else atlas_bindings
-    unresolved = [row for row in bindings if row.get("state") in {"unresolved", "ambiguous", "clarify"}]
+    unresolved = [
+        row for row in bindings if row.get("state") in {"unresolved", "ambiguous", "clarify"}
+    ]
     if unresolved:
         clarification = PlannerClarification("IDENTITY_CLARIFICATION")
         return {"operation": "WRITE", "plan": _trace_json(clarification), "physical_write": False}
@@ -233,25 +329,46 @@ def _planned_result(case: dict, stages: dict) -> dict:
     polaris = stages.get("polaris", {}).get("output", {})
     nova_fact = nova.get("fact")
     if nova_fact is not None:
-        fact_result = {**nova, "fact": {"destination": polaris.get("destination"),
-                                         "text": nova_fact.get("text")}}
+        fact_result = {
+            **nova,
+            "fact": {"destination": polaris.get("destination"), "text": nova_fact.get("text")},
+        }
     else:
         fact_result = {**nova, "fact": None}
     property_result = {**vesta, "properties": vesta.get("properties", [])}
-    kronos = stages.get("kronos", {}).get("output", {})
     occurrence_date = polaris.get("calendar_date")
     try:
-        plan = lower_write_proposal(bindings=bindings, fact_result=fact_result,
-                                    property_result=property_result, schema=case["schema"],
-                                    occurrence_date=occurrence_date)
+        plan = lower_write_proposal(
+            bindings=bindings,
+            fact_result=fact_result,
+            property_result=property_result,
+            schema=case["schema"],
+            occurrence_date=occurrence_date,
+        )
     except Exception as error:
-        return {"operation": "WRITE", "plan": None, "physical_write": False,
-                "lowering_error_type": type(error).__name__, "lowering_error": str(error)}
-    return {"operation": "WRITE", "plan": _trace_json(plan), "physical_write": False,
-            "plain_mentions": plain}
+        return {
+            "operation": "WRITE",
+            "plan": None,
+            "physical_write": False,
+            "lowering_error_type": type(error).__name__,
+            "lowering_error": str(error),
+        }
+    return {
+        "operation": "WRITE",
+        "plan": _trace_json(plan),
+        "physical_write": False,
+        "plain_mentions": plain,
+    }
 
 
-def _record(trace: dict, adapter: GuardedWriteStageAdapters, path: Path, case_id: str, stage: str, output: object) -> None:
+def _record(
+    trace: dict,
+    adapter: GuardedWriteStageAdapters,
+    path: Path,
+    case_id: str,
+    stage: str,
+    output: object,
+) -> None:
     calls = adapter.diagnostic_trace["provider_calls"]
     trace["cases"].setdefault(case_id, {}).setdefault("stages", {})[stage] = {
         "output": output,
@@ -279,12 +396,21 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
 
     cases = prepared_cases()
     cases.update(_original_cases(set(case_ids) if case_ids else None))
-    selected_ids = (case_ids or ["N05", "H01"]
-                    if phase in (13, 14, 15, 16, 17, 18, 19, 20, 21) else [])
+    selected_ids = (
+        case_ids or ["N05", "H01"] if phase in (13, 14, 15, 16, 17, 18, 19, 20, 21) else []
+    )
     limits = {13: 2, 14: 2, 15: 5, 16: 5, 17: 5, 18: 5, 19: 1, 20: 5, 21: 45}
     if phase in limits and (not selected_ids or len(selected_ids) > limits[phase]):
-        raise ValueError(f"phase {phase} requires 1-{limits[phase]} original45 case IDs per process")
-    schema = cases["N05"]["schema"] if phase in (3, 4) else cases["H01"]["schema"] if phase == 2 else {"types": []}
+        raise ValueError(
+            f"phase {phase} requires 1-{limits[phase]} original45 case IDs per process"
+        )
+    schema = (
+        cases["N05"]["schema"]
+        if phase in (3, 4)
+        else cases["H01"]["schema"]
+        if phase == 2
+        else {"types": []}
+    )
     adapter = _adapter(schema)
     try:
         if phase == 1:
@@ -332,9 +458,7 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                     )
                     _record(trace, case_adapter, path, case_id, "vesta_prepared", vesta)
                 else:
-                    nova = case_adapter.nova_facts_prepared(
-                        hermes, unit, kronos
-                    )
+                    nova = case_adapter.nova_facts_prepared(hermes, unit, kronos)
                     _record(trace, case_adapter, path, case_id, "nova_facts_prepared", nova)
         elif phase == 7:
             for case_id in ("N25", "N26"):
@@ -366,14 +490,18 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                 case_adapter = _adapter(case["schema"])
                 unit = stages["atom"]["output"]["units"][0]
                 vesta = case_adapter.vesta_prepared(
-                    stages["hermes"]["output"], unit, stages["atenea"]["output"],
-                    case["message"], stages["kronos"]["output"],
+                    stages["hermes"]["output"],
+                    unit,
+                    stages["atenea"]["output"],
+                    case["message"],
+                    stages["kronos"]["output"],
                 )
                 _record(trace, case_adapter, path, case_id, "vesta_prepared", vesta)
         elif phase in (11, 12):
             fixture_schema = cases["N25"]["schema"]
-            (temporary, repository, index, embedder, indexed_count,
-             actor, self_bindings) = _atlas_fixture(fixture_schema)
+            (temporary, repository, index, embedder, indexed_count, actor, self_bindings) = (
+                _atlas_fixture(fixture_schema)
+            )
             try:
                 for case_id in ("N25", "N26"):
                     case = cases[case_id]
@@ -385,7 +513,8 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                         if "atlas" in stages:
                             continue
                         bindings = case_adapter.atlas_prepared(
-                            stages["hermes"]["output"], case["message"],
+                            stages["hermes"]["output"],
+                            case["message"],
                             stages["atenea"]["output"],
                             stages["vesta_prepared"]["output"].get("search_criteria", ()),
                         )
@@ -401,15 +530,24 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                         bindings = stages["atlas"]["output"]
                         if any(row.get("state") == "unresolved" for row in bindings):
                             gaia = case_adapter.gaia_prepared(
-                                stages["hermes"]["output"], bindings, case["message"],
+                                stages["hermes"]["output"],
+                                bindings,
+                                case["message"],
                                 stages["atenea"]["output"],
                             )
                             _record(trace, case_adapter, path, case_id, "gaia", gaia)
                         else:
-                            _record(trace, case_adapter, path, case_id, "gaia", {
-                                "skipped": "Atlas returned no unresolved references",
-                                "explanation": "Gaia only receives unresolved references after Atlas.",
-                            })
+                            _record(
+                                trace,
+                                case_adapter,
+                                path,
+                                case_id,
+                                "gaia",
+                                {
+                                    "skipped": "Atlas returned no unresolved references",
+                                    "explanation": "Gaia only receives unresolved references after Atlas.",
+                                },
+                            )
             finally:
                 temporary.cleanup()
         elif phase in (13, 14, 15, 16, 17, 18, 19, 20, 21):
@@ -417,15 +555,25 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                 case = cases[case_id]
                 stages = trace["cases"].setdefault(case_id, {}).setdefault("stages", {})
                 stage_name = {
-                    13: "atom_orfeo", 14: "hermes_kronos", 15: "atenea", 16: "polaris",
-                    17: "vesta_prepared", 18: "nova_facts_prepared", 19: "atlas", 20: "gaia",
+                    13: "atom_orfeo",
+                    14: "hermes_kronos",
+                    15: "atenea",
+                    16: "polaris",
+                    17: "vesta_prepared",
+                    18: "nova_facts_prepared",
+                    19: "atlas",
+                    20: "gaia",
                     21: "logical_result",
                 }[phase]
-                already_recorded = (stage_name in stages
-                                    or (phase == 13 and {"atom", "orfeo"} <= set(stages))
-                                    or (phase == 14 and {"hermes", "kronos"} <= set(stages))
-                                    or any(error.get("phase") == phase
-                                           for error in trace["cases"][case_id].get("stage_errors", ())))
+                already_recorded = (
+                    stage_name in stages
+                    or (phase == 13 and {"atom", "orfeo"} <= set(stages))
+                    or (phase == 14 and {"hermes", "kronos"} <= set(stages))
+                    or any(
+                        error.get("phase") == phase
+                        for error in trace["cases"][case_id].get("stage_errors", ())
+                    )
+                )
                 if already_recorded:
                     continue
                 case_adapter = None
@@ -444,8 +592,14 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                         operation, unit_message, unit = _selected_unit(case, stages)
                         if operation.get("operation") not in {"WRITE", "READ"}:
                             for name in ("hermes", "kronos"):
-                                _record(trace, _adapter(case["schema"]), path, case_id, name,
-                                        {"skipped": "Orfeo selected no supported operation"})
+                                _record(
+                                    trace,
+                                    _adapter(case["schema"]),
+                                    path,
+                                    case_id,
+                                    name,
+                                    {"skipped": "Orfeo selected no supported operation"},
+                                )
                             continue
                         case_adapter = _adapter(case["schema"])
                         if "hermes" not in stages:
@@ -467,20 +621,27 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                         operation, _unit_message, unit = _selected_unit(case, stages)
                         if operation.get("operation") != "WRITE" or unit.get("fact") is None:
                             result = {"skipped": "Polaris is only prepared for factual WRITE units"}
-                            _record(trace, _adapter(case["schema"]), path, case_id, "polaris", result)
+                            _record(
+                                trace, _adapter(case["schema"]), path, case_id, "polaris", result
+                            )
                             continue
                         hermes = stages["hermes"]["output"]
                         atenea = stages["atenea"]["output"]
-                        provisional_refs = tuple({
-                            "ref": f"r{index}", "state": "provisional",
-                            "mention": row.get("mention"),
-                            "candidate_types": _atenea_types(atenea, index),
-                            "self_claim": row.get("self_claim"),
-                        } for index, row in enumerate(hermes.get("references", ()))
-                          if isinstance(row, dict))
+                        provisional_refs = tuple(
+                            {
+                                "ref": f"r{index}",
+                                "state": "provisional",
+                                "mention": row.get("mention"),
+                                "candidate_types": _atenea_types(atenea, index),
+                                "self_claim": row.get("self_claim"),
+                            }
+                            for index, row in enumerate(hermes.get("references", ()))
+                            if isinstance(row, dict)
+                        )
                         case_adapter = _adapter(case["schema"])
-                        result = case_adapter.polaris(unit, hermes, provisional_refs,
-                                                      stages["kronos"]["output"])
+                        result = case_adapter.polaris(
+                            unit, hermes, provisional_refs, stages["kronos"]["output"]
+                        )
                         _record(trace, case_adapter, path, case_id, "polaris", result)
                     elif phase == 17:
                         operation, unit_message, unit = _selected_unit(case, stages)
@@ -490,16 +651,27 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                         else:
                             case_adapter = _adapter(case["schema"])
                             result = case_adapter.vesta_prepared(
-                                stages["hermes"]["output"], unit, stages["atenea"]["output"],
-                                unit_message, stages["kronos"]["output"],
+                                stages["hermes"]["output"],
+                                unit,
+                                stages["atenea"]["output"],
+                                unit_message,
+                                stages["kronos"]["output"],
                             )
                         _record(trace, case_adapter, path, case_id, "vesta_prepared", result)
                     elif phase == 18:
                         operation, _unit_message, unit = _selected_unit(case, stages)
                         if operation.get("operation") != "WRITE" or unit.get("fact") is None:
-                            result = {"skipped": "Nova Facts is only prepared for factual WRITE units"}
-                            _record(trace, _adapter(case["schema"]), path, case_id,
-                                    "nova_facts_prepared", result)
+                            result = {
+                                "skipped": "Nova Facts is only prepared for factual WRITE units"
+                            }
+                            _record(
+                                trace,
+                                _adapter(case["schema"]),
+                                path,
+                                case_id,
+                                "nova_facts_prepared",
+                                result,
+                            )
                             continue
                         case_adapter = _adapter(case["schema"])
                         result = case_adapter.nova_facts_prepared(
@@ -517,33 +689,50 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                             result = {"skipped": "Orfeo selected no supported operation"}
                             _record(trace, _adapter(case["schema"]), path, case_id, "atlas", result)
                             continue
-                        (temporary, repository, index, embedder, actor, self_bindings,
-                         fixture_manifest) = _original_atlas_fixture(case_id, case["schema"])
+                        (
+                            temporary,
+                            repository,
+                            index,
+                            embedder,
+                            actor,
+                            self_bindings,
+                            fixture_manifest,
+                        ) = _original_atlas_fixture(case_id, case["schema"])
                         try:
-                            case_adapter = _atlas_adapter(case["schema"], repository, index,
-                                                          embedder, actor, self_bindings)
+                            case_adapter = _atlas_adapter(
+                                case["schema"], repository, index, embedder, actor, self_bindings
+                            )
                             atenea = stages["atenea"]["output"]
                             vesta = stages.get("vesta_prepared", {}).get("output", {})
                             bindings = case_adapter.atlas_prepared(
-                                stages["hermes"]["output"], case["message"], atenea,
+                                stages["hermes"]["output"],
+                                case["message"],
+                                atenea,
                                 vesta.get("search_criteria", ()),
                             )
                             _record(trace, case_adapter, path, case_id, "atlas", bindings)
-                            trace["cases"][case_id]["stages"]["atlas"]["fixture_index"] = fixture_manifest
+                            trace["cases"][case_id]["stages"]["atlas"]["fixture_index"] = (
+                                fixture_manifest
+                            )
                             _save(path, trace)
                         finally:
                             temporary.cleanup()
                     elif phase == 20:
                         operation, unit_message, _unit = _selected_unit(case, stages)
                         atlas_bindings = stages.get("atlas", {}).get("output", ())
-                        if (operation.get("operation") != "WRITE"
-                                or not any(row.get("state") == "unresolved" for row in atlas_bindings)):
-                            result = {"skipped": "Gaia is selected only for unresolved WRITE references"}
+                        if operation.get("operation") != "WRITE" or not any(
+                            row.get("state") == "unresolved" for row in atlas_bindings
+                        ):
+                            result = {
+                                "skipped": "Gaia is selected only for unresolved WRITE references"
+                            }
                             _record(trace, _adapter(case["schema"]), path, case_id, "gaia", result)
                         else:
                             case_adapter = _adapter(case["schema"])
                             result = case_adapter.gaia_prepared(
-                                stages["hermes"]["output"], atlas_bindings, unit_message,
+                                stages["hermes"]["output"],
+                                atlas_bindings,
+                                unit_message,
                                 stages["atenea"]["output"],
                             )
                             _record(trace, case_adapter, path, case_id, "gaia", result)
@@ -552,18 +741,30 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
                         _record(trace, adapter, path, case_id, "logical_result", result)
                 except Exception as error:
                     if str(error) == "synthetic_provider_budget_guard_rejected":
-                        trace["cases"].setdefault(case_id, {}).setdefault("stage_errors", []).append({
-                            "phase": phase, "stage": stage_name, "error_type": type(error).__name__,
-                            "error": "synthetic_provider_budget_guard_rejected",
-                        })
+                        trace["cases"].setdefault(case_id, {}).setdefault(
+                            "stage_errors", []
+                        ).append(
+                            {
+                                "phase": phase,
+                                "stage": stage_name,
+                                "error_type": type(error).__name__,
+                                "error": "synthetic_provider_budget_guard_rejected",
+                            }
+                        )
                         _save(path, trace)
                         raise
-                    trace["cases"].setdefault(case_id, {}).setdefault("stage_errors", []).append({
-                        "phase": phase, "stage": stage_name, "error_type": type(error).__name__,
-                        "error": str(error),
-                    })
+                    trace["cases"].setdefault(case_id, {}).setdefault("stage_errors", []).append(
+                        {
+                            "phase": phase,
+                            "stage": stage_name,
+                            "error_type": type(error).__name__,
+                            "error": str(error),
+                        }
+                    )
                     if case_adapter is not None and case_adapter.diagnostic_trace:
-                        trace["cases"][case_id]["adapter_trace_on_error"] = case_adapter.diagnostic_trace
+                        trace["cases"][case_id]["adapter_trace_on_error"] = (
+                            case_adapter.diagnostic_trace
+                        )
                     _save(path, trace)
         else:
             raise ValueError("unknown global stage phase")
@@ -573,10 +774,12 @@ def run(phase: int, path: Path, case_ids: list[str] | None = None) -> None:
             for case_id, case in cases.items()
             if isinstance(case.get("message"), str)
         }
-        trace["input_sha256"].update({
-            "N10": _sha(N10_MESSAGE),
-            "ATOM_ORFEO_MULTI": _sha(MULTI_MESSAGE),
-        })
+        trace["input_sha256"].update(
+            {
+                "N10": _sha(N10_MESSAGE),
+                "ATOM_ORFEO_MULTI": _sha(MULTI_MESSAGE),
+            }
+        )
         trace["recorded_at"] = datetime.now(ZoneInfo("UTC")).isoformat()
         trace["adapter_trace"] = adapter.diagnostic_trace
         _save(path, trace)

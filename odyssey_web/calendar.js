@@ -1,5 +1,5 @@
 import {CalendarRequestError, requestCalendar} from "./calendar-client.js";
-import {appendReferenceSegments, typeBadge, typeLabel} from "./notes.js";
+import {appendReferenceSegments, createReferenceChip, typeBadge, typeLabel} from "./notes.js";
 import {createIcon} from "./icons.js";
 import {uiText as t} from "./ui-text.js";
 
@@ -262,11 +262,10 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   }
 
   function noteButton(note) {
-    const value = button("", () => openNote(note.id));
-    value.className = "calendar-note-link";
-    value.append(typeBadge(note.type), document.createTextNode(note.name));
-    value.setAttribute("aria-label", t("calendar.openNote", {type: typeLabel(note.type), name: note.name}));
-    return value;
+    return createReferenceChip(note, () => openNote(note.id), {
+      className: "calendar-note-link reference-chip",
+      ariaLabel: t("calendar.openNote", {type: typeLabel(note.type), name: note.name}),
+    });
   }
 
   function openNote(noteId) {
@@ -349,6 +348,11 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   expand?.addEventListener("click", () => void toggleFullscreen());
   zoomOut?.addEventListener("click", () => setZoom(state.zoom - .25));
   zoomIn?.addEventListener("click", () => setZoom(state.zoom + .25));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && document.fullscreenElement === root) {
+      void document.exitFullscreen?.();
+    }
+  });
   document.addEventListener("fullscreenchange", updateExpandButton);
   setIconOnly(rangePrevious, "chevron-left", t("calendar.previousPeriod"));
   setIconOnly(rangeNext, "chevron-right", t("calendar.nextPeriod"));
@@ -468,7 +472,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
 
   function updateExpandButton() {
     if (!expand) return;
-    const active = Boolean(document.fullscreenElement);
+    const active = document.fullscreenElement === root;
     expand.replaceChildren(createIcon(active ? "collapse" : "expand"));
     expand.setAttribute("aria-label", t(active ? "calendar.exitFullscreen" : "calendar.fullscreen"));
     expand.title = t(active ? "calendar.exitFullscreen" : "calendar.fullscreen");
@@ -477,7 +481,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
 
   async function toggleFullscreen() {
     try {
-      if (document.fullscreenElement) await document.exitFullscreen?.();
+      if (document.fullscreenElement === root) await document.exitFullscreen?.();
       else await root.requestFullscreen?.();
     } catch {
       status.textContent = t("calendar.fullscreenUnavailable");

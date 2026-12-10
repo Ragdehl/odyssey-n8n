@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from odyssey_core.atomic_facts import (
     AtomicFactError,
+    FactReference,
     append_atomic_block,
     capture_heading_for_fact,
     parse_atomic_facts,
@@ -181,6 +182,7 @@ class DirectNoteMutationService:
         request_id: str,
         actor: ActorInput,
         now: str,
+        references: tuple[FactReference, ...] | None = None,
     ) -> DirectNoteMutationResult:
         """Remove one current marked fact while preserving every other Markdown occurrence."""
         path, note, source_hash = self._load_current(
@@ -235,6 +237,7 @@ class DirectNoteMutationService:
         request_id: str,
         actor: ActorInput,
         now: str,
+        references: tuple[FactReference, ...] | None = None,
     ) -> DirectNoteMutationResult:
         """Apply an explicit, already prepared canonical fact replacement in place."""
         path, note, source_hash = self._load_current(
@@ -246,7 +249,7 @@ class DirectNoteMutationService:
             ]
             if len(matches) != 1:
                 raise AtomicFactError("Replacement locator is absent or ambiguous")
-            body = replace_atomic_fact(note.content, matches[0], replacement)
+            body = replace_atomic_fact(note.content, matches[0], replacement, references=references)
         except AtomicFactError as error:
             raise DirectNoteMutationError("FACT_UNAVAILABLE") from error
         history = self._begin_history(request_id) if body != note.content else None
@@ -271,6 +274,89 @@ class DirectNoteMutationService:
             return DirectNoteMutationResult("no_change", note_id, GitHistoryResult.disabled())
         return DirectNoteMutationResult(
             "fact_replaced", note_id, self._record_history(request_id, history, note_id)
+        )
+
+    def update_fact_reference(
+        self,
+        *,
+        note_id: str,
+        fact_locator: str,
+        reference_index: int,
+        target_id: str | None,
+        expected_revision: int,
+        expected_source_hash: str,
+        request_id: str,
+        actor: ActorInput,
+        now: str,
+    ) -> DirectNoteMutationResult:
+        """Resolve or unlink one fact-scoped reference through current guarded Markdown."""
+        path, note, source_hash = self._load_current(
+            note_id, expected_revision, expected_source_hash
+        )
+        if (
+            isinstance(reference_index, bool)
+            or not isinstance(reference_index, int)
+            or reference_index < 0
+        ):
+            raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+        try:
+            matches = [
+                fact for fact in parse_atomic_facts(note.content) if fact.locator == fact_locator
+            ]
+            if len(matches) != 1 or reference_index >= len(matches[0].references):
+                raise AtomicFactError("Reference locator is absent or ambiguous")
+            selected = matches[0]
+            reference = selected.references[reference_index]
+            if target_id is None:
+                references = tuple(
+                    item
+                    for index, item in enumerate(selected.references)
+                    if index != reference_index
+                )
+            else:
+                self.notes.details((target_id,))[target_id]
+                if target_id == note_id:
+                    raise DirectNoteMutationError("FACT_REFERENCE_OWNER_LINK")
+                updated = replace(
+                    reference,
+                    role="reference" if reference.role == "pending_reference" else reference.role,
+                    target_id=target_id,
+                    reason=None,
+                    candidate_ids=(),
+                )
+                references = tuple(
+                    updated if index == reference_index else item
+                    for index, item in enumerate(selected.references)
+                )
+            body = replace_atomic_fact(note.content, selected, selected.text, references=references)
+        except DirectNoteMutationError:
+            raise
+        except (AtomicFactError, KeyError, ValueError) as error:
+            raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE") from error
+        history = self._begin_history(request_id) if body != note.content else None
+        try:
+            result = update_entity(
+                self.repository,
+                self.schema,
+                path=path,
+                expected_id=note_id,
+                expected_revision=expected_revision,
+                expected_source_hash=source_hash,
+                set_metadata={},
+                content=body,
+                actor=actor,
+                now=now,
+            )
+        except (EntityRevisionMismatchError, ConcurrentNoteUpdateError) as error:
+            raise DirectNoteMutationError("STALE_NOTE") from error
+        except (ValueError, NoteUnavailableError) as error:
+            raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE") from error
+        if result.operation is PersistenceOperation.NO_CHANGE:
+            return DirectNoteMutationResult(
+                "reference_unchanged", note_id, GitHistoryResult.disabled()
+            )
+        return DirectNoteMutationResult(
+            "reference_updated", note_id, self._record_history(request_id, history, note_id)
         )
 
     def move_fact(

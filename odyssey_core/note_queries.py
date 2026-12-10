@@ -9,7 +9,7 @@ import math
 import sqlite3
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -119,6 +119,8 @@ class NoteBodyBlock:
     segments: tuple[NoteBodySegment, ...]
     fact_locator: str | None = None
     deletable: bool = False
+    structural_title: bool = False
+    reference_chips: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +255,9 @@ def _presentation_blocks(
     body: str,
     resolve: Callable[[str], _GroundedNote | None],
     atomic_facts: tuple[AtomicFact, ...] = (),
+    *,
+    source_id: str | None = None,
+    notes_by_id: Mapping[str, _GroundedNote] | None = None,
 ) -> tuple[NoteBodyBlock, ...]:
     """Project the Markdown subset Odyssey writes into safe, readable body blocks.
 
@@ -261,6 +266,7 @@ def _presentation_blocks(
     """
     visible = _without_comments(body)
     locators = _atomic_fact_locators_by_list_item(body, atomic_facts)
+    facts_by_locator = {fact.locator: fact for fact in atomic_facts}
     blocks: list[NoteBodyBlock] = []
     paragraph: list[str] = []
     list_item_index = 0
@@ -286,12 +292,60 @@ def _presentation_blocks(
             flush_paragraph()
             locator = locators.get(list_item_index)
             list_item_index += 1
+            segments = _presentation_segments(item, resolve)
+            inline_target_ids = {
+                segment.target_id for segment in segments if segment.target_id is not None
+            }
+            fact = facts_by_locator.get(locator) if locator is not None else None
+            reference_chips: list[Mapping[str, Any]] = []
+            if fact is not None:
+                for reference_index, reference in enumerate(fact.references):
+                    if reference.target_id == source_id:
+                        continue
+                    target = (
+                        (notes_by_id or {}).get(reference.target_id)
+                        if reference.target_id
+                        else None
+                    )
+                    if reference.target_id in inline_target_ids:
+                        continue
+                    if reference.target_id is not None and target is not None:
+                        reference_chips.append(
+                            {
+                                "reference_index": reference_index,
+                                "role": reference.role,
+                                "status": "confirmed",
+                                "mention": reference.mention or target.summary.name,
+                                "target_id": target.summary.id,
+                                "target_name": target.summary.name,
+                                "target_type": target.summary.type,
+                                "description": reference.description,
+                                "reason": reference.reason,
+                            }
+                        )
+                    else:
+                        reference_chips.append(
+                            {
+                                "reference_index": reference_index,
+                                "role": reference.role,
+                                "status": "pending",
+                                "mention": reference.mention or "",
+                                "description": reference.description,
+                                "reason": reference.reason
+                                or (
+                                    "The previously linked note is no longer available."
+                                    if reference.target_id
+                                    else None
+                                ),
+                            }
+                        )
             blocks.append(
                 NoteBodyBlock(
                     "list_item",
-                    _presentation_segments(item, resolve),
+                    segments,
                     locator,
                     locator is not None,
+                    reference_chips=tuple(reference_chips),
                 )
             )
             continue
@@ -376,6 +430,65 @@ def _heading_content(line: str) -> str | None:
     return line[count:].strip() or None
 
 
+def _leading_root_title(body: str) -> str | None:
+    """Return a leading level-one Markdown heading, without treating later section headings as titles."""
+    visible = _without_comments(body)
+    first = next((line.strip() for line in visible.splitlines() if line.strip()), "")
+    if not first.startswith("# ") or first.startswith("## "):
+        return None
+    return first[2:].strip() or None
+
+
+def _is_structural_note_title(
+    source_path: str,
+    note_id: str,
+    current_name: str,
+    heading: str,
+    repository_root: Any,
+) -> bool:
+    """Hide a root H1 only when it is a current or historically recorded metadata title."""
+    if heading == current_name:
+        return True
+    try:
+        commits = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repository_root),
+                "log",
+                "--format=%H",
+                f"-S{heading}",
+                "--",
+                source_path,
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if commits.returncode != 0:
+        return False
+    for commit in commits.stdout.splitlines():
+        try:
+            historical = subprocess.run(
+                ["git", "-C", str(repository_root), "show", f"{commit}:{source_path}"],
+                capture_output=True,
+                check=False,
+                text=True,
+                timeout=2,
+            )
+            if historical.returncode != 0:
+                continue
+            note = parse_note(historical.stdout)
+        except (NoteFormatError, OSError, subprocess.SubprocessError):
+            continue
+        if note.metadata.get("id") == note_id and note.metadata.get("name") == heading:
+            return True
+    return False
+
+
 def _list_item_content(line: str) -> str | None:
     """Return visible unordered or ordered list content for the supported Markdown subset."""
     if line[0] in "-*+" and len(line) > 2 and line[1].isspace():
@@ -399,6 +512,12 @@ def _aggregate_links(blocks: Sequence[NoteBodyBlock]) -> dict[tuple[str, str], i
             if segment.target_id is not None:
                 key = (segment.target_id, segment.text)
                 result[key] = result.get(key, 0) + 1
+        for reference in block.reference_chips:
+            target_id = reference.get("target_id")
+            label = reference.get("mention")
+            if isinstance(target_id, str) and isinstance(label, str):
+                key = (target_id, label)
+                result[key] = result.get(key, 0) + 1
     return result
 
 
@@ -409,6 +528,8 @@ def _backlink_occurrences(
     *,
     repository_root: Any = None,
     source_path: str = "",
+    notes_by_id: Mapping[str, _GroundedNote] | None = None,
+    source_id: str | None = None,
 ) -> tuple[int, tuple[BacklinkOccurrence, ...], bool]:
     """Project only current visible blocks that literally resolve to one backlink target.
 
@@ -426,8 +547,11 @@ def _backlink_occurrences(
         atomic_facts = ()
     facts_by_locator = {fact.locator: fact for fact in atomic_facts}
     heading_text = ""
-    for block in _presentation_blocks(body, resolve, atomic_facts):
+    for block in _presentation_blocks(
+        body, resolve, atomic_facts, source_id=source_id, notes_by_id=notes_by_id
+    ):
         occurrences = sum(segment.target_id == target_id for segment in block.segments)
+        occurrences += sum(chip.get("target_id") == target_id for chip in block.reference_chips)
         if block.kind == "heading":
             if occurrences:
                 count += occurrences
@@ -768,8 +892,31 @@ class NotesQueryService:
                 # Existing Markdown may contain historical marker-like comments. Preserve the
                 # read-only projection while withholding every direct mutation affordance.
                 parsed_atomic_facts = ()
-            body_blocks = _presentation_blocks(current.body, resolve, parsed_atomic_facts)
-            links = _aggregate_links(body_blocks)
+            body_blocks = _presentation_blocks(
+                current.body,
+                resolve,
+                parsed_atomic_facts,
+                source_id=current.summary.id,
+                notes_by_id=notes,
+            )
+            title = _leading_root_title(current.body)
+            if (
+                title is not None
+                and body_blocks
+                and body_blocks[0].kind == "heading"
+                and "".join(segment.text for segment in body_blocks[0].segments) == title
+                and not any(segment.target_id for segment in body_blocks[0].segments)
+                and _is_structural_note_title(
+                    current.path,
+                    current.summary.id,
+                    current.summary.name,
+                    title,
+                    self.repository.root,
+                )
+            ):
+                body_blocks = (replace(body_blocks[0], structural_title=True), *body_blocks[1:])
+            visible_blocks = tuple(block for block in body_blocks if not block.structural_title)
+            links = _aggregate_links(visible_blocks)
             atomic_facts = tuple((fact.locator, fact.text) for fact in parsed_atomic_facts)
             try:
                 raw = self.repository.read_text(current.path)
@@ -780,7 +927,7 @@ class NotesQueryService:
                 raise NotesQueryError("Canonical note revision is invalid")
             results[note_id] = NoteDetail(
                 current.summary,
-                _presentation_text(body_blocks),
+                _presentation_text(visible_blocks),
                 body_blocks,
                 tuple(
                     NoteLink(
@@ -887,6 +1034,8 @@ class NotesQueryService:
                 resolve,
                 repository_root=self.repository.root,
                 source_path=source.path,
+                notes_by_id=by_id,
+                source_id=source_id,
             )
             if count:
                 evidence.append((source, count, snippets, snippets_truncated))

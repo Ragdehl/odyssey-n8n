@@ -15,40 +15,47 @@ from typing import Any
 from experiments.semantic_reference_lab import (
     diagnostic_variants,
     first_luna_live,
-    gaia,
     luna_v5_log,
     nova_v34_ambiguity,
     nova_v34_sequential_properties,
     vesta_compact,
 )
-from odyssey_core.context import ContextIndex, ContextIndexError, ContextPackage, ContextRetrievalError, get_context
-from odyssey_core.semantic import find_semantic_entity_candidates
+from odyssey_core.context import (
+    ContextIndex,
+    ContextIndexError,
+    ContextPackage,
+    ContextRetrievalError,
+    get_context,
+)
 from odyssey_core.contextual import (
     ContextualResolutionRequest,
 )
 from odyssey_core.filtering import supported_filter_operators
-from odyssey_core.identity_boundary import AuthenticatedActorContext, SelfBindingRepository, SelfBindingError
 from odyssey_core.identity import _normalize_reference
+from odyssey_core.identity_boundary import (
+    AuthenticatedActorContext,
+    SelfBindingError,
+    SelfBindingRepository,
+)
 from odyssey_core.note_queries import NotesQueryError, NotesQueryService
 from odyssey_core.notes import parse_note, validate_note
 from odyssey_core.observability import (
     OperationalOutcome,
     ProviderCallEvidence,
+    deep_write_trace_enabled,
     normalize_provider_usage,
     safe_diagnostic_value,
-    deep_write_trace_enabled,
 )
 from odyssey_core.planner_capabilities import build_planner_capabilities
 from odyssey_core.resolution import ExistingEntityOutcome
+from odyssey_core.semantic import find_semantic_entity_candidates
 from odyssey_core.storage import VaultRepository
 
 _ROOT = Path(__file__).resolve().parents[1]
 _LUNA_B_PROMPT = (
     _ROOT / "docs/experiments/results/kronos-compact-20261129/luna-b-compacta-propuesta.txt"
 )
-_LUNA_B_SCHEMA = (
-    _ROOT / "odyssey_runtime/hermes-references-schema-d2.json"
-)
+_LUNA_B_SCHEMA = _ROOT / "odyssey_runtime/hermes-references-schema-d2.json"
 _NOVA_FIRST_ENTITY_PROMPT = (
     _ROOT / "docs/experiments/results/nova-first-entity-v1-20261130/nova-facts-first-entity-v1.txt"
 )
@@ -62,21 +69,52 @@ _POLARIS_PROMPT = _ROOT / "odyssey_runtime/prompts/polaris.txt"
 _NOVA_FACT_PROMPT = _ROOT / "odyssey_runtime/prompts/nova-facts.txt"
 _HERMES_PROMPT = _ROOT / "odyssey_runtime/prompts/hermes-d2-cardinality.txt"
 _ORFEO_UNIFIED_PROMPT = _ROOT / "odyssey_runtime/prompts/orfeo-unified-d2.txt"
-_ORFEO_UNIFIED_INSTRUCTIONS_PROMPT = _ROOT / "odyssey_runtime/prompts/orfeo-unified-instructions-d2.txt"
+_ORFEO_UNIFIED_INSTRUCTIONS_PROMPT = (
+    _ROOT / "odyssey_runtime/prompts/orfeo-unified-instructions-d2.txt"
+)
 _APOLO_PROMPT = _ROOT / "odyssey_runtime/prompts/apolo.txt"
 _VESTA_PRE_ATLAS_PROMPT = _ROOT / "odyssey_runtime/prompts/vesta-pre-atlas.txt"
 _GAIA_PRE_ATLAS_PROMPT = _ROOT / "odyssey_runtime/prompts/gaia-identity.txt"
 
 
-def _atomic_fact_projection(repository: VaultRepository, schema: Mapping[str, Any],
-                            context_index: ContextIndex, note_ids: Sequence[str]) -> list[dict[str, Any]]:
+def authenticated_self_reference(
+    hermes: Mapping[str, Any],
+    bindings: Sequence[Mapping[str, Any]],
+    authenticated_self: Mapping[str, Any],
+) -> str:
+    """Return SELF's stable local ref, reusing an authorized binding or the next free slot."""
+    stable_id = authenticated_self.get("stable_id")
+    for binding in bindings:
+        if (
+            binding.get("stable_id") == stable_id
+            and binding.get("state") in {"existing", "self"}
+            and isinstance(binding.get("ref"), str)
+        ):
+            return binding["ref"]
+    used = {f"r{index}" for index, _ in enumerate(hermes.get("references", ()))}
+    used.update(binding.get("ref") for binding in bindings if isinstance(binding.get("ref"), str))
+    indexes = [int(ref[1:]) for ref in used if ref.startswith("r") and ref[1:].isdigit()]
+    return f"r{max(indexes, default=-1) + 1}"
+
+
+def _atomic_fact_projection(
+    repository: VaultRepository,
+    schema: Mapping[str, Any],
+    context_index: ContextIndex,
+    note_ids: Sequence[str],
+) -> list[dict[str, Any]]:
     """Project editable atomic occurrences and their canonical note snapshots."""
     details = NotesQueryService(repository, schema, context_index).details(note_ids)
     return [
-        {"note_id": note_id, "name": detail.note.name,
-         "revision": detail.revision, "source_hash": detail.source_hash,
-         "atomic_facts": [{"fact_locator": locator, "text": text}
-                          for locator, text in detail.atomic_facts]}
+        {
+            "note_id": note_id,
+            "name": detail.note.name,
+            "revision": detail.revision,
+            "source_hash": detail.source_hash,
+            "atomic_facts": [
+                {"fact_locator": locator, "text": text} for locator, text in detail.atomic_facts
+            ],
+        }
         for note_id, detail in details.items()
     ]
 
@@ -180,6 +218,8 @@ class GuardedWriteStageAdapters:
         message: str,
         conversation_context: Sequence[Mapping[str, str]],
         reference_time: Mapping[str, str],
+        *,
+        shared_identity_context: Sequence[Mapping[str, Any]] = (),
     ) -> Mapping[str, Any]:
         payload = luna_v5_log.luna_payload(message)
         payload["instructions"] = _HERMES_PROMPT.read_text(encoding="utf-8")
@@ -187,15 +227,56 @@ class GuardedWriteStageAdapters:
         hermes_schema["properties"].pop("intent", None)
         hermes_schema["required"] = [key for key in hermes_schema["required"] if key != "intent"]
         reference_schema = hermes_schema["properties"]["references"]["items"]
-        reference_schema["properties"]["cardinality"] = {"type": "string", "enum": ["single", "set"]}
+        reference_schema["properties"]["cardinality"] = {
+            "type": "string",
+            "enum": ["single", "set"],
+        }
         if "cardinality" not in reference_schema["required"]:
             reference_schema["required"].append("cardinality")
+        groups = [
+            row
+            for row in shared_identity_context
+            if isinstance(row, Mapping)
+            and isinstance(row.get("group_index"), int)
+            and isinstance(row.get("local_mentions"), list)
+            and isinstance(row.get("other_mentions"), list)
+        ]
+        if groups:
+            suffix_path = _HERMES_PROMPT.with_name("hermes-shared-identities-suffix.txt")
+            payload["instructions"] += "\n\n" + suffix_path.read_text(encoding="utf-8")
+            group_indexes = list(dict.fromkeys(row["group_index"] for row in groups))
+            reference_schema["properties"]["shared_group_index"] = {
+                "type": ["integer", "null"],
+                "enum": [*group_indexes, None],
+            }
+            if "shared_group_index" not in reference_schema["required"]:
+                reference_schema["required"].append("shared_group_index")
+            payload["input"] += (
+                "\n\nOrfeo shared_identity_context (semantic correspondence only):\n"
+                + json.dumps(groups, ensure_ascii=False, separators=(",", ":"))
+            )
         payload["text"]["format"]["schema"] = hermes_schema
         response = self._call("luna", payload)
         raw = first_luna_live._response_text(response)
         value = json.loads(raw)
         self.last_usage = _usage(response)
         return value
+
+    def luna_shared(
+        self,
+        message: str,
+        conversation_context: Sequence[Mapping[str, str]],
+        reference_time: Mapping[str, str],
+        *,
+        shared_identity_context: Sequence[Mapping[str, Any]],
+    ) -> Mapping[str, Any]:
+        """Interpret one unit with only Orfeo's request-local shared identity context."""
+        return self.luna(
+            message,
+            conversation_context,
+            reference_time,
+            shared_identity_context=shared_identity_context,
+        )
 
     def kronos(
         self,
@@ -212,9 +293,15 @@ class GuardedWriteStageAdapters:
             "store": False,
             "max_output_tokens": 2048,
             "instructions": prompt.read_text(encoding="utf-8"),
-            "input": json.dumps({"message": message, "reference_time": reference_time,
-                                 "conversation_context": list(conversation_context)},
-                                ensure_ascii=False, separators=(",", ":")),
+            "input": json.dumps(
+                {
+                    "message": message,
+                    "reference_time": reference_time,
+                    "conversation_context": list(conversation_context),
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
             "text": {
                 "format": {
                     "type": "json_schema",
@@ -229,111 +316,224 @@ class GuardedWriteStageAdapters:
         self.last_usage = _usage(response)
         return value
 
-    def atom(self, message: str, conversation_context: Sequence[Mapping[str, str]]) -> Mapping[str, Any]:
+    def atom(
+        self, message: str, conversation_context: Sequence[Mapping[str, str]]
+    ) -> Mapping[str, Any]:
         return self._structured_stage(
-            "atom", _ATOM_PROMPT,
+            "atom",
+            _ATOM_PROMPT,
             {"message": message, "conversation_context": list(conversation_context)},
-            "atom_units", {
-                "type": "object", "additionalProperties": False,
+            "atom_units",
+            {
+                "type": "object",
+                "additionalProperties": False,
                 "properties": {
-                    "units": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                        "properties": {"fact": {"type": ["string", "null"]}, "instructions": {"type": "array", "items": {"type": "string"}}},
-                        "required": ["fact", "instructions"]}},
+                    "units": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "fact": {"type": ["string", "null"]},
+                                "instructions": {"type": "array", "items": {"type": "string"}},
+                            },
+                            "required": ["fact", "instructions"],
+                        },
+                    },
                     "explanation": {"type": "string"},
-                }, "required": ["units", "explanation"],
+                },
+                "required": ["units", "explanation"],
             },
         )
 
     def orfeo(
-        self, message: str, atom: Mapping[str, Any], *, resolve_instructions: bool = False,
+        self,
+        message: str,
+        atom: Mapping[str, Any],
+        *,
+        resolve_instructions: bool = False,
     ) -> Mapping[str, Any]:
         output_schema = {
-            "type": "object", "additionalProperties": False,
-                "properties": {
-                    "operations": {"type": "array", "items": {
-                        "type": "object", "additionalProperties": False,
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
                         "properties": {
-                            "operation": {"type": "string", "enum": ["WRITE", "READ", "CLARIFY", "UNSUPPORTED"]},
+                            "operation": {
+                                "type": "string",
+                                "enum": ["WRITE", "READ", "CLARIFY", "UNSUPPORTED"],
+                            },
                             "unit_index": {"type": "integer"},
                             "depends_on": {"type": "array", "items": {"type": "integer"}},
                             "requires_prior_result": {"type": "boolean"},
                         },
-                        "required": ["operation", "unit_index", "depends_on", "requires_prior_result"],
-                    }},
-                    "explanation": {"type": "string"},
-                }, "required": ["operations", "explanation"],
-            }
+                        "required": [
+                            "operation",
+                            "unit_index",
+                            "depends_on",
+                            "requires_prior_result",
+                        ],
+                    },
+                },
+                "explanation": {"type": "string"},
+            },
+            "required": ["operations", "explanation"],
+        }
         prompt = _ORFEO_PROMPT
         if resolve_instructions:
             # Experimental contract: the active planner keeps the validated default.
             prompt = _ORFEO_PROMPT.with_name("orfeo-instructions.txt")
             item = output_schema["properties"]["operations"]["items"]
             item["properties"]["resolution_requests"] = {
-                "type": "array", "items": {
-                    "type": "object", "additionalProperties": False,
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
                     "properties": {"question": {"type": "string"}, "purpose": {"type": "string"}},
                     "required": ["question", "purpose"],
                 },
             }
             item["required"].append("resolution_requests")
         return self._structured_stage(
-            "orfeo", prompt, {"message": message, "atom": atom},
-            "orfeo_operation", output_schema,
+            "orfeo",
+            prompt,
+            {"message": message, "atom": atom},
+            "orfeo_operation",
+            output_schema,
         )
 
-    def orfeo_unified(self, message: str, conversation_context: Sequence[Mapping[str, str]], *, resolve_instructions: bool = False) -> Mapping[str, Any]:
+    def orfeo_unified(
+        self,
+        message: str,
+        conversation_context: Sequence[Mapping[str, str]],
+        *,
+        resolve_instructions: bool = False,
+    ) -> Mapping[str, Any]:
         """Decompose and schedule in one native structured response."""
         schema = {
-                "type": "object", "additionalProperties": False,
-                "properties": {
-                    "units": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                        "properties": {"fact": {"type": ["string", "null"]},
-                                       "instructions": {"type": "array", "items": {"type": "string"}}},
-                        "required": ["fact", "instructions"]}},
-                    "operations": {"type": "array", "items": {
-                        "type": "object", "additionalProperties": False,
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "units": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
                         "properties": {
-                            "operation": {"type": "string", "enum": ["WRITE", "READ", "CLARIFY", "UNSUPPORTED"]},
+                            "fact": {"type": ["string", "null"]},
+                            "instructions": {"type": "array", "items": {"type": "string"}},
+                        },
+                        "required": ["fact", "instructions"],
+                    },
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "operation": {
+                                "type": "string",
+                                "enum": ["WRITE", "READ", "CLARIFY", "UNSUPPORTED"],
+                            },
                             "unit_index": {"type": "integer"},
                             "depends_on": {"type": "array", "items": {"type": "integer"}},
                             "requires_prior_result": {"type": "boolean"},
                         },
-                        "required": ["operation", "unit_index", "depends_on", "requires_prior_result"],
-                    }},
-                    "explanation": {"type": "string"},
-                }, "required": ["units", "operations", "explanation"],
-            }
+                        "required": [
+                            "operation",
+                            "unit_index",
+                            "depends_on",
+                            "requires_prior_result",
+                        ],
+                    },
+                },
+                "explanation": {"type": "string"},
+                "shared_entities": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "mentions": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "unit_index": {"type": "integer"},
+                                        "mention": {"type": "string"},
+                                    },
+                                    "required": ["unit_index", "mention"],
+                                },
+                            }
+                        },
+                        "required": ["mentions"],
+                    },
+                },
+            },
+            "required": ["units", "operations", "explanation"],
+        }
+        schema["required"].append("shared_entities")
         prompt = _ORFEO_UNIFIED_PROMPT
         if resolve_instructions:
             prompt = _ORFEO_UNIFIED_INSTRUCTIONS_PROMPT
             item = schema["properties"]["operations"]["items"]
             item["properties"]["resolution_requests"] = {
-                "type": "array", "items": {"type": "object", "additionalProperties": False,
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
                     "properties": {"question": {"type": "string"}, "purpose": {"type": "string"}},
-                    "required": ["question", "purpose"]},
+                    "required": ["question", "purpose"],
+                },
             }
             item["required"].append("resolution_requests")
         return self._structured_stage(
-            "orfeo", prompt, {"message": message, "conversation_context": list(conversation_context)},
-            "orfeo_unified", schema, reasoning_effort="medium",
+            "orfeo",
+            prompt,
+            {"message": message, "conversation_context": list(conversation_context)},
+            "orfeo_unified",
+            schema,
+            reasoning_effort="medium",
         )
 
-    def circe(self, unit: Mapping[str, Any], message: str, resolutions: Sequence[Mapping[str, Any]],
-              prior_results: Mapping[str, Any], reference_time: Mapping[str, str]) -> Mapping[str, Any]:
+    def circe(
+        self,
+        unit: Mapping[str, Any],
+        message: str,
+        resolutions: Sequence[Mapping[str, Any]],
+        prior_results: Mapping[str, Any],
+        reference_time: Mapping[str, str],
+    ) -> Mapping[str, Any]:
         """Experimental instruction resolution; not a storage operation or stage override."""
         return self._structured_stage(
-            "circe", _ORFEO_PROMPT.with_name("circe.txt"),
-            {"unit": unit, "message": message, "resolutions": list(resolutions),
-             "prior_results": prior_results, "reference_time": reference_time},
-            "circe_instruction_resolution", {
-                "type": "object", "additionalProperties": False,
+            "circe",
+            _ORFEO_PROMPT.with_name("circe.txt"),
+            {
+                "unit": unit,
+                "message": message,
+                "resolutions": list(resolutions),
+                "prior_results": prior_results,
+                "reference_time": reference_time,
+            },
+            "circe_instruction_resolution",
+            {
+                "type": "object",
+                "additionalProperties": False,
                 "properties": {
                     "status": {"type": "string", "enum": ["ready", "no_op", "clarify"]},
                     "instructions": {"type": "array", "items": {"type": "string"}},
                     "confirmed_note_ids": {"type": "array", "items": {"type": "string"}},
                     "explanation": {"type": "string"},
-                }, "required": ["status", "instructions", "confirmed_note_ids", "explanation"],
-            }, reasoning_effort="medium",
+                },
+                "required": ["status", "instructions", "confirmed_note_ids", "explanation"],
+            },
+            reasoning_effort="medium",
         )
 
     def circe_after_atlas(
@@ -351,11 +551,89 @@ class GuardedWriteStageAdapters:
         function_dispatch: Callable[[str, Mapping[str, Any]], Mapping[str, Any]] | None = None,
     ) -> Mapping[str, Any]:
         """Propose ordered capabilities after Atlas for one WRITE instruction."""
-        refs = list(dict.fromkeys(
-            x["ref"]
-            for x in atlas_result.get("reference_results", [])
-            if x.get("status") == "resolved" and len(x.get("member_ids", [])) == 1
-        ))
+        collection_refs = {
+            f"r{index}"
+            for index, reference in enumerate((hermes or {}).get("references", ()))
+            if isinstance(reference, Mapping) and reference.get("cardinality") == "set"
+        }
+        confirmed_notes_by_ref: list[tuple[str, str]] = []
+        seen_confirmed_notes: set[tuple[str, str]] = set()
+        for reference_result in atlas_result.get("reference_results", ()):
+            if (
+                not isinstance(reference_result, Mapping)
+                or reference_result.get("status") != "resolved"
+            ):
+                continue
+            member_ids = reference_result.get("member_ids")
+            ref = reference_result.get("ref")
+            if (
+                not isinstance(member_ids, (list, tuple))
+                or len(member_ids) != 1
+                or not isinstance(member_ids[0], str)
+                or not member_ids[0]
+                or not isinstance(ref, str)
+                or not ref
+                or ref in collection_refs
+                or reference_result.get("member_result_id") is not None
+            ):
+                continue
+            confirmed_note = (ref, member_ids[0])
+            if confirmed_note not in seen_confirmed_notes:
+                seen_confirmed_notes.add(confirmed_note)
+                confirmed_notes_by_ref.append(confirmed_note)
+
+        schema_properties_by_type = {
+            type_row.get("id"): {
+                prop.get("id")
+                for prop in type_row.get("properties", ())
+                if isinstance(prop, Mapping) and isinstance(prop.get("id"), str)
+            }
+            for type_row in self.schema.get("types", ())
+            if isinstance(type_row, Mapping) and isinstance(type_row.get("id"), str)
+        }
+        confirmed_current_properties: list[dict[str, Any]] = []
+        projected_notes: set[tuple[str, str]] = set()
+        for evidence in atlas_evidence:
+            if not isinstance(evidence, Mapping) or evidence.get("tool_name") != "read_notes":
+                continue
+            output = evidence.get("output")
+            notes = output.get("notes", ()) if isinstance(output, Mapping) else ()
+            for note in notes:
+                if not isinstance(note, Mapping):
+                    continue
+                note_id = note.get("id")
+                note_type = note.get("type")
+                if not isinstance(note_id, str) or not isinstance(note_type, str):
+                    continue
+                declared_fields = schema_properties_by_type.get(note_type, set())
+                properties = note.get("properties")
+                if not isinstance(properties, Mapping):
+                    continue
+                current_properties = {
+                    field: value for field, value in properties.items() if field in declared_fields
+                }
+                if not current_properties:
+                    continue
+                for ref, confirmed_note_id in confirmed_notes_by_ref:
+                    key = (ref, confirmed_note_id)
+                    if confirmed_note_id == note_id and key not in projected_notes:
+                        projected_notes.add(key)
+                        confirmed_current_properties.append(
+                            {
+                                "ref": ref,
+                                "note_id": note_id,
+                                "type": note_type,
+                                "current_declared_properties": current_properties,
+                            }
+                        )
+
+        refs = list(
+            dict.fromkeys(
+                x["ref"]
+                for x in atlas_result.get("reference_results", [])
+                if x.get("status") == "resolved" and len(x.get("member_ids", [])) == 1
+            )
+        )
         has_calendar = any(
             row.get("managed_by") == "calendar"
             for row in self.schema.get("types", [])
@@ -392,76 +670,110 @@ class GuardedWriteStageAdapters:
                 "required": ["destination", "calendar_date"],
             }
         input_value = {
-                "unit": unit,
-                "message": message,
-                "hermes": hermes,
-                "temporal_interpretation": temporal_interpretation,
-                "atlas_result": atlas_result,
-                "atlas_evidence": list(atlas_evidence),
-                "prior_results": prior_results,
-                "reference_time": reference_time,
-                "note_schema": self.schema,
-            }
+            **(
+                {"confirmed_current_properties": confirmed_current_properties}
+                if confirmed_current_properties
+                else {}
+            ),
+            "unit": unit,
+            "message": message,
+            "hermes": hermes,
+            "temporal_interpretation": temporal_interpretation,
+            "atlas_result": atlas_result,
+            "atlas_evidence": list(atlas_evidence),
+            "prior_results": prior_results,
+            "reference_time": reference_time,
+            "note_schema": self.schema,
+        }
         output_schema = {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "status": {
-                        "type": "string",
-                        "enum": ["default", "plan", "no_op", "clarify", "unsupported"],
-                    },
-                    "actions": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "additionalProperties": False,
-                            "properties": {
-                                "capability": {
-                                    "type": "string",
-                                    "enum": [
-                                        "core_record", "core_delete_fact", "core_delete_note", "core_replace_fact", "core_move_fact",
-                                    ],
-                                },
-                                "instructions": {"type": "array", "items": {"type": "string"}},
-                                "note_ids": {"type": "array", "items": {"type": "string"}},
-                                "fact_targets": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "additionalProperties": False,
-                                        "properties": {
-                                            "note_id": {"type": "string"},
-                                            "fact_locator": {"type": "string"},
-                                        },
-                                        "required": ["note_id", "fact_locator"],
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["default", "plan", "no_op", "clarify", "unsupported"],
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "capability": {
+                                "type": "string",
+                                "enum": [
+                                    "core_record",
+                                    "core_delete_fact",
+                                    "core_delete_note",
+                                    "core_replace_fact",
+                                    "core_move_fact",
+                                ],
+                            },
+                            "instructions": {"type": "array", "items": {"type": "string"}},
+                            "note_ids": {"type": "array", "items": {"type": "string"}},
+                            "fact_targets": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "note_id": {"type": "string"},
+                                        "fact_locator": {"type": "string"},
                                     },
+                                    "required": ["note_id", "fact_locator"],
                                 },
                             },
-                            "required": ["capability", "instructions", "note_ids", "fact_targets"],
                         },
+                        "required": ["capability", "instructions", "note_ids", "fact_targets"],
                     },
-                    "explanation": {"type": "string"},
-                    "resolved_properties": resolved_properties_schema,
-                    "resolved_destination": resolved_destination_schema,
-                    "replacement_fact": {"type": ["string", "null"]},
                 },
-                "required": ["status", "actions", "explanation", "resolved_properties", "resolved_destination", "replacement_fact"],
-            }
+                "explanation": {"type": "string"},
+                "resolved_properties": resolved_properties_schema,
+                "resolved_destination": resolved_destination_schema,
+                "replacement_fact": {"type": ["string", "null"]},
+            },
+            "required": [
+                "status",
+                "actions",
+                "explanation",
+                "resolved_properties",
+                "resolved_destination",
+                "replacement_fact",
+            ],
+        }
         prompt = _ORFEO_PROMPT.with_name("circe-after-atlas.txt")
         if not function_tools or function_dispatch is None:
-            return self._structured_stage("circe_after_atlas", prompt, input_value,
-                "circe_after_atlas", output_schema, reasoning_effort="low")
+            return self._structured_stage(
+                "circe_after_atlas",
+                prompt,
+                input_value,
+                "circe_after_atlas",
+                output_schema,
+                reasoning_effort="low",
+            )
         payload = {
-            "model": "gpt-5.6-luna", "reasoning": {"effort": "low"}, "store": False,
-            "max_output_tokens": 1800, "instructions": prompt.read_text(encoding="utf-8"),
-            "text": {"format": {"type": "json_schema", "name": "circe_after_atlas",
-                                 "strict": True, "schema": output_schema}},
+            "model": "gpt-5.6-luna",
+            "reasoning": {"effort": "low"},
+            "store": False,
+            "max_output_tokens": 1800,
+            "instructions": prompt.read_text(encoding="utf-8"),
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "circe_after_atlas",
+                    "strict": True,
+                    "schema": output_schema,
+                }
+            },
             "tools": list(function_tools),
             "parallel_tool_calls": False,
         }
-        history: list[Mapping[str, Any]] = [{"role": "user", "content": json.dumps(
-            input_value, ensure_ascii=False, separators=(",", ":")
-        )}]
+        history: list[Mapping[str, Any]] = [
+            {
+                "role": "user",
+                "content": json.dumps(input_value, ensure_ascii=False, separators=(",", ":")),
+            }
+        ]
         results: list[dict[str, Any]] = []
         while True:
             payload["tools"] = list(function_tools)
@@ -473,42 +785,171 @@ class GuardedWriteStageAdapters:
             for call in calls:
                 arguments = json.loads(call.arguments)
                 output = function_dispatch(call.name, arguments)
-                results.append({"name": call.name, "arguments": arguments, "output": output,
-                                "call_id": call.call_id})
-                history.append({"type": "function_call_output", "call_id": call.call_id,
-                                "output": json.dumps(output, ensure_ascii=False)})
+                results.append(
+                    {
+                        "name": call.name,
+                        "arguments": arguments,
+                        "output": output,
+                        "call_id": call.call_id,
+                    }
+                )
+                history.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call.call_id,
+                        "output": json.dumps(output, ensure_ascii=False),
+                    }
+                )
 
-    def polaris(self, unit: Mapping[str, Any], hermes: Mapping[str, Any], bindings: Sequence[Mapping[str, Any]], temporal_interpretation: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    def polaris(
+        self,
+        unit: Mapping[str, Any],
+        hermes: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        temporal_interpretation: Mapping[str, Any] | None,
+    ) -> Mapping[str, Any]:
         destinations = [str(row.get("ref")) for row in bindings if isinstance(row.get("ref"), str)]
-        if any(row.get("managed_by") == "calendar" for row in self.schema.get("types", ()) if isinstance(row, Mapping)):
+        if any(
+            row.get("managed_by") == "calendar"
+            for row in self.schema.get("types", ())
+            if isinstance(row, Mapping)
+        ):
             destinations.append("calendar")
+        authenticated_self = self.authenticated_self_binding()
+        if authenticated_self is not None:
+            destinations.append("self")
+        input_value = {
+            "unit": unit,
+            "hermes": hermes,
+            "bindings": _semantic_bindings(bindings),
+            "temporal_interpretation": temporal_interpretation,
+            "calendar_capabilities": _calendar_capabilities(self.schema),
+        }
+        if authenticated_self is not None:
+            input_value["authenticated_self"] = {
+                "ref": "self",
+                "identity_type": "person",
+                "name": authenticated_self["name"],
+                "available": True,
+            }
         return self._structured_stage(
-            "polaris", _POLARIS_PROMPT,
-            {"unit": unit, "hermes": hermes, "bindings": _semantic_bindings(bindings), "temporal_interpretation": temporal_interpretation, "calendar_capabilities": _calendar_capabilities(self.schema)},
-            "polaris_destination", {
-                "type": "object", "additionalProperties": False,
-                "properties": {"destination": {"type": ["string", "null"], "enum": destinations + [None]}, "calendar_date": {"type": ["string", "null"]}, "explanation": {"type": "string"}},
+            "polaris",
+            _POLARIS_PROMPT,
+            input_value,
+            "polaris_destination",
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "destination": {"type": ["string", "null"], "enum": destinations + [None]},
+                    "calendar_date": {"type": ["string", "null"]},
+                    "explanation": {"type": "string"},
+                },
                 "required": ["destination", "calendar_date", "explanation"],
             },
             reasoning_effort="medium",
         )
 
+    def authenticated_self_binding(self) -> Mapping[str, str] | None:
+        """Return the active authenticated SELF target after revalidating its canonical note."""
+        actor = getattr(self, "actor", None)
+        self_bindings = getattr(self, "self_binding_repository", None)
+        if actor is None or self_bindings is None:
+            return None
+        try:
+            stable_id = self_bindings.resolve(actor.stable_user_id).person_note_id
+            note = _read_bound_note(self.repository, self.schema, stable_id)
+        except (SelfBindingError, OSError, ValueError, TypeError, KeyError):
+            return None
+        name = note.metadata.get("name")
+        if (
+            note.metadata.get("id") != stable_id
+            or note.metadata.get("type") != "person"
+            or not isinstance(name, str)
+            or not name.strip()
+        ):
+            return None
+        return {"stable_id": stable_id, "type": "person", "name": name}
+
     def atlas_prepared(
-        self, luna: Mapping[str, Any], message: str, atenea: Mapping[str, Any] | None,
-        search_criteria: Sequence[Mapping[str, Any]], original_message: str | None = None,
+        self,
+        luna: Mapping[str, Any],
+        message: str,
+        atenea: Mapping[str, Any] | None,
+        search_criteria: Sequence[Mapping[str, Any]],
+        original_message: str | None = None,
         temporal_interpretation: Mapping[str, Any] | None = None,
     ) -> Sequence[Mapping[str, Any]]:
-        return self.atlas(luna, message, atenea, search_criteria, original_message, temporal_interpretation)
+        return self.atlas(
+            luna, message, atenea, search_criteria, original_message, temporal_interpretation
+        )
 
     def atlas_recovery(self, question: str, preparation: Mapping[str, Any]) -> Mapping[str, Any]:
         """Run the validated combined recovery against the existing space index."""
         if self.context_index is None:
             raise ValueError("Atlas recovery requires the context index.")
-        return self.atlas_sql(self.context_index, question, preparation=preparation, combined_retrieval=True, split_output=True,
-                              select_facts=preparation.get("select_facts") is True)
+        self.last_atlas_evidence = []
+        confirmed = preparation.get("confirmed_reference_ids")
+        references = (preparation.get("luna") or {}).get("references", ())
+        if (
+            preparation.get("operation") == "WRITE"
+            and preparation.get("allow_confirmed_only") is True
+            and isinstance(confirmed, Mapping)
+            and references
+            and len(confirmed) == len(references)
+            and all(confirmed.get(f"r{index}") for index in range(len(references)))
+        ):
+            rows = []
+            try:
+                for index, _reference in enumerate(references):
+                    note_id = confirmed[f"r{index}"]
+                    _read_bound_note(self.repository, self.schema, note_id)
+                    rows.append(
+                        {
+                            "ref": f"r{index}",
+                            "status": "resolved",
+                            "member_ids": [note_id],
+                            "member_result_id": None,
+                            "candidate_ids": [],
+                            "resolution_source": "shared_identity_reuse",
+                            "explanation": "Confirmed request-local identity; current canonical note verified.",
+                        }
+                    )
+            except Exception:
+                rows = []
+            if rows:
+                evidence = {
+                    "tool_name": "confirmed_reference_reuse",
+                    "output": {"reference_results": rows},
+                }
+                self.last_atlas_evidence = [evidence]
+                if self.diagnostic_trace is not None:
+                    self.diagnostic_trace.setdefault("atlas_retrieval_tools", []).append(
+                        safe_diagnostic_value(evidence)
+                    )
+                    self._persist_diagnostic_trace()
+                return {
+                    "status": "resolved",
+                    "member_ids": [],
+                    "member_result_id": None,
+                    "candidate_ids": [],
+                    "reference_results": rows,
+                    "answer": "",
+                    "explanation": "All WRITE references are confirmed and currently valid.",
+                }
+        return self.atlas_sql(
+            self.context_index,
+            question,
+            preparation=preparation,
+            combined_retrieval=True,
+            split_output=True,
+            select_facts=preparation.get("select_facts") is True,
+        )
 
     def atlas_write_bindings(
-        self, hermes: Mapping[str, Any], result: Mapping[str, Any],
+        self,
+        hermes: Mapping[str, Any],
+        result: Mapping[str, Any],
     ) -> Sequence[Mapping[str, Any]]:
         """Translate recovery results to the existing WRITE identity contract."""
         by_ref = {row["ref"]: row for row in result["reference_results"]}
@@ -518,29 +959,46 @@ class GuardedWriteStageAdapters:
             found = by_ref.get(ref, {})
             status = found.get("status", "incomplete")
             ids = found.get("member_ids", ())
-            row = {"ref": ref, "mention": reference["mention"], "description": reference["description"],
-                   "state": "clarify", "candidate_ids": found.get("candidate_ids", []),
-                   "evidence": found.get("explanation"), "resolution_source": "atlas_recovery"}
+            row = {
+                "ref": ref,
+                "mention": reference["mention"],
+                "description": reference["description"],
+                "state": "clarify",
+                "candidate_ids": found.get("candidate_ids", []),
+                "evidence": found.get("explanation"),
+                "resolution_source": found.get("resolution_source", "atlas_recovery"),
+            }
             is_set = reference.get("cardinality") == "set"
             is_self = bool(reference.get("self_claim"))
             if status == "resolved" and not is_set and len(ids) == 1:
                 if is_self:
                     try:
-                        authenticated = self.self_binding_repository.resolve(self.actor.stable_user_id).person_note_id
+                        authenticated = self.self_binding_repository.resolve(
+                            self.actor.stable_user_id
+                        ).person_note_id
                     except (SelfBindingError, AttributeError):
                         authenticated = None
                     if ids[0] != authenticated:
                         bindings.append(row)
                         continue
                 note = _read_bound_note(self.repository, self.schema, ids[0])
-                row.update(state="self" if is_self else "existing", stable_id=ids[0],
-                           name=note.metadata["name"], type=note.metadata["type"])
+                row.update(
+                    state="self" if is_self else "existing",
+                    stable_id=ids[0],
+                    name=note.metadata["name"],
+                    type=note.metadata["type"],
+                )
             elif is_set and status in {"resolved", "empty"}:
                 members = []
                 for note_id in dict.fromkeys(ids):
                     note = _read_bound_note(self.repository, self.schema, note_id)
-                    members.append({"stable_id": note_id, "name": note.metadata["name"],
-                                    "type": note.metadata["type"]})
+                    members.append(
+                        {
+                            "stable_id": note_id,
+                            "name": note.metadata["name"],
+                            "type": note.metadata["type"],
+                        }
+                    )
                 row.update(state="collection", members=members)
             elif status == "entity_ambiguous":
                 row["state"] = "ambiguous"
@@ -554,12 +1012,19 @@ class GuardedWriteStageAdapters:
     def atlas_read_selected(self, question: str, result: Mapping[str, Any]) -> ContextPackage:
         """Materialize selected READ members, never repeat candidate discovery."""
         return get_context(
-            self.repository, self.schema, None, self.embedder,
-            query=question, limit=self.context_limit, resolved_note_ids=result["member_ids"],
+            self.repository,
+            self.schema,
+            None,
+            self.embedder,
+            query=question,
+            limit=self.context_limit,
+            resolved_note_ids=result["member_ids"],
         )
 
     def atlas_read(
-        self, bindings: Sequence[Mapping[str, Any]], question: str,
+        self,
+        bindings: Sequence[Mapping[str, Any]],
+        question: str,
     ) -> ContextPackage:
         """Load Atlas-selected notes and their evidence without re-running global retrieval."""
         ids = []
@@ -572,16 +1037,29 @@ class GuardedWriteStageAdapters:
         if not ids:
             # General knowledge lookup without an identified anchor: use the same
             # local Atlas index, not the legacy second context search.
-            ids = [row.id for row in find_semantic_entity_candidates(
-                self.semantic_index, self.embedder, question, limit=self.context_limit,
-            )]
+            ids = [
+                row.id
+                for row in find_semantic_entity_candidates(
+                    self.semantic_index,
+                    self.embedder,
+                    question,
+                    limit=self.context_limit,
+                )
+            ]
         return get_context(
-            self.repository, self.schema, None, self.embedder,
-            query=question, limit=self.context_limit, resolved_note_ids=ids,
+            self.repository,
+            self.schema,
+            None,
+            self.embedder,
+            query=question,
+            limit=self.context_limit,
+            resolved_note_ids=ids,
         )
 
     def apolo(
-        self, question: str, knowledge: ContextPackage,
+        self,
+        question: str,
+        knowledge: ContextPackage,
         bindings: Sequence[Mapping[str, Any]],
         search_criteria: Sequence[Mapping[str, Any]],
         temporal_interpretation: Mapping[str, Any] | None,
@@ -589,8 +1067,11 @@ class GuardedWriteStageAdapters:
     ) -> Mapping[str, Any]:
         references = []
         for binding in bindings:
-            row = {key: binding[key] for key in ("ref", "mention", "state", "name", "type", "stable_id")
-                   if key in binding}
+            row = {
+                key: binding[key]
+                for key in ("ref", "mention", "state", "name", "type", "stable_id")
+                if key in binding
+            }
             if binding.get("state") in {"ambiguous", "unresolved"}:
                 row["candidate_ids"] = binding.get("candidate_ids", ())
             references.append(row)
@@ -600,126 +1081,291 @@ class GuardedWriteStageAdapters:
             "search_criteria": search_criteria,
             "temporal_interpretation": temporal_interpretation,
             "notes": [
-                {"id": item.id, "name": item.primary_name, "type": item.type,
-                 "properties": dict(item.metadata), "tags": item.tags, "content": item.content}
+                {
+                    "id": item.id,
+                    "name": item.primary_name,
+                    "type": item.type,
+                    "properties": dict(item.metadata),
+                    "tags": item.tags,
+                    "content": item.content,
+                }
                 for item in knowledge.items
             ],
             "related_facts": [
-                {"source_id": item.source_id, "source_name": item.source_name,
-                 "source_type": item.source_type, "target_id": item.target_id,
-                 "direction": item.direction, "content": item.content}
+                {
+                    "source_id": item.source_id,
+                    "source_name": item.source_name,
+                    "source_type": item.source_type,
+                    "target_id": item.target_id,
+                    "direction": item.direction,
+                    "content": item.content,
+                }
                 for item in knowledge.related_items
             ],
             **({"cycle_outcome": dict(cycle_outcome)} if cycle_outcome is not None else {}),
         }
+        authenticated_self = self.authenticated_self_binding()
+        if authenticated_self is not None:
+            input_value["authenticated_self"] = authenticated_self
         return self._structured_stage(
-            "apolo", _APOLO_PROMPT, input_value, "apolo_answer",
-            {"type": "object", "additionalProperties": False,
-             "properties": {"answer": {"type": "string"},
-                            "note_ids": {"type": "array", "items": {"type": "string"}},
-                            "explanation": {"type": "string"}},
-             "required": ["answer", "note_ids", "explanation"]},
+            "apolo",
+            _APOLO_PROMPT,
+            input_value,
+            "apolo_answer",
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "answer": {"type": "string"},
+                    "note_ids": {"type": "array", "items": {"type": "string"}},
+                    "explanation": {"type": "string"},
+                },
+                "required": ["answer", "note_ids", "explanation"],
+            },
         )
 
     def nova_facts_prepared(
-        self, hermes: Mapping[str, Any], unit: Mapping[str, Any],
+        self,
+        hermes: Mapping[str, Any],
+        unit: Mapping[str, Any],
         temporal_interpretation: Mapping[str, Any] | None,
         provisional_destination: Mapping[str, Any] | None = None,
         resolved_bindings: Sequence[Mapping[str, Any]] | None = None,
     ) -> Mapping[str, Any]:
         refs = tuple(
-            {"ref": f"r{index}", "mention": row.get("mention"), "description": row.get("description"),
-             "state": "provisional", "name": row.get("mention"), "self_claim": row.get("self_claim")}
-            for index, row in enumerate(hermes.get("references", ())) if isinstance(row, Mapping)
+            {
+                "ref": f"r{index}",
+                "mention": row.get("mention"),
+                "description": row.get("description"),
+                "state": "provisional",
+                "name": row.get("mention"),
+                "self_claim": row.get("self_claim"),
+            }
+            for index, row in enumerate(hermes.get("references", ()))
+            if isinstance(row, Mapping)
         )
+        authenticated_self = None
+        if resolved_bindings is not None:
+            authenticated = self.authenticated_self_binding()
+            if authenticated is not None:
+                self_ref = authenticated_self_reference(hermes, resolved_bindings, authenticated)
+                authenticated_self = {
+                    "ref": self_ref,
+                    "name": authenticated["name"],
+                    "state": "self",
+                    "type": "person",
+                }
         output_schema = {
-            "type": "object", "additionalProperties": False,
+            "type": "object",
+            "additionalProperties": False,
             "properties": {
-                "fact": {"type": ["object", "null"], "additionalProperties": False,
-                         "properties": {"text": {"type": "string"}}, "required": ["text"]},
-                "clarification": {"type": ["string", "null"]}, "explanation": {"type": "string"},
-            }, "required": ["fact", "clarification", "explanation"],
+                "fact": {
+                    "type": ["object", "null"],
+                    "additionalProperties": False,
+                    "properties": {"text": {"type": "string"}},
+                    "required": ["text"],
+                },
+                "clarification": {"type": ["string", "null"]},
+                "explanation": {"type": "string"},
+                **(
+                    {
+                        "self_role": {
+                            "type": "string",
+                            "enum": ["participant", "identifying_anchor", "none"],
+                        }
+                    }
+                    if authenticated_self is not None
+                    else {}
+                ),
+            },
+            "required": [
+                "fact",
+                "clarification",
+                "explanation",
+                *(["self_role"] if authenticated_self is not None else []),
+            ],
         }
-        temporal = {} if temporal_interpretation is None else {"temporal_interpretation": temporal_interpretation}
+        temporal = (
+            {}
+            if temporal_interpretation is None
+            else {"temporal_interpretation": temporal_interpretation}
+        )
         payload = {
-            "model": "gpt-5.6-luna", "reasoning": {"effort": "low"}, "store": False,
-            "max_output_tokens": 1400, "instructions": _NOVA_FACT_PROMPT.read_text(encoding="utf-8"),
-            "input": json.dumps({"fact": unit.get("fact"), "instructions": unit.get("instructions", ()),
-                                 "interpretation": hermes, "provisional_references": refs,
-                                 "provisional_destination": provisional_destination, **temporal},
-                                ensure_ascii=False, separators=(",", ":")),
-            "text": {"format": {"type": "json_schema", "name": "nova_fact_prepared", "strict": True,
-                                "schema": output_schema}},
+            "model": "gpt-5.6-luna",
+            "reasoning": {"effort": "low"},
+            "store": False,
+            "max_output_tokens": 1400,
+            "instructions": _NOVA_FACT_PROMPT.read_text(encoding="utf-8"),
+            "input": json.dumps(
+                {
+                    "fact": unit.get("fact"),
+                    "instructions": unit.get("instructions", ()),
+                    "interpretation": hermes,
+                    "provisional_references": refs,
+                    "provisional_destination": provisional_destination,
+                    **temporal,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "nova_fact_prepared",
+                    "strict": True,
+                    "schema": output_schema,
+                }
+            },
         }
         if resolved_bindings is not None:
             value = json.loads(payload["input"])
             value.pop("provisional_references")
             value["interpretation"] = {"proposition": hermes.get("proposition")}
             value["resolved_references"] = [
-                {**{key: binding[key] for key in ("ref", "mention", "description", "state", "name") if key in binding},
-                 "self_claim": reference.get("self_claim")}
-                for binding, reference in zip(resolved_bindings, hermes.get("references", ()))
+                {
+                    **{
+                        key: binding[key]
+                        for key in ("ref", "mention", "description", "state", "name")
+                        if key in binding
+                    },
+                    "self_claim": reference.get("self_claim"),
+                }
+                for binding, reference in zip(
+                    resolved_bindings, hermes.get("references", ()), strict=False
+                )
             ]
+            if authenticated_self is not None:
+                value["authenticated_self"] = authenticated_self
             payload["input"] = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-            payload["instructions"] = _NOVA_FACT_PROMPT.with_name("nova-facts-bound.txt").read_text(encoding="utf-8")
+            payload["instructions"] = _NOVA_FACT_PROMPT.with_name("nova-facts-bound.txt").read_text(
+                encoding="utf-8"
+            )
+            if authenticated_self is not None:
+                instructions = payload["instructions"]
+                old_self_instruction = "A supplied self_claim identifies the authenticated speaker. Link SELF whenever they participate, including when first-person inflection or possession conveys that participation. Preserve original wording, number, and possession; when no separate pronoun or possessive can be linked, use a natural visible first-person label of matching number. Do not add a parenthetical, link an action verb, or make related people part of SELF."
+                new_self_instruction = "The separate authenticated_self context is an authenticated identity available even when Hermes omitted it. Do not treat availability or a first-person request as evidence of participation. In self_role report participant when the factual assertion itself concerns the speaker as an actor, experiencer, possessor, or party to an asserted relation; identifying_anchor when the speaker is used only to identify another entity, even though the speaker does not participate in the newly asserted relation; none only when the speaker neither participates nor serves as an identifying anchor. A fact about a relative whose identity is established by a possessive does not by itself assert the family relationship again. Keep the factual text natural and faithful. For SELF that participates, a natural explicit pronoun or possessive may be linked with authenticated_self.ref, if not already represented by a supplied SELF reference. Never add a word or change a verb merely to display SELF; if participation is only implicit, retain the original wording and report participant in self_role. Do not link SELF just because it is available or is the owner. Do not link an identifying_anchor as a participant. Keep all other reference rules unchanged."
+                payload["instructions"] = instructions.replace(
+                    old_self_instruction, new_self_instruction, 1
+                )
             payload["reasoning"]["effort"] = "medium"
         response = self._call("nova_facts", payload)
         self.last_usage = _usage(response)
         return _parse_response(response)
 
     def vesta_prepared(
-        self, hermes: Mapping[str, Any], unit: Mapping[str, Any], atenea: Mapping[str, Any] | None,
-        message: str, temporal_interpretation: Mapping[str, Any] | None, operation: str | None = None,
+        self,
+        hermes: Mapping[str, Any],
+        unit: Mapping[str, Any],
+        atenea: Mapping[str, Any] | None,
+        message: str,
+        temporal_interpretation: Mapping[str, Any] | None,
+        operation: str | None = None,
         resolved_bindings: Sequence[Mapping[str, Any]] | None = None,
     ) -> Mapping[str, Any]:
         references = hermes.get("references", ())
         provisional = [
-            {"ref": f"r{index}", "mention": row.get("mention"), "description": row.get("description"),
-             "candidate_types": _atenea_types(atenea, index), "self_claim": row.get("self_claim")}
-            for index, row in enumerate(references) if isinstance(row, Mapping)
+            {
+                "ref": f"r{index}",
+                "mention": row.get("mention"),
+                "description": row.get("description"),
+                "candidate_types": _atenea_types(atenea, index),
+                "self_claim": row.get("self_claim"),
+            }
+            for index, row in enumerate(references)
+            if isinstance(row, Mapping)
         ]
         write_only = resolved_bindings is not None
+        authenticated_self = None
+        self_ref = None
+        if write_only and operation == "WRITE":
+            authenticated_self = self.authenticated_self_binding()
+            if authenticated_self is not None:
+                self_ref = authenticated_self_reference(
+                    hermes, resolved_bindings or (), authenticated_self
+                )
         if write_only:
-            for ref, binding in zip(provisional, resolved_bindings):
+            for ref, binding in zip(provisional, resolved_bindings, strict=False):
                 ref.update({key: binding[key] for key in ("state", "name") if key in binding})
-        ordinary_definitions = [row for row in self.schema.get("types", ())
-                                if not row.get("managed_by")]
+        ordinary_definitions = [
+            row for row in self.schema.get("types", ()) if not row.get("managed_by")
+        ]
+        if authenticated_self is not None and not any(
+            row.get("id") == "person" for row in ordinary_definitions
+        ):
+            person_definition = next(
+                (
+                    row
+                    for row in self.schema.get("types", ())
+                    if row.get("id") == "person" and not row.get("managed_by")
+                ),
+                None,
+            )
+            if person_definition is not None:
+                ordinary_definitions.append(person_definition)
         allowed_types = {type_id for row in provisional for type_id in row["candidate_types"]}
-        definitions = [row for row in ordinary_definitions
-                       if row["id"] in allowed_types or (not write_only and (
-                           not provisional or any(not ref["candidate_types"] for ref in provisional)))]
+        if authenticated_self is not None:
+            allowed_types.add("person")
+        definitions = [
+            row
+            for row in ordinary_definitions
+            if row["id"] in allowed_types
+            or (
+                not write_only
+                and (not provisional or any(not ref["candidate_types"] for ref in provisional))
+            )
+        ]
+        property_targets = list(provisional)
+        if authenticated_self is not None and self_ref not in {row["ref"] for row in provisional}:
+            property_targets.append({"ref": self_ref, "candidate_types": ["person"]})
         fields_by_ref = {
-            row["ref"]: sorted({str(prop.get("id")) for type_row in definitions
-                                if type_row.get("id") in row["candidate_types"] or (
-                                    not write_only and not row["candidate_types"])
-                                for prop in type_row.get("properties", ())
-                                if isinstance(prop, Mapping) and isinstance(prop.get("id"), str)})
-            for row in provisional
+            row["ref"]: sorted(
+                {
+                    str(prop.get("id"))
+                    for type_row in definitions
+                    if type_row.get("id") in row["candidate_types"]
+                    or (not write_only and not row["candidate_types"])
+                    for prop in type_row.get("properties", ())
+                    if isinstance(prop, Mapping) and isinstance(prop.get("id"), str)
+                }
+            )
+            for row in property_targets
         }
-        metadata_fields = [row for row in self.schema.get("metadata_fields", ())
-                           if row.get("filterable") is True]
+        metadata_fields = [
+            row for row in self.schema.get("metadata_fields", ()) if row.get("filterable") is True
+        ]
         metadata_ids = {row["id"] for row in metadata_fields}
-        search_fields_by_ref = {ref: sorted(set(fields) | metadata_ids)
-                                for ref, fields in fields_by_ref.items()}
+        search_fields_by_ref = {
+            ref: sorted(set(fields) | metadata_ids) for ref, fields in fields_by_ref.items()
+        }
         field_ids = {field for values in fields_by_ref.values() for field in values}
         filter_operators = sorted(
-            {operator for row in definitions for prop in row.get("properties", ())
-             if isinstance(prop, Mapping) and prop.get("id") in field_ids
-             for operator in _safe_filter_operators(prop)}
+            {
+                operator
+                for row in definitions
+                for prop in row.get("properties", ())
+                if isinstance(prop, Mapping) and prop.get("id") in field_ids
+                for operator in _safe_filter_operators(prop)
+            }
             | {operator for prop in metadata_fields for operator in _safe_filter_operators(prop)}
         )
         criterion_operators = ["identify", *filter_operators]
         criteria_items = [
-            {"type": "object", "additionalProperties": False, "properties": {
-                "target_ref": {"type": "string", "enum": [ref]},
-                "field": {"type": "string", "enum": search_fields_by_ref[ref]},
-                "operator": {"type": "string", "enum": criterion_operators},
-                "value": {"type": ["string", "number", "boolean", "null"]}},
-             "required": ["target_ref", "field", "operator", "value"]}
-            for ref in search_fields_by_ref if search_fields_by_ref[ref]
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "target_ref": {"type": "string", "enum": [ref]},
+                    "field": {"type": "string", "enum": search_fields_by_ref[ref]},
+                    "operator": {"type": "string", "enum": criterion_operators},
+                    "value": {"type": ["string", "number", "boolean", "null"]},
+                },
+                "required": ["target_ref", "field", "operator", "value"],
+            }
+            for ref in search_fields_by_ref
+            if search_fields_by_ref[ref]
         ]
         property_value_schemas: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
-        for reference in provisional:
+        for reference in property_targets:
             ref = reference["ref"]
             eligible_types = set(reference["candidate_types"])
             properties_by_field: dict[str, dict[str, dict[str, Any]]] = {}
@@ -741,36 +1387,68 @@ class GuardedWriteStageAdapters:
                 schemas = property_value_schemas.get(ref, {}).get(field, {})
                 value_alternatives = [schemas[key] for key in sorted(schemas)]
                 value_alternatives.append({"type": "null"})
-                property_items.append({
-                    "type": "object", "additionalProperties": False, "properties": {
-                        "target_ref": {"type": "string", "enum": [ref]},
-                        "field": {"type": "string", "enum": [field]},
-                        "op": {"type": "string", "enum": ["set", "remove"]},
-                        "value": {"anyOf": value_alternatives},
-                    }, "required": ["target_ref", "field", "op", "value"],
-                })
+                property_items.append(
+                    {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "target_ref": {"type": "string", "enum": [ref]},
+                            "field": {"type": "string", "enum": [field]},
+                            "op": {"type": "string", "enum": ["set", "remove"]},
+                            "value": {"anyOf": value_alternatives},
+                        },
+                        "required": ["target_ref", "field", "op", "value"],
+                    }
+                )
         output_schema = {
-            "type": "object", "additionalProperties": False,
+            "type": "object",
+            "additionalProperties": False,
             "properties": {
-                "search_criteria": {"type": "array", "items": {"anyOf": criteria_items} if criteria_items else {
-                    "type": "object", "additionalProperties": False, "properties": {
-                        "target_ref": {"type": "string"}, "field": {"type": "string"},
-                        "operator": {"type": "string"}, "value": {"type": ["string", "number", "boolean", "null"]}},
-                    "required": ["target_ref", "field", "operator", "value"]}},
-                "properties": {"type": "array", "items": {"anyOf": property_items} if property_items else {
-                    "type": "object", "additionalProperties": False, "properties": {
-                        "target_ref": {"type": "string"}, "field": {"type": "string"},
-                        "op": {"type": "string", "enum": ["set", "remove"]},
-                        "value": {"type": ["string", "number", "boolean", "null"]}},
-                    "required": ["target_ref", "field", "op", "value"]}},
+                "search_criteria": {
+                    "type": "array",
+                    "items": {"anyOf": criteria_items}
+                    if criteria_items
+                    else {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "target_ref": {"type": "string"},
+                            "field": {"type": "string"},
+                            "operator": {"type": "string"},
+                            "value": {"type": ["string", "number", "boolean", "null"]},
+                        },
+                        "required": ["target_ref", "field", "operator", "value"],
+                    },
+                },
+                "properties": {
+                    "type": "array",
+                    "items": {"anyOf": property_items}
+                    if property_items
+                    else {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "target_ref": {"type": "string"},
+                            "field": {"type": "string"},
+                            "op": {"type": "string", "enum": ["set", "remove"]},
+                            "value": {"type": ["string", "number", "boolean", "null"]},
+                        },
+                        "required": ["target_ref", "field", "op", "value"],
+                    },
+                },
                 "explanation": {"type": "string"},
-            }, "required": ["search_criteria", "properties", "explanation"],
+            },
+            "required": ["search_criteria", "properties", "explanation"],
         }
-        input_value = {"operation": operation, "fact": unit.get("fact"),
-                       "instructions": unit.get("instructions", ()),
-                       "references": provisional, "note_schema": definitions,
-                       "metadata_fields": metadata_fields,
-                       "temporal_interpretation": temporal_interpretation}
+        input_value = {
+            "operation": operation,
+            "fact": unit.get("fact"),
+            "instructions": unit.get("instructions", ()),
+            "references": provisional,
+            "note_schema": definitions,
+            "metadata_fields": metadata_fields,
+            "temporal_interpretation": temporal_interpretation,
+        }
         if operation == "READ":
             input_value["question"] = message
         elif unit.get("fact") is None or operation is None:
@@ -786,36 +1464,97 @@ class GuardedWriteStageAdapters:
                 {key: row[key] for key in ("ref", "field", "value")}
                 for row in _current_properties(resolved_bindings, self.schema, self.repository)
             ]
+            if authenticated_self is not None:
+                input_value["authenticated_self"] = {
+                    "ref": self_ref,
+                    "state": "self",
+                    "name": authenticated_self["name"],
+                    "candidate_types": ["person"],
+                    "current_properties": [
+                        {key: row[key] for key in ("field", "value")}
+                        for row in _current_properties(
+                            (
+                                {
+                                    "ref": self_ref,
+                                    "state": "self",
+                                    "stable_id": authenticated_self["stable_id"],
+                                    "type": "person",
+                                    "name": authenticated_self["name"],
+                                },
+                            ),
+                            self.schema,
+                            self.repository,
+                        )
+                    ],
+                }
             prompt = _ROOT / "odyssey_runtime/prompts/vesta-write.txt"
-        payload = {"model": "gpt-5.6-luna", "reasoning": {"effort": "low"}, "store": False,
-                   "max_output_tokens": 1400, "instructions": prompt.read_text(encoding="utf-8"),
-                   "input": json.dumps(input_value, ensure_ascii=False, separators=(",", ":")),
-                   "text": {"format": {"type": "json_schema", "name": "vesta_prepared", "strict": True,
-                                       "schema": output_schema}}}
+        instructions = prompt.read_text(encoding="utf-8")
+        if authenticated_self is not None:
+            instructions += "\n\nThe separate authenticated_self context is a confirmed existing person and an available property target with the supplied local ref, type and NoteSchema fields, even if Hermes omitted it. Propose a change to that target only if the original assertion or explicit instruction attributes that property to the authenticated speaker. Availability, a possessive used only to identify another person, or ownership of the fact is not evidence that a property concerns SELF. Preserve existing rules for current versus historical values and all other reference targets."
+        payload = {
+            "model": "gpt-5.6-luna",
+            "reasoning": {"effort": "low"},
+            "store": False,
+            "max_output_tokens": 1400,
+            "instructions": instructions,
+            "input": json.dumps(input_value, ensure_ascii=False, separators=(",", ":")),
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "vesta_prepared",
+                    "strict": True,
+                    "schema": output_schema,
+                }
+            },
+        }
         response = self._call("vesta_properties", payload)
         self.last_usage = _usage(response)
         return _parse_response(response)
 
-    def _structured_stage(self, name: str, prompt: Path, input_value: Mapping[str, Any], schema_name: str, output_schema: Mapping[str, Any], *, reasoning_effort: str = "low") -> dict[str, Any]:
+    def _structured_stage(
+        self,
+        name: str,
+        prompt: Path,
+        input_value: Mapping[str, Any],
+        schema_name: str,
+        output_schema: Mapping[str, Any],
+        *,
+        reasoning_effort: str = "low",
+    ) -> dict[str, Any]:
         payload = {
-            "model": "gpt-5.6-luna", "reasoning": {"effort": reasoning_effort}, "store": False,
-            "max_output_tokens": 1200, "instructions": prompt.read_text(encoding="utf-8"),
+            "model": "gpt-5.6-luna",
+            "reasoning": {"effort": reasoning_effort},
+            "store": False,
+            "max_output_tokens": 1200,
+            "instructions": prompt.read_text(encoding="utf-8"),
             "input": json.dumps(input_value, ensure_ascii=False, separators=(",", ":")),
-            "text": {"format": {"type": "json_schema", "name": schema_name, "strict": True, "schema": dict(output_schema)}},
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": schema_name,
+                    "strict": True,
+                    "schema": dict(output_schema),
+                }
+            },
         }
         response = self._call(name, payload)
         self.last_usage = _usage(response)
         return _parse_response(response)
 
     def _responses_tool_round(
-        self, name: str, payload: Mapping[str, Any], history: list[Mapping[str, Any]],
+        self,
+        name: str,
+        payload: Mapping[str, Any],
+        history: list[Mapping[str, Any]],
     ) -> tuple[Any, list[Any]]:
         """Use the shared Responses adapter for one function-call turn."""
         response = self._call(name, {**payload, "input": history})
         self.last_usage = _usage(response)
         calls = [item for item in response.output if item.type == "function_call"]
         if calls:
-            history.extend(item.model_dump(mode="json", exclude_none=True) for item in response.output)
+            history.extend(
+                item.model_dump(mode="json", exclude_none=True) for item in response.output
+            )
         return response, calls
 
     def atenea(self, luna: Mapping[str, Any], message: str) -> Mapping[str, Any]:
@@ -829,8 +1568,14 @@ class GuardedWriteStageAdapters:
         return value
 
     def atlas_sql(
-        self, context_index: ContextIndex, question: str, *, preparation: Mapping[str, Any] | None = None,
-        combined_retrieval: bool = False, split_output: bool = False, select_facts: bool = False,
+        self,
+        context_index: ContextIndex,
+        question: str,
+        *,
+        preparation: Mapping[str, Any] | None = None,
+        combined_retrieval: bool = False,
+        split_output: bool = False,
+        select_facts: bool = False,
     ) -> Mapping[str, Any]:
         """Read-only Atlas recovery loop; integrated READ/WRITE use distinct outputs."""
         self.last_atlas_evidence = []
@@ -838,26 +1583,41 @@ class GuardedWriteStageAdapters:
         confirmed_scope = (preparation or {}).get("confirmed_note_ids")
         if select_facts and isinstance(direct_scope, (list, tuple)) and direct_scope:
             requested_ids = tuple(dict.fromkeys(direct_scope))
-            confirmed_ids = set(confirmed_scope) if isinstance(confirmed_scope, (list, tuple, set)) else set()
-            if all(isinstance(note_id, str) and note_id and note_id in confirmed_ids for note_id in requested_ids):
+            confirmed_ids = (
+                set(confirmed_scope) if isinstance(confirmed_scope, (list, tuple, set)) else set()
+            )
+            if all(
+                isinstance(note_id, str) and note_id and note_id in confirmed_ids
+                for note_id in requested_ids
+            ):
                 try:
                     fact_evidence = _atomic_fact_projection(
                         self.repository, self.schema, context_index, requested_ids
                     )
                     output = {"notes": fact_evidence}
-                    evidence = {"tool_name": "read_atomic_facts",
-                                "arguments": {"note_ids": list(requested_ids)}, "output": output}
+                    evidence = {
+                        "tool_name": "read_atomic_facts",
+                        "arguments": {"note_ids": list(requested_ids)},
+                        "output": output,
+                    }
                     self.last_atlas_evidence = [evidence]
                     if self.diagnostic_trace is not None:
                         self.diagnostic_trace.setdefault("atlas_retrieval_tools", []).append(
                             safe_diagnostic_value(evidence)
                         )
                         self._persist_diagnostic_trace()
-                    return {"status": "resolved", "fact_evidence": fact_evidence,
-                            "atomic_scope_confirmed": True}
+                    return {
+                        "status": "resolved",
+                        "fact_evidence": fact_evidence,
+                        "atomic_scope_confirmed": True,
+                    }
                 except (NotesQueryError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
-                    return {"status": "incomplete", "fact_evidence": [], "error": str(error),
-                            "atomic_scope_confirmed": True}
+                    return {
+                        "status": "incomplete",
+                        "fact_evidence": [],
+                        "error": str(error),
+                        "atomic_scope_confirmed": True,
+                    }
         atlas_sql_evidence: list[Mapping[str, Any]] = []
         atlas_retrieval_evidence: list[Mapping[str, Any]] = []
         prompt = "atlas-recovery.txt" if combined_retrieval else "atlas-sql.txt"
@@ -866,12 +1626,18 @@ class GuardedWriteStageAdapters:
         split = split_output and combined_retrieval and operation in {"READ", "WRITE"}
         if split:
             directory = _ROOT / "odyssey_runtime/prompts"
-            instructions = (directory / "atlas-recovery-common.txt").read_text(encoding="utf-8") + "\n" + (
-                directory / ("atlas-read.txt" if operation == "READ" else "atlas-write.txt")
-            ).read_text(encoding="utf-8")
+            instructions = (
+                (directory / "atlas-recovery-common.txt").read_text(encoding="utf-8")
+                + "\n"
+                + (
+                    directory / ("atlas-read.txt" if operation == "READ" else "atlas-write.txt")
+                ).read_text(encoding="utf-8")
+            )
         facts_opt_in = select_facts and split and operation == "READ"
         if facts_opt_in:
-            instructions += "\n" + (_ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text(encoding="utf-8")
+            instructions += "\n" + (_ROOT / "odyssey_runtime/prompts/atlas-facts.txt").read_text(
+                encoding="utf-8"
+            )
         authenticated_self_id = None
         actor = getattr(self, "actor", None)
         self_bindings = getattr(self, "self_binding_repository", None)
@@ -880,6 +1646,74 @@ class GuardedWriteStageAdapters:
                 authenticated_self_id = self_bindings.resolve(actor.stable_user_id).person_note_id
             except SelfBindingError:
                 pass
+        confirmed_reference_ids = (preparation or {}).get("confirmed_reference_ids")
+        confirmed_reference_anchors: dict[str, dict[str, str]] = {}
+        if split and isinstance(confirmed_reference_ids, Mapping):
+            for ref, note_id in confirmed_reference_ids.items():
+                if not isinstance(ref, str) or not isinstance(note_id, str):
+                    continue
+                try:
+                    note = _read_bound_note(self.repository, self.schema, note_id)
+                except Exception:
+                    continue
+                confirmed_reference_anchors[ref] = {
+                    "id": note_id,
+                    "name": str(note.metadata["name"]),
+                    "type": str(note.metadata["type"]),
+                }
+            # Never prefetch or transmit a stale ID as a confirmed identity.
+            preparation = dict(preparation or {})
+            preparation.pop("confirmed_reference_ids", None)
+            if confirmed_reference_anchors:
+                preparation["confirmed_reference_ids"] = {
+                    ref: anchor["id"] for ref, anchor in confirmed_reference_anchors.items()
+                }
+                preparation["confirmed_reference_anchors"] = confirmed_reference_anchors
+                if operation == "WRITE":
+                    instructions += (
+                        "\n\nConfirmed WRITE reference anchors: use these verified canonical identities for the listed local refs; "
+                        "do not resolve those refs again. Resolve all other refs normally. These anchors are scoped to this WRITE only."
+                    )
+                else:
+                    instructions += (
+                        "\n\nConfirmed READ reference anchors: use these verified canonical identities for the listed local refs; "
+                        "do not resolve those refs again. Retrieve the knowledge needed to answer the question, "
+                        "and return the requested result members, not the anchors merely because they are confirmed."
+                    )
+        if split and operation == "READ":
+            prior_results = (preparation or {}).get("prior_results")
+            if isinstance(prior_results, Mapping):
+                preparation = dict(preparation or {})
+                # WRITE dependencies need only confirmed effect anchors. Preserve the semantic
+                # result of earlier READs or other actions; remove only operational metadata there.
+                compact_results = {}
+                for unit_id, result in prior_results.items():
+                    if not isinstance(result, Mapping):
+                        continue
+                    if any(action.get("kind") != "write" for action in result.get("actions", ())):
+                        compact_results[unit_id] = {
+                            field: value
+                            for field, value in result.items()
+                            if field not in {"operational", "history", "_shared_identity_ids"}
+                        }
+                    else:
+                        compact_results[unit_id] = {
+                            field: result[field]
+                            for field in (
+                                "status",
+                                "product_outcome",
+                                "product_reason",
+                                "affected_stable_note_ids",
+                                "message",
+                            )
+                            if field in result
+                        }
+                preparation["prior_results"] = compact_results
+            if (preparation or {}).get("original_user_message"):
+                instructions += (
+                    "\n\n"
+                    + "When original_user_message is provided, use it only as semantic context for the current question, including antecedents, comparisons and exclusions established by preceding units. Do not execute or answer the other units again. The authenticated speaker is relevant only when the current question actually depends on that identity; do not infer such dependence from request wording alone. Confirm the answer with retrieved evidence."
+                )
         prefetched = None
         if split and operation == "WRITE":
             prefetched = _prefetch_exact_write_candidates(
@@ -893,7 +1727,8 @@ class GuardedWriteStageAdapters:
                 )
                 self._persist_diagnostic_trace()
         variable_input = {
-            "question": question, "preparation": preparation,
+            "question": question,
+            "preparation": preparation,
             "authenticated_self_id": authenticated_self_id,
             **({"prefetched_exact_candidates": prefetched} if prefetched is not None else {}),
         }
@@ -903,55 +1738,150 @@ class GuardedWriteStageAdapters:
         # in the following user message. The default implicit cache breakpoint at
         # the initial developer-message boundary is sufficient; do not set cache
         # options or alter the tool history here.
-        history = [{
-            "role": "developer",
-            "content": [
-                {"type": "input_text", "text": instructions},
-                {"type": "input_text", "text": "SQLite database schema (read-only structure):\n" +
-                 json.dumps(context_index.sql_schema(), ensure_ascii=False,
-                            sort_keys=True, separators=(",", ":"))},
-                {"type": "input_text", "text": "NoteSchema (authoritative note types and properties):\n" +
-                 json.dumps(self.schema, ensure_ascii=False, sort_keys=True, separators=(",", ":"))},
-            ],
-        }, {
-            "role": "user",
-            "content": [{"type": "input_text", "text": json.dumps(
-                variable_input, ensure_ascii=False, separators=(",", ":"))}],
-        }]
+        history = [
+            {
+                "role": "developer",
+                "content": [
+                    {"type": "input_text", "text": instructions},
+                    {
+                        "type": "input_text",
+                        "text": "SQLite database schema (read-only structure):\n"
+                        + json.dumps(
+                            context_index.sql_schema(),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ),
+                    },
+                    {
+                        "type": "input_text",
+                        "text": "NoteSchema (authoritative note types and properties):\n"
+                        + json.dumps(
+                            self.schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                        ),
+                    },
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": json.dumps(
+                            variable_input, ensure_ascii=False, separators=(",", ":")
+                        ),
+                    }
+                ],
+            },
+        ]
         payload = {
-            "model": "gpt-5.6-luna", "reasoning": {"effort": "medium" if split else "low"}, "store": False,
-            "include": ["reasoning.encrypted_content"], "max_output_tokens": 4096,
-            "tools": [{
-                "type": "function", "name": "execute_sql",
-                "description": "Execute a read-only SQLite query against the supplied knowledge schema; return all rows and column names or a SQLite error.",
-                "strict": True,
-                "parameters": {"type": "object", "additionalProperties": False,
-                               "properties": {"sql": {"type": "string"}}, "required": ["sql"]},
-            }, {
-                "type": "function", "name": "select_sql_members",
-                "description": "Execute a read-only SQL query selecting an exact confirmed collection. Return only its local result reference and distinct member count. SQL must return a single column named id of canonical note IDs; use execute_sql instead if the rows require interpretation.",
-                "strict": True,
-                "parameters": {"type": "object", "additionalProperties": False,
-                               "properties": {"sql": {"type": "string"}}, "required": ["sql"]},
-            }],
-            "text": {"format": {"type": "json_schema", "name": "atlas_sql_result", "strict": True,
-                "schema": {"type": "object", "additionalProperties": False,
-                    "properties": {"status": {"type": "string", "enum": ["resolved", "empty", "entity_ambiguous", "unknown", "incomplete"]},
-                                   "member_ids": {"type": "array", "items": {"type": "string"}},
-                                   "member_result_id": {"type": ["string", "null"]},
-                                   "candidate_ids": {"type": "array", "items": {"type": "string"}},
-                                   "reference_results": {"type": "array", "items": {
-                                       "type": "object", "additionalProperties": False,
-                                       "properties": {
-                                           "ref": {"type": "string"},
-                                           "status": {"type": "string", "enum": ["resolved", "empty", "entity_ambiguous", "unknown", "incomplete", "not_required"]},
-                                           "member_ids": {"type": "array", "items": {"type": "string"}},
-                                           "member_result_id": {"type": ["string", "null"]},
-                                           "candidate_ids": {"type": "array", "items": {"type": "string"}},
-                                           "explanation": {"type": "string"}},
-                                       "required": ["ref", "status", "member_ids", "member_result_id", "candidate_ids", "explanation"]}},
-                                   "answer": {"type": "string"}, "explanation": {"type": "string"}},
-                    "required": ["status", "member_ids", "member_result_id", "candidate_ids", "reference_results", "answer", "explanation"]}}},
+            "model": "gpt-5.6-luna",
+            "reasoning": {"effort": "medium" if split else "low"},
+            "store": False,
+            "include": ["reasoning.encrypted_content"],
+            "max_output_tokens": 4096,
+            "tools": [
+                {
+                    "type": "function",
+                    "name": "execute_sql",
+                    "description": "Execute a read-only SQLite query against the supplied knowledge schema; return all rows and column names or a SQLite error.",
+                    "strict": True,
+                    "parameters": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {"sql": {"type": "string"}},
+                        "required": ["sql"],
+                    },
+                },
+                {
+                    "type": "function",
+                    "name": "select_sql_members",
+                    "description": "Execute a read-only SQL query selecting an exact confirmed collection. Return only its local result reference and distinct member count. SQL must return a single column named id of canonical note IDs; use execute_sql instead if the rows require interpretation.",
+                    "strict": True,
+                    "parameters": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {"sql": {"type": "string"}},
+                        "required": ["sql"],
+                    },
+                },
+            ],
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "atlas_sql_result",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "status": {
+                                "type": "string",
+                                "enum": [
+                                    "resolved",
+                                    "empty",
+                                    "entity_ambiguous",
+                                    "unknown",
+                                    "incomplete",
+                                ],
+                            },
+                            "member_ids": {"type": "array", "items": {"type": "string"}},
+                            "member_result_id": {"type": ["string", "null"]},
+                            "candidate_ids": {"type": "array", "items": {"type": "string"}},
+                            "reference_results": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "ref": {"type": "string"},
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "resolved",
+                                                "empty",
+                                                "entity_ambiguous",
+                                                "unknown",
+                                                "incomplete",
+                                                "not_required",
+                                            ],
+                                        },
+                                        "member_ids": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                        },
+                                        "member_result_id": {"type": ["string", "null"]},
+                                        "candidate_ids": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                        },
+                                        "explanation": {"type": "string"},
+                                    },
+                                    "required": [
+                                        "ref",
+                                        "status",
+                                        "member_ids",
+                                        "member_result_id",
+                                        "candidate_ids",
+                                        "explanation",
+                                    ],
+                                },
+                            },
+                            "answer": {"type": "string"},
+                            "explanation": {"type": "string"},
+                        },
+                        "required": [
+                            "status",
+                            "member_ids",
+                            "member_result_id",
+                            "candidate_ids",
+                            "reference_results",
+                            "answer",
+                            "explanation",
+                        ],
+                    },
+                }
+            },
         }
         if combined_retrieval:
             payload["tools"][1]["description"] = (
@@ -959,50 +1889,101 @@ class GuardedWriteStageAdapters:
                 "and return its selection reference and count. SQL must return one column named id. "
                 "May scope later semantic retrieval, but a candidate scope is not confirmed final membership."
             )
-            payload["tools"].extend([
-                {"type": "function", "name": "search_semantic",
-                 "description": "Rank note candidates using local embeddings of notes and incoming evidence. Scores are not proof of membership or exhaustiveness. Restrict ranking with scope_sql (one read-only query returning a single canonical id column) or reuse scope_result_id. Set both null for unrestricted ranking.",
-                 "strict": True,
-                 "parameters": {"type": "object", "additionalProperties": False,
-                                "properties": {"query": {"type": "string"}, "limit": {"type": "integer"},
-                                               "scope_result_id": {"type": ["string", "null"]},
-                                               "scope_sql": {"type": ["string", "null"]}},
-                                "required": ["query", "limit", "scope_result_id", "scope_sql"]}},
-                {"type": "function", "name": "read_notes",
-                 "description": "Read current validated Markdown by canonical note IDs, with a ranked selection of source-grounded related facts. The related_limit is an explicit evidence budget, not a complete list of backlinks.",
-                 "strict": True,
-                 "parameters": {"type": "object", "additionalProperties": False,
-                                "properties": {"note_ids": {"type": "array", "items": {"type": "string"}},
-                                               "query": {"type": "string"}, "related_limit": {"type": "integer"}},
-                                "required": ["note_ids", "query", "related_limit"]}},
-            ])
-            payload["tools"].extend([
-                {"type": "function", "name": "read_member_evidence",
-                 "description": "Retrieve semantic candidate evidence with compact member numbers. Start with one read-only SQL query returning id and relevant evidence columns, or continue an existing evidence_result_id. Supply exactly one of sql and evidence_result_id. member_limit bounds the number of unreviewed members returned, not the scope; null returns all remaining members. All evidence rows of each returned member stay together.",
-                 "strict": True,
-                 "parameters": {"type": "object", "additionalProperties": False,
-                                "properties": {"sql": {"type": ["string", "null"]},
-                                               "evidence_result_id": {"type": ["string", "null"]},
-                                               "member_limit": {"type": ["integer", "null"]}},
-                                "required": ["sql", "evidence_result_id", "member_limit"]}},
-                {"type": "function", "name": "retain_semantic_members",
-                 "description": "Record your semantic decisions for the specified reviewed member numbers from an evidence result. member_numbers are the confirmed subset of reviewed_member_numbers. Accumulates decisions for the same evidence result, preserves original IDs and returns a selection reference plus remaining unreviewed count. This tool does not classify evidence.",
-                 "strict": True,
-                 "parameters": {"type": "object", "additionalProperties": False,
-                                "properties": {"evidence_result_id": {"type": "string"},
-                                               "member_numbers": {"type": "array", "items": {"type": "integer"}},
-                                               "reviewed_member_numbers": {"type": "array", "items": {"type": "integer"}}},
-                                "required": ["evidence_result_id", "member_numbers", "reviewed_member_numbers"]}},
-            ])
+            payload["tools"].extend(
+                [
+                    {
+                        "type": "function",
+                        "name": "search_semantic",
+                        "description": "Rank note candidates using local embeddings of notes and incoming evidence. Scores are not proof of membership or exhaustiveness. Restrict ranking with scope_sql (one read-only query returning a single canonical id column) or reuse scope_result_id. Set both null for unrestricted ranking.",
+                        "strict": True,
+                        "parameters": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "query": {"type": "string"},
+                                "limit": {"type": "integer"},
+                                "scope_result_id": {"type": ["string", "null"]},
+                                "scope_sql": {"type": ["string", "null"]},
+                            },
+                            "required": ["query", "limit", "scope_result_id", "scope_sql"],
+                        },
+                    },
+                    {
+                        "type": "function",
+                        "name": "read_notes",
+                        "description": "Read current validated Markdown by canonical note IDs, with a ranked selection of source-grounded related facts. The related_limit is an explicit evidence budget, not a complete list of backlinks.",
+                        "strict": True,
+                        "parameters": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "note_ids": {"type": "array", "items": {"type": "string"}},
+                                "query": {"type": "string"},
+                                "related_limit": {"type": "integer"},
+                            },
+                            "required": ["note_ids", "query", "related_limit"],
+                        },
+                    },
+                ]
+            )
+            payload["tools"].extend(
+                [
+                    {
+                        "type": "function",
+                        "name": "read_member_evidence",
+                        "description": "Retrieve semantic candidate evidence with compact member numbers. Start with one read-only SQL query returning id and relevant evidence columns, or continue an existing evidence_result_id. Supply exactly one of sql and evidence_result_id. member_limit bounds the number of unreviewed members returned, not the scope; null returns all remaining members. All evidence rows of each returned member stay together.",
+                        "strict": True,
+                        "parameters": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "sql": {"type": ["string", "null"]},
+                                "evidence_result_id": {"type": ["string", "null"]},
+                                "member_limit": {"type": ["integer", "null"]},
+                            },
+                            "required": ["sql", "evidence_result_id", "member_limit"],
+                        },
+                    },
+                    {
+                        "type": "function",
+                        "name": "retain_semantic_members",
+                        "description": "Record your semantic decisions for the specified reviewed member numbers from an evidence result. member_numbers are the confirmed subset of reviewed_member_numbers. Accumulates decisions for the same evidence result, preserves original IDs and returns a selection reference plus remaining unreviewed count. This tool does not classify evidence.",
+                        "strict": True,
+                        "parameters": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "evidence_result_id": {"type": "string"},
+                                "member_numbers": {"type": "array", "items": {"type": "integer"}},
+                                "reviewed_member_numbers": {
+                                    "type": "array",
+                                    "items": {"type": "integer"},
+                                },
+                            },
+                            "required": [
+                                "evidence_result_id",
+                                "member_numbers",
+                                "reviewed_member_numbers",
+                            ],
+                        },
+                    },
+                ]
+            )
         if facts_opt_in:
-            payload["tools"].append({
-                "type": "function", "name": "read_atomic_facts",
-                "description": "Read-only projection of current Odyssey-marked atomic facts from canonical notes. Returns note identity, revision and source hash with each fact locator and text. Legacy unmarked Markdown is not assigned locators.",
-                "strict": True,
-                "parameters": {"type": "object", "additionalProperties": False,
-                               "properties": {"note_ids": {"type": "array", "items": {"type": "string"}}},
-                               "required": ["note_ids"]},
-            })
+            payload["tools"].append(
+                {
+                    "type": "function",
+                    "name": "read_atomic_facts",
+                    "description": "Read-only projection of current Odyssey-marked atomic facts from canonical notes. Returns note identity, revision and source hash with each fact locator and text. Legacy unmarked Markdown is not assigned locators.",
+                    "strict": True,
+                    "parameters": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {"note_ids": {"type": "array", "items": {"type": "string"}}},
+                        "required": ["note_ids"],
+                    },
+                }
+            )
         # No upstream reference namespace exists when Hermes supplied no references.
         # Express that structural fact using native Structured Outputs, not a post-validator.
         hermes_references = ((preparation or {}).get("luna") or {}).get("references")
@@ -1019,17 +2000,29 @@ class GuardedWriteStageAdapters:
             reference_schema["items"]["properties"]["status"]["enum"].append("not_found")
         if split:
             output_schema = payload["text"]["format"]["schema"]
-            removed = ("reference_results",) if operation == "READ" else (
-                "member_ids", "member_result_id", "candidate_ids", "answer")
+            removed = (
+                ("reference_results",)
+                if operation == "READ"
+                else ("member_ids", "member_result_id", "candidate_ids", "answer")
+            )
             for key in removed:
                 output_schema["properties"].pop(key)
                 output_schema["required"].remove(key)
         if facts_opt_in:
             output_schema = payload["text"]["format"]["schema"]
             output_schema["properties"]["status"]["enum"].append("fact_ambiguous")
-            fact_selection = {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                "properties": {"note_id": {"type": "string"}, "fact_locator": {"type": "string"}},
-                "required": ["note_id", "fact_locator"]}}
+            fact_selection = {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "note_id": {"type": "string"},
+                        "fact_locator": {"type": "string"},
+                    },
+                    "required": ["note_id", "fact_locator"],
+                },
+            }
             output_schema["properties"]["selected_facts"] = fact_selection
             output_schema["properties"]["candidate_facts"] = json.loads(json.dumps(fact_selection))
             output_schema["required"].extend(["selected_facts", "candidate_facts"])
@@ -1048,11 +2041,58 @@ class GuardedWriteStageAdapters:
                 for selection in (result, *result.get("reference_results", ())):
                     result_id = selection.get("member_result_id")
                     if result_id is not None:
-                        selection["member_ids"] = list(dict.fromkeys(
-                            retained_members[result_id] + selection["member_ids"]
-                        ))
+                        selection["member_ids"] = list(
+                            dict.fromkeys(retained_members[result_id] + selection["member_ids"])
+                        )
                 if facts_opt_in:
                     result["fact_evidence"] = fact_evidence
+                if confirmed_reference_anchors and operation == "WRITE":
+                    by_ref = {row.get("ref"): row for row in result.get("reference_results", ())}
+                    for ref, anchor in confirmed_reference_anchors.items():
+                        by_ref[ref] = {
+                            "ref": ref,
+                            "status": "resolved",
+                            "member_ids": [anchor["id"]],
+                            "member_result_id": None,
+                            "candidate_ids": [],
+                            "resolution_source": "shared_identity_reuse",
+                            "explanation": "Confirmed request-local identity; current canonical note verified.",
+                        }
+                    result["reference_results"] = [
+                        by_ref.get(
+                            f"r{index}",
+                            {
+                                "ref": f"r{index}",
+                                "status": "incomplete",
+                                "member_ids": [],
+                                "member_result_id": None,
+                                "candidate_ids": [],
+                                "explanation": "No Atlas result.",
+                            },
+                        )
+                        for index in range(len(hermes_references or ()))
+                    ]
+                    self.last_atlas_evidence.append(
+                        {
+                            "tool_name": "confirmed_reference_anchors",
+                            "output": {
+                                "reference_results": [
+                                    row
+                                    for row in result["reference_results"]
+                                    if row.get("resolution_source") == "shared_identity_reuse"
+                                ]
+                            },
+                        }
+                    )
+                    statuses = {row["status"] for row in result["reference_results"]}
+                    if statuses == {"resolved"}:
+                        result["status"] = "resolved"
+                    elif statuses & {"incomplete", "unknown", "not_found"}:
+                        result["status"] = "incomplete"
+                    elif "entity_ambiguous" in statuses:
+                        result["status"] = "entity_ambiguous"
+                    elif statuses <= {"resolved", "not_required", "empty"}:
+                        result["status"] = "resolved"
                 return result
             # The shared adapter round retained all output items, including reasoning.
             for call in calls:
@@ -1071,28 +2111,55 @@ class GuardedWriteStageAdapters:
                                 rows = context_index.query_sql(sql)
                                 columns = rows["columns"]
                                 if columns.count("id") != 1:
-                                    raise ValueError("Evidence SQL must return exactly one candidate column named id.")
+                                    raise ValueError(
+                                        "Evidence SQL must return exactly one candidate column named id."
+                                    )
                                 id_column = columns.index("id")
                                 ids = list(dict.fromkeys(row[id_column] for row in rows["rows"]))
-                                if any(not isinstance(note_id, str) or not note_id for note_id in ids):
+                                if any(
+                                    not isinstance(note_id, str) or not note_id for note_id in ids
+                                ):
                                     raise ValueError("Candidate IDs must be nonempty strings.")
                                 numbers = {note_id: i for i, note_id in enumerate(ids, 1)}
                                 evidence_id = f"e{len(evidence_members) + 1}"
                                 evidence_members[evidence_id] = ids
                                 evidence_rows[evidence_id] = {
-                                    "columns": ["member_number" if i == id_column else name for i, name in enumerate(columns)],
-                                    "rows": [list(row[:id_column]) + [numbers[row[id_column]]] + list(row[id_column+1:]) for row in rows["rows"]],
-                                    "id_column": id_column, "reviewed": set(), "confirmed": set(), "exposed": set()}
+                                    "columns": [
+                                        "member_number" if i == id_column else name
+                                        for i, name in enumerate(columns)
+                                    ],
+                                    "rows": [
+                                        list(row[:id_column])
+                                        + [numbers[row[id_column]]]
+                                        + list(row[id_column + 1 :])
+                                        for row in rows["rows"]
+                                    ],
+                                    "id_column": id_column,
+                                    "reviewed": set(),
+                                    "confirmed": set(),
+                                    "exposed": set(),
+                                }
                             evidence = evidence_rows[evidence_id]
                             ids = evidence_members[evidence_id]
-                            remaining = [n for n in range(1, len(ids)+1) if n not in evidence["reviewed"]]
+                            remaining = [
+                                n for n in range(1, len(ids) + 1) if n not in evidence["reviewed"]
+                            ]
                             page = remaining if limit is None else remaining[:limit]
                             page_set = set(page)
                             evidence["exposed"].update(page_set)
-                            output = {"evidence_result_id": evidence_id, "member_count": len(ids),
-                                      "reviewed_count": len(evidence["reviewed"]), "remaining_count": len(remaining),
-                                      "returned_member_numbers": page, "columns": evidence["columns"],
-                                      "rows": [row for row in evidence["rows"] if row[evidence["id_column"]] in page_set]}
+                            output = {
+                                "evidence_result_id": evidence_id,
+                                "member_count": len(ids),
+                                "reviewed_count": len(evidence["reviewed"]),
+                                "remaining_count": len(remaining),
+                                "returned_member_numbers": page,
+                                "columns": evidence["columns"],
+                                "rows": [
+                                    row
+                                    for row in evidence["rows"]
+                                    if row[evidence["id_column"]] in page_set
+                                ],
+                            }
                         else:
                             evidence_id = arguments["evidence_result_id"]
                             ids = evidence_members[evidence_id]
@@ -1100,48 +2167,83 @@ class GuardedWriteStageAdapters:
                             reviewed = set(arguments["reviewed_member_numbers"])
                             confirmed = set(arguments["member_numbers"])
                             if not reviewed <= evidence["exposed"] or not confirmed <= reviewed:
-                                raise ValueError("Review only returned members; confirmed numbers must be a subset of reviewed numbers.")
+                                raise ValueError(
+                                    "Review only returned members; confirmed numbers must be a subset of reviewed numbers."
+                                )
                             evidence["reviewed"].update(reviewed)
                             evidence["confirmed"].difference_update(reviewed)
                             evidence["confirmed"].update(confirmed)
-                            selected = [ids[n-1] for n in sorted(evidence["confirmed"])]
+                            selected = [ids[n - 1] for n in sorted(evidence["confirmed"])]
                             selection_id = f"s{len(retained_members) + 1}"
                             retained_members[selection_id] = selected
-                            output = {"member_result_id": selection_id, "member_count": len(selected),
-                                      "reviewed_count": len(evidence["reviewed"]),
-                                      "remaining_count": len(ids)-len(evidence["reviewed"])}
+                            output = {
+                                "member_result_id": selection_id,
+                                "member_count": len(selected),
+                                "reviewed_count": len(evidence["reviewed"]),
+                                "remaining_count": len(ids) - len(evidence["reviewed"]),
+                            }
                     except (ValueError, KeyError, TypeError, sqlite3.Error) as error:
                         output = {"error": str(error)}
-                    trace = {"tool_name": call.name, "arguments": arguments, "output": output, "call_id": call.call_id}
+                    trace = {
+                        "tool_name": call.name,
+                        "arguments": arguments,
+                        "output": output,
+                        "call_id": call.call_id,
+                    }
                     if "evidence_result_id" in output:
                         trace["member_ids"] = evidence_members[output["evidence_result_id"]]
                     if "member_result_id" in output:
                         trace["member_ids"] = retained_members[output["member_result_id"]]
                     atlas_retrieval_evidence.append(trace)
                     if self.diagnostic_trace is not None:
-                        self.diagnostic_trace.setdefault("atlas_retrieval_tools", []).append(safe_diagnostic_value(trace))
+                        self.diagnostic_trace.setdefault("atlas_retrieval_tools", []).append(
+                            safe_diagnostic_value(trace)
+                        )
                         self._persist_diagnostic_trace()
-                    history.append({"type": "function_call_output", "call_id": call.call_id,
-                                    "output": json.dumps(output, ensure_ascii=False)})
+                    history.append(
+                        {
+                            "type": "function_call_output",
+                            "call_id": call.call_id,
+                            "output": json.dumps(output, ensure_ascii=False),
+                        }
+                    )
                     continue
                 if call.name == "read_atomic_facts" and facts_opt_in:
                     try:
                         ids = list(dict.fromkeys(arguments["note_ids"]))
-                        output = {"notes": _atomic_fact_projection(
-                            self.repository, self.schema, context_index, ids
-                        )}
+                        output = {
+                            "notes": _atomic_fact_projection(
+                                self.repository, self.schema, context_index, ids
+                            )
+                        }
                         fact_evidence.extend(output["notes"])
-                    except (NotesQueryError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
+                    except (
+                        NotesQueryError,
+                        ValueError,
+                        KeyError,
+                        TypeError,
+                        sqlite3.Error,
+                    ) as error:
                         output = {"error": str(error)}
-                    evidence = {"tool_name": call.name, "arguments": arguments, "output": output, "call_id": call.call_id}
+                    evidence = {
+                        "tool_name": call.name,
+                        "arguments": arguments,
+                        "output": output,
+                        "call_id": call.call_id,
+                    }
                     atlas_retrieval_evidence.append(evidence)
                     if self.diagnostic_trace is not None:
                         self.diagnostic_trace.setdefault("atlas_retrieval_tools", []).append(
                             safe_diagnostic_value(evidence)
                         )
                         self._persist_diagnostic_trace()
-                    history.append({"type": "function_call_output", "call_id": call.call_id,
-                                    "output": json.dumps(output, ensure_ascii=False)})
+                    history.append(
+                        {
+                            "type": "function_call_output",
+                            "call_id": call.call_id,
+                            "output": json.dumps(output, ensure_ascii=False),
+                        }
+                    )
                     continue
                 if call.name in {"search_semantic", "read_notes"}:
                     try:
@@ -1150,52 +2252,111 @@ class GuardedWriteStageAdapters:
                             scope_sql = arguments["scope_sql"]
                             if scope_sql is not None:
                                 if scope_id is not None:
-                                    raise ValueError("Supply scope_sql or scope_result_id, not both.")
+                                    raise ValueError(
+                                        "Supply scope_sql or scope_result_id, not both."
+                                    )
                                 selected = context_index.query_sql(scope_sql)
                                 if selected["columns"] != ["id"] or any(
-                                    not isinstance(row[0], str) or not row[0] for row in selected["rows"]
+                                    not isinstance(row[0], str) or not row[0]
+                                    for row in selected["rows"]
                                 ):
-                                    raise ValueError("Scope SQL must return one column named id containing nonempty canonical note IDs.")
+                                    raise ValueError(
+                                        "Scope SQL must return one column named id containing nonempty canonical note IDs."
+                                    )
                                 scope_id = f"s{len(retained_members) + 1}"
-                                retained_members[scope_id] = list(dict.fromkeys(row[0] for row in selected["rows"]))
-                            scope = None if scope_id is None else frozenset(retained_members[scope_id])
-                            candidates = context_index.find_candidates(
-                                self.schema, self.embedder, arguments["query"],
-                                limit=arguments["limit"], allowed_note_ids=scope,
+                                retained_members[scope_id] = list(
+                                    dict.fromkeys(row[0] for row in selected["rows"])
+                                )
+                            scope = (
+                                None if scope_id is None else frozenset(retained_members[scope_id])
                             )
-                            output = {"candidates": [
-                                {"id": row.id, "name": row.primary_name, "type": row.type,
-                                 "similarity": row.similarity} for row in candidates],
-                                "limit": arguments["limit"], "scope_result_id": scope_id,
+                            candidates = context_index.find_candidates(
+                                self.schema,
+                                self.embedder,
+                                arguments["query"],
+                                limit=arguments["limit"],
+                                allowed_note_ids=scope,
+                            )
+                            output = {
+                                "candidates": [
+                                    {
+                                        "id": row.id,
+                                        "name": row.primary_name,
+                                        "type": row.type,
+                                        "similarity": row.similarity,
+                                    }
+                                    for row in candidates
+                                ],
+                                "limit": arguments["limit"],
+                                "scope_result_id": scope_id,
                                 "scope_member_count": len(scope) if scope is not None else None,
-                                "unreturned_scope_count": len(scope.difference(row.id for row in candidates))
-                                if scope is not None else None}
+                                "unreturned_scope_count": len(
+                                    scope.difference(row.id for row in candidates)
+                                )
+                                if scope is not None
+                                else None,
+                            }
                         else:
                             knowledge = get_context(
-                                self.repository, self.schema, None, self.embedder,
-                                query=arguments["query"], limit=arguments["related_limit"],
+                                self.repository,
+                                self.schema,
+                                None,
+                                self.embedder,
+                                query=arguments["query"],
+                                limit=arguments["related_limit"],
                                 resolved_note_ids=arguments["note_ids"],
                             )
-                            output = {"notes": [
-                                {"id": row.id, "name": row.primary_name, "type": row.type,
-                                 "properties": dict(row.metadata), "tags": row.tags, "content": row.content}
-                                for row in knowledge.items],
+                            output = {
+                                "notes": [
+                                    {
+                                        "id": row.id,
+                                        "name": row.primary_name,
+                                        "type": row.type,
+                                        "properties": dict(row.metadata),
+                                        "tags": row.tags,
+                                        "content": row.content,
+                                    }
+                                    for row in knowledge.items
+                                ],
                                 "related_facts": [
-                                    {"source_id": row.source_id, "source_name": row.source_name,
-                                     "target_id": row.target_id, "direction": row.direction, "content": row.content}
-                                    for row in knowledge.related_items],
-                                "related_limit": arguments["related_limit"]}
-                    except (ContextIndexError, ContextRetrievalError, ValueError, KeyError, sqlite3.Error) as error:
+                                    {
+                                        "source_id": row.source_id,
+                                        "source_name": row.source_name,
+                                        "target_id": row.target_id,
+                                        "direction": row.direction,
+                                        "content": row.content,
+                                    }
+                                    for row in knowledge.related_items
+                                ],
+                                "related_limit": arguments["related_limit"],
+                            }
+                    except (
+                        ContextIndexError,
+                        ContextRetrievalError,
+                        ValueError,
+                        KeyError,
+                        sqlite3.Error,
+                    ) as error:
                         output = {"error": str(error)}
-                    evidence = {"tool_name": call.name, "arguments": arguments, "output": output, "call_id": call.call_id}
+                    evidence = {
+                        "tool_name": call.name,
+                        "arguments": arguments,
+                        "output": output,
+                        "call_id": call.call_id,
+                    }
                     atlas_retrieval_evidence.append(evidence)
                     if self.diagnostic_trace is not None:
                         self.diagnostic_trace.setdefault("atlas_retrieval_tools", []).append(
                             safe_diagnostic_value(evidence)
                         )
                         self._persist_diagnostic_trace()
-                    history.append({"type": "function_call_output", "call_id": call.call_id,
-                                    "output": json.dumps(output, ensure_ascii=False)})
+                    history.append(
+                        {
+                            "type": "function_call_output",
+                            "call_id": call.call_id,
+                            "output": json.dumps(output, ensure_ascii=False),
+                        }
+                    )
                     continue
                 sql = arguments["sql"]
                 try:
@@ -1208,22 +2369,34 @@ class GuardedWriteStageAdapters:
                     if output["columns"] != ["id"] or any(
                         not isinstance(row[0], str) or not row[0] for row in output["rows"]
                     ):
-                        tool_output = {"error": "Select one column named id containing nonempty canonical note IDs."}
+                        tool_output = {
+                            "error": "Select one column named id containing nonempty canonical note IDs."
+                        }
                     else:
                         ids = list(dict.fromkeys(row[0] for row in output["rows"]))
                         selection_id = f"s{len(retained_members) + 1}"
                         retained_members[selection_id] = ids
                         tool_output = {"member_result_id": selection_id, "member_count": len(ids)}
-                evidence = {"sql": sql, "output": output, "tool_output": tool_output,
-                            "tool_name": call.name, "call_id": call.call_id}
+                evidence = {
+                    "sql": sql,
+                    "output": output,
+                    "tool_output": tool_output,
+                    "tool_name": call.name,
+                    "call_id": call.call_id,
+                }
                 atlas_sql_evidence.append(evidence)
                 if self.diagnostic_trace is not None:
                     self.diagnostic_trace.setdefault("atlas_sql_queries", []).append(
                         safe_diagnostic_value(evidence)
                     )
                     self._persist_diagnostic_trace()
-                history.append({"type": "function_call_output", "call_id": call.call_id,
-                                "output": json.dumps(tool_output, ensure_ascii=False)})
+                history.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call.call_id,
+                        "output": json.dumps(tool_output, ensure_ascii=False),
+                    }
+                )
 
     def atlas(
         self,
@@ -1271,7 +2444,16 @@ class GuardedWriteStageAdapters:
         if self.diagnostic_trace is not None:
             self.diagnostic_trace["atlas_resolutions"].append(
                 {
-                    "input": safe_diagnostic_value({"message": message, "original_message": original_message if original_message is not None else message, "luna": luna, "temporal_interpretation": temporal_interpretation}),
+                    "input": safe_diagnostic_value(
+                        {
+                            "message": message,
+                            "original_message": original_message
+                            if original_message is not None
+                            else message,
+                            "luna": luna,
+                            "temporal_interpretation": temporal_interpretation,
+                        }
+                    ),
                     "bindings": safe_diagnostic_value(
                         [
                             {
@@ -1298,7 +2480,10 @@ class GuardedWriteStageAdapters:
         return tuple(result)
 
     def gaia(
-        self, luna: Mapping[str, Any], bindings: Sequence[Mapping[str, Any]], message: str,
+        self,
+        luna: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        message: str,
         atenea: Mapping[str, Any] | None = None,
     ) -> Sequence[Mapping[str, Any]]:
         source_refs = luna.get("references")
@@ -1322,28 +2507,61 @@ class GuardedWriteStageAdapters:
             if binding.get("state") == "unresolved"
         )
         payload = {
-            "model": "gpt-5.6-luna", "reasoning": {"effort": "low"}, "store": False,
+            "model": "gpt-5.6-luna",
+            "reasoning": {"effort": "low"},
+            "store": False,
             "max_output_tokens": 768,
             "instructions": _GAIA_PRE_ATLAS_PROMPT.read_text(encoding="utf-8"),
-            "input": json.dumps({"interpretation": luna, "references": gaia_refs,
-                                 "original_user_message": message}, ensure_ascii=False,
-                                separators=(",", ":")),
-            "text": {"format": {"type": "json_schema", "name": "gaia_identity_decisions",
-                "strict": True, "schema": {
-                    "type": "object", "additionalProperties": False,
-                    "properties": {"decisions": {"type": "array", "items": {
-                        "type": "object", "additionalProperties": False,
-                        "properties": {"reference_index": {"type": "integer"},
-                            "decision": {"type": "string", "enum": ["create", "no_independent_note", "clarify"]},
-                            "name": {"type": ["string", "null"]}, "explanation": {"type": "string"}},
-                        "required": ["reference_index", "decision", "name", "explanation"]}},
-                        "explanation": {"type": "string"}},
-                    "required": ["decisions", "explanation"]}}},
+            "input": json.dumps(
+                {"interpretation": luna, "references": gaia_refs, "original_user_message": message},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "gaia_identity_decisions",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "decisions": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "reference_index": {"type": "integer"},
+                                        "decision": {
+                                            "type": "string",
+                                            "enum": ["create", "no_independent_note", "clarify"],
+                                        },
+                                        "name": {"type": ["string", "null"]},
+                                        "explanation": {"type": "string"},
+                                    },
+                                    "required": [
+                                        "reference_index",
+                                        "decision",
+                                        "name",
+                                        "explanation",
+                                    ],
+                                },
+                            },
+                            "explanation": {"type": "string"},
+                        },
+                        "required": ["decisions", "explanation"],
+                    },
+                }
+            },
         }
         response = self._call("gaia", payload)
         value = _parse_response(response)
-        by_reference = {item.get("reference_index"): item for item in value.get("decisions", ())
-                        if isinstance(item, Mapping)}
+        by_reference = {
+            item.get("reference_index"): item
+            for item in value.get("decisions", ())
+            if isinstance(item, Mapping)
+        }
         updated = []
         for index, binding in enumerate(bindings):
             row = dict(binding)
@@ -1364,8 +2582,11 @@ class GuardedWriteStageAdapters:
         return tuple(updated)
 
     def gaia_typed(
-        self, hermes: Mapping[str, Any], bindings: Sequence[Mapping[str, Any]],
-        message: str, unit: Mapping[str, Any],
+        self,
+        hermes: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        message: str,
+        unit: Mapping[str, Any],
     ) -> Sequence[Mapping[str, Any]]:
         """Decide independence and type together for Atlas's not-found individuals."""
         from experiments.semantic_reference_lab.safe_type_restriction import ordinary_types
@@ -1374,23 +2595,59 @@ class GuardedWriteStageAdapters:
         targets = [i for i, row in enumerate(bindings) if row.get("state") == "unresolved"]
         if not targets:
             return bindings
+        input_value = {
+            "original_user_message": message,
+            "unit": unit,
+            "interpretation": hermes,
+            "atlas_bindings": list(bindings),
+            "target_reference_indices": targets,
+            "ordinary_note_types": types,
+        }
+        authenticated_self = self.authenticated_self_binding()
+        if authenticated_self is not None:
+            input_value["authenticated_self"] = authenticated_self
         result = self._structured_stage(
-            "gaia", _ROOT / "odyssey_runtime/prompts/gaia-identity-typed.txt",
-            {"original_user_message": message, "unit": unit, "interpretation": hermes,
-             "atlas_bindings": list(bindings), "target_reference_indices": targets,
-             "ordinary_note_types": types},
+            "gaia",
+            _ROOT / "odyssey_runtime/prompts/gaia-identity-typed.txt",
+            input_value,
             "gaia_typed_identity_decisions",
-            {"type": "object", "additionalProperties": False,
-             "properties": {"decisions": {"type": "array", "items": {
-                 "type": "object", "additionalProperties": False,
-                 "properties": {"reference_index": {"type": "integer", "enum": targets},
-                                "decision": {"type": "string", "enum": ["create", "no_independent_note", "clarify"]},
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "decisions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "reference_index": {"type": "integer", "enum": targets},
+                                "decision": {
+                                    "type": "string",
+                                    "enum": ["create", "no_independent_note", "clarify"],
+                                },
                                 "name": {"type": ["string", "null"]},
-                                "note_type": {"anyOf": [{"type": "string", "enum": [t["id"] for t in types]}, {"type": "null"}]},
-                                "explanation": {"type": "string"}},
-                 "required": ["reference_index", "decision", "name", "note_type", "explanation"]}},
-                 "explanation": {"type": "string"}},
-             "required": ["decisions", "explanation"]},
+                                "note_type": {
+                                    "anyOf": [
+                                        {"type": "string", "enum": [t["id"] for t in types]},
+                                        {"type": "null"},
+                                    ]
+                                },
+                                "explanation": {"type": "string"},
+                            },
+                            "required": [
+                                "reference_index",
+                                "decision",
+                                "name",
+                                "note_type",
+                                "explanation",
+                            ],
+                        },
+                    },
+                    "explanation": {"type": "string"},
+                },
+                "required": ["decisions", "explanation"],
+            },
         )
         decisions = {row["reference_index"]: row for row in result["decisions"]}
         updated = []
@@ -1408,8 +2665,11 @@ class GuardedWriteStageAdapters:
         return tuple(updated)
 
     def gaia_prepared(
-        self, luna: Mapping[str, Any], bindings: Sequence[Mapping[str, Any]],
-        message: str, atenea: Mapping[str, Any] | None,
+        self,
+        luna: Mapping[str, Any],
+        bindings: Sequence[Mapping[str, Any]],
+        message: str,
+        atenea: Mapping[str, Any] | None,
     ) -> Sequence[Mapping[str, Any]]:
         return self.gaia(luna, bindings, message, atenea)
 
@@ -1462,7 +2722,12 @@ class GuardedWriteStageAdapters:
     ) -> Mapping[str, Any]:
         """Return Nova's factual wording with the destination supplied by Polaris."""
         payload = _nova_facts_kronos_payload(
-            luna, bindings, unbound_mentions, message, self.schema, self.repository,
+            luna,
+            bindings,
+            unbound_mentions,
+            message,
+            self.schema,
+            self.repository,
             temporal_interpretation,
         )
         schema = payload["text"]["format"]["schema"]
@@ -1529,8 +2794,42 @@ class GuardedWriteStageAdapters:
         configured_model = os.environ.get("ODYSSEY_WRITE_MODEL")
         if configured_model is not None:
             payload = {**payload, "model": configured_model}
-        elif getattr(self, "context_index", None) is not None and payload.get("model") == "gpt-5.6-luna":
+        elif (
+            getattr(self, "context_index", None) is not None
+            and payload.get("model") == "gpt-5.6-luna"
+        ):
             payload = {**payload, "model": "gpt-6-luna"}
+        # Keep the stage's exact instruction text as a stable, explicitly cacheable
+        # developer prefix. Only the approved one-shot stages use this transport;
+        # tool rounds and replayed Responses history retain their original payload.
+        cacheable_stages = {"vesta_properties", "gaia", "nova_facts", "atenea"}
+        original_instructions = payload.get("instructions")
+        original_input = payload.get("input")
+        if (
+            stage in cacheable_stages
+            and payload.get("model") == "gpt-6-luna"
+            and isinstance(original_instructions, str)
+            and isinstance(original_input, str)
+            and "tools" not in payload
+        ):
+            payload = {
+                **payload,
+                "input": [
+                    {
+                        "role": "developer",
+                        "content": [
+                            {
+                                "type": "input_text",
+                                "text": original_instructions,
+                                "prompt_cache_breakpoint": {"mode": "explicit"},
+                            }
+                        ],
+                    },
+                    {"role": "user", "content": original_input},
+                ],
+                "prompt_cache_options": {"mode": "explicit"},
+            }
+            payload.pop("instructions", None)
         started = perf_counter()
         call_record: dict[str, Any] | None = None
         if self.diagnostic_trace is not None:
@@ -1551,29 +2850,34 @@ class GuardedWriteStageAdapters:
             if self.diagnostic_trace is not None:
                 assert call_record is not None
                 with self._evidence_lock:
-                    call_record.update({
-                        "outcome": "failed", "error_type": type(error).__name__,
-                        "error": safe_diagnostic_value(str(error)),
-                        "provider_request_id": getattr(error, "request_id", None),
-                        "provider_response_id": getattr(error, "response_id", None),
-                        "provider_status": getattr(error, "status_code", None),
-                        "duration_ms": duration_ms,
-                    })
+                    call_record.update(
+                        {
+                            "outcome": "failed",
+                            "error_type": type(error).__name__,
+                            "error": safe_diagnostic_value(str(error)),
+                            "provider_request_id": getattr(error, "request_id", None),
+                            "provider_response_id": getattr(error, "response_id", None),
+                            "provider_status": getattr(error, "status_code", None),
+                            "duration_ms": duration_ms,
+                        }
+                    )
                     self._persist_diagnostic_trace()
             with self._evidence_lock:
-                self.provider_calls.append(ProviderCallEvidence(
-                    name=stage,
-                    outcome=OperationalOutcome.FAILED,
-                    duration_ms=duration_ms,
-                    model=str(payload.get("model", "gpt-5.6-luna")),
-                    reasoning_effort=str(payload.get("reasoning", {}).get("effort", "low")),
-                    error_category=type(error).__name__,
-                    attempt_count=1,
-                    provider_status=str(getattr(error, "status_code", "")) or None,
-                    input_sizes={
-                        "request_bytes": len(json.dumps(payload, ensure_ascii=False).encode())
-                    },
-                ))
+                self.provider_calls.append(
+                    ProviderCallEvidence(
+                        name=stage,
+                        outcome=OperationalOutcome.FAILED,
+                        duration_ms=duration_ms,
+                        model=str(payload.get("model", "gpt-5.6-luna")),
+                        reasoning_effort=str(payload.get("reasoning", {}).get("effort", "low")),
+                        error_category=type(error).__name__,
+                        attempt_count=1,
+                        provider_status=str(getattr(error, "status_code", "")) or None,
+                        input_sizes={
+                            "request_bytes": len(json.dumps(payload, ensure_ascii=False).encode())
+                        },
+                    )
+                )
             raise
         duration_ms = (perf_counter() - started) * 1000
         usage = normalize_provider_usage(response)
@@ -1585,30 +2889,36 @@ class GuardedWriteStageAdapters:
                 parsed_output = None
             assert call_record is not None
             with self._evidence_lock:
-                call_record.update({
-                    "outcome": "completed", "raw_output": safe_diagnostic_value(output),
-                    "parsed_output": safe_diagnostic_value(parsed_output),
-                    "response_id": getattr(response, "id", None), "usage": usage,
-                    "duration_ms": duration_ms,
-                })
+                call_record.update(
+                    {
+                        "outcome": "completed",
+                        "raw_output": safe_diagnostic_value(output),
+                        "parsed_output": safe_diagnostic_value(parsed_output),
+                        "response_id": getattr(response, "id", None),
+                        "usage": usage,
+                        "duration_ms": duration_ms,
+                    }
+                )
                 self._persist_diagnostic_trace()
         with self._evidence_lock:
-            self.provider_calls.append(ProviderCallEvidence(
-                name=stage,
-                outcome=OperationalOutcome.COMPLETED,
-                duration_ms=duration_ms,
-                model=str(payload.get("model", "gpt-5.6-luna")),
-                reasoning_effort=str(payload.get("reasoning", {}).get("effort", "low")),
-                usage=usage,
-                response_id=getattr(response, "id", None),
-                output_text_chars=len(output),
-                output_text_bytes=len(output.encode("utf-8")),
-                attempt_count=1,
-                parse_status="provider_response",
-                input_sizes={
-                    "request_bytes": len(json.dumps(payload, ensure_ascii=False).encode())
-                },
-            ))
+            self.provider_calls.append(
+                ProviderCallEvidence(
+                    name=stage,
+                    outcome=OperationalOutcome.COMPLETED,
+                    duration_ms=duration_ms,
+                    model=str(payload.get("model", "gpt-5.6-luna")),
+                    reasoning_effort=str(payload.get("reasoning", {}).get("effort", "low")),
+                    usage=usage,
+                    response_id=getattr(response, "id", None),
+                    output_text_chars=len(output),
+                    output_text_bytes=len(output.encode("utf-8")),
+                    attempt_count=1,
+                    parse_status="provider_response",
+                    input_sizes={
+                        "request_bytes": len(json.dumps(payload, ensure_ascii=False).encode())
+                    },
+                )
+            )
         return response
 
     def diagnostic_snapshot(self) -> tuple[tuple[ProviderCallEvidence, ...], Any]:
@@ -1672,12 +2982,22 @@ def _prepare_atlas(
         shortlist_limit=12,
         reference_contexts={
             index: json.dumps(
-                {"original_message": original_message,
-                 **({"unit_message": message} if message != original_message else {}),
-                 "description": ref.get("description"), "atenea": ref.get("atenea"),
-                 **({"temporal_interpretation": temporal_interpretation} if temporal_interpretation is not None else {}),
-                 "search_criteria": [row for row in search_criteria
-                                     if isinstance(row, Mapping) and row.get("target_ref") == f"r{index}"]},
+                {
+                    "original_message": original_message,
+                    **({"unit_message": message} if message != original_message else {}),
+                    "description": ref.get("description"),
+                    "atenea": ref.get("atenea"),
+                    **(
+                        {"temporal_interpretation": temporal_interpretation}
+                        if temporal_interpretation is not None
+                        else {}
+                    ),
+                    "search_criteria": [
+                        row
+                        for row in search_criteria
+                        if isinstance(row, Mapping) and row.get("target_ref") == f"r{index}"
+                    ],
+                },
                 ensure_ascii=False,
             )
             for index, ref in enumerate(enriched_refs)
@@ -1771,18 +3091,29 @@ def _current_properties(
                 )
     return result
 
+
 def _prefetch_exact_write_candidates(
-    context_index: ContextIndex, preparation: Mapping[str, Any], authenticated_self_id: str | None,
+    context_index: ContextIndex,
+    preparation: Mapping[str, Any],
+    authenticated_self_id: str | None,
 ) -> Mapping[str, Any]:
     """Return exact active identity candidates as evidence, without resolving them."""
     hermes = preparation.get("luna", {})
     references = hermes.get("references", ()) if isinstance(hermes, Mapping) else ()
-    with closing(sqlite3.connect(context_index.path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+    with closing(
+        sqlite3.connect(context_index.path.resolve().as_uri() + "?mode=ro", uri=True)
+    ) as connection:
         connection.execute("PRAGMA query_only = ON")
         connection.execute("PRAGMA trusted_schema = OFF")
-        connection.create_function("normalize_reference", 1, _normalize_reference, deterministic=True)
+        connection.create_function(
+            "normalize_reference", 1, _normalize_reference, deterministic=True
+        )
 
-        def exact_rows(reference: Mapping[str, Any], is_self: bool) -> list[tuple[Any, ...]]:
+        confirmed_ids = preparation.get("confirmed_reference_ids", {})
+
+        def exact_rows(
+            reference: Mapping[str, Any], ref: str, is_self: bool
+        ) -> list[tuple[Any, ...]]:
             if is_self:
                 authenticated_id = authenticated_self_id
                 if not authenticated_id:
@@ -1791,6 +3122,13 @@ def _prefetch_exact_write_candidates(
                     "SELECT n.id, n.primary_name, n.type, p.aliases, p.body_text "
                     "FROM notes AS n JOIN note_projection AS p ON p.note_id = n.id WHERE n.id = ?",
                     (authenticated_id,),
+                ).fetchall()
+            confirmed_id = confirmed_ids.get(ref) if isinstance(confirmed_ids, Mapping) else None
+            if isinstance(confirmed_id, str) and confirmed_id:
+                return connection.execute(
+                    "SELECT n.id, n.primary_name, n.type, p.aliases, p.body_text "
+                    "FROM notes AS n JOIN note_projection AS p ON p.note_id = n.id WHERE n.id = ?",
+                    (confirmed_id,),
                 ).fetchall()
             mention = reference.get("mention")
             if not isinstance(mention, str) or not mention.strip():
@@ -1811,8 +3149,10 @@ def _prefetch_exact_write_candidates(
                 return values
             placeholders = ",".join("?" for _ in note_ids)
             for note_id, field, value, value_type in connection.execute(
-                "SELECT note_id, field, value, value_type FROM properties WHERE note_id IN (" +
-                placeholders + ") ORDER BY note_id, field, value", tuple(note_ids),
+                "SELECT note_id, field, value, value_type FROM properties WHERE note_id IN ("
+                + placeholders
+                + ") ORDER BY note_id, field, value",
+                tuple(note_ids),
             ):
                 values[note_id].append({"field": field, "value": value, "value_type": value_type})
             return values
@@ -1822,19 +3162,27 @@ def _prefetch_exact_write_candidates(
             ref = f"r{index}"
             is_self = isinstance(reference, Mapping) and bool(reference.get("self_claim"))
             match_kind = "authenticated_self" if is_self else "exact_name_or_alias_candidates"
-            raw_candidates = exact_rows(reference if isinstance(reference, Mapping) else {}, is_self)
+            raw_candidates = exact_rows(
+                reference if isinstance(reference, Mapping) else {}, ref, is_self
+            )
             properties = candidate_properties([row[0] for row in raw_candidates])
             candidates = []
             for note_id, name, note_type, aliases_json, body_text in raw_candidates:
-                candidate = {"id": note_id, "name": name, "type": note_type,
-                    "aliases": json.loads(aliases_json), "indexed_properties": properties[note_id],
-                    "body_text": body_text}
+                candidate = {
+                    "id": note_id,
+                    "name": name,
+                    "type": note_type,
+                    "aliases": json.loads(aliases_json),
+                    "indexed_properties": properties[note_id],
+                    "body_text": body_text,
+                }
                 candidates.append(candidate)
             reference_rows.append({"ref": ref, "match_kind": match_kind, "candidates": candidates})
     return {
         "description": "Actual read-only SQLite name/alias candidates and indexed note bodies/properties, or authenticated SELF. Candidates are evidence, not confirmed semantic identity. Empty exact matches do not establish absence; use tools for missing evidence, ambiguity or relational criteria.",
         "references": reference_rows,
     }
+
 
 def _nova_facts_payload(
     luna: Mapping[str, Any],

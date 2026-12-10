@@ -1,0 +1,5 @@
+# Decisión del usuario — 10/12/2026, NEW55
+
+Edgar confirma que le parece bien la solución propuesta por Vesta para «Mis padres son Juan y Pilar»: conservar la relación genérica `padre/madre` en ambas personas, sin inferir cuál es padre o madre a partir del nombre. No es necesario imponer una taxonomía ni una etiqueta neutral distinta. Esta aceptación se refiere a la semántica; verificar con la definición candidata de `relationship_to_user` y el NoteSchema vigente, conservar el fact y comprobar escritura física y replay/reload. No cambiar el prompt de Vesta ni abrir una regresión general por este caso. Los controles que usaron el schema histórico no deben atribuirse al schema vigente. Prioridad: cerrar el foco y terminar la comprobación de la interfaz.
+
+La prueba física NEW55 aprobada por Edgar está lanzada directamente por ChatGPT (PID 35754; recibo physical/backend-runtime/NEW55_APPROVED_SCHEMA/evidence.json, fixture NEW55-approved-schema.json con schema candidato exacto). No lanzar una segunda ejecución física NEW55; comprobar ese recibo y continuar con UI.

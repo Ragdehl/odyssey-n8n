@@ -112,6 +112,48 @@ def test_completed_mutation_result_replays_across_runtime_restart(tmp_path: Path
     assert [(turn["request_id"], turn["role"]) for turn in turns] == [("delivery-1", "user")]
 
 
+def test_identity_presentation_uses_only_authenticated_actor_binding() -> None:
+    """SELF is an outbound typed-ID decoration and is absent for anonymous/name-only data."""
+
+    class Binding:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def resolve(self, actor_id: str) -> SimpleNamespace:
+            self.calls.append(actor_id)
+            return SimpleNamespace(person_note_id="self-note")
+
+    binding = Binding()
+    runtime = RuntimeComposition(
+        core_execute=lambda *args: _result(),
+        refresh_indexes=lambda: None,
+        self_binding_repository=binding,
+    )
+    payload = {
+        "items": [
+            {"id": "self-note", "name": "Ana", "type": "person"},
+            {"id": "other", "name": "Usuario", "type": "person"},
+        ],
+        "segments": [
+            {"text": "Ana", "target_id": "self-note", "target_type": "person"},
+            {"text": "Ana", "target_id": "other", "target_type": "person"},
+        ],
+    }
+
+    anonymous = runtime.project_identity_presentation(payload)
+    assert all("identity_role" not in item for item in anonymous["items"])
+    assert binding.calls == []
+
+    authenticated = runtime.project_identity_presentation(
+        payload, AuthenticatedActorContext(USER_A)
+    )
+    assert authenticated["items"][0]["identity_role"] == "self"
+    assert "identity_role" not in authenticated["items"][1]
+    assert authenticated["segments"][0]["identity_role"] == "self"
+    assert "identity_role" not in authenticated["segments"][1]
+    assert binding.calls == [USER_A]
+
+
 def test_journey_activity_and_located_note_result_survive_reload_and_same_id_recovery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

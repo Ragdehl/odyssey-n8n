@@ -1,318 +1,330 @@
 {
-    "schema_version": 3,
-    "metadata_fields": [
+  "schema_version": 3,
+  "metadata_fields": [
+    {
+      "id": "id",
+      "value_type": "string",
+      "required": true,
+      "description": "Stable identifier for the logical note or entity; independent of the filename and unchanged when the note is renamed.",
+      "constraints": {
+        "non_empty": true,
+        "stable": true,
+        "filename_independent": true
+      },
+      "filterable": false
+    },
+    {
+      "id": "name",
+      "value_type": "string",
+      "required": true,
+      "description": "Canonical human-readable identity; independent of the creation-time filename label.",
+      "constraints": {
+        "non_empty": true
+      },
+      "filterable": false
+    },
+    {
+      "id": "type",
+      "value_type": "string",
+      "required": true,
+      "description": "Canonical note type selected from the type registry.",
+      "retrieval_guidance": "Type is a hard candidate restriction. Apply it only when the request establishes a canonical note class; semantic facets remain in the query.",
+      "retrieval_examples": [],
+      "constraints": {
+        "registry": "types",
+        "controlled": true
+      },
+      "filterable": true
+    },
+    {
+      "id": "created_at",
+      "value_type": "string",
+      "required": true,
+      "description": "Timestamp when Odyssey created the note.",
+      "retrieval_guidance": "Odyssey note-lifecycle creation timestamp: when Odyssey created or stored a note object itself. Use a created_at restriction only when the requested subject is the lifecycle of one or more note objects and the user asks when those objects were created or stored. A date attached to the knowledge being retrieved is content scope, not note lifecycle: when one calendar date identifies the requested content, select its app-managed Calendar Day with date_scope, including the complete Day content and backlinks even when it contains multiple facts. Do not convert a date-scoped content request into a set of independently created notes. Serialize lifecycle values as timezone-aware ISO 8601 (for example 2026-08-20T00:00:00+02:00); never emit timezone-less lifecycle datetimes. Prefer half-open ranges: gte start, lt next boundary.",
+      "constraints": {
+        "format": "date-time"
+      },
+      "filterable": true
+    },
+    {
+      "id": "updated_at",
+      "value_type": "string",
+      "required": true,
+      "description": "Timestamp of the latest Odyssey modification to the note.",
+      "retrieval_guidance": "Modification time of the note object. Use only when the request concerns when the note itself was changed. Knowledge dates and event dates remain content scope. Serialize as timezone-aware ISO 8601 and prefer half-open ranges: gte start, lt next boundary.",
+      "retrieval_examples": [],
+      "constraints": {
+        "format": "date-time"
+      },
+      "filterable": true
+    },
+    {
+      "id": "created_by",
+      "value_type": "object",
+      "required": true,
+      "description": "Named provenance object with stable human and app IDs; at least one must be non-null.",
+      "filterable": false
+    },
+    {
+      "id": "updated_by",
+      "value_type": "object",
+      "required": true,
+      "description": "Named provenance object with stable human and app IDs; at least one must be non-null.",
+      "filterable": false
+    },
+    {
+      "id": "revision",
+      "value_type": "integer",
+      "required": true,
+      "description": "Positive integer incremented whenever Odyssey updates the note.",
+      "constraints": {
+        "minimum": 1
+      },
+      "filterable": false
+    },
+    {
+      "id": "schema_version",
+      "value_type": "integer",
+      "required": true,
+      "description": "Version of the note metadata and schema format.",
+      "constraints": {
+        "minimum": 1
+      },
+      "filterable": false
+    },
+    {
+      "id": "deleted",
+      "value_type": "boolean",
+      "required": false,
+      "description": "Core-managed lifecycle state. True means recoverable but excluded from ordinary active knowledge behavior.",
+      "filterable": false
+    },
+    {
+      "id": "aliases",
+      "value_type": "array[string]",
+      "required": false,
+      "description": "Alternative names useful for entity resolution; aliases do not create separate entities.",
+      "retrieval_guidance": "Use deterministic exact matching only when the user explicitly asks for an exact alias. Ordinary name or entity search remains semantic.",
+      "retrieval_examples": [
+        "alias exacto Ody -> aliases contains Ody"
+      ],
+      "constraints": {
+        "unique_items": true
+      },
+      "filterable": true
+    },
+    {
+      "id": "tags",
+      "value_type": "array[string]",
+      "required": false,
+      "description": "Optional free-form tags explicitly chosen by the user or application; Core does not assign semantic meaning.",
+      "constraints": {
+        "unique_items": true
+      },
+      "filterable": true,
+      "filter_operations": [
+        "contains"
+      ]
+    }
+  ],
+  "types": [
+    {
+      "id": "project",
+      "name": "Project",
+      "description": "Goal-oriented initiative or area of work that can accumulate knowledge and tasks.",
+      "examples": [
+        "Odyssey",
+        "Kitchen renovation"
+      ],
+      "properties": []
+    },
+    {
+      "id": "document",
+      "name": "Document",
+      "description": "Document or document-like artifact worth representing as an independent knowledge object.",
+      "examples": [
+        "Apartment lease",
+        "Project requirements brief"
+      ],
+      "properties": []
+    },
+    {
+      "id": "person",
+      "name": "Person",
+      "description": "Person with a reusable identity that can be referenced from personal knowledge and domain notes.",
+      "examples": [
+        "Carlos García",
+        "Ada Lovelace"
+      ],
+      "properties": [
         {
-            "id": "id",
-            "value_type": "string",
-            "required": true,
-            "description": "Stable identifier for the logical note or entity; independent of the filename and unchanged when the note is renamed.",
-            "constraints": {
-                "non_empty": true,
-                "stable": true,
-                "filename_independent": true
-            },
-            "filterable": false
+          "id": "birth_date",
+          "value_type": "date",
+          "required": false,
+          "description": "Known full calendar date of birth for this person, as YYYY-MM-DD. Do not infer missing date components or use this field for an age, birthday reminder, note creation date, or other lifecycle date.",
+          "filterable": true
         },
         {
-            "id": "name",
-            "value_type": "string",
-            "required": true,
-            "description": "Canonical human-readable identity; independent of the creation-time filename label.",
-            "constraints": {
-                "non_empty": true
-            },
-            "filterable": false
+          "id": "description",
+          "value_type": "string",
+          "required": false,
+          "description": "User-provided free-text description of the person’s physical appearance, such as hair, eye colour, build or facial features. Not a general biography, profession, activities, relationships or other facts. Preserve unaffected physical traits when an explicit correction changes only some of them.",
+          "filterable": false
         },
         {
-            "id": "type",
-            "value_type": "string",
-            "required": true,
-            "description": "Canonical note type selected from the type registry.",
-            "retrieval_guidance": "Type is a hard candidate restriction. Apply it only when the request establishes a canonical note class; semantic facets remain in the query.",
-            "retrieval_examples": [],
-            "constraints": {
-                "registry": "types",
-                "controlled": true
-            },
-            "filterable": true
-        },
-        {
-            "id": "created_at",
-            "value_type": "string",
-            "required": true,
-            "description": "Timestamp when Odyssey created the note.",
-            "retrieval_guidance": "Odyssey note-lifecycle creation timestamp: when Odyssey created or stored a note object itself. Use a created_at restriction only when the requested subject is the lifecycle of one or more note objects and the user asks when those objects were created or stored. A date attached to the knowledge being retrieved is content scope, not note lifecycle: when one calendar date identifies the requested content, select its app-managed Calendar Day with date_scope, including the complete Day content and backlinks even when it contains multiple facts. Do not convert a date-scoped content request into a set of independently created notes. Serialize lifecycle values as timezone-aware ISO 8601 (for example 2026-08-20T00:00:00+02:00); never emit timezone-less lifecycle datetimes. Prefer half-open ranges: gte start, lt next boundary.",
-            "constraints": {
-                "format": "date-time"
-            },
-            "filterable": true
-        },
-        {
-            "id": "updated_at",
-            "value_type": "string",
-            "required": true,
-            "description": "Timestamp of the latest Odyssey modification to the note.",
-            "retrieval_guidance": "Modification time of the note object. Use only when the request concerns when the note itself was changed. Knowledge dates and event dates remain content scope. Serialize as timezone-aware ISO 8601 and prefer half-open ranges: gte start, lt next boundary.",
-            "retrieval_examples": [],
-            "constraints": {
-                "format": "date-time"
-            },
-            "filterable": true
-        },
-        {
-            "id": "created_by",
-            "value_type": "object",
-            "required": true,
-            "description": "Named provenance object with stable human and app IDs; at least one must be non-null.",
-            "filterable": false
-        },
-        {
-            "id": "updated_by",
-            "value_type": "object",
-            "required": true,
-            "description": "Named provenance object with stable human and app IDs; at least one must be non-null.",
-            "filterable": false
-        },
-        {
-            "id": "revision",
-            "value_type": "integer",
-            "required": true,
-            "description": "Positive integer incremented whenever Odyssey updates the note.",
-            "constraints": {
-                "minimum": 1
-            },
-            "filterable": false
-        },
-        {
-            "id": "schema_version",
-            "value_type": "integer",
-            "required": true,
-            "description": "Version of the note metadata and schema format.",
-            "constraints": {
-                "minimum": 1
-            },
-            "filterable": false
-        },
-        {
-            "id": "deleted",
-            "value_type": "boolean",
-            "required": false,
-            "description": "Core-managed lifecycle state. True means recoverable but excluded from ordinary active knowledge behavior.",
-            "filterable": false
-        },
-        {
-            "id": "aliases",
-            "value_type": "array[string]",
-            "required": false,
-            "description": "Alternative names useful for entity resolution; aliases do not create separate entities.",
-            "retrieval_guidance": "Use deterministic exact matching only when the user explicitly asks for an exact alias. Ordinary name or entity search remains semantic.",
-            "retrieval_examples": [
-                "alias exacto Ody -> aliases contains Ody"
-            ],
-            "constraints": {
-                "unique_items": true
-            },
-            "filterable": true
-        },
-        {
-            "id": "tags",
-            "value_type": "array[string]",
-            "required": false,
-            "description": "Optional free-form tags explicitly chosen by the user or application; Core does not assign semantic meaning.",
-            "constraints": {
-                "unique_items": true
-            },
-            "filterable": true,
-            "filter_operations": [
-                "contains"
-            ]
+          "id": "relationship_to_user",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "One or more user-provided relationships of this person to the authenticated user. Record each relationship only at the specificity the user establishes for that person. When a collective statement establishes that the same general relationship applies to each named person but does not state their individual roles, preserve that shared relationship at its stated level without assigning a more specific individual role. Do not infer gender, role, or a more specific relationship from names or context. Keep relationship wording faithful to the user's meaning and language; this free-text field has no required taxonomy. Values describe this person's relationship to the authenticated user, not relationships between third parties. Preserve existing values when adding another relationship.",
+          "constraints": {
+            "unique_items": true
+          },
+          "filterable": true
         }
-    ],
-    "types": [
+      ]
+    },
+    {
+      "id": "task",
+      "name": "Task",
+      "description": "Ordinary note representing a task or actionable item. It is not managed by a specialized application.",
+      "examples": [
+        "Renew passport",
+        "Prepare project brief"
+      ],
+      "properties": [
         {
-            "id": "project",
-            "name": "Project",
-            "description": "Goal-oriented initiative or area of work that can accumulate knowledge and tasks.",
-            "examples": [
-                "Odyssey",
-                "Kitchen renovation"
-            ],
-            "properties": []
+          "id": "status",
+          "value_type": "string",
+          "required": false,
+          "description": "Current task status. Intended values are pending, in_progress, completed, or cancelled; the generic Core writer currently treats this as free text.",
+          "filterable": true
         },
         {
-            "id": "document",
-            "name": "Document",
-            "description": "Document or document-like artifact worth representing as an independent knowledge object.",
-            "examples": [
-                "Apartment lease",
-                "Project requirements brief"
-            ],
-            "properties": []
+          "id": "target_date",
+          "value_type": "date",
+          "required": false,
+          "description": "Calendar date by which the task is targeted, without an implied time of day or deadline.",
+          "filterable": true
         },
         {
-            "id": "person",
-            "name": "Person",
-            "description": "Person with a reusable identity that can be referenced from personal knowledge and domain notes.",
-            "examples": [
-                "Carlos García",
-                "Ada Lovelace"
-            ],
-            "properties": [
-                {
-                    "id": "birth_date",
-                    "value_type": "date",
-                    "required": false,
-                    "description": "Known full calendar date of birth for this person, as YYYY-MM-DD. Do not infer missing date components or use this field for an age, birthday reminder, note creation date, or other lifecycle date.",
-                    "filterable": true
-                },
-                {
-                    "id": "description",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "User-provided free-text description of this person. Preserve existing text when adding separate facts unless the user explicitly asks to change this description.",
-                    "filterable": false
-                },
-                {
-                    "id": "relationship_to_user",
-                    "value_type": "array[string]",
-                    "required": false,
-                    "description": "One or more user-provided relationships of this person to the authenticated user. Values describe the person's relationship to the user, not relationships between third parties; preserve existing values when adding another relationship.",
-                    "constraints": {
-                        "unique_items": true
-                    },
-                    "filterable": true
-                }
-            ]
+          "id": "deadline_at",
+          "value_type": "string",
+          "required": false,
+          "description": "Task deadline as an ISO 8601 date-time with an explicit timezone offset.",
+          "constraints": {
+            "format": "date-time"
+          },
+          "filterable": true
         },
         {
-            "id": "task",
-            "name": "Task",
-            "description": "Ordinary note representing a task or actionable item. It is not managed by a specialized application.",
-            "examples": [
-                "Renew passport",
-                "Prepare project brief"
-            ],
-            "properties": [
-                {
-                    "id": "status",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "Current task status. Intended values are pending, in_progress, completed, or cancelled; the generic Core writer currently treats this as free text.",
-                    "filterable": true
-                },
-                {
-                    "id": "target_date",
-                    "value_type": "date",
-                    "required": false,
-                    "description": "Calendar date by which the task is targeted, without an implied time of day or deadline.",
-                    "filterable": true
-                },
-                {
-                    "id": "deadline_at",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "Task deadline as an ISO 8601 date-time with an explicit timezone offset.",
-                    "constraints": {"format": "date-time"},
-                    "filterable": true
-                },
-                {
-                    "id": "planned_start_at",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "Planned task start as an ISO 8601 date-time with an explicit timezone offset.",
-                    "constraints": {"format": "date-time"},
-                    "filterable": true
-                },
-                {
-                    "id": "planned_end_at",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "Planned task end as an ISO 8601 date-time with an explicit timezone offset.",
-                    "constraints": {"format": "date-time"},
-                    "filterable": true
-                },
-                {
-                    "id": "completed_at",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "Time the task was completed as an ISO 8601 date-time with an explicit timezone offset.",
-                    "constraints": {"format": "date-time"},
-                    "filterable": true
-                }
-            ]
+          "id": "planned_start_at",
+          "value_type": "string",
+          "required": false,
+          "description": "Planned task start as an ISO 8601 date-time with an explicit timezone offset.",
+          "constraints": {
+            "format": "date-time"
+          },
+          "filterable": true
         },
         {
-            "id": "event",
-            "name": "Event",
-            "description": "Ordinary note representing a dated event. It is not managed by a specialized application.",
-            "examples": [
-                "Dentist appointment",
-                "Design review"
-            ],
-            "properties": [
-                {
-                    "id": "event_status",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "Current event status. Intended values are scheduled or cancelled; the generic Core writer currently treats this as free text.",
-                    "filterable": true
-                },
-                {
-                    "id": "start_date",
-                    "value_type": "date",
-                    "required": false,
-                    "description": "Event start calendar date, when known, without an implied time of day.",
-                    "filterable": true
-                },
-                {
-                    "id": "end_date",
-                    "value_type": "date",
-                    "required": false,
-                    "description": "Event end calendar date, when known, without an implied time of day.",
-                    "filterable": true
-                },
-                {
-                    "id": "start_at",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "Event start as an ISO 8601 date-time with an explicit timezone offset.",
-                    "constraints": {"format": "date-time"},
-                    "filterable": true
-                },
-                {
-                    "id": "end_at",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "Event end as an ISO 8601 date-time with an explicit timezone offset.",
-                    "constraints": {"format": "date-time"},
-                    "filterable": true
-                },
-                {
-                    "id": "location",
-                    "value_type": "string",
-                    "required": false,
-                    "description": "User-provided event location.",
-                    "filterable": false
-                }
-            ]
+          "id": "planned_end_at",
+          "value_type": "string",
+          "required": false,
+          "description": "Planned task end as an ISO 8601 date-time with an explicit timezone offset.",
+          "constraints": {
+            "format": "date-time"
+          },
+          "filterable": true
         },
         {
-            "id": "calendar_day",
-            "name": "Calendar Day",
-            "description": "Calendar-managed canonical day surface for literal day-owned knowledge and temporal navigation; not an ordinary semantic planner target.",
-            "examples": [
-                "1 October 2026"
-            ],
-            "managed_by": "calendar",
-            "properties": [
-                {
-                    "id": "date",
-                    "value_type": "date",
-                    "required": true,
-                    "description": "Canonical ISO date represented by this Calendar Day.",
-                    "filterable": false
-                }
-            ]
+          "id": "completed_at",
+          "value_type": "string",
+          "required": false,
+          "description": "Time the task was completed as an ISO 8601 date-time with an explicit timezone offset.",
+          "constraints": {
+            "format": "date-time"
+          },
+          "filterable": true
         }
-    ]
+      ]
+    },
+    {
+      "id": "event",
+      "name": "Event",
+      "description": "Ordinary note representing a dated event. It is not managed by a specialized application.",
+      "examples": [
+        "Dentist appointment",
+        "Design review"
+      ],
+      "properties": [
+        {
+          "id": "event_status",
+          "value_type": "string",
+          "required": false,
+          "description": "Current event status. Intended values are scheduled or cancelled; the generic Core writer currently treats this as free text.",
+          "filterable": true
+        },
+        {
+          "id": "start_date",
+          "value_type": "date",
+          "required": false,
+          "description": "Event start calendar date, when known, without an implied time of day.",
+          "filterable": true
+        },
+        {
+          "id": "end_date",
+          "value_type": "date",
+          "required": false,
+          "description": "Event end calendar date, when known, without an implied time of day.",
+          "filterable": true
+        },
+        {
+          "id": "start_at",
+          "value_type": "string",
+          "required": false,
+          "description": "Event start as an ISO 8601 date-time with an explicit timezone offset.",
+          "constraints": {
+            "format": "date-time"
+          },
+          "filterable": true
+        },
+        {
+          "id": "end_at",
+          "value_type": "string",
+          "required": false,
+          "description": "Event end as an ISO 8601 date-time with an explicit timezone offset.",
+          "constraints": {
+            "format": "date-time"
+          },
+          "filterable": true
+        },
+        {
+          "id": "location",
+          "value_type": "string",
+          "required": false,
+          "description": "User-provided event location.",
+          "filterable": false
+        }
+      ]
+    },
+    {
+      "id": "calendar_day",
+      "name": "Calendar Day",
+      "description": "Calendar-managed canonical day surface for literal day-owned knowledge and temporal navigation; not an ordinary semantic planner target.",
+      "examples": [
+        "1 October 2026"
+      ],
+      "managed_by": "calendar",
+      "properties": [
+        {
+          "id": "date",
+          "value_type": "date",
+          "required": true,
+          "description": "Canonical ISO date represented by this Calendar Day.",
+          "filterable": false
+        }
+      ]
+    }
+  ]
 }

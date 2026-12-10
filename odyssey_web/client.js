@@ -272,7 +272,8 @@ function validateAffectedNotesSnapshot(value) {
   }
   if (isDetailed && (!Array.isArray(value.notes) || value.notes.length !== value.note_ids.length ||
       value.notes.some((note, index) => !note || typeof note !== "object" || Array.isArray(note) ||
-        Object.keys(note).some((key) => !["note_id", "name", "type", "facts", "fact_occurrences"].includes(key)) ||
+        Object.keys(note).some((key) => !["note_id", "name", "type", "facts", "fact_occurrences", "identity_role"].includes(key)) ||
+        (note.identity_role !== undefined && note.identity_role !== "self") ||
         !["note_id", "name", "type", "facts"].every((key) => key in note) || note.note_id !== value.note_ids[index] ||
         typeof note.name !== "string" || !note.name.trim() || note.name.length > 240 ||
         typeof note.type !== "string" || !note.type.trim() || note.type.length > 80 ||
@@ -287,7 +288,8 @@ function validateAffectedNotesSnapshot(value) {
   if (isDetailed) return {version: 3, kind: "affected_notes", executed_at: value.executed_at,
     note_ids: value.note_ids, total: value.total, truncated: value.truncated,
     notes: value.notes.map(note => ({note_id: note.note_id, name: note.name, type: note.type, facts: note.facts,
-      ...(note.fact_occurrences ? {fact_occurrences: note.fact_occurrences} : {})}))};
+      ...(note.fact_occurrences ? {fact_occurrences: note.fact_occurrences} : {}),
+      ...(note.identity_role === "self" ? {identity_role: "self"} : {})}))};
   return {version: 2, kind: "affected_notes", executed_at: value.executed_at,
     note_ids: value.note_ids, total: value.total, truncated: value.truncated};
 }

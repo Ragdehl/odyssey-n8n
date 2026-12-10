@@ -325,17 +325,17 @@ button:disabled { opacity: .55; }
 .execution-flow-summary-status { color: var(--muted); font-size: .7rem; }
 .execution-flow-summary-text { margin: .15rem 0 0; color: var(--muted); font-size: .72rem; line-height: 1.4; overflow-wrap: anywhere; }
 .execution-flow-empty { margin: .4rem 0 0; color: var(--muted); font-size: .8rem; }
-.note-timeline { display: grid; gap: .65rem; margin-top: .55rem; }
-.note-fact-group { display: grid; gap: .28rem; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.note-fact-heading { display: flex; align-items: center; gap: .55rem; margin: .2rem 0 .08rem; color: var(--muted); font-size: .72rem; font-weight: 550; text-align: center; white-space: nowrap; }
+.note-timeline { display: grid; gap: .2rem; margin-top: .28rem; }
+.note-fact-group { display: grid; gap: .1rem; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.note-fact-heading { display: flex; align-items: center; gap: .4rem; margin: .08rem 0 .02rem; color: var(--muted); font-size: .66rem; font-weight: 550; text-align: center; white-space: nowrap; }
 .note-fact-heading::before, .note-fact-heading::after { content: ""; height: 1px; min-width: 0; flex: 1; background: var(--border); }
 .note-fact-heading .note-inline-link { color: inherit; font-size: inherit; font-weight: inherit; text-decoration: none; }
 .note-fact-heading .note-inline-link .note-type { display: none; }
-.note-fact-list { display: grid; gap: .16rem; margin: 0; padding: 0; list-style: none; }
-.note-fact-list > li { position: relative; min-width: 0; margin: 0; padding: .26rem .35rem .26rem .72rem; overflow-wrap: anywhere; }
+.note-fact-list { display: grid; gap: .05rem; margin: 0; padding: 0; list-style: none; }
+.note-fact-list > li { position: relative; min-width: 0; margin: 0; padding: .1rem .25rem .1rem .62rem; overflow-wrap: anywhere; }
 .note-fact-list > li::before { position: absolute; top: .38rem; bottom: .38rem; left: .12rem; width: 1px; border-radius: 1px; background: var(--accent-strong); content: ""; }
 .note-fact-list > li + li { margin-top: 0; }
-.note-fact-list > li.note-fact-incoming { display: grid; gap: .05rem; border-radius: .35rem; background: color-mix(in srgb, var(--insight-series-2) 7%, transparent); }
+.note-fact-list > li.note-fact-incoming { display: grid; gap: 0; border-radius: .3rem; background: color-mix(in srgb, var(--insight-series-2) 7%, transparent); }
 .note-fact-list > li.note-fact-incoming::before { background: var(--insight-series-2); }
 .note-fact-content { min-width: 0; overflow-wrap: anywhere; }
 .note-fact-origin { display: inline-flex; align-items: center; gap: .2rem; min-height: 1.65rem; margin: .03rem 0 0; padding: 0 .12rem; border: 0; background: transparent; color: var(--muted); font-size: .68rem; font-weight: 500; text-align: left; cursor: pointer; }
@@ -518,9 +518,31 @@ button:disabled { opacity: .55; }
 .calendar-inline-link { color: #394d88; font-weight: 700; text-decoration: underline; text-underline-offset: .15em; }
 .calendar-inline-link .note-type { margin-right: .05rem; }
 .calendar-day-empty { padding: 1.2rem .4rem; color: #6a7287; text-align: center; }
-.calendar-workspace:fullscreen { display: grid; width: 100vw; height: 100dvh; grid-template-rows: auto auto minmax(0,1fr); gap: .6rem; padding: max(1rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left)); overflow: hidden; background: var(--page); color: var(--ink); }
-.calendar-workspace:fullscreen .calendar-month-view, .calendar-workspace:fullscreen .calendar-range-view, .calendar-workspace:fullscreen .calendar-day-view { min-height: 0; }
+.calendar-workspace:fullscreen { display: grid; width: 100vw; height: 100dvh; grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,auto) auto minmax(0,1fr); gap: .35rem; padding: max(.55rem,env(safe-area-inset-top)) max(.55rem,env(safe-area-inset-right)) max(.55rem,env(safe-area-inset-bottom)) max(.55rem,env(safe-area-inset-left)); overflow: hidden; background: var(--page); color: var(--ink); }
+.calendar-workspace:fullscreen > .realm-heading { grid-column: 1; grid-row: 1; }
+.calendar-workspace:fullscreen > .calendar-status { grid-column: 1; grid-row: 2; min-height: 0; margin: 0; }
+.calendar-workspace:fullscreen > .calendar-toolbar { position: sticky; top: 0; z-index: 5; grid-column: 1; grid-row: 3; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .3rem; padding-block: .12rem; background: var(--page); }
+.calendar-workspace:fullscreen > .calendar-toolbar .calendar-view-switch { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .15rem; }
+.calendar-workspace:fullscreen > .calendar-toolbar .calendar-view-switch button { min-width: 0; padding: .24rem .16rem; font-size: clamp(.62rem, 2.7vw, .76rem); white-space: nowrap; }
+.calendar-workspace:fullscreen > .calendar-toolbar .calendar-zoom-controls { grid-column: 1; grid-row: 2; justify-self: start; }
+.calendar-workspace:fullscreen > .calendar-toolbar .calendar-expand { grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-self: center; }
+.calendar-workspace:fullscreen > .calendar-month-view, .calendar-workspace:fullscreen > .calendar-range-view, .calendar-workspace:fullscreen > .calendar-day-view { grid-column: 1; grid-row: 4; min-width: 0; min-height: 0; }
+.calendar-workspace:fullscreen .calendar-month-view, .calendar-workspace:fullscreen .calendar-range-view, .calendar-workspace:fullscreen .calendar-day-view { overflow: hidden; }
+.calendar-workspace:fullscreen .calendar-month-controls, .calendar-workspace:fullscreen .calendar-range-controls, .calendar-workspace:fullscreen .calendar-day-view { flex: 0 0 auto; }
+.calendar-workspace:fullscreen .calendar-grid, .calendar-workspace:fullscreen .calendar-range-grid, .calendar-workspace:fullscreen .calendar-day-view { overflow: auto; overscroll-behavior: contain; }
 .calendar-workspace:fullscreen .calendar-day-cell { min-height: 8rem; }
+
+@media (max-height: 28rem) and (orientation: landscape) {
+  .calendar-workspace:fullscreen { gap: .15rem; padding-block: max(.25rem,env(safe-area-inset-top)) max(.25rem,env(safe-area-inset-bottom)); }
+  .calendar-workspace:fullscreen > .realm-heading { min-height: 1.65rem; }
+  .calendar-workspace:fullscreen .realm-heading p { display: none; }
+  .calendar-workspace:fullscreen > .calendar-toolbar { grid-template-columns: minmax(0,1fr) auto auto; }
+  .calendar-workspace:fullscreen > .calendar-toolbar .calendar-view-switch { grid-column: 1; grid-row: 1; }
+  .calendar-workspace:fullscreen > .calendar-toolbar .calendar-zoom-controls { grid-column: 2; grid-row: 1; }
+  .calendar-workspace:fullscreen > .calendar-toolbar .calendar-expand { grid-column: 3; grid-row: 1; }
+  .calendar-workspace:fullscreen .calendar-zoom-controls span { display: none; }
+  .calendar-workspace:fullscreen .calendar-month-controls h2 { font-size: .86rem; }
+}
 
 @media (max-width: 28rem) {
   .shell { padding-right: .65rem; padding-left: .65rem; }
@@ -606,4 +628,54 @@ button:disabled { opacity: .55; }
 :root[data-theme="light"] .reference-chip.type-product, :root[data-theme="light"] .reference-chip.type-recipe { --reference-tone: #365b7b; }
 :root[data-theme="light"] .reference-chip.type-purchase, :root[data-theme="light"] .reference-chip.type-store { --reference-tone: #80531e; }
 :root[data-theme="light"] .reference-chip.is-self { --reference-tone: #7043aa; }
+:root .reference-chip.is-self { border-color: transparent; background: color-mix(in srgb, var(--reference-tone) 13%, var(--surface)); }
+:root .fact-reference-fallback { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-block: .2rem .1rem; }
+:root .note-reference-fallback { max-width: 100%; font-size: .82em; }
+:root .note-reference-edit { width: 1.8rem; height: 1.8rem; padding: .2rem; border: 0; border-radius: .4rem; color: var(--muted-ink); background: transparent; }
+:root .note-reference-dialog { width: min(94vw, 32rem); max-height: min(82dvh, 40rem); padding: 0; border: 1px solid var(--border); border-radius: 1rem; color: var(--ink); background: var(--surface); }
+:root .note-reference-dialog::backdrop { background: rgba(15, 23, 42, .48); }
+:root .note-reference-picker { display: grid; gap: .75rem; padding: 1rem; }
+:root .note-reference-picker h2 { margin: 0; font-size: 1.1rem; }
+:root .note-reference-picker input { min-width: 0; padding: .7rem; border: 1px solid var(--border); border-radius: .55rem; color: var(--ink); background: var(--surface-raised); }
+:root .note-reference-results { display: grid; gap: .35rem; max-height: 36dvh; overflow: auto; }
+:root .note-reference-option { display: flex; align-items: center; gap: .5rem; min-height: 2.7rem; padding: .55rem; border: 1px solid var(--border); border-radius: .55rem; color: var(--ink); background: var(--surface-raised); text-align: left; }
+:root .note-reference-dialog-actions { display: flex; justify-content: space-between; gap: .5rem; }
+:root .note-reference-dialog-actions button, :root .note-reference-picker > button { min-height: 2.5rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: .55rem; color: var(--ink); background: var(--surface-raised); }
 :root :is(button, input, select, textarea, a):focus-visible { outline-color: var(--focus); }
+
+/* One restrained reference-chip treatment for Notes, Calendar, backlinks and thread results. */
+:root .reference-chip {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: .28rem;
+  padding: .12rem .34rem;
+  border: 1px solid transparent;
+  border-radius: .28rem;
+  background: color-mix(in srgb, var(--reference-tone) 13%, var(--surface));
+  color: var(--reference-tone);
+  font: inherit;
+  font-size: .9em;
+  font-weight: 560;
+  line-height: 1.35;
+  text-align: left;
+  text-decoration: none;
+  vertical-align: baseline;
+}
+:root .reference-chip .reference-chip-icon,
+:root .reference-chip .reference-chip-icon svg,
+:root .reference-chip .note-type,
+:root .reference-chip .note-type svg { color: currentColor; stroke: currentColor; }
+:root .reference-chip .reference-chip-label { min-width: 0; color: currentColor; overflow-wrap: anywhere; }
+:root button.reference-chip { cursor: pointer; }
+:root .reference-chip.is-pending { border-color: var(--reference-tone); border-style: dashed; }
+:root .reference-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:root:not([data-theme="light"]) .reference-chip.type-person { --reference-tone: #a4e2d4; }
+:root:not([data-theme="light"]) .reference-chip.is-self { --reference-tone: #d3baff; }
+:root[data-theme="light"] .reference-chip.type-person { --reference-tone: #21695d; }
+:root[data-theme="light"] .reference-chip.is-self { --reference-tone: #7043aa; }
+:root .note-row.note-chip { min-height: 1.9rem; justify-self: start; padding: .12rem .34rem; border-radius: .28rem; box-shadow: none; }
+:root .note-row.note-chip > .reference-chip-icon { width: .9em; height: .9em; flex: 0 0 .9em; }
+:root .note-fact-origin { min-height: 1.35rem; margin-top: .01rem; padding: .05rem .3rem; font-size: .75em; font-weight: 500; }
+:root .message-note-effect-name { min-height: 1.55rem; }

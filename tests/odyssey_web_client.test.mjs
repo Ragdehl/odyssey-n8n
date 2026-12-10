@@ -688,12 +688,13 @@ test("product transport accepts per-note effects while keeping their facts attac
     note_result_snapshot: {
       version: 3, kind: "affected_notes", executed_at: "2026-09-21T10:00:00Z",
       note_ids: ["ana"], total: 1, truncated: false,
-      notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Ana vive en Lisboa."], fact_occurrences: [{locator: "request-1:0", text: "Ana vive en Lisboa."}]}],
+      notes: [{note_id: "ana", name: "Ana", type: "person", identity_role: "self", facts: ["Ana vive en Lisboa."], fact_occurrences: [{locator: "request-1:0", text: "Ana vive en Lisboa."}]}],
     },
   });
   assert.equal(response.note_result_snapshot.notes[0].note_id, "ana");
   assert.deepEqual(response.note_result_snapshot.notes[0].facts, ["Ana vive en Lisboa."]);
   assert.deepEqual(response.note_result_snapshot.notes[0].fact_occurrences, [{locator: "request-1:0", text: "Ana vive en Lisboa."}]);
+  assert.equal(response.note_result_snapshot.notes[0].identity_role, "self");
   assert.throws(() => validateProductResponse({
     request_id: "web-note-effects", status: "completed", kind: "acknowledgement", message: "Guardado.",
     note_result_snapshot: {
@@ -721,6 +722,22 @@ test("Notes detail accepts an empty canonical body but rejects unsafe presentati
     body_blocks: [{kind: "paragraph", segments: [{text: "Ada", target_id: "ada"}]}],
     links: [],
   }), NotesRequestError);
+});
+
+test("Notes transport retains read-only SELF and structural-title presentation fields", () => {
+  const detail = validateNotesResponse({
+    kind: "detail",
+    note: {...noteSummary(), identity_role: "self"},
+    body: "Familia",
+    body_blocks: [
+      {kind: "heading", structural_title: true, segments: [{text: "Odyssey DEV Synthetic User"}]},
+      {kind: "heading", segments: [{text: "Familia"}, {text: "Usuario", target_id: "self", target_type: "person", identity_role: "self"}]},
+    ],
+    links: [],
+  });
+  assert.equal(detail.note.identity_role, "self");
+  assert.equal(detail.body_blocks[0].structural_title, true);
+  assert.equal(detail.body_blocks[1].segments[1].identity_role, "self");
 });
 
 test("Notes detail retains whitespace between Core-resolved inline links", () => {

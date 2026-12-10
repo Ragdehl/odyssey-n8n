@@ -14,7 +14,7 @@ from time import perf_counter
 from typing import Any, Protocol, cast
 from uuid import uuid4
 
-from .atomic_facts import parse_atomic_facts
+from .atomic_facts import FactReference, parse_atomic_facts
 from .bulk_update import BulkUpdateResult, execute_bulk_update
 from .clarification import ClarificationChoice
 from .clarification_presentation import ClarificationPresentation
@@ -180,6 +180,7 @@ class UnitResult:
     persisted_note_type: str | None = None
     persisted_facts: tuple[str, ...] = ()
     persisted_fact_locators: tuple[str, ...] = ()
+    pending_references: tuple[FactReference, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +227,7 @@ class ApplicationResult:
     clarification_reference: str | None = None
     message: str | None = None
     limitations: tuple[str, ...] = ()
+    _shared_identity_ids: tuple[tuple[int, str], ...] = ()
 
 
 def allocate_request_id() -> str:
@@ -647,22 +649,29 @@ def execute_request(
                 ):
                     raise DirectNoteMutationError("UNBOUND_REPLACEMENT_REFERENCE")
                 replacements = [
-                    text
+                    (
+                        text,
+                        write.units[index].fact_references_by_fact[0]
+                        if write.units[index].fact_references_by_fact
+                        else (),
+                    )
                     for index, texts in enumerate(rendering.rendered_facts)
                     for text in texts
                     if preflight[index].stable_id == action.note_id
                 ]
                 if len(replacements) != 1:
                     raise DirectNoteMutationError("FACT_UNAVAILABLE")
+                replacement, replacement_references = replacements[0]
                 replaced = mutations.replace_fact(
                     note_id=action.note_id,
                     fact_locator=action.fact_locator,
-                    replacement=replacements[0],
+                    replacement=replacement,
                     expected_revision=action.expected_revision,
                     expected_source_hash=action.expected_source_hash,
                     request_id=request_id,
                     actor=actor,
                     now=now,
+                    references=replacement_references,
                 )
             except DirectNoteMutationError as error:
                 result = ActionResult(
@@ -1827,6 +1836,48 @@ def _execute_single_units(
     action_index: int = 0,
 ) -> list[UnitResult]:
     """Execute a multi-unit write as one failure-atomic repository batch."""
+    if pending:
+        units = list(action.units)
+        references_by_unit: dict[int, dict[int, list[FactReference]]] = {}
+        for item in pending:
+            if not (0 <= item.source_unit_index < len(units)):
+                continue
+            unit = units[item.source_unit_index]
+            fact_index = next(
+                (
+                    index
+                    for index, fact in enumerate(unit.facts)
+                    if f"{{{{ref:{item.local_reference_index}}}}}" in fact
+                ),
+                None,
+            )
+            if fact_index is None:
+                continue
+            rows = references_by_unit.setdefault(item.source_unit_index, {})
+            if not rows:
+                rows.update(
+                    {
+                        index: list(values)
+                        for index, values in enumerate(unit.fact_references_by_fact)
+                    }
+                )
+            rows.setdefault(fact_index, []).append(
+                FactReference(
+                    role="pending_reference",
+                    mention=item.mention,
+                    target_id=None,
+                    reason=item.reason,
+                    candidate_ids=item.candidate_stable_ids,
+                )
+            )
+        for unit_index, by_fact in references_by_unit.items():
+            units[unit_index] = replace(
+                units[unit_index],
+                fact_references_by_fact=tuple(
+                    tuple(by_fact.get(index, ())) for index in range(len(units[unit_index].facts))
+                ),
+            )
+        action = replace(action, units=tuple(units))
     batch_factory = getattr(repository, "atomic_write_batch", None)
     if not callable(batch_factory):
         return _execute_single_units_inner(
@@ -1921,6 +1972,19 @@ def _execute_single_units_inner(
     action_index: int = 0,
 ) -> list[UnitResult]:
     """Run safe units in deterministic dependency order while preserving independent outcomes."""
+
+    def pending_secondary_reference(index: int, target: UnitTargetPreflight) -> bool:
+        relational_member = (
+            any(
+                reference.selection is not None
+                and reference.selection.relational_reference is not None
+                for source in action.units
+                for reference in source.references
+            )
+            or action.units[index].target.relational_reference is not None
+        )
+        return target.reference_only and not relational_member
+
     dependencies = _create_dependencies(action, preflight)
     results: dict[int, UnitResult] = {}
     for index, target in enumerate(preflight):
@@ -1947,17 +2011,30 @@ def _execute_single_units_inner(
             ),
         )
         if target.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION:
-            results[index] = UnitResult(
-                index,
-                UnitStatus.DEFERRED,
-                reason=target.reason,
-                candidates=target.candidate_note_ids,
-                clarification=target.clarification,
-            )
+            if pending_secondary_reference(index, target):
+                results[index] = UnitResult(
+                    index,
+                    UnitStatus.SUCCEEDED,
+                    operation="REFERENCE_PENDING",
+                    reason=target.reason,
+                    candidates=target.candidate_note_ids,
+                    materially_affected=False,
+                )
+            else:
+                results[index] = UnitResult(
+                    index,
+                    UnitStatus.DEFERRED,
+                    reason=target.reason,
+                    candidates=target.candidate_note_ids,
+                    clarification=target.clarification,
+                )
     # A simple request represents one fact, even if the planner lowers it to
     # several units. Do not persist any of them when a target is unresolved.
-    if results:
-        blocker = min(results)
+    blocking_results = {
+        i: value for i, value in results.items() if value.operation != "REFERENCE_PENDING"
+    }
+    if blocking_results:
+        blocker = min(blocking_results)
         for index in range(len(action.units)):
             if index not in results:
                 results[index] = UnitResult(
@@ -1975,8 +2052,11 @@ def _execute_single_units_inner(
                 reason="CYCLIC_CREATE_DEPENDENCY",
                 dependencies=(DependencyEvidence(cycle_index, None, "CYCLIC_CREATE_DEPENDENCY"),),
             )
-    if results:
-        blocker = min(results)
+    blocking_results = {
+        i: value for i, value in results.items() if value.operation != "REFERENCE_PENDING"
+    }
+    if blocking_results:
+        blocker = min(blocking_results)
         for index in range(len(action.units)):
             if index not in results:
                 results[index] = UnitResult(
@@ -2130,16 +2210,23 @@ def _execute_single_units_inner(
                 )
                 persisted_facts = tuple(fact.text for fact in persisted_request_facts)
                 persisted_fact_locators = tuple(fact.locator for fact in persisted_request_facts)
+                pending_references = tuple(
+                    reference
+                    for fact in persisted_request_facts
+                    for reference in fact.pending_references
+                )
             except Exception:
                 # The durable effect remains successful; omit presentation evidence if it cannot
                 # be read back rather than substituting planned or generated text.
                 persisted_facts = ()
+                pending_references = ()
             results[index] = replace(
                 results[index],
                 persisted_note_name=persisted_note_name,
                 persisted_note_type=persisted_note_type,
                 persisted_facts=persisted_facts,
                 persisted_fact_locators=persisted_fact_locators,
+                pending_references=pending_references,
             )
             _append_decision(
                 decisions if decisions is not None else [],

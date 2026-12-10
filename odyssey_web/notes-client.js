@@ -13,7 +13,7 @@ export class NotesRequestError extends Error {
 /** Request one typed Notes operation without granting browser-side semantic authority. */
 export async function requestNotes({endpoint = "/api/notes", operation, payload = {}, fetchImpl = globalThis.fetch,
   monotonicImpl = globalThis.performance?.now?.bind(globalThis.performance)}) {
-  if (!["capabilities", "query", "intelligent", "detail", "backlinks", "delete_fact", "delete_note"].includes(operation)) {
+  if (!["capabilities", "query", "intelligent", "detail", "backlinks", "delete_fact", "delete_note", "update_fact_reference"].includes(operation)) {
     throw new NotesRequestError("Operación de notas no compatible.");
   }
   let response;
@@ -61,7 +61,7 @@ export function validateNotesResponse(value) {
       items: value.items.map(validateBacklink)};
   }
   if (value.kind === "mutation") {
-    if (!["fact_deleted", "note_deleted"].includes(value.operation) || !isText(value.note_id) || !value.history || !isText(value.history.status)) throw new NotesRequestError("Mutación de nota inválida.");
+    if (!["fact_deleted", "note_deleted", "reference_updated", "reference_unchanged"].includes(value.operation) || !isText(value.note_id) || !value.history || !isText(value.history.status)) throw new NotesRequestError("Mutación de nota inválida.");
     return {kind: "mutation", operation: value.operation, note_id: value.note_id, history: {status: value.history.status}};
   }
   throw new NotesRequestError("Respuesta de notas no compatible.");
@@ -83,7 +83,7 @@ function validatePage(value) {
     applied_filters: value.applied_filters.map(validateFilter), items: value.items.map(validateSummary), total: value.total, next_cursor: value.next_cursor,
     unavailable_ids: unavailable, snapshot_offset: snapshotOffset, ...(operational ? {operational} : {})};
 }
-function validateSummary(value) { if (!value || typeof value !== "object" || !isText(value.id) || !isText(value.name) || !isText(value.type) || !Array.isArray(value.tags) || !isText(value.created_at) || !isText(value.updated_at) || !value.properties || typeof value.properties !== "object" || Array.isArray(value.properties)) throw new NotesRequestError("Nota inválida."); return {id: value.id, name: value.name, type: value.type, tags: value.tags.filter(isText), created_at: value.created_at, updated_at: value.updated_at, properties: value.properties}; }
+function validateSummary(value) { if (!value || typeof value !== "object" || !isText(value.id) || !isText(value.name) || !isText(value.type) || !Array.isArray(value.tags) || !isText(value.created_at) || !isText(value.updated_at) || !value.properties || typeof value.properties !== "object" || Array.isArray(value.properties)) throw new NotesRequestError("Nota inválida."); return {id: value.id, name: value.name, type: value.type, tags: value.tags.filter(isText), created_at: value.created_at, updated_at: value.updated_at, properties: value.properties, ...(value.identity_role === "self" ? {identity_role: "self"} : {})}; }
 function validateType(value) { if (!value || !isText(value.id) || !isText(value.name)) throw new NotesRequestError("Tipo inválido."); return {id: value.id, name: value.name}; }
 function validateField(value) { if (!value || !isText(value.id) || !isText(value.value_type) || !Array.isArray(value.operators) || !Array.isArray(value.applies_to) || (value.format !== undefined && !isText(value.format) && value.format !== null)) throw new NotesRequestError("Campo inválido."); return {id: value.id, value_type: value.value_type, operators: value.operators.filter(isText), applies_to: value.applies_to.filter(isText), format: value.format ?? null}; }
 function validateFilter(value) { if (!value || !isText(value.field) || !isText(value.op)) throw new NotesRequestError("Filtro inválido."); return {field: value.field, op: value.op, value: value.value}; }
@@ -93,13 +93,27 @@ function validateBodyBlock(value) {
   if (!value || !["heading", "paragraph", "list_item"].includes(value.kind) || !Array.isArray(value.segments)) throw new NotesRequestError("Cuerpo de nota inválido.");
   const deletable = value.deletable === true;
   if (deletable !== (value.fact_locator !== undefined) || (deletable && (!isText(value.fact_locator) || value.kind !== "list_item"))) throw new NotesRequestError("Hecho editable inválido.");
-  return {kind: value.kind, segments: value.segments.map(validateBodySegment), ...(deletable ? {fact_locator: value.fact_locator, deletable: true} : {})};
+  const chips = value.reference_chips === undefined ? [] : value.reference_chips;
+  if (!Array.isArray(chips)) throw new NotesRequestError("Referencias del hecho inválidas.");
+  return {kind: value.kind, segments: value.segments.map(validateBodySegment), ...(value.structural_title === true ? {structural_title: true} : {}), ...(deletable ? {fact_locator: value.fact_locator, deletable: true} : {}), ...(chips.length ? {reference_chips: chips.map(validateReferenceChip)} : {})};
+}
+function validateReferenceChip(value) {
+  if (!value || typeof value !== "object" || !Number.isInteger(value.reference_index) || value.reference_index < 0 || !isText(value.role) || !["pending", "confirmed"].includes(value.status) || !isString(value.mention)) throw new NotesRequestError("Referencia del hecho inválida.");
+  const optionalText = ["target_id", "target_name", "target_type", "description", "reason"];
+  if (optionalText.some((key) => value[key] !== undefined && !isString(value[key]))) throw new NotesRequestError("Referencia del hecho inválida.");
+  if (value.status === "confirmed" && !["target_id", "target_name", "target_type"].every((key) => isText(value[key]))) throw new NotesRequestError("Referencia confirmada inválida.");
+  if (value.status === "pending" && ["target_id", "target_name", "target_type"].some((key) => key in value)) throw new NotesRequestError("Referencia pendiente inválida.");
+  if (value.identity_role !== undefined && value.identity_role !== "self") throw new NotesRequestError("Referencia del hecho inválida.");
+  return {reference_index: value.reference_index, role: value.role, status: value.status, mention: value.mention,
+    ...(value.target_id ? {target_id: value.target_id, target_name: value.target_name, target_type: value.target_type} : {}),
+    ...(value.identity_role ? {identity_role: value.identity_role} : {}),
+    ...(value.description ? {description: value.description} : {}), ...(value.reason ? {reason: value.reason} : {})};
 }
 function validateBodySegment(value) {
   if (!value || !isString(value.text)) throw new NotesRequestError("Segmento de nota inválido.");
   const linked = value.target_id !== undefined || value.target_type !== undefined;
   if (linked && (!isText(value.target_id) || !isText(value.target_type))) throw new NotesRequestError("Enlace de nota inválido.");
-  return linked ? {text: value.text, target_id: value.target_id, target_type: value.target_type} : {text: value.text};
+  return {...(linked ? {text: value.text, target_id: value.target_id, target_type: value.target_type} : {text: value.text}), ...(value.identity_role === "self" ? {identity_role: "self"} : {})};
 }
 function validateBacklink(value) {
   if (!value || typeof value !== "object" || !Array.isArray(value.snippets) ||

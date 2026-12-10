@@ -7,7 +7,7 @@ import {
   requestProductResult,
   requestConversation,
 } from "./client.js";
-import {appendBodySegments, mountNotes, typeIcon} from "./notes.js";
+import {appendBodySegments, createReferenceChip, mountNotes, typeIcon} from "./notes.js";
 import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {mountInsights} from "./insights.js";
@@ -718,22 +718,19 @@ function appendNoteSetAffordance(article, snapshot) {
     for (const note of snapshot.notes) {
       const bubble = document.createElement("section");
       bubble.className = "message-note-effect";
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "message-note-effect-name";
-      const icon = typeIcon(note.type);
-      icon.classList.add("message-note-effect-type");
-      open.append(icon);
-      appendTextSpan(open, note.name);
-      open.title = t("feed.openNote", {name: note.name});
-      open.addEventListener("click", () => {
+      const open = createReferenceChip(note, () => {
         if (note.type === "calendar_day" && /^date:\d{4}-\d{2}-\d{2}$/.test(note.note_id)) {
           document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: note.note_id.slice(5)}}));
         } else {
           selectSurface("notes");
           document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: note.note_id}}));
         }
+      }, {
+        tagName: "button",
+        className: "message-note-effect-name reference-chip",
+        ariaLabel: t("feed.openNote", {name: note.name}),
       });
+      open.title = t("feed.openNote", {name: note.name});
       bubble.append(open);
       const factRows = note.fact_occurrences?.length
         ? note.fact_occurrences

@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
+from odyssey_core.atomic_facts import AtomicFactError, parse_atomic_facts
 from odyssey_core.filtering import supported_filter_operators
 from odyssey_core.notes import NoteFormatError, NoteValidationError, parse_note, validate_note
 from odyssey_core.relationship_evidence import (
@@ -40,8 +41,12 @@ from odyssey_core.source_inventory import (
 )
 from odyssey_core.storage import VaultRepository
 
-_INDEX_MARKERS = {"application": "odyssey", "format": "context-index", "format_version": "5",
-                  "link_resolution_version": "2"}
+_INDEX_MARKERS = {
+    "application": "odyssey",
+    "format": "context-index",
+    "format_version": "5",
+    "link_resolution_version": "2",
+}
 _CONTEXT_QUERY_INDEXES = (
     "CREATE INDEX IF NOT EXISTS context_properties_note_field_type_value ON properties(note_id, field, value_type, value)",
     "CREATE INDEX IF NOT EXISTS context_properties_note_field_type_integer ON properties(note_id, field, value_type, CAST(value AS INTEGER))",
@@ -84,10 +89,18 @@ def extract_wikilink_targets(markdown: str) -> tuple[tuple[str, str], ...]:
 
 def _humanize_wikilinks(markdown: str) -> str:
     """Replace wikilinks with their visible label or target text."""
+    visible: list[str] = []
+    offset = 0
+    while (start := markdown.find("<!--", offset)) >= 0:
+        visible.append(markdown[offset:start])
+        end = markdown.find("-->", start + 4)
+        if end < 0:
+            return "".join(visible)
+        offset = end + 3
+    visible.append(markdown[offset:])
+    markdown = "".join(visible)
     return _WIKILINK_PATTERN.sub(
-        lambda match: (
-            match.group(2) if match.group(2) is not None else match.group(1)
-        ).strip(),
+        lambda match: (match.group(2) if match.group(2) is not None else match.group(1)).strip(),
         markdown,
     )
 
@@ -485,8 +498,11 @@ def find_filtered_note_ids(
         ValueError: If filters or the type restriction are not canonical.
         ContextRetrievalError: If a note cannot safely participate in the selection.
     """
-    eligible_types = (frozenset(_canonical_values(schema, "types"))
-                      if include_managed else ordinary_type_ids(schema))
+    eligible_types = (
+        frozenset(_canonical_values(schema, "types"))
+        if include_managed
+        else ordinary_type_ids(schema)
+    )
     if note_type is not None and note_type not in eligible_types:
         raise ValueError(f"Unknown canonical note type: {note_type!r}")
     normalized_filters = _normalize_filters(schema, filters, note_type, ())
@@ -559,7 +575,9 @@ class ContextIndex:
         if not self.path.is_file():
             return
         try:
-            with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True)) as connection:
+            with closing(
+                sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True)
+            ) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 metadata = dict(connection.execute("SELECT key, value FROM metadata"))
                 if any(metadata.get(key) != value for key, value in _INDEX_MARKERS.items()):
@@ -577,12 +595,14 @@ class ContextIndex:
 
     def sql_schema(self) -> list[dict[str, str]]:
         """Describe the actual knowledge tables, not a separately maintained SQL catalog."""
-        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        with closing(
+            sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as connection:
             return [
                 {"name": name, "sql": sql}
                 for name, sql in connection.execute(
                     "SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name != ? ORDER BY name",
-                    (INVENTORY_TABLE,)
+                    (INVENTORY_TABLE,),
                 )
             ]
 
@@ -598,7 +618,9 @@ class ContextIndex:
         Atlas keeps its existing uncapped call contract. Analytics recipes can bind the current
         workspace clock and bound returned chart rows while reusing the same SQLite authorizer.
         """
-        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        with closing(
+            sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as connection:
             if isinstance(parameters, Mapping) and "insights_timezone" in parameters:
                 workspace_zone = ZoneInfo(str(parameters["insights_timezone"]))
 
@@ -618,16 +640,25 @@ class ContextIndex:
             connection.execute("PRAGMA trusted_schema = OFF")
             # Native SQLite authorization is a storage/permission boundary, not a
             # semantic SQL parser. No ATTACH, writes, extensions or filesystem access.
-            read_actions = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
-                            sqlite3.SQLITE_RECURSIVE}
+            read_actions = {
+                sqlite3.SQLITE_SELECT,
+                sqlite3.SQLITE_READ,
+                sqlite3.SQLITE_FUNCTION,
+                sqlite3.SQLITE_RECURSIVE,
+            }
 
             def authorize(action, arg1, arg2, database, source):
                 if action not in read_actions:
                     return sqlite3.SQLITE_DENY
-                if action == sqlite3.SQLITE_READ and (database not in (None, "main") or (arg1 or "").casefold() == INVENTORY_TABLE):
+                if action == sqlite3.SQLITE_READ and (
+                    database not in (None, "main") or (arg1 or "").casefold() == INVENTORY_TABLE
+                ):
                     return sqlite3.SQLITE_DENY
                 if action == sqlite3.SQLITE_FUNCTION and (arg2 or "").lower() in {
-                    "load_extension", "readfile", "writefile", "fts3_tokenizer"
+                    "load_extension",
+                    "readfile",
+                    "writefile",
+                    "fts3_tokenizer",
                 }:
                     return sqlite3.SQLITE_DENY
                 return sqlite3.SQLITE_OK
@@ -637,26 +668,40 @@ class ContextIndex:
             deadline = monotonic() + 30
             connection.set_progress_handler(lambda: int(monotonic() > deadline), 1000)
             cursor = connection.execute(sql, parameters)
-            if row_limit is not None and (not isinstance(row_limit, int) or isinstance(row_limit, bool) or row_limit < 1):
+            if row_limit is not None and (
+                not isinstance(row_limit, int) or isinstance(row_limit, bool) or row_limit < 1
+            ):
                 raise ValueError("row_limit must be a positive integer")
             rows = cursor.fetchmany(row_limit + 1) if row_limit is not None else cursor.fetchall()
             if row_limit is not None and len(rows) > row_limit:
                 raise ContextIndexError("Read-only query exceeds the chart result limit")
             return {
                 "columns": [column[0] for column in cursor.description],
-                "rows": [[{"blob_hex": value.hex()} if isinstance(value, bytes) else value
-                          for value in row] for row in rows],
+                "rows": [
+                    [
+                        {"blob_hex": value.hex()} if isinstance(value, bytes) else value
+                        for value in row
+                    ]
+                    for row in rows
+                ],
             }
 
     def rebuild(
-        self, repository: VaultRepository, schema: dict[str, Any], embedder: TextEmbedder,
+        self,
+        repository: VaultRepository,
+        schema: dict[str, Any],
+        embedder: TextEmbedder,
     ) -> int:
         """Rebuild the complete derived index from authoritative Markdown."""
         return self._update_index(repository, schema, embedder)
 
     def _update_index(
-        self, repository: VaultRepository, schema: dict[str, Any], embedder: TextEmbedder,
-        *, note_ids: Sequence[str] | None = None,
+        self,
+        repository: VaultRepository,
+        schema: dict[str, Any],
+        embedder: TextEmbedder,
+        *,
+        note_ids: Sequence[str] | None = None,
     ) -> int:
         """Atomically rebuild context embeddings from every valid authoritative note.
 
@@ -679,7 +724,9 @@ class ContextIndex:
             raise ContextIndexError("Context index must be stored outside the Markdown vault")
         try:
             snapshot = source_snapshot(repository, schema, self.path, note_ids)
-            relationship_projector = RelationshipEvidenceProjector.from_source_snapshot(repository, schema, snapshot.notes)
+            relationship_projector = RelationshipEvidenceProjector.from_source_snapshot(
+                repository, schema, snapshot.notes
+            )
         except SourceInventoryError as error:
             raise ContextIndexError(str(error)) from error
         except RelationshipEvidenceError as error:
@@ -688,6 +735,11 @@ class ContextIndex:
         note_projections: list[tuple[str, str, str, str, str, str]] = []
         incoming_rows: list[tuple[str, str, str, str, str]] = []
         bodies: dict[str, str] = {}
+        canonical_by_id = {
+            str(note.metadata["id"]): (path, note)
+            for path, note, _source_hash in snapshot.notes
+            if note.metadata.get("deleted") is not True
+        }
         properties: list[tuple[str, str, str | int, str]] = []
         seen_ids: set[str] = set()
         for path, note, source_hash in snapshot.notes:
@@ -755,7 +807,7 @@ class ContextIndex:
                     updated_at,
                     json.dumps(aliases, ensure_ascii=False),
                     lexical_text,
-                    note.content,
+                    _humanize_wikilinks(note.content),
                 )
             )
             bodies[note_id] = note.content
@@ -784,26 +836,61 @@ class ContextIndex:
                 if target_id is not None:
                     key = (target_id, target, label)
                     occurrences[key] = occurrences.get(key, 0) + 1
+            try:
+                atomic_facts = parse_atomic_facts(body)
+            except AtomicFactError as error:
+                raise ContextIndexError("Cannot project malformed atomic fact metadata") from error
+            for fact in atomic_facts:
+                inline_ids = set()
+                for target, _label in extract_wikilink_targets(fact.text):
+                    identity = relationship_projector.resolve_literal_target(target)
+                    if identity is not None:
+                        inline_ids.add(identity.id)
+                for reference in fact.references:
+                    target_id = reference.target_id
+                    target_record = (
+                        canonical_by_id.get(target_id) if target_id is not None else None
+                    )
+                    if target_record is None or target_id == source_id or target_id in inline_ids:
+                        continue
+                    target_path, target_note = target_record
+                    label = reference.mention or str(target_note.metadata["name"])
+                    key = (target_id, target_path.removesuffix(".md"), label)
+                    occurrences[key] = occurrences.get(key, 0) + 1
             for (target_id, target, label), count in occurrences.items():
                 context = _humanize_wikilinks(body).strip().replace("\n", " ")[:320]
                 links.append((source_id, target_id, target, label, count, context))
         if note_ids is not None:
             try:
                 _refresh_index_rows(
-                    self.path, embedder, note_ids,
-                    {**_INDEX_MARKERS, "model_name": embedder.model_name,
-                     "model_version": embedder.model_version,
-                     "schema_digest": schema_digest(schema),
-                     "canonical_types": json.dumps(canonical_types),
-                     "canonical_tags": json.dumps(canonical_tags),
-                     "canonical_subtypes": json.dumps(canonical_subtypes),
-                     "filter_definitions": json.dumps(_filter_registry(filter_definitions), sort_keys=True)},
+                    self.path,
+                    embedder,
+                    note_ids,
+                    {
+                        **_INDEX_MARKERS,
+                        "model_name": embedder.model_name,
+                        "model_version": embedder.model_version,
+                        "schema_digest": schema_digest(schema),
+                        "canonical_types": json.dumps(canonical_types),
+                        "canonical_tags": json.dumps(canonical_tags),
+                        "canonical_subtypes": json.dumps(canonical_subtypes),
+                        "filter_definitions": json.dumps(
+                            _filter_registry(filter_definitions), sort_keys=True
+                        ),
+                    },
                     [(*item[:5], json.dumps(item[5])) for item in projected],
-                    [item[6] for item in projected], incoming_rows,
-                    (("properties", ("note_id",), [(n, f, str(v), t) for n, f, v, t in properties]),
-                     ("note_projection", ("note_id",), note_projections),
-                     ("note_links", ("source_id", "target_id", "target_text", "label"), links),
-                     (INVENTORY_TABLE, ("path",), snapshot.rows)),
+                    [item[6] for item in projected],
+                    incoming_rows,
+                    (
+                        (
+                            "properties",
+                            ("note_id",),
+                            [(n, f, str(v), t) for n, f, v, t in properties],
+                        ),
+                        ("note_projection", ("note_id",), note_projections),
+                        ("note_links", ("source_id", "target_id", "target_text", "label"), links),
+                        (INVENTORY_TABLE, ("path",), snapshot.rows),
+                    ),
                     verify_source=lambda: snapshot.verify_current(repository),
                 )
             except SemanticIndexError as error:
@@ -868,7 +955,9 @@ class ContextIndex:
                     );
                 """)
                 connection.execute(INVENTORY_DDL)
-                connection.executemany("INSERT INTO vault_inventory VALUES (?, ?, ?, ?, ?, ?, ?)", snapshot.rows)
+                connection.executemany(
+                    "INSERT INTO vault_inventory VALUES (?, ?, ?, ?, ?, ?, ?)", snapshot.rows
+                )
                 connection.executemany(
                     "INSERT INTO metadata(key, value) VALUES (?, ?)",
                     (
@@ -932,8 +1021,12 @@ class ContextIndex:
         return len(projected)
 
     def refresh_notes(
-        self, repository: VaultRepository, schema: dict[str, Any], embedder: TextEmbedder,
-        *, note_ids: Sequence[str],
+        self,
+        repository: VaultRepository,
+        schema: dict[str, Any],
+        embedder: TextEmbedder,
+        *,
+        note_ids: Sequence[str],
     ) -> int:
         """Incrementally update affected rows, SQL properties and resolved link evidence."""
         return self._update_index(repository, schema, embedder, note_ids=note_ids)
@@ -1104,8 +1197,7 @@ class ContextIndex:
                                 "Stored incoming evidence dimension is inconsistent"
                             )
                         similarity = sum(
-                            left * right
-                            for left, right in zip(vector, query_vector, strict=True)
+                            left * right for left, right in zip(vector, query_vector, strict=True)
                         )
                         current = candidates[position]
                         if similarity > current.similarity:
@@ -1309,10 +1401,16 @@ def get_context(
             if identity is None:
                 raise ContextRetrievalError("Selected Atlas identity is no longer active")
             # A resolved identity is not a new similarity decision.
-            candidates.append(_ContextCandidate(
-                identity.id, identity.path, identity.type, identity.name,
-                identity.source_hash, 0.0,
-            ))
+            candidates.append(
+                _ContextCandidate(
+                    identity.id,
+                    identity.path,
+                    identity.type,
+                    identity.name,
+                    identity.source_hash,
+                    0.0,
+                )
+            )
     else:
         candidates = context_index.find_candidates(
             schema,

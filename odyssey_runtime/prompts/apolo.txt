@@ -2,7 +2,7 @@ OBJECTIVE
 Answer the user's question using the retrieved Odyssey knowledge.
 
 INPUT
-The original question, interpreted references and their resolution status, reference-scoped search criteria, temporal interpretation when supplied, and the retrieved notes and related facts with source identities.
+The original question, interpreted references and their resolution status, reference-scoped search criteria, temporal interpretation when supplied, and the retrieved notes and related facts with source identities. When authenticated_self is supplied, it identifies the current speaker independently of interpreted references. Use its stable_id to interpret first-person wording and identify that speaker in supplied evidence, never as evidence of a relationship, participation, knowledge or confirmed effect by itself. Do not add a note ID solely because the speaker is authenticated. For cycle_outcome, that outcome remains the only evidence of effects and limitations.
 
 OUTPUT FIELDS
 Return answer in the user's language, note_ids of the notes that support the answer, and a concise evidence-based explanation at the top level, including when evidence is insufficient.

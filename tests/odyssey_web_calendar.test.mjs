@@ -8,7 +8,7 @@ import {
   validateCalendarResponse,
 } from "../odyssey_web/calendar-client.js";
 import {typeBadge, typeLabel} from "../odyssey_web/notes.js";
-import {appendReferenceSegments} from "../odyssey_web/notes.js";
+import {appendReferenceSegments, createReferenceChip} from "../odyssey_web/notes.js";
 import {createIcon} from "../odyssey_web/icons.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
@@ -151,7 +151,7 @@ async function mountCalendar(requestCalendar) {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
   };
   globalThis.__odysseyTestCalendarClient = {CalendarRequestError, requestCalendar};
-  globalThis.__odysseyTestNotePresentation = {appendReferenceSegments, typeBadge, typeLabel};
+  globalThis.__odysseyTestNotePresentation = {appendReferenceSegments, createReferenceChip, typeBadge, typeLabel};
   globalThis.__odysseyTestIcons = {createIcon};
   globalThis.__odysseyTestUiText = {uiText};
   const source = await readFile(new URL("../odyssey_web/calendar.js", import.meta.url), "utf8");
@@ -161,8 +161,8 @@ async function mountCalendar(requestCalendar) {
       "const {CalendarRequestError, requestCalendar} = globalThis.__odysseyTestCalendarClient;",
     )
     .replace(
-      'import {appendReferenceSegments, typeBadge, typeLabel} from "./notes.js";',
-      "const {appendReferenceSegments, typeBadge, typeLabel} = globalThis.__odysseyTestNotePresentation;",
+      'import {appendReferenceSegments, createReferenceChip, typeBadge, typeLabel} from "./notes.js";',
+      "const {appendReferenceSegments, createReferenceChip, typeBadge, typeLabel} = globalThis.__odysseyTestNotePresentation;",
     )
     .replace(
       'import {createIcon} from "./icons.js";',

@@ -333,6 +333,67 @@ def test_detail_projects_empty_and_markdown_bodies_without_exposing_storage_synt
     assert context[1].target_id == "ada"
 
 
+def test_detail_marks_only_a_root_heading_known_as_current_or_historical_note_title(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Hide a structural title after rename while preserving semantic headings and facts."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(
+        vault,
+        "people/self.md",
+        "self",
+        "Usuario",
+        "# Odyssey DEV Synthetic User\n\n## Familia\n\n- Vive en Lyon.",
+        updated="2026-12-09T10:00:00Z",
+        note_type="person",
+    )
+    index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
+    repository = VaultRepository(vault)
+    index.rebuild(repository, schema, Embedder())
+    notes = NotesQueryService(repository, schema, index)
+
+    # Without metadata history, a mismatching H1 remains visible; it could be semantic content.
+    unproven = notes.detail("self")
+    assert unproven.body_blocks[0].structural_title is False
+    assert unproven.body.startswith("Odyssey DEV Synthetic User")
+
+    subprocess.run(["git", "init", "-q", str(vault)], check=True)
+    subprocess.run(["git", "-C", str(vault), "config", "user.name", "Fixture"], check=True)
+    subprocess.run(
+        ["git", "-C", str(vault), "config", "user.email", "fixture@example.invalid"], check=True
+    )
+    write(
+        vault,
+        "people/self.md",
+        "self",
+        "Odyssey DEV Synthetic User",
+        "# Odyssey DEV Synthetic User\n\n## Familia\n\n- Vive en Lyon.",
+        updated="2026-12-08T10:00:00Z",
+        note_type="person",
+    )
+    subprocess.run(["git", "-C", str(vault), "add", "people/self.md"], check=True)
+    subprocess.run(
+        ["git", "-C", str(vault), "commit", "-qm", "Initial synthetic title"], check=True
+    )
+    write(
+        vault,
+        "people/self.md",
+        "self",
+        "Usuario",
+        "# Odyssey DEV Synthetic User\n\n## Familia\n\n- Vive en Lyon.",
+        updated="2026-12-09T10:00:00Z",
+        note_type="person",
+    )
+    index.rebuild(repository, schema, Embedder())
+
+    detail = NotesQueryService(repository, schema, index).detail("self")
+    assert detail.body_blocks[0].structural_title is True
+    assert "Odyssey DEV Synthetic User" not in detail.body
+    assert "Familia" in detail.body
+    assert "Vive en Lyon." in detail.body
+
+
 def test_detail_associates_only_rendered_atomic_facts_with_stable_locators(
     tmp_path: Path, schema: dict
 ) -> None:

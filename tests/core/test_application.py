@@ -31,9 +31,9 @@ from odyssey_core import (
 from odyssey_core.clarification import ClarificationChoice, evidence_digest
 from odyssey_core.observability import OperationalOutcome, ProviderCallEvidence
 from odyssey_core.persistence import EntityPersistenceResult, PersistenceOperation
-from odyssey_core.request_planning import PropertyChange
 from odyssey_core.reference_binding import PendingReference, ReferenceRenderingResult
 from odyssey_core.reference_preflight import UnitTargetPreflight
+from odyssey_core.request_planning import PropertyChange
 from odyssey_core.resolution import (
     ExistingEntityOutcome,
     ExistingEntityResolution,
@@ -65,7 +65,12 @@ def unit(
 ) -> KnowledgeUnit:
     """Build a small validated-shaped record unit for application tests."""
     return KnowledgeUnit(
-        SelectionCriteria(name, name, "person", (), None), "record", (), (), (), references,
+        SelectionCriteria(name, name, "person", (), None),
+        "record",
+        (),
+        (),
+        (),
+        references,
         reference_lookup_only=reference_lookup_only,
     )
 
@@ -238,7 +243,9 @@ def test_decision_trace_on_and_off_preserve_the_same_core_effects(
         without_trace.action_results,
         without_trace.affected_stable_note_ids,
     )
-    assert any(item.stage == "planner.normalized.selector" for item in with_trace.operational.decisions)
+    assert any(
+        item.stage == "planner.normalized.selector" for item in with_trace.operational.decisions
+    )
     assert with_trace.operational.decisions
     assert without_trace.operational.decisions == ()
 
@@ -255,7 +262,11 @@ def test_filtered_retrieval_trace_explains_empty_selection(
     )
     filter_value = SimpleNamespace(field="capacity", op="gte", value=6)
     plan = RequestPlan(
-        (RetrieveAction(SelectionCriteria(None, "room for at least six", None, (filter_value,), None)),),
+        (
+            RetrieveAction(
+                SelectionCriteria(None, "room for at least six", None, (filter_value,), None)
+            ),
+        ),
         (),
     )
 
@@ -275,7 +286,9 @@ def test_filtered_retrieval_trace_explains_empty_selection(
 
 def test_schema_managed_retrieval_uses_resource_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     """Route only a schema-declared managed resource through its app reader."""
-    schema = json.loads((Path(__file__).resolve().parents[2] / "config/note-schema.json").read_text())
+    schema = json.loads(
+        (Path(__file__).resolve().parents[2] / "config/note-schema.json").read_text()
+    )
     package = object()
     calls: list[tuple[str, str]] = []
     plan = RequestPlan(
@@ -702,7 +715,8 @@ def test_create_dependency_runs_target_first_with_preflighted_identity(
         "Airbus - airbus-id.md": "---\nid: airbus-id\ntype: project\nname: Airbus\n---\n\n",
     }
     result = run(
-        RequestPlan((action,), ()), monkeypatch,
+        RequestPlan((action,), ()),
+        monkeypatch,
         repository=SimpleNamespace(read_text=lambda path: persisted_markdown[path]),
     )
 
@@ -722,12 +736,22 @@ def test_create_dependency_runs_target_first_with_preflighted_identity(
     assert result.action_results[0].unit_results[1].persisted_facts == ()
 
 
-def test_pending_reference_defers_all_units_without_writing(
+def test_pending_secondary_reference_persists_fact_with_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An unresolved participant must not leave a partially persisted fact."""
+    """An unresolved secondary reference must not erase a fact with a determined owner."""
     action = WriteAction(
-        (unit("Laura", references=(KnowledgeReference(1, "friend", "Marta"),)), unit("Marta"))
+        (
+            KnowledgeUnit(
+                SelectionCriteria("Laura", "Laura", "person", (), None),
+                "record",
+                (),
+                (),
+                ("{{ref:0}}",),
+                (KnowledgeReference(1, "friend", "Marta"),),
+            ),
+            unit("Marta"),
+        )
     )
     preflight = (
         UnitTargetPreflight(0, WriteTargetOutcome.CREATE, "laura-id", "Laura", "Laura.md"),
@@ -736,6 +760,7 @@ def test_pending_reference_defers_all_units_without_writing(
             WriteTargetOutcome.NEEDS_CLARIFICATION,
             candidate_note_ids=("m1", "m2"),
             reason="ambiguous",
+            reference_only=True,
         ),
     )
     monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
@@ -748,9 +773,11 @@ def test_pending_reference_defers_all_units_without_writing(
         ),
     )
     writes: list[int] = []
+    persisted_reference_rows = []
 
     def create(*args: Any, unit_index: int, **kwargs: Any) -> EntityPersistenceResult:
         writes.append(unit_index)
+        persisted_reference_rows.append(args[0].fact_references_by_fact)
         item = preflight[unit_index]
         return EntityPersistenceResult(
             PersistenceOperation.CREATED, item.stable_id or "", item.path or "", 1
@@ -761,11 +788,12 @@ def test_pending_reference_defers_all_units_without_writing(
     result = run(RequestPlan((action,), ()), monkeypatch)
 
     source, target = result.action_results[0].unit_results
-    assert source.status is UnitStatus.DEFERRED
-    assert source.reason == "DEPENDENCY_FAILED"
-    assert target.status is UnitStatus.DEFERRED
-    assert target.candidates == ("m1", "m2")
-    assert writes == []
+    assert source.status is UnitStatus.SUCCEEDED
+    assert target.status is UnitStatus.SUCCEEDED
+    assert target.operation == "REFERENCE_PENDING"
+    assert writes == [0]
+    assert persisted_reference_rows[0][0][0].mention == "Marta"
+    assert persisted_reference_rows[0][0][0].candidate_ids == ("m1", "m2")
 
 
 def test_failed_create_defers_all_units_in_atomic_write(
@@ -858,11 +886,14 @@ def test_atomic_write_failure_restores_owner_and_removes_new_identity(
     action = WriteAction((owner, identity))
     preflight = (
         UnitTargetPreflight(0, WriteTargetOutcome.UPDATE, "owner-id", "Owner", "Owner.md"),
-        UnitTargetPreflight(1, WriteTargetOutcome.CREATE, "new-id", "New identity", "New identity.md"),
+        UnitTargetPreflight(
+            1, WriteTargetOutcome.CREATE, "new-id", "New identity", "New identity.md"
+        ),
     )
     monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
     monkeypatch.setattr(
-        application, "render_reference_facts",
+        application,
+        "render_reference_facts",
         lambda *args: ReferenceRenderingResult(((), ()), ()),
     )
 
@@ -895,7 +926,11 @@ def test_atlas_bindings_are_forwarded_to_core_preflight(
     )
     preflight = (
         UnitTargetPreflight(
-            0, WriteTargetOutcome.UPDATE, "marta-stable-id", "Marta", "Marta.md",
+            0,
+            WriteTargetOutcome.UPDATE,
+            "marta-stable-id",
+            "Marta",
+            "Marta.md",
         ),
     )
     observed: dict[str, Any] = {}
@@ -923,7 +958,8 @@ def test_atlas_bindings_are_forwarded_to_core_preflight(
 
 
 def test_failed_fact_write_rolls_back_created_reference_identity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A newly created identity is rolled back when its consuming fact cannot be persisted."""
     from odyssey_core.storage import VaultRepository
@@ -962,9 +998,7 @@ def test_failed_fact_write_rolls_back_created_reference_identity(
     monkeypatch.setattr(
         application,
         "render_reference_facts",
-        lambda *args: ReferenceRenderingResult(
-            (("Laura works at [[Airbus.md|Airbus]].",), ()), ()
-        ),
+        lambda *args: ReferenceRenderingResult((("Laura works at [[Airbus.md|Airbus]].",), ()), ()),
     )
     writes: list[int] = []
 
@@ -1322,16 +1356,17 @@ def test_cycle_blocks_the_complete_atomic_write_action(
     assert writes == []
 
 
-def test_multiple_unresolved_references_block_source_write_atomically(
+def test_multiple_unresolved_references_persist_source_fact_with_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An unresolved identity in any referenced entity blocks the whole source write."""
-    source = unit(
-        "Laura",
-        references=(
-            KnowledgeReference(1, "friend", "Marta"),
-            KnowledgeReference(2, "employer", "Airbus"),
-        ),
+    source = KnowledgeUnit(
+        SelectionCriteria("Laura", "Laura", "person", (), None),
+        "record",
+        (),
+        (),
+        ("{{ref:0}} and {{ref:1}}",),
+        (KnowledgeReference(1, "friend", "Marta"), KnowledgeReference(2, "employer", "Airbus")),
     )
     action = WriteAction((source, unit("Marta"), unit("Airbus")))
     preflight = (
@@ -1383,12 +1418,10 @@ def test_multiple_unresolved_references_block_source_write_atomically(
     result = run(RequestPlan((action,), ()), monkeypatch)
 
     source_result = result.action_results[0].unit_results[0]
-    assert source_result.status is UnitStatus.DEFERRED
-    assert source_result.reason == "DEPENDENCY_FAILED"
-    assert source_result.stable_note_id is None
-    assert result.action_results[0].unit_results[1].status is UnitStatus.DEFERRED
-    assert result.action_results[0].unit_results[2].status is UnitStatus.DEFERRED
-    assert writes == []
+    assert source_result.status is UnitStatus.SUCCEEDED
+    assert result.action_results[0].unit_results[1].operation == "REFERENCE_PENDING"
+    assert result.action_results[0].unit_results[2].operation == "REFERENCE_PENDING"
+    assert writes == [0]
     assert rendered[0] == ("Marta and Airbus",)
 
 
@@ -1404,7 +1437,9 @@ def test_same_note_replacement_failure_preserves_existing_fact(
         )
     )
     preflight = tuple(
-        UnitTargetPreflight(index, WriteTargetOutcome.UPDATE, "acuerdo-lirio", "Acuerdo Lirio", "acuerdo.md")
+        UnitTargetPreflight(
+            index, WriteTargetOutcome.UPDATE, "acuerdo-lirio", "Acuerdo Lirio", "acuerdo.md"
+        )
         for index in range(2)
     )
     writes: list[int] = []
@@ -1502,9 +1537,7 @@ def test_same_note_property_correction_executes_in_dependency_order(
 
     def update(unit: KnowledgeUnit, *args: Any, **kwargs: Any) -> EntityPersistenceResult:
         executed.append(unit.intent)
-        return EntityPersistenceResult(
-            PersistenceOperation.UPDATED, "acta", "acta.md", 1
-        )
+        return EntityPersistenceResult(PersistenceOperation.UPDATED, "acta", "acta.md", 1)
 
     monkeypatch.setattr(application, "materialize_update", update)
 
@@ -1530,7 +1563,14 @@ def test_semantic_lookup_without_one_existing_identity_blocks_source_write(
     candidate_ids: tuple[str, ...],
 ) -> None:
     """Do not persist a fact until its semantic reference resolves to one existing identity."""
-    source = unit("Bruno", references=(KnowledgeReference(1, "friend", "Marta"),))
+    source = KnowledgeUnit(
+        SelectionCriteria("Bruno", "Bruno", "person", (), None),
+        "record",
+        (),
+        (),
+        ("{{ref:0}}",),
+        (KnowledgeReference(1, "friend", "Marta"),),
+    )
     lookup = unit("Marta")
     action = WriteAction((source, lookup))
     preflight = (
@@ -1562,19 +1602,21 @@ def test_semantic_lookup_without_one_existing_identity_blocks_source_write(
             ),
         ),
     )
-    monkeypatch.setattr(
-        application,
-        "materialize_update",
-        lambda *args, **kwargs: pytest.fail("ambiguous semantic reference must block source write"),
-    )
+    observed_refs: list[Any] = []
+
+    def update(*args: Any, **kwargs: Any) -> EntityPersistenceResult:
+        observed_refs.append(args[0].fact_references_by_fact)
+        return EntityPersistenceResult(PersistenceOperation.UPDATED, "bruno-id", "Bruno.md", 2)
+
+    monkeypatch.setattr(application, "materialize_update", update)
 
     result = run(RequestPlan((action,), ()), monkeypatch)
 
     source_result, lookup_result = result.action_results[0].unit_results
-    assert source_result.status is UnitStatus.DEFERRED
-    assert source_result.reason == "DEPENDENCY_FAILED"
-    assert lookup_result.status is UnitStatus.DEFERRED
-    assert lookup_result.reason == lookup_reason
+    assert source_result.status is UnitStatus.SUCCEEDED
+    assert observed_refs[0][0][0].mention == "Marta"
+    assert lookup_result.status is UnitStatus.SUCCEEDED
+    assert lookup_result.operation == "REFERENCE_PENDING"
 
 
 def test_integrated_atlas_apolo_result_is_delivered_without_another_search(
@@ -1591,7 +1633,8 @@ def test_integrated_atlas_apolo_result_is_delivered_without_another_search(
     apolo = {"answer": "No hay datos suficientes.", "note_ids": [], "explanation": "No evidence."}
     action = RetrieveAction(
         SelectionCriteria(None, package.query, None, (), None),
-        atlas_context=package, apolo=apolo,
+        atlas_context=package,
+        apolo=apolo,
     )
     result = run(RequestPlan((action,), (), presentation_intent="answer"), monkeypatch)
     assert result.action_results[0].retrieval is package
