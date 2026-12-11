@@ -508,7 +508,11 @@ def test_collection_destination_distributes_one_fact_to_each_resolved_member() -
             "fact": {
                 "destination": "r1",
                 "text": "{r1|Mis hijos} se apellidan Solís Vera.",
-            }
+            },
+            "owner_facts": [
+                {"destination": "r2", "text": "Bruno se apellida Solís Vera."},
+                {"destination": "r3", "text": "Chloe se apellida Solís Vera."},
+            ],
         },
         property_result={"properties": []},
         schema=schema,
@@ -519,14 +523,9 @@ def test_collection_destination_distributes_one_fact_to_each_resolved_member() -
     action = plan.actions[0]
     assert len(action.units) == 3
     assert action.units[0].reference_lookup_only
-    assert action.units[1].facts == (
-        "Mis hijos (Bruno Sintético, {{ref:0}}) se apellidan Solís Vera.",
-    )
-    assert action.units[2].facts == (
-        "Mis hijos ({{ref:0}}, Chloe Sintética) se apellidan Solís Vera.",
-    )
-    assert [row.target_index for row in action.units[1].references] == [2]
-    assert [row.target_index for row in action.units[2].references] == [1]
+    assert action.units[1].facts == ("Bruno se apellida Solís Vera.",)
+    assert action.units[2].facts == ("Chloe se apellida Solís Vera.",)
+    assert action.units[1].references == action.units[2].references == ()
     assert action.atlas_bindings == (
         (0, "edgar-synthetic"),
         (1, "bruno-synthetic"),
@@ -562,3 +561,92 @@ def test_collection_destination_requires_complete_non_empty_members() -> None:
         **shared,
     )
     assert incomplete.code in {"WRITE_CLARIFICATION", "WRITE_DESTINATION_UNRESOLVED"}
+
+
+def test_collection_destination_rejects_partial_owner_facts() -> None:
+    with pytest.raises(WriteProposalError, match="complete confirmed owner set"):
+        lower_write_proposal(
+            bindings=(
+                {
+                    "ref": "r1",
+                    "state": "collection",
+                    "mention": "the members",
+                    "members": [
+                        {"stable_id": "a", "name": "A", "type": "person"},
+                        {"stable_id": "b", "name": "B", "type": "person"},
+                    ],
+                },
+            ),
+            fact_result={
+                "fact": {"destination": "r1", "text": "The fact."},
+                "owner_facts": [{"destination": "r2", "text": "A fact."}],
+            },
+            property_result={"properties": []},
+            schema={"types": [{"id": "person", "properties": []}]},
+            occurrence_date=None,
+        )
+
+
+def test_explicit_individual_destinations_receive_distinct_facts_in_one_action() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "person",
+                "mention": "Ada",
+                "name": "Ada",
+                "stable_id": "ada",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "type": "person",
+                "mention": "Noa",
+                "name": "Noa",
+                "stable_id": "noa",
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r0", "text": "Ada and Noa each teach."},
+            "owner_destinations": ["r1"],
+            "owner_facts": [
+                {"destination": "r0", "text": "Ada teaches."},
+                {"destination": "r1", "text": "Noa teaches."},
+            ],
+        },
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+    )
+    assert len(plan.actions) == 1
+    assert [unit.facts for unit in plan.actions[0].units] == [("Ada teaches.",), ("Noa teaches.",)]
+    assert all(not unit.references for unit in plan.actions[0].units)
+
+
+def test_calendar_destination_keeps_group_occurrence_as_one_fact() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "collection",
+                "mention": "the group",
+                "members": [
+                    {"stable_id": "a", "name": "A", "type": "person"},
+                    {"stable_id": "b", "name": "B", "type": "person"},
+                ],
+            },
+        ),
+        fact_result={"fact": {"destination": "calendar", "text": "The group met."}},
+        property_result={"properties": []},
+        schema={
+            "types": [
+                {"id": "person", "properties": []},
+                {"id": "calendar_day", "properties": [], "managed_by": "calendar"},
+            ]
+        },
+        occurrence_date=None,
+        calendar_date="2026-12-10",
+    )
+    facts = [fact for unit in plan.actions[0].units for fact in unit.facts]
+    assert facts == ["The group met."]

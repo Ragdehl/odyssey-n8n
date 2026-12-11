@@ -27,6 +27,47 @@ class WriteProposalError(ValueError):
     """Indicate a structured stage proposal that cannot safely lower to Core."""
 
 
+def expand_collection_bindings(
+    bindings: Sequence[Mapping[str, Any]], plain_refs: Sequence[str] = ()
+) -> tuple[list[Mapping[str, Any]], dict[str, tuple[str, ...]]]:
+    """Apply the canonical deterministic collection-to-member ref expansion."""
+    ordinary = [row for row in bindings if row.get("state") != "collection"]
+    used_refs = {row.get("ref") for row in bindings} | set(plain_refs)
+    next_index = (
+        max(
+            (
+                int(ref[1:])
+                for ref in used_refs
+                if isinstance(ref, str) and re.fullmatch(r"r\d+", ref)
+            ),
+            default=-1,
+        )
+        + 1
+    )
+    existing = {
+        row["stable_id"]: row["ref"]
+        for row in ordinary
+        if row.get("state") in {"existing", "self"} and isinstance(row.get("stable_id"), str)
+    }
+    collections: dict[str, tuple[str, ...]] = {}
+    for collection in bindings:
+        if collection.get("state") != "collection":
+            continue
+        member_refs = []
+        for member in collection.get("members", ()):
+            stable_id = member["stable_id"]
+            if stable_id not in existing:
+                member_ref = f"r{next_index}"
+                next_index += 1
+                existing[stable_id] = member_ref
+                ordinary.append(
+                    {**member, "ref": member_ref, "state": "existing", "mention": member["name"]}
+                )
+            member_refs.append(existing[stable_id])
+        collections[collection["ref"]] = tuple(dict.fromkeys(member_refs))
+    return ordinary, collections
+
+
 def _materialize_provisional_references(
     text: str,
     bindings: Mapping[str, Mapping[str, Any]],
@@ -151,22 +192,7 @@ def lower_write_proposal(
     collection_mentions = {}
     if any(not isinstance(row, Mapping) for row in bindings):
         raise WriteProposalError("WRITE binding is malformed")
-    ordinary = [row for row in bindings if row.get("state") != "collection"]
-    used_refs = {row.get("ref") for row in bindings} | set(plain_refs)
-    next_index = (
-        max(
-            (
-                int(ref[1:])
-                for ref in used_refs
-                if isinstance(ref, str) and re.fullmatch(r"r\d+", ref)
-            ),
-            default=-1,
-        )
-        + 1
-    )
-    existing = {
-        row["stable_id"]: row["ref"] for row in ordinary if row.get("state") in {"existing", "self"}
-    }
+    ordinary, collections = expand_collection_bindings(bindings, plain_refs)
     unresolved_by_ref = {
         row["ref"]: row
         for row in ordinary
@@ -175,22 +201,8 @@ def lower_write_proposal(
     }
     ambiguous_required_refs: list[str] = []
     for collection in bindings:
-        if collection.get("state") != "collection":
-            continue
-        ref = collection["ref"]
-        collection_mentions[ref] = collection["mention"]
-        member_refs = []
-        for member in collection["members"]:
-            stable_id = member["stable_id"]
-            if stable_id not in existing:
-                member_ref = f"r{next_index}"
-                next_index += 1
-                existing[stable_id] = member_ref
-                ordinary.append(
-                    {**member, "ref": member_ref, "state": "existing", "mention": member["name"]}
-                )
-            member_refs.append(existing[stable_id])
-        collections[ref] = tuple(dict.fromkeys(member_refs))
+        if collection.get("state") == "collection":
+            collection_mentions[collection["ref"]] = collection["mention"]
     binding_by_ref: dict[str, Mapping[str, Any]] = {}
     for binding in ordinary:
         if not isinstance(binding, Mapping):
@@ -297,6 +309,88 @@ def lower_write_proposal(
     owner_ref = fact.get("destination") if fact is not None else None
     collection_owner_refs = collections.get(owner_ref, ()) if isinstance(owner_ref, str) else ()
     owner_refs = set(collection_owner_refs or ((owner_ref,) if owner_ref is not None else ()))
+    additional_owners = fact_result.get("owner_destinations", ())
+    if not isinstance(additional_owners, Sequence) or isinstance(additional_owners, (str, bytes)):
+        raise WriteProposalError("WRITE owner destinations must be a sequence")
+    if any(not isinstance(ref, str) or ref not in binding_by_ref for ref in additional_owners):
+        raise WriteProposalError("WRITE owner destination has no confirmed binding")
+    if owner_ref != "calendar" and not collection_owner_refs:
+        owner_refs.update(additional_owners)
+    owner_facts = fact_result.get("owner_facts", ())
+    owner_texts: dict[str, str] = {}
+    owner_pending_metadata: dict[str, tuple[FactReference, ...]] = {}
+    if collection_owner_refs or len(owner_refs) > 1:
+        if not isinstance(owner_facts, Sequence) or isinstance(owner_facts, (str, bytes)):
+            raise WriteProposalError("Distributed WRITE requires one fact per confirmed owner")
+        for row in owner_facts:
+            if (
+                not isinstance(row, Mapping)
+                or set(row) != {"destination", "text"}
+                or not isinstance(row.get("destination"), str)
+                or not isinstance(row.get("text"), str)
+                or not row["text"].strip()
+                or row["destination"] in owner_texts
+            ):
+                raise WriteProposalError("Distributed WRITE owner fact is incomplete or duplicated")
+            owner_ref_for_text = row["destination"]
+            owner_text = row["text"]
+            owner_pending_mentions: dict[str, str] = {}
+            owner_pending_rows: list[FactReference] = []
+            for match in _FACT_REFERENCE_START.finditer(owner_text):
+                unresolved = unresolved_by_ref.get(match.group(1))
+                if unresolved is None:
+                    continue
+                candidates = unresolved.get("candidate_ids")
+                exact = _FACT_REFERENCE.match(owner_text, match.start())
+                mention = exact.group(2) if exact is not None else unresolved.get("mention")
+                if isinstance(mention, str) and mention.strip():
+                    owner_pending_mentions[match.group(1)] = mention
+                    owner_pending_rows.append(
+                        FactReference(
+                            role="pending_reference",
+                            mention=mention,
+                            target_id=None,
+                            description=unresolved.get("description")
+                            if isinstance(unresolved.get("description"), str)
+                            else None,
+                            reason=unresolved.get("evidence")
+                            if isinstance(unresolved.get("evidence"), str)
+                            else None,
+                            candidate_ids=tuple(
+                                item for item in candidates if isinstance(item, str)
+                            )
+                            if isinstance(candidates, Sequence)
+                            and not isinstance(candidates, (str, bytes))
+                            else (),
+                        )
+                    )
+            owner_text = _materialize_provisional_references(
+                owner_text,
+                binding_by_ref,
+                {
+                    **{ref: (plain_mentions or {}).get(ref, "") for ref in plain_refs},
+                    **collection_mentions,
+                },
+                collections,
+                owner_pending_mentions,
+            )
+            for match in _FACT_REFERENCE.finditer(owner_text):
+                ref = match.group(1)
+                if ref not in binding_by_ref:
+                    raise WriteProposalError(
+                        "Owner fact refers to an identity without an approved binding"
+                    )
+                if ref not in refs_in_fact:
+                    refs_in_fact.append(ref)
+            residue = _FACT_REFERENCE.sub("", owner_text)
+            if "{" in residue or "}" in residue:
+                raise WriteProposalError("Owner fact contains an unrecognized reference marker")
+            owner_texts[owner_ref_for_text] = owner_text
+            owner_pending_metadata[owner_ref_for_text] = tuple(owner_pending_rows)
+        if set(owner_texts) != owner_refs or not owner_refs:
+            raise WriteProposalError(
+                "Distributed WRITE does not cover the complete confirmed owner set"
+            )
     calendar_destination = owner_ref == "calendar"
     if (
         owner_ref is not None
@@ -458,12 +552,14 @@ def lower_write_proposal(
         if has_fact:
             assert fact is not None
             link_rows: list[KnowledgeReference] = []
+            fact_text = owner_texts.get(ref, fact["text"])
 
             def lower_marker(match: re.Match[str], owner_ref_for_link: str = ref) -> str:
                 linked_ref = match.group(1)
-                # The owning note already supplies its identity in a fact fanned out
-                # across all resolved members; preserve its mention without a self-link.
-                if collection_owner_refs and linked_ref == owner_ref_for_link:
+                # The owning note supplies its own identity; never self-link a fact.
+                if (
+                    collection_owner_refs or len(owner_refs) > 1
+                ) and linked_ref == owner_ref_for_link:
                     return match.group(2)
                 # Each marker is an occurrence with its own visible wording. Reusing
                 # one ref for distinct aliases must not collapse their labels.
@@ -476,10 +572,10 @@ def lower_write_proposal(
                 )
                 return f"{{{{ref:{len(link_rows) - 1}}}}}"  # noqa: B023
 
-            lowered = _FACT_REFERENCE.sub(lower_marker, fact["text"])
+            lowered = _FACT_REFERENCE.sub(lower_marker, fact_text)
             references = tuple(link_rows)
             facts = (lowered,)
-        fact_metadata = tuple(pending_fact_references)
+        fact_metadata = tuple(pending_fact_references) + owner_pending_metadata.get(ref, ())
         owner_id = binding.get("stable_id") if has_fact else None
         if has_fact:
             fact_metadata += tuple(

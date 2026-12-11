@@ -70,6 +70,7 @@ class WriteStageAdapters(Protocol):
         unit: Mapping[str, Any],
         temporal_interpretation: Mapping[str, Any] | None,
         provisional_destination: Mapping[str, Any] | None,
+        resolved_bindings: Sequence[Mapping[str, Any]] | None = None,
     ) -> Mapping[str, Any]: ...
 
     def vesta_prepared(
@@ -2366,12 +2367,23 @@ class SequentialWritePlanner:
                     fact_result=(
                         {
                             **facts,
+                            "owner_destinations": destination.get("additional_destinations", ()),
                             "fact": {
                                 "destination": lowering_destination,
-                                "text": facts["fact"].get("text"),
+                                "text": (
+                                    facts["fact"].get("text")
+                                    if isinstance(facts.get("fact"), Mapping)
+                                    else facts.get("owner_facts", [{}])[0].get("text")
+                                    if facts.get("owner_facts")
+                                    and isinstance(facts["owner_facts"][0], Mapping)
+                                    else None
+                                ),
                             },
                         }
-                        if callable(polaris_call) and isinstance(facts.get("fact"), Mapping)
+                        if callable(polaris_call)
+                        and (
+                            isinstance(facts.get("fact"), Mapping) or bool(facts.get("owner_facts"))
+                        )
                         else facts
                     ),
                     property_result=properties,
