@@ -479,3 +479,86 @@ def test_collection_reference_lowers_to_existing_members_without_creating_a_coll
     )
     assert [r.target_index for r in action.units[0].references] == [0, 1, 2]
     assert all(u.reference_lookup_only for u in action.units[1:])
+
+
+def test_collection_destination_distributes_one_fact_to_each_resolved_member() -> None:
+    schema = {"types": [{"id": "person", "properties": []}]}
+    reference_unit_indexes: dict[str, int] = {}
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "self",
+                "type": "person",
+                "mention": "Mis",
+                "name": "Edgar Sintético",
+                "stable_id": "edgar-synthetic",
+            },
+            {
+                "ref": "r1",
+                "state": "collection",
+                "mention": "Mis hijos",
+                "members": [
+                    {"stable_id": "bruno-synthetic", "name": "Bruno Sintético", "type": "person"},
+                    {"stable_id": "chloe-synthetic", "name": "Chloe Sintética", "type": "person"},
+                ],
+            },
+        ),
+        fact_result={
+            "fact": {
+                "destination": "r1",
+                "text": "{r1|Mis hijos} se apellidan Solís Vera.",
+            }
+        },
+        property_result={"properties": []},
+        schema=schema,
+        occurrence_date=None,
+        reference_unit_indexes=reference_unit_indexes,
+    )
+
+    action = plan.actions[0]
+    assert len(action.units) == 3
+    assert action.units[0].reference_lookup_only
+    assert action.units[1].facts == (
+        "Mis hijos (Bruno Sintético, {{ref:0}}) se apellidan Solís Vera.",
+    )
+    assert action.units[2].facts == (
+        "Mis hijos ({{ref:0}}, Chloe Sintética) se apellidan Solís Vera.",
+    )
+    assert [row.target_index for row in action.units[1].references] == [2]
+    assert [row.target_index for row in action.units[2].references] == [1]
+    assert action.atlas_bindings == (
+        (0, "edgar-synthetic"),
+        (1, "bruno-synthetic"),
+        (2, "chloe-synthetic"),
+    )
+    assert reference_unit_indexes == {"r2": 1, "r3": 2}
+
+
+def test_collection_destination_requires_complete_non_empty_members() -> None:
+    shared = {
+        "fact_result": {"fact": {"destination": "r1", "text": "El grupo comparte el apellido."}},
+        "property_result": {"properties": []},
+        "schema": {"types": [{"id": "person", "properties": []}]},
+        "occurrence_date": None,
+    }
+    empty = lower_write_proposal(
+        bindings=({"ref": "r1", "state": "collection", "mention": "el grupo", "members": []},),
+        **shared,
+    )
+    assert empty.code == "WRITE_EMPTY_COLLECTION"
+
+    incomplete = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r1",
+                "state": "clarify",
+                "mention": "el grupo",
+                "description": "el grupo",
+                "candidate_ids": [],
+                "evidence": "Falta resolver un miembro.",
+            },
+        ),
+        **shared,
+    )
+    assert incomplete.code in {"WRITE_CLARIFICATION", "WRITE_DESTINATION_UNRESOLVED"}

@@ -244,8 +244,6 @@ def lower_write_proposal(
     pending_fact_references: list[FactReference] = []
     pending_mentions: dict[str, str] = {}
     if fact is not None:
-        if fact["destination"] in collections:
-            return PlannerClarification("WRITE_COLLECTION_DESTINATION_UNSUPPORTED")
         if any(not members for members in collections.values()):
             return PlannerClarification("WRITE_EMPTY_COLLECTION")
         for match in _FACT_REFERENCE_START.finditer(fact["text"]):
@@ -297,8 +295,15 @@ def lower_write_proposal(
             raise WriteProposalError("Fact contains an unrecognized reference marker")
 
     owner_ref = fact.get("destination") if fact is not None else None
+    collection_owner_refs = collections.get(owner_ref, ()) if isinstance(owner_ref, str) else ()
+    owner_refs = set(collection_owner_refs or ((owner_ref,) if owner_ref is not None else ()))
     calendar_destination = owner_ref == "calendar"
-    if owner_ref is not None and not calendar_destination and owner_ref not in binding_by_ref:
+    if (
+        owner_ref is not None
+        and not calendar_destination
+        and owner_ref not in collections
+        and owner_ref not in binding_by_ref
+    ):
         unresolved = unresolved_by_ref.get(owner_ref)
         if unresolved is not None:
             candidates = unresolved.get("candidate_ids")
@@ -419,7 +424,7 @@ def lower_write_proposal(
         note_type = binding["type"]
         mention = binding["mention"]
         name = binding["name"]
-        is_owner = owner_ref == ref
+        is_owner = ref in owner_refs
         changes = tuple(property_rows.get(ref, ()))
         has_fact = is_owner
         intent = "record" if has_fact or state == "new" else ("amend" if changes else "record")
@@ -454,8 +459,12 @@ def lower_write_proposal(
             assert fact is not None
             link_rows: list[KnowledgeReference] = []
 
-            def lower_marker(match: re.Match[str]) -> str:
+            def lower_marker(match: re.Match[str], owner_ref_for_link: str = ref) -> str:
                 linked_ref = match.group(1)
+                # The owning note already supplies its identity in a fact fanned out
+                # across all resolved members; preserve its mention without a self-link.
+                if collection_owner_refs and linked_ref == owner_ref_for_link:
+                    return match.group(2)
                 # Each marker is an occurrence with its own visible wording. Reusing
                 # one ref for distinct aliases must not collapse their labels.
                 link_rows.append(  # noqa: B023
@@ -471,8 +480,7 @@ def lower_write_proposal(
             references = tuple(link_rows)
             facts = (lowered,)
         fact_metadata = tuple(pending_fact_references)
-        owner_binding = binding_by_ref.get(owner_ref) if isinstance(owner_ref, str) else None
-        owner_id = owner_binding.get("stable_id") if isinstance(owner_binding, Mapping) else None
+        owner_id = binding.get("stable_id") if has_fact else None
         if has_fact:
             fact_metadata += tuple(
                 reference

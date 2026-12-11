@@ -33,6 +33,7 @@ from odyssey_core.request_planning import (
 from odyssey_core.semantic import SemanticEntityCandidate
 from odyssey_core.semantic_sets import SetEvidenceSelection, SetMemberOccurrence
 from odyssey_core.storage import VaultRepository
+from odyssey_core.write_proposals import lower_write_proposal
 from odyssey_core.write_target import WriteTargetOutcome, decide_write_target
 from odyssey_runtime.serialization import operational_to_response
 
@@ -2169,6 +2170,56 @@ def test_w2_complete_set_writes_one_source_fact_and_no_member_notes(
     )
     assert len(domain_markdown_paths(vault)) == 4
     assert_capture_day_not_materialized(vault)
+
+
+def test_distributive_collection_fact_persists_on_every_resolved_member(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Apply a semantically selected complete-set destination through Core and Markdown."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(vault, "people/edgar.md", "edgar", "Edgar", "")
+    write_note(vault, "people/bruno.md", "bruno", "Bruno", "")
+    write_note(vault, "people/chloe.md", "chloe", "Chloe", "")
+
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "self",
+                "type": "person",
+                "mention": "Mis",
+                "name": "Edgar",
+                "stable_id": "edgar",
+            },
+            {
+                "ref": "r1",
+                "state": "collection",
+                "mention": "Mis hijos",
+                "members": [
+                    {"stable_id": "bruno", "name": "Bruno", "type": "person"},
+                    {"stable_id": "chloe", "name": "Chloe", "type": "person"},
+                ],
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r1", "text": "{r1|Mis hijos} se apellidan Solís Vera."}
+        },
+        property_result={"properties": []},
+        schema=schema,
+        occurrence_date=None,
+    )
+
+    result = run(vault, schema, plan)
+
+    assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+    assert set(result.affected_stable_note_ids) == {"bruno", "chloe"}
+    bruno = parse_note((vault / "people/bruno.md").read_text()).content
+    chloe = parse_note((vault / "people/chloe.md").read_text()).content
+    assert "Mis hijos (Bruno, [[people/chloe|Chloe]]) se apellidan Solís Vera." in bruno
+    assert "Mis hijos ([[people/bruno|Bruno]], Chloe) se apellidan Solís Vera." in chloe
+    assert "Solís Vera" not in parse_note((vault / "people/edgar.md").read_text()).content
+    assert len(domain_markdown_paths(vault)) == 3
 
 
 def test_complete_set_write_regrounds_members_across_selected_facts(
