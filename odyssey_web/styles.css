@@ -714,7 +714,7 @@ button:disabled { opacity: .55; }
 :root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).is-self { --reference-tone: #7043aa; }
 :root .note-row.note-chip { min-height: 1.9rem; justify-self: start; padding: .12rem .34rem; border-radius: .28rem; box-shadow: none; }
 :root .note-row.note-chip > .reference-chip-icon { width: .9em; height: .9em; flex: 0 0 .9em; }
-:root .note-fact-origin { min-height: 1.35rem; margin-top: .01rem; padding: .05rem .3rem; font-size: .75em; font-weight: 500; }
+:root .note-fact-origin.reference-chip { min-height: 1.35rem; margin-top: .01rem; padding: .05rem .3rem; font-size: .75em; font-weight: 500; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 :root .message-note-effect-name { min-height: 1.55rem; }
 
 /* Inline note editing and compact month/day chronology. */
