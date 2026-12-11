@@ -749,6 +749,17 @@ button:disabled { opacity: .55; }
 .calendar-day-preview .reference-chip-icon { width: .68em; height: .68em; }
 .calendar-day-preview .reference-chip-icon svg { width: 100%; height: 100%; }
 
-.note-reference-edit-group { display: inline-flex; align-items: center; gap: .08rem; vertical-align: baseline; max-width: 100%; }
-.note-reference-edit-group .note-reference-cross { margin: 0; flex: none; }
-:root .note-reference-edit-group .note-reference-cross, :root .fact-reference-fallback .note-reference-cross { width: 1.15rem; min-width: 1.15rem; height: 1.15rem; padding: 0; }
+
+.fact-reference-group { display: inline; }
+:root .reference-chip.fact-group-label { --reference-tone: #91d7c8; }
+:root[data-theme="light"] .reference-chip.fact-group-label { --reference-tone: #21695d; }
+.fact-group-label > .odyssey-icon:last-child { width: .8em; height: .8em; }
+.fact-group-members { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: .25rem .25rem .2rem; padding: .35rem; border-radius: .4rem; background: color-mix(in srgb, var(--accent-strong) 7%, transparent); }
+.fact-group-members[hidden] { display: none; }
+.fact-group-member { display: inline-flex; position: relative; align-items: center; }
+:root .fact-group-member-remove { position: absolute; top: -.35rem; right: -.35rem; width: .9rem; min-width: .9rem; height: .9rem; padding: .04rem; margin: 0; border: 0; border-radius: 50%; color: var(--ink); background: var(--surface-raised); display: grid; place-items: center; }
+:root .fact-group-member-remove svg { width: .65rem; height: .65rem; }
+:root .fact-group-member-add { width: 1.35rem; min-width: 1.35rem; height: 1.35rem; padding: .12rem; }
+.note-reference-option[aria-pressed="true"] { outline: 1px solid var(--accent-strong); background: var(--surface-raised); }
+
+.calendar-day-header.has-edit { grid-template-columns: auto minmax(0, 1fr) auto; }

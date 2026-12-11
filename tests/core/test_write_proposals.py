@@ -474,10 +474,14 @@ def test_collection_reference_lowers_to_existing_members_without_creating_a_coll
     action = plan.actions[0]
     assert action.authorized_new_targets == ()
     assert action.atlas_bindings == ((0, "iris"), (1, "book-01"), (2, "book-02"))
-    assert action.units[0].facts == (
-        "{{ref:0}} ha recomendado todos los libros ({{ref:1}}, {{ref:2}}).",
+    assert action.units[0].facts == ("{{ref:0}} ha recomendado todos los libros.",)
+    assert [r.target_index for r in action.units[0].references] == [0]
+    group = action.units[0].fact_references_by_fact[0]
+    assert [ref.target_id for ref in group] == ["book-01", "book-02"]
+    assert all(
+        ref.role == "collection_member" and ref.mention == "todos los libros" for ref in group
     )
-    assert [r.target_index for r in action.units[0].references] == [0, 1, 2]
+    assert len({ref.group_id for ref in group}) == 1 and group[0].group_id
     assert all(u.reference_lookup_only for u in action.units[1:])
 
 

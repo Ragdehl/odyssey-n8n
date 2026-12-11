@@ -8,7 +8,7 @@ import {
   requestProductResult,
   requestConversation,
 } from "./client.js";
-import {appendBodySegments, createReferenceChip, mountNotes, typeIcon} from "./notes.js";
+import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} from "./notes.js";
 import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {mountInsights} from "./insights.js";
@@ -353,7 +353,7 @@ if (notesSurface) {
   notesController = mountNotes(notesSurface, {endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes"});
 }
 if (calendarSurface) {
-  calendarController = mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar"});
+  calendarController = mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar", notesEndpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes"});
 }
 const insightsController = insightsSurface ? mountInsights(insightsSurface, {
   endpoint: document.querySelector('meta[name="odyssey-insights-endpoint"]')?.content ?? "/api/insights",
@@ -404,7 +404,10 @@ document.querySelector("#brand-home")?.addEventListener("click", (event) => {
 });
 document.addEventListener("odyssey:open-note", () => selectSurface("notes"));
 document.addEventListener("odyssey:open-calendar-day", () => selectSurface("calendar", {refreshCalendar: false}));
-document.addEventListener("odyssey:notes-mutated", () => void calendarController?.refresh?.());
+document.addEventListener("odyssey:notes-mutated", (event) => {
+  if (["calendar", "thread"].includes(event.detail?.source)) notesController?.markStale?.();
+  if (event.detail?.source !== "calendar") void calendarController?.refresh?.();
+});
 document.addEventListener("odyssey:navigate", (event) => selectSurface(event.detail?.view));
 selectSurface("chat");
 
@@ -776,7 +779,7 @@ function appendNoteSetAffordance(article, snapshot) {
           facts.append(item);
         }
         bubble.append(facts);
-        if (factRows.some((fact) => /\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)/u.test(fact.text))) {
+        if (factRows.some((fact) => typeof fact.locator === "string" || /\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)/u.test(fact.text))) {
           void hydrateNoteEffectFacts(note, facts, factRows);
         }
       }
@@ -821,21 +824,51 @@ async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((tex
     const blocks = detail.body_blocks;
     for (let index = 0; index < factRows.length; index += 1) {
       const item = list.children[index];
-      const skeleton = factLinkSkeleton(factRows[index].text);
-      const block = blocks.find((candidate) => factLinkSkeleton(
-        candidate.segments.map((segment) => segment.target_id ? "[[resolved]]" : segment.text).join(""),
-      ) === skeleton);
-      if (!item || !block || !block.segments.some((segment) => segment.target_id && segment.target_type)) continue;
+      const fact = factRows[index];
+      const skeleton = factLinkSkeleton(fact.text);
+      const block = typeof fact.locator === "string"
+        ? blocks.find(candidate => candidate.fact_locator === fact.locator)
+        : blocks.find(candidate => factLinkSkeleton(
+          candidate.segments.map(segment => segment.target_id ? "[[resolved]]" : segment.text).join(""),
+        ) === skeleton);
+      if (!item || !block || (!block.reference_chips?.length &&
+        !block.segments.some(segment => segment.target_id && segment.target_type))) continue;
+      // A stable locator identifies the occurrence, not permission to replace historical wording.
+      // Only hydrate a current fact whose visible sentence is still the saved sentence.
+      if (typeof fact.locator === "string" &&
+          visibleFactText(fact.text) !== visibleFactText(block.segments.map(segment => segment.text).join(""))) continue;
       item.replaceChildren();
-      if (typeof factRows[index].locator === "string") item.dataset.factLocator = factRows[index].locator;
-      appendBodySegments(item, block.segments, (targetId) => {
+      if (typeof fact.locator === "string") item.dataset.factLocator = fact.locator;
+      const open = targetId => {
         selectSurface("notes");
         document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: targetId}}));
-      });
+      };
+      const editReference = detail.mutation && typeof fact.locator === "string" ? (factLocator, reference, control) => {
+        openFactReferenceEditor({
+          endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes",
+          noteId: note.note_id, mutation: detail.mutation, factLocator, reference, control,
+          beforeSave: () => item.isConnected !== false,
+          onSaved: () => {
+            document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "thread"}}));
+            return hydrateNoteEffectFacts(note, list, factRows);
+          },
+          onError: () => { item.title = t("notes.mutationError"); },
+        });
+      } : null;
+      // Preserve the saved result and allow only current, locator-bound group membership changes.
+      if (block.reference_chips?.length) appendFactPresentation(item, block, {open, editReference, editing: Boolean(editReference)});
+      else appendBodySegments(item, block.segments, open);
     }
   } catch {
     // Older snapshots remain readable when the canonical Notes detail is unavailable.
   }
+}
+
+function visibleFactText(value) {
+  return String(value)
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\(([^)]+)\)/gu,
+      (_match, target, label, markdownLabel) => label ?? markdownLabel ?? target)
+    .replace(/\s+/gu, " ").trim();
 }
 
 function factLinkSkeleton(value) {

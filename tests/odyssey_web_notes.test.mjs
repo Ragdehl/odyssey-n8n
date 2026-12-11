@@ -384,8 +384,8 @@ test("read mode renders linked facts and authorized inline controls without raw 
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
   assert.equal(mounted.elements.detail.querySelector(".note-delete-button"), null);
   assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
-  assert.ok(mounted.elements.detail.querySelector(".note-reference-edit"));
-  assert.equal(mounted.elements.detail.querySelectorAll(".note-reference-edit").length, 1, "a reference without a fact locator has no inactive edit control");
+  assert.equal(mounted.elements.detail.querySelector(".note-reference-edit"), null);
+  assert.equal(mounted.elements.detail.querySelectorAll(".note-reference-edit").length, 0, "individual references have no generic edit control");
   assert.equal(mounted.elements.detail.querySelector(".note-actions"), null);
   assert.equal(mounted.elements.detail.textContent.includes("[["), false);
   assert.equal(mounted.elements.detail.textContent.includes("request-1:0"), false);
@@ -461,7 +461,7 @@ test("manual metadata editing submits only changed name and existing properties,
 test("inline fact and reference controls stay available outside metadata edit mode", async () => {
   const {mounted} = await mountMutationNote({confirmImpl: () => true});
   assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
-  assert.ok(mounted.elements.detail.querySelector(".note-reference-edit"));
+  assert.equal(mounted.elements.detail.querySelector(".note-reference-edit"), null);
   assert.ok(mounted.elements.detail.querySelector(".note-reference-fallback"));
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
@@ -479,14 +479,14 @@ test("inline fact and reference controls stay available outside metadata edit mo
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Terminar edición");
   assert.ok(mounted.elements.detail.querySelector(".note-delete-button"));
   assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
-  assert.ok(mounted.elements.detail.querySelector(".note-reference-edit"));
+  assert.equal(mounted.elements.detail.querySelector(".note-reference-edit"), null);
 });
 
 test("pending reference resolves through the existing locator and revision-bound Notes operation", async () => {
   const {mounted, calls} = await mountMutationNote({confirmImpl: () => true});
-  mounted.elements.detail.querySelector(".note-reference-fallback").click();
+  mounted.elements.detail.querySelectorAll(".note-reference-fallback").find(chip => chip.className.includes("is-pending")).click();
   const dialog = mounted.document.body.querySelector(".note-reference-dialog");
-  const query = dialog.querySelector("input");
+  const query = dialog.querySelector(".note-reference-search");
   query.value = "Target";
   dialog.querySelector("form").emit("submit");
   await flush();
@@ -499,13 +499,8 @@ test("pending reference resolves through the existing locator and revision-bound
   });
   assert.match(update.payload.request_id, /^notes-[a-f0-9]{32}$/);
   assert.equal(mounted.elements.status.textContent, "Referencia actualizada.");
-  mounted.elements.detail.querySelector(".note-reference-fallback").click();
-  mounted.document.body.querySelector(".note-reference-unlink").click();
-  await flush();
-  const unlink = calls.filter(({operation}) => operation === "update_fact_reference").at(-1);
-  assert.equal(unlink.payload.target_id, null);
-  assert.equal(unlink.payload.fact_locator, "request-1:0");
-  assert.equal(unlink.payload.reference_index, 0);
+  assert.equal(mounted.document.body.querySelector(".note-reference-unlink"), null);
+  assert.equal(calls.filter(({operation}) => operation === "update_fact_reference").length, 1);
 });
 
 test("cancel fact deletion keeps the detail open and sends no mutation request", async () => {
@@ -934,10 +929,9 @@ test("deleting a backlink source invalidates cached SELF backlinks and ignores a
 });
 
 
-test("editing incoming facts changes their canonical source and stays on the viewed note", async () => {
+test("editing only incoming group members changes their canonical source and preserves the viewed note", async () => {
   const calls = [];
-  let linked = true;
-  let added = false;
+  let members = ["grace", "bob"];
   const source = {...pageItem("source", "Usuario"), identity_role: "self"};
   const mutation = {revision: 9, source_hash: "d".repeat(64)};
   const mounted = await mountNotes({
@@ -950,14 +944,13 @@ test("editing incoming facts changes their canonical source and stays on the vie
         source, mutation, occurrences: 1, snippets_truncated: false,
         snippets: [{recorded_date: "2026-12-09", block: {
           kind: "list_item", deletable: true, fact_locator: "incoming-1:0",
-          segments: [{text: "Con "}, {text: "Mi", ...(linked ? {target_id: "self", target_type: "person", identity_role: "self"} : {})},
-            {text: " "}, {text: "padre", target_id: "viewed", target_type: "person"}],
-          reference_chips: added ? [{reference_index: 0, role: "reference", status: "confirmed", mention: "New", target_id: "new", target_name: "New", target_type: "person"}] : [],
+          segments: [{text: "Mi "}, {text: "padre", target_id: "viewed", target_type: "person"}, {text: " vio a sus amigos."}],
+          reference_chips: members.map((id, reference_index) => ({reference_index, role: "collection_member", group_id: "r1:1",
+            status: "confirmed", mention: "sus amigos", target_id: id, target_name: id, target_type: "person"})),
         }}],
       }]};
       if (operation === "update_fact_reference") {
-        if (payload.inline_target_id) linked = false;
-        else added = true;
+        members = payload.target_ids;
         return {kind: "mutation", operation: "reference_updated", note_id: "source", history: {status: "COMMITTED"}};
       }
       if (operation === "query" && payload.query) return page({items: [pageItem("new", "New")]});
@@ -971,7 +964,9 @@ test("editing incoming facts changes their canonical source and stays on the vie
   await flush();
   let incoming = mounted.elements.detail.querySelector(".note-fact-incoming");
   assert.equal(incoming.querySelectorAll(".note-reference-cross").length, 2);
-  assert.ok(incoming.querySelector(".note-reference-add"));
+  assert.ok(incoming.querySelector(".fact-group-members").querySelector(".note-reference-add"));
+  assert.equal(incoming.querySelector(".note-inline-link").textContent, "padre");
+  assert.equal(incoming.textContent.split("sus amigos").length, 2);
   const name = mounted.elements.detail.querySelectorAll("[data-metadata-field]").find(field => field.dataset.metadataField === "name");
   name.value = "Unsaved draft";
   incoming.querySelector(".note-reference-cross").click();
@@ -979,24 +974,58 @@ test("editing incoming facts changes their canonical source and stays on the vie
   const removal = calls.find(call => call.operation === "update_fact_reference");
   assert.equal(removal.payload.note_id, "source");
   assert.equal(removal.payload.fact_locator, "incoming-1:0");
-  assert.equal(removal.payload.inline_target_id, "self");
+  assert.deepEqual(removal.payload.target_ids, ["bob"]);
   assert.equal(removal.payload.expected_revision, 9);
   assert.equal(removal.payload.expected_source_hash, "d".repeat(64));
   assert.equal(calls.filter(call => call.operation === "detail").at(-1).payload.note_id, "viewed");
   assert.equal(mounted.elements.detail.querySelectorAll("[data-metadata-field]").find(field => field.dataset.metadataField === "name").value, "Unsaved draft");
   incoming = mounted.elements.detail.querySelector(".note-fact-incoming");
   assert.equal(incoming.querySelectorAll(".note-reference-cross").length, 1);
-  assert.match(incoming.textContent, /Mi padre/);
   incoming.querySelector(".note-reference-add").click();
   const dialog = mounted.document.body.querySelector(".note-reference-dialog");
-  dialog.querySelector("input").value = "New";
+  dialog.querySelector(".note-reference-search").value = "New";
   dialog.querySelector("form").emit("submit");
   await flush();
   dialog.querySelector(".note-reference-option").click();
+  dialog.querySelector(".note-reference-save-group").click();
   await flush();
   const addition = calls.filter(call => call.operation === "update_fact_reference").at(-1);
   assert.equal(addition.payload.note_id, "source");
-  assert.equal(addition.payload.target_id, "new");
-  assert.equal(addition.payload.reference_index, null);
-  assert.ok(mounted.elements.detail.querySelector(".note-reference-fallback"));
+  assert.deepEqual(addition.payload.target_ids, ["bob", "new"]);
+  assert.equal(addition.payload.reference_index, 0);
+  assert.equal(mounted.elements.detail.querySelectorAll(".fact-group-member").length, 2);
+});
+
+test("pending group replaces its exact mention inline and supports explicit multiple selection", async () => {
+  const calls = [];
+  const mounted = await mountNotes({
+    confirmImpl: () => true,
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation,payload});
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return detail(payload.note_id, "Ada", {revision: 2, source_hash: "b".repeat(64)}, [{
+        kind: "list_item", deletable: true, fact_locator: "group:0", segments: [{text: "Vi a mis amigos."}],
+        reference_chips: [{reference_index: 0, role: "collection_member", group_id: "r1:1", mention: "mis amigos", status: "pending"}],
+      }]);
+      if (operation === "backlinks") return {items: []};
+      if (operation === "query" && payload.query) return page({items: [pageItem("a", "A"), pageItem("b", "B")]});
+      if (operation === "update_fact_reference") return {kind: "mutation", operation: "reference_updated"};
+      return page({items: [pageItem("ada","Ada")]});
+    },
+  });
+  clickFirstNote(mounted);
+  await flush();
+  const label = mounted.elements.detail.querySelector(".fact-group-label");
+  assert.equal(label.tagName, "button");
+  assert.equal(label.textContent, "mis amigos");
+  assert.equal(mounted.elements.detail.textContent.split("mis amigos").length, 2);
+  label.click();
+  const dialog = mounted.document.body.querySelector(".note-reference-dialog");
+  dialog.querySelector(".note-reference-search").value = "a";
+  dialog.querySelector("form").emit("submit");
+  await flush();
+  for (const option of dialog.querySelectorAll(".note-reference-option")) option.click();
+  dialog.querySelector(".note-reference-save-group").click();
+  await flush();
+  assert.deepEqual(calls.find(call => call.operation === "update_fact_reference").payload.target_ids, ["a", "b"]);
 });

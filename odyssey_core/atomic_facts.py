@@ -35,6 +35,7 @@ class FactReference:
     description: str | None = None
     reason: str | None = None
     candidate_ids: tuple[str, ...] = ()
+    group_id: str | None = None
 
     @property
     def pending(self) -> bool:
@@ -44,7 +45,7 @@ class FactReference:
     def __post_init__(self) -> None:
         if not isinstance(self.role, str) or not self.role:
             raise AtomicFactError("Fact reference role must be non-empty text")
-        for value in (self.mention, self.target_id, self.description, self.reason):
+        for value in (self.mention, self.target_id, self.description, self.reason, self.group_id):
             if value is not None and not isinstance(value, str):
                 raise AtomicFactError("Fact reference values must be text or null")
         if not isinstance(self.candidate_ids, tuple) or any(
@@ -140,6 +141,7 @@ def _reference_dict(reference: FactReference) -> dict[str, object]:
         "description": reference.description,
         "reason": reference.reason,
         "candidate_ids": list(reference.candidate_ids),
+        **({"group_id": reference.group_id} if reference.group_id is not None else {}),
     }
 
 
@@ -170,7 +172,7 @@ def _parse_references(encoded: str) -> tuple[FactReference, ...]:
         references = []
         for item in payload["references"]:
             required = {"role", "mention", "target_id"}
-            allowed = required | {"description", "reason", "candidate_ids"}
+            allowed = required | {"description", "reason", "candidate_ids", "group_id"}
             if not isinstance(item, dict) or not required <= set(item) or not set(item) <= allowed:
                 raise ValueError
             candidates = item.get("candidate_ids", [])
@@ -184,6 +186,7 @@ def _parse_references(encoded: str) -> tuple[FactReference, ...]:
                     description=item.get("description"),
                     reason=item.get("reason"),
                     candidate_ids=tuple(candidates),
+                    group_id=item.get("group_id"),
                 )
             )
         return tuple(references)

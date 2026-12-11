@@ -248,7 +248,7 @@ def test_notes_detail_uses_safe_structured_presentation_and_complete_type_icons(
 
     assert "renderBody(body, value.body_blocks, open, value.mutation" in notes
     assert "appendBodySegments" in notes
-    assert 'documentImpl.createElement(pending ? "span" : tagName)' in notes
+    assert 'documentImpl.createElement(pending && !activate ? "span" : tagName)' in notes
     assert "export function createReferenceChip" in notes
     assert 'segment?.status === "pending"' in notes
     assert "identity_role: segment?.identity_role" in notes

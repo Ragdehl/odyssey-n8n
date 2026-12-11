@@ -92,8 +92,8 @@ function validateEditableProperty(value) {
   if (!value || !isText(value.id) || !isText(value.value_type)) throw new NotesRequestError("Propiedad editable inválida.");
   return {id: value.id, value_type: value.value_type, required: value.required === true};
 }
-function validateMutationMetadata(value) { if (!value || !Number.isInteger(value.revision) || value.revision < 1 || !/^[a-f0-9]{64}$/.test(value.source_hash) || Object.keys(value).some((key) => !["revision", "source_hash"].includes(key))) throw new NotesRequestError("Metadatos de edición inválidos."); return {revision: value.revision, source_hash: value.source_hash}; }
-function validateBodyBlock(value) {
+export function validateMutationMetadata(value) { if (!value || !Number.isInteger(value.revision) || value.revision < 1 || !/^[a-f0-9]{64}$/.test(value.source_hash) || Object.keys(value).some((key) => !["revision", "source_hash"].includes(key))) throw new NotesRequestError("Metadatos de edición inválidos."); return {revision: value.revision, source_hash: value.source_hash}; }
+export function validateBodyBlock(value) {
   if (!value || !["heading", "paragraph", "list_item"].includes(value.kind) || !Array.isArray(value.segments)) throw new NotesRequestError("Cuerpo de nota inválido.");
   const deletable = value.deletable === true;
   if (deletable !== (value.fact_locator !== undefined) || (deletable && (!isText(value.fact_locator) || value.kind !== "list_item"))) throw new NotesRequestError("Hecho editable inválido.");
@@ -103,7 +103,7 @@ function validateBodyBlock(value) {
 }
 function validateReferenceChip(value) {
   if (!value || typeof value !== "object" || !Number.isInteger(value.reference_index) || value.reference_index < 0 || !isText(value.role) || !["pending", "confirmed"].includes(value.status) || !isString(value.mention)) throw new NotesRequestError("Referencia del hecho inválida.");
-  const optionalText = ["target_id", "target_name", "target_type", "description", "reason"];
+  const optionalText = ["target_id", "target_name", "target_type", "description", "reason", "group_id"];
   if (optionalText.some((key) => value[key] !== undefined && !isString(value[key]))) throw new NotesRequestError("Referencia del hecho inválida.");
   if (value.status === "confirmed" && !["target_id", "target_name", "target_type"].every((key) => isText(value[key]))) throw new NotesRequestError("Referencia confirmada inválida.");
   if (value.status === "pending" && ["target_id", "target_name", "target_type"].some((key) => key in value)) throw new NotesRequestError("Referencia pendiente inválida.");
@@ -111,6 +111,7 @@ function validateReferenceChip(value) {
   return {reference_index: value.reference_index, role: value.role, status: value.status, mention: value.mention,
     ...(value.target_id ? {target_id: value.target_id, target_name: value.target_name, target_type: value.target_type} : {}),
     ...(value.identity_role ? {identity_role: value.identity_role} : {}),
+    ...(value.group_id ? {group_id: value.group_id} : {}),
     ...(value.description ? {description: value.description} : {}), ...(value.reason ? {reason: value.reason} : {})};
 }
 function validateBodySegment(value) {

@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from odyssey_core import direct_note_mutations as mutation_module
-from odyssey_core.atomic_facts import append_atomic_facts, parse_atomic_facts
+from odyssey_core.atomic_facts import FactReference, append_atomic_facts, parse_atomic_facts
 from odyssey_core.context import ContextIndex
 from odyssey_core.direct_note_mutations import (
     DirectNoteMutationError,
@@ -1064,3 +1064,88 @@ def test_add_and_unlink_fact_references_preserve_text(tmp_path: Path) -> None:
     assert not parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)[
         1
     ].references
+
+
+def test_group_membership_mutation_is_bounded_and_preserves_independent_links(
+    tmp_path: Path,
+) -> None:
+    repository, notes, service, schema = build(tmp_path)
+    for name in ("grace", "bob", "mara", "owner"):
+        write(repository.root, f"people/{name}.md", name, name.title(), "")
+    text = "Ada habló con [[people/owner|Owner]] y sus amigos."
+    write(
+        repository.root,
+        "people/ada.md",
+        "ada",
+        "Ada",
+        append_atomic_facts(
+            "",
+            (text,),
+            "group-test",
+            (0,),
+            NOW,
+            references_by_fact=(
+                (
+                    FactReference("collection_member", "sus amigos", "grace", group_id="r1:1"),
+                    FactReference("collection_member", "sus amigos", "bob", group_id="r1:1"),
+                    FactReference("reference", "otro vínculo", "owner"),
+                ),
+            ),
+        ),
+    )
+    path = "people/ada.md"
+
+    def change(members, request_id, **kwargs):
+        revision, source_hash = mutation_tokens(repository, path)
+        return service.update_fact_reference(
+            note_id="ada",
+            fact_locator="group-test:0",
+            reference_index=0,
+            target_id=None,
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id=request_id,
+            actor="test",
+            now=NOW,
+            group_only=True,
+            target_ids=members,
+            **kwargs,
+        )
+
+    assert change(["bob", "mara"], "group-edit").operation == "reference_updated"
+    fact = parse_atomic_facts(parse_note(repository.read_text(path)).content)[0]
+    assert fact.text == text
+    assert [(ref.group_id, ref.target_id) for ref in fact.references] == [
+        ("r1:1", "bob"),
+        ("r1:1", "mara"),
+        (None, "owner"),
+    ]
+    notes.context_index.rebuild(repository, schema, Embedder())
+    assert notes.backlinks("grace").total == 0
+    assert notes.backlinks("mara").total == 1
+    assert notes.backlinks("owner").total == 1
+    before = repository.read_text(path)
+    with pytest.raises(DirectNoteMutationError):
+        change(["not-a-note"], "invalid-group")
+    assert repository.read_text(path) == before
+    revision, source_hash = mutation_tokens(repository, path)
+    with pytest.raises(DirectNoteMutationError):
+        service.update_fact_reference(
+            note_id="ada",
+            fact_locator="group-test:0",
+            reference_index=None,
+            target_id=None,
+            inline_target_id="owner",
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id="forbidden-individual",
+            actor="test",
+            now=NOW,
+            group_only=True,
+        )
+    assert repository.read_text(path) == before
+    assert change([], "empty-group").operation == "reference_updated"
+    fact = parse_atomic_facts(parse_note(repository.read_text(path)).content)[0]
+    assert fact.text == text
+    assert fact.references[0].group_id == "r1:1" and fact.references[0].target_id is None
+    assert change(["grace"], "resolve-again").operation == "reference_updated"

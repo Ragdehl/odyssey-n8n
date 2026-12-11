@@ -561,65 +561,28 @@ export function mountNotes(root, {
     }
   }
 
-  async function editFactReference(value, factLocator, reference, control) {
+  function editFactReference(value, factLocator, reference, control) {
     const viewedNoteId = state.current?.note.id;
     const viewVersion = state.detailRequestVersion;
-    const dialog = document.createElement("dialog");
-    dialog.className = "note-reference-dialog";
-    const form = document.createElement("form");
-    form.className = "note-reference-picker";
-    const title = document.createElement("h2");
-    title.textContent = reference.reference_index === null ? t("references.add") : reference.status === "pending" ? t("references.resolve") : t("references.edit");
-    const explanation = document.createElement("p");
-    explanation.textContent = reference.reason || reference.description || reference.mention || "";
-    const query = document.createElement("input");
-    query.type = "search";
-    query.autocomplete = "off";
-    query.placeholder = t("references.search");
-    query.setAttribute("aria-label", t("references.search"));
-    const searchButton = document.createElement("button");
-    searchButton.type = "submit";
-    searchButton.textContent = t("references.searchAction");
-    const results = document.createElement("div");
-    results.className = "note-reference-results";
-    const unlink = document.createElement("button");
-    unlink.type = "button";
-    unlink.className = "note-reference-unlink";
-    unlink.textContent = t("references.unlink");
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.textContent = t("notes.cancelProperties");
-    const actions = document.createElement("div");
-    actions.className = "note-reference-dialog-actions";
-    if (reference.reference_index !== null) actions.append(unlink);
-    actions.append(cancel);
-    form.append(title, explanation, query, searchButton, results, actions);
-    dialog.append(form);
-    document.body.append(dialog);
-    const close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
-    cancel.addEventListener("click", close);
-    dialog.addEventListener("click", (event) => { if (event.target === dialog) close(); });
-    const save = async (targetId) => {
-      try {
-        if (state.current?.note.id !== viewedNoteId || state.detailRequestVersion !== viewVersion || detail.hidden) { close(); return; }
-        control.disabled = true;
-        const editing = state.editing;
-        const draft = Array.from(detail.querySelectorAll("[data-metadata-field]"), field => ({
+    let editing = false;
+    let draft = [];
+    const stillViewing = () => state.current?.note.id === viewedNoteId &&
+      state.detailRequestVersion === viewVersion && !detail.hidden;
+    openFactReferenceEditor({endpoint, noteId: value.note.id, mutation: value.mutation,
+      factLocator, reference, control,
+      beforeSave() {
+        if (!stillViewing()) return false;
+        editing = state.editing;
+        draft = Array.from(detail.querySelectorAll("[data-metadata-field]"), field => ({
           key: field.dataset.metadataField, value: field.value, checked: field.checked,
         }));
-        await requestNotes({endpoint, operation: "update_fact_reference", payload: {
-          note_id: value.note.id, fact_locator: factLocator,
-          reference_index: reference.reference_index, target_id: targetId,
-          ...(reference.inline_target_id ? {inline_target_id: reference.inline_target_id} : {}),
-          expected_revision: value.mutation.revision,
-          expected_source_hash: value.mutation.source_hash,
-          request_id: mutationRequestId(),
-        }});
-        close();
-        const stillViewing = state.current?.note.id === viewedNoteId && state.detailRequestVersion === viewVersion && !detail.hidden;
+        return true;
+      },
+      async onSaved() {
+        const active = stillViewing();
         invalidateNoteData();
-        document.dispatchEvent(new CustomEvent("odyssey:notes-mutated"));
-        if (!stillViewing) return;
+        document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "notes"}}));
+        if (!active) return;
         await open(viewedNoteId, {history: false});
         if (editing && state.current?.note.id === viewedNoteId) {
           state.editing = true;
@@ -630,47 +593,9 @@ export function mountNotes(root, {
           }
         }
         status.textContent = t("references.saved");
-      } catch (error) {
-        control.disabled = false;
-        status.textContent = mutationErrorMessage(error);
-      }
-    };
-    unlink.addEventListener("click", () => void save(null));
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      results.replaceChildren();
-      const term = query.value.trim();
-      if (!term) return;
-      try {
-        const page = await requestNotes({endpoint, operation: "query", payload: {
-          mode: "local", query: term, filters: [], sort: "relevance", page_size: 20,
-        }});
-        if (!page.items.length) {
-          const empty = document.createElement("p");
-          empty.textContent = t("references.noResults");
-          results.append(empty);
-          return;
-        }
-        for (const note of page.items) {
-          if (note.id === value.note.id) continue;
-          const option = document.createElement("button");
-          option.type = "button";
-          option.className = "note-reference-option";
-          option.append(typeBadge(note.type), document.createTextNode(note.name));
-          option.addEventListener("click", () => void save(note.id));
-          results.append(option);
-        }
-      } catch {
-        status.textContent = t("notes.loadError");
-      }
+      },
+      onError(error) { status.textContent = mutationErrorMessage(error); },
     });
-    if (reference.removeOnly) {
-      if (confirmImpl(t("references.confirmUnlink"))) void save(null);
-      else dialog.remove();
-      return;
-    }
-    dialog.showModal();
-    query.focus();
   }
 
   async function deleteNote(value, control) {
@@ -774,17 +699,16 @@ export function mountNotes(root, {
           entry.className = "note-fact-incoming";
           const content = document.createElement("span");
           content.className = "note-fact-content";
-          const editReference = editing && item.mutation && snippet.block.fact_locator
+          const editReference = item.mutation && snippet.block.fact_locator
             ? (locator, reference, control) => void editFactReference({note: item.source, mutation: item.mutation}, locator, reference, control)
             : null;
-          appendBodySegments(content, snippet.block.segments, open, inlineReferenceEditor(snippet.block, editing, editReference));
+          appendFactPresentation(content, snippet.block, {open, editReference, editing});
           const origin = createReferenceChip(
             {...item.source, name: t("notes.origin", {name: incomingSourceLabel(item.source)})},
             () => void open(item.source.id),
             {className: "note-fact-origin reference-chip", ariaLabel: t("notes.openOrigin", {name: item.source.name})},
           );
           entry.append(content, origin);
-          appendFactReferences(entry, snippet.block, open, editReference, editing);
           timeline.ensure(snippet.heading, snippet.recorded_date).list.append(entry);
         }
         if (item.snippets_truncated) {
@@ -1116,15 +1040,13 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
           item.className = "note-editable-fact";
           const content = document.createElement("span");
           content.className = "note-fact-content";
-          appendBodySegments(content, block.segments, open, inlineReferenceEditor(block, editing, editReference));
+          appendFactPresentation(content, block, {open, editReference, editing});
           const remove = iconButton("trash", t("notes.deleteFact"), () => removeFact(block.fact_locator, remove));
           remove.className = "note-fact-delete note-danger-button";
           remove.setAttribute("aria-label", t("notes.deleteFact"));
           item.append(content, remove);
-          appendFactReferences(item, block, open, editReference, editing);
         } else {
-          appendBodySegments(item, block.segments, open, inlineReferenceEditor(block, editing, editReference));
-          appendFactReferences(item, block, open, editReference, editing);
+          appendFactPresentation(item, block, {open, editReference, editing});
         }
         group.list.append(item);
         continue;
@@ -1138,15 +1060,13 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
         item.className = "note-editable-fact";
         const content = document.createElement("span");
         content.className = "note-fact-content";
-        appendBodySegments(content, block.segments, open, inlineReferenceEditor(block, editing, editReference));
+        appendFactPresentation(content, block, {open, editReference, editing});
         const remove = iconButton("trash", t("notes.deleteFact"), () => removeFact(block.fact_locator, remove));
         remove.className = "note-fact-delete note-danger-button";
         remove.setAttribute("aria-label", t("notes.deleteFact"));
         item.append(content, remove);
-        appendFactReferences(item, block, open, editReference, editing);
       } else {
-        appendBodySegments(item, block.segments, open, inlineReferenceEditor(block, editing, editReference));
-        appendFactReferences(item, block, open, editReference, editing);
+        appendFactPresentation(item, block, {open, editReference, editing});
       }
       list.append(item);
       continue;
@@ -1159,71 +1079,275 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
     parent.append(element);
   }
 }
-function inlineReferenceEditor(block, editing, editReference) {
-  if (!editing || !editReference || !block.fact_locator) return null;
-  return (chip, segment) => {
-    if (!segment.target_id) return;
-    const cross = iconButton("close", t("references.unlink"), () => editReference(block.fact_locator, {
-      reference_index: null, inline_target_id: segment.target_id, removeOnly: true,
-    }, cross));
-    cross.className = "note-reference-edit note-reference-cross";
-    const group = document.createElement("span");
-    group.className = "note-reference-edit-group";
-    const parent = chip.parentNode;
-    parent.append(group);
-    group.append(chip, cross);
-  };
-}
-function appendFactReferences(parent, block, open, editReference, editing = false) {
-  const canEditReference = typeof block.fact_locator === "string" && Boolean(editReference);
-  const row = document.createElement("div");
-  row.className = "fact-reference-fallback";
+/** Render one canonical fact with occurrence-scoped collection membership.
+ * Only explicit groups are mutable; an unplaced pending mention remains a safe fallback.
+ */
+export function appendFactPresentation(parent, block, {
+  open, editReference = null, editing = false, interactive = true,
+  className = "note-inline-link reference-chip", fallbackClassName = "note-reference-fallback reference-chip",
+} = {}) {
+  const canEdit = interactive && typeof block.fact_locator === "string" && Boolean(editReference);
+  const groups = new Map();
+  const inline = [];
+  const fallback = [];
+  const segments = block.segments ?? [];
+  const visible = segments.map(segment => segment.text).join("");
   for (const reference of block.reference_chips ?? []) {
-    const note = {
-      id: reference.target_id,
-      name: reference.status === "confirmed" ? reference.target_name : reference.mention,
-      type: reference.target_type ?? "pending",
-      status: reference.status === "pending" ? "pending" : "confirmed",
-      identity_role: reference.identity_role,
-    };
-    const chip = createReferenceChip(note, reference.status === "confirmed"
-      ? () => void open(reference.target_id)
-      : canEditReference ? () => editReference(block.fact_locator, reference, chip) : null, {
-      tagName: "button",
-      className: "note-reference-fallback reference-chip",
-      ariaLabel: reference.status === "pending"
-        ? `${t("references.pending")}: ${reference.mention}`
-        : `${typeLabel(reference.target_type)}: ${reference.target_name}`,
-      pendingLabel: t("references.pending"),
-    });
-    if (reference.status === "confirmed" && canEditReference) {
-      const edit = iconButton("edit", t("references.edit"), () => editReference(block.fact_locator, reference, edit));
-      edit.className = "note-reference-edit";
-      row.append(chip);
-      if (!editing) row.append(edit);
-    } else {
-      if (reference.status === "pending" && !editReference) {
-        chip.replaceWith(createReferenceChip(note, null, {
-          tagName: "span", className: "note-reference-fallback reference-chip",
-          ariaLabel: `${t("references.pending")}: ${reference.mention}`, pendingLabel: t("references.pending"),
-        }));
-      } else if (reference.status === "pending" && reference.reason) {
-        chip.title = reference.reason;
+    if (reference.group_id) {
+      const group = groups.get(reference.group_id) ?? [];
+      group.push(reference);
+      groups.set(reference.group_id, group);
+    } else if (reference.status === "pending" || (reference.mention && reference.role === "reference")) inline.push({reference});
+    else fallback.push({reference});
+  }
+  for (const members of groups.values()) inline.push({reference: members[0], members});
+
+  function navigate(id, type) {
+    if (!interactive || !id) return;
+    if (type === "calendar_day" && id.startsWith("date:")) {
+      document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: id.slice(5)}}));
+    } else void open?.(id);
+  }
+  function ordinary(segment) {
+    if (segment.target_id && segment.target_type) {
+      parent.append(createReferenceChip({id: segment.target_id, name: segment.text,
+        type: segment.target_type, identity_role: segment.identity_role},
+        interactive ? () => navigate(segment.target_id, segment.target_type) : null,
+        {tagName: interactive ? "a" : "span", className,
+          href: interactive ? `#note-${encodeURIComponent(segment.target_id)}` : null}));
+    } else parent.append(document.createTextNode(segment.text));
+  }
+  function referenceChip(container, entry) {
+    const {reference, members} = entry;
+    if (!members) {
+      const pending = reference.status === "pending";
+      const activate = pending
+        ? (canEdit ? () => editReference(block.fact_locator, reference, chip) : null)
+        : (interactive ? () => navigate(reference.target_id, reference.target_type) : null);
+      const chip = createReferenceChip({
+        id: reference.target_id, name: pending || entry.inline ? reference.mention : reference.target_name,
+        type: reference.target_type ?? "pending", status: reference.status, identity_role: reference.identity_role,
+      }, activate, {tagName: activate ? "button" : "span", className: fallbackClassName, pendingLabel: t("references.pending")});
+      container.append(chip);
+      return;
+    }
+    const resolved = members.filter(member => member.status === "confirmed");
+    const memberIds = resolved.map(member => member.target_id);
+    const pending = !resolved.length || members.some(member => member.status === "pending");
+    const holder = document.createElement("span");
+    holder.className = "fact-reference-group";
+    const label = createReferenceChip({name: reference.mention, type: "collection",
+      status: pending ? "pending" : "confirmed"}, interactive && (resolved.length || canEdit) ? () => {
+        if (pending && canEdit && !resolved.length) {
+          editReference(block.fact_locator, {...reference, memberIds}, label);
+          return;
+        }
+        panel.hidden = !panel.hidden;
+        label.setAttribute("aria-expanded", String(!panel.hidden));
+      } : null, {tagName: interactive ? "button" : "span",
+        className: "reference-chip fact-group-label", pendingLabel: t("references.pending")});
+    holder.append(label);
+    if (!interactive) { container.append(holder); return; }
+    const panel = document.createElement("span");
+    panel.className = "fact-group-members";
+    panel.hidden = !editing;
+    label.setAttribute("aria-expanded", String(!panel.hidden));
+    label.append(createIcon("chevron-down"));
+    for (const member of resolved) {
+      const wrapper = document.createElement("span");
+      wrapper.className = "fact-group-member";
+      const chip = createReferenceChip({id: member.target_id, name: member.target_name,
+        type: member.target_type, identity_role: member.identity_role}, () => navigate(member.target_id, member.target_type),
+        {className: "reference-chip fact-group-member-chip"});
+      wrapper.append(chip);
+      if (editing && canEdit) {
+        const remove = iconButton("close", t("references.unlink"), () => editReference(block.fact_locator,
+          {...reference, memberIds, targetIds: memberIds.filter(id => id !== member.target_id)}, remove));
+        remove.className = "note-reference-cross fact-group-member-remove";
+        wrapper.append(remove);
       }
-      row.append(chip);
+      panel.append(wrapper);
     }
-    if (editing && canEditReference) {
-      const cross = iconButton("close", t("references.unlink"), () => editReference(block.fact_locator, {...reference, removeOnly: true}, cross));
-      cross.className = "note-reference-edit note-reference-cross";
-      row.append(cross);
+    if (editing && canEdit) {
+      const add = iconButton("plus", t("references.add"), () => editReference(block.fact_locator,
+        {...reference, memberIds}, add));
+      add.className = "note-reference-add fact-group-member-add";
+      panel.append(add);
     }
+    holder.append(panel);
+    container.append(holder);
   }
-  if (editing && canEditReference) {
-    const plus = iconButton("plus", t("references.add"), () => editReference(block.fact_locator, {reference_index: null}, plus));
-    plus.className = "note-reference-edit note-reference-add";
-    row.append(plus);
+
+  // Render only an exact, uniquely grounded occurrence inline. Never guess which of
+  // several identical mentions is a group or replace an independent linked identity.
+  const ranges = [];
+  for (const entry of inline) {
+    const mention = entry.reference.mention;
+    if (!mention) { fallback.push(entry); continue; }
+    const start = visible.indexOf(mention);
+    if (start < 0 || visible.indexOf(mention, start + mention.length) >= 0) { fallback.push(entry); continue; }
+    let offset = 0;
+    const segmentIndex = segments.findIndex(segment => {
+      const end = offset + segment.text.length;
+      const matches = !segment.target_id && start >= offset && start + mention.length <= end;
+      offset = end;
+      return matches;
+    });
+    if (segmentIndex < 0 || ranges.some(range => start < range.end && start + mention.length > range.start)) {
+      fallback.push(entry);
+      continue;
+    }
+    ranges.push({start, end: start + mention.length, segmentIndex, entry: {...entry, inline: true}});
   }
-  if (row.children.length) parent.append(row);
+  let offset = 0;
+  segments.forEach((segment, index) => {
+    const matches = ranges.filter(range => range.segmentIndex === index).sort((a, b) => a.start - b.start);
+    if (!matches.length) ordinary(segment);
+    else {
+      let cursor = 0;
+      for (const range of matches) {
+        const start = range.start - offset;
+        const end = range.end - offset;
+        if (start > cursor) ordinary({text: segment.text.slice(cursor, start)});
+        referenceChip(parent, range.entry);
+        cursor = end;
+      }
+      if (cursor < segment.text.length) ordinary({text: segment.text.slice(cursor)});
+    }
+    offset += segment.text.length;
+  });
+  for (const entry of fallback) {
+    parent.append(document.createTextNode(" "));
+    referenceChip(parent, entry);
+  }
+}
+
+/** Shared revision-bound picker for Hades, Kronos and thread fact occurrences. */
+export function openFactReferenceEditor({
+  endpoint = "/api/notes", noteId, mutation, factLocator, reference, control,
+  beforeSave = () => true, onSaved = () => {}, onError = () => {},
+}) {
+  if (!mutation || !factLocator || !Number.isInteger(reference.reference_index)) return;
+  let saving = false;
+  let close = () => {};
+  let showError = () => {};
+  const save = async (targetId, targetIds) => {
+    if (saving || !beforeSave()) { close(); return; }
+    saving = true;
+    if (control) control.disabled = true;
+    try {
+      const bytes = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(bytes);
+      await requestNotes({endpoint, operation: "update_fact_reference", payload: {
+        note_id: noteId, fact_locator: factLocator, reference_index: reference.reference_index,
+        target_id: targetId, ...(targetIds !== undefined ? {target_ids: targetIds} : {}),
+        expected_revision: mutation.revision, expected_source_hash: mutation.source_hash,
+        request_id: `notes-${Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("")}`,
+      }});
+      close();
+      await onSaved();
+    } catch (error) {
+      showError();
+      onError(error);
+      if (control) control.disabled = false;
+    } finally { saving = false; }
+  };
+  if (Array.isArray(reference.targetIds)) { void save(null, reference.targetIds); return; }
+  if (!reference.group_id && reference.status !== "pending") return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "note-reference-dialog";
+  const form = document.createElement("form");
+  form.className = "note-reference-picker";
+  const title = document.createElement("h2");
+  title.textContent = reference.group_id && reference.memberIds?.length ? t("references.add") : t("references.resolve");
+  const description = document.createElement("p");
+  description.textContent = reference.mention || reference.description || "";
+  const query = document.createElement("input");
+  query.type = "search";
+  query.className = "note-reference-search";
+  query.autocomplete = "off";
+  query.placeholder = t("references.search");
+  query.setAttribute("aria-label", t("references.search"));
+  const search = document.createElement("button");
+  search.type = "submit";
+  search.textContent = t("references.searchAction");
+  const results = document.createElement("div");
+  results.className = "note-reference-results";
+  const selected = new Set(reference.memberIds ?? []);
+  let group = Boolean(reference.group_id);
+  const groupToggle = document.createElement("label");
+  const check = document.createElement("input");
+  check.type = "checkbox";
+  check.className = "note-reference-group-toggle";
+  check.checked = group;
+  groupToggle.append(check, document.createTextNode(t("references.resolveAsGroup")));
+  if (group) groupToggle.hidden = true;
+  const saveGroup = document.createElement("button");
+  saveGroup.type = "button";
+  saveGroup.className = "note-reference-save-group";
+  const updateSaveLabel = () => { saveGroup.textContent = `${t("references.saveGroup")} (${selected.size})`; };
+  updateSaveLabel();
+  saveGroup.hidden = !group;
+  saveGroup.disabled = !selected.size;
+  check.addEventListener("change", () => {
+    group = check.checked;
+    selected.clear();
+    saveGroup.hidden = !group;
+    saveGroup.disabled = true;
+    updateSaveLabel();
+    results.replaceChildren();
+  });
+  saveGroup.addEventListener("click", () => void save(null, [...selected]));
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = t("notes.cancelProperties");
+  const actions = document.createElement("div");
+  actions.className = "note-reference-dialog-actions";
+  actions.append(saveGroup, cancel);
+  const feedback = document.createElement("p");
+  feedback.className = "note-reference-feedback";
+  showError = () => { feedback.textContent = t("notes.mutationError"); };
+  form.append(title, description, groupToggle, query, search, results, feedback, actions);
+  dialog.append(form);
+  document.body.append(dialog);
+  close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
+  cancel.addEventListener("click", close);
+  dialog.addEventListener("click", event => { if (event.target === dialog) close(); });
+  let generation = 0;
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const version = ++generation;
+    results.replaceChildren();
+    feedback.textContent = "";
+    const term = query.value.trim();
+    if (!term) return;
+    try {
+      const page = await requestNotes({endpoint, operation: "query", payload: {
+        mode: "local", query: term, filters: [], sort: "relevance", page_size: 20,
+      }});
+      if (version !== generation) return;
+      for (const note of page.items) {
+        if (!group && note.id === noteId) continue;
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "note-reference-option";
+        option.append(typeBadge(note.type), document.createTextNode(note.name));
+        if (group) option.setAttribute("aria-pressed", String(selected.has(note.id)));
+        option.addEventListener("click", () => {
+          if (!group) { void save(note.id); return; }
+          if (selected.has(note.id)) selected.delete(note.id);
+          else selected.add(note.id);
+          option.setAttribute("aria-pressed", String(selected.has(note.id)));
+          saveGroup.disabled = !selected.size;
+          updateSaveLabel();
+        });
+        results.append(option);
+      }
+      if (!results.children.length) feedback.textContent = t("references.noResults");
+    } catch (error) { feedback.textContent = t("notes.loadError"); onError(error); }
+  });
+  dialog.showModal();
+  query.focus();
 }
 export function appendBodySegments(parent, segments, open, onRendered = null) {
   appendReferenceSegments(parent, segments, {
@@ -1290,7 +1414,7 @@ export function createReferenceChip(note, activate = null, {
   ariaLabel = null,
 } = {}) {
   const pending = note?.status === "pending";
-  const chip = documentImpl.createElement(pending ? "span" : tagName);
+  const chip = documentImpl.createElement(pending && !activate ? "span" : tagName);
   const type = String(note?.type ?? "");
   const name = String(note?.name ?? "");
   chip.className = `${className} type-${type}${pending ? " is-pending" : " is-resolved"}${note?.identity_role === "self" ? " is-self" : ""}`;
@@ -1327,6 +1451,7 @@ export function typeBadge(type) {
 }
 export function typeIcon(type) {
   if (type === "calendar_day") return createIcon("calendar");
+  if (type === "collection") return createIcon("users");
   const presentation = TYPE_PRESENTATION[type] ?? {paths: ["M5 5h14v14H5z", "M8 8h8M8 12h8M8 16h5"]};
   const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   icon.setAttribute("viewBox", "0 0 24 24");
@@ -1340,7 +1465,7 @@ export function typeIcon(type) {
   return icon;
 }
 export function typeLabel(type) {
-  return TYPE_PRESENTATION[type] ? t(`type.${type}`) : type.replaceAll("_", " ");
+  return type === "collection" ? t("references.group") : TYPE_PRESENTATION[type] ? t(`type.${type}`) : type.replaceAll("_", " ");
 }
 function humanizeBacklinkHeading(segments) {
   const raw = segments.map((segment) => segment.text).join("");

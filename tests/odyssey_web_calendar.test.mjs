@@ -8,7 +8,7 @@ import {
   validateCalendarResponse,
 } from "../odyssey_web/calendar-client.js";
 import {typeBadge, typeLabel} from "../odyssey_web/notes.js";
-import {appendReferenceSegments, createReferenceChip} from "../odyssey_web/notes.js";
+import {appendFactPresentation, openFactReferenceEditor, createReferenceChip} from "../odyssey_web/notes.js";
 import {createIcon} from "../odyssey_web/icons.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
@@ -66,10 +66,13 @@ class FakeElement {
   emit(type, event = {}) { this._listeners.get(type)?.({preventDefault() {}, currentTarget: this, ...event}); }
   click() { this.emit("click"); }
   setAttribute(name, value) { this[name] = value; }
+  focus() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
 }
 
 class FakeDocument {
-  constructor() { this._listeners = new Map(); this.events = []; }
+  constructor() { this._listeners = new Map(); this.events = []; this.body = new FakeElement("body"); }
   createElement(tagName) { return new FakeElement(tagName); }
   createElementNS(_namespace, tagName) { return new FakeElement(tagName); }
   createTextNode(value) { return new FakeText(value); }
@@ -151,7 +154,7 @@ async function mountCalendar(requestCalendar) {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
   };
   globalThis.__odysseyTestCalendarClient = {CalendarRequestError, requestCalendar};
-  globalThis.__odysseyTestNotePresentation = {appendReferenceSegments, createReferenceChip, typeBadge, typeLabel};
+  globalThis.__odysseyTestNotePresentation = {appendFactPresentation, openFactReferenceEditor, createReferenceChip, typeBadge, typeLabel};
   globalThis.__odysseyTestIcons = {createIcon};
   globalThis.__odysseyTestUiText = {uiText};
   const source = await readFile(new URL("../odyssey_web/calendar.js", import.meta.url), "utf8");
@@ -161,8 +164,8 @@ async function mountCalendar(requestCalendar) {
       "const {CalendarRequestError, requestCalendar} = globalThis.__odysseyTestCalendarClient;",
     )
     .replace(
-      'import {appendReferenceSegments, createReferenceChip, typeBadge, typeLabel} from "./notes.js";',
-      "const {appendReferenceSegments, createReferenceChip, typeBadge, typeLabel} = globalThis.__odysseyTestNotePresentation;",
+      'import {appendFactPresentation, openFactReferenceEditor, createReferenceChip, typeBadge, typeLabel} from "./notes.js";',
+      "const {appendFactPresentation, openFactReferenceEditor, createReferenceChip, typeBadge, typeLabel} = globalThis.__odysseyTestNotePresentation;",
     )
     .replace(
       'import {createIcon} from "./icons.js";',
@@ -471,4 +474,27 @@ test("month refresh replaces previews and preserves SELF and fallback labels wit
   assert.match(after.textContent, /actualizado/);
   assert.doesNotMatch(after.textContent, /antes/);
   assert.deepEqual(calls, ["month", "month"]);
+});
+
+test("Kronos shows group labels inline and exposes membership controls only in edit mode", async () => {
+  const content = {kind: "list_item", deletable: true, fact_locator: "group:0",
+    segments: [{text: "Vi a mis amigos."}],
+    reference_chips: [
+      {reference_index: 0, role: "collection_member", group_id: "r1:1", mention: "mis amigos", status: "confirmed",
+        target_id: "a", target_type: "person", target_name: "Ana"},
+    ]};
+  const mounted = await mountCalendar(async ({operation}) => operation === "month"
+    ? {kind: "calendar_month", month: "2026-10", days: [{date:"2026-10-01", materialized:true, has_content:true, captured_fact_count:0, reference_count:0, previews:[content], preview_total:1}]}
+    : validateCalendarResponse({kind: "calendar_day", date: "2026-10-01", materialized:true,
+      mutation: {revision:2, source_hash:"a".repeat(64)}, content:[content], captures:[],references:[]}));
+  const cell = mounted.elements.grid.querySelector(".calendar-day-cell");
+  assert.equal(cell.querySelector(".fact-group-label").tagName, "span");
+  assert.equal(cell.textContent.includes("Ana"), false);
+  cell.click();
+  await flush();
+  assert.ok(mounted.elements.dayView.querySelector(".calendar-edit-toggle"));
+  assert.equal(mounted.elements.dayView.querySelector(".fact-group-member-remove"), null);
+  mounted.elements.dayView.querySelector(".calendar-edit-toggle").click();
+  assert.ok(mounted.elements.dayView.querySelector(".fact-group-member-remove"));
+  assert.ok(mounted.elements.dayView.querySelector(".fact-group-members").querySelector(".fact-group-member-add"));
 });
