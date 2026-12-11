@@ -13,7 +13,7 @@ import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {mountInsights} from "./insights.js";
 import {createIcon} from "./icons.js";
-import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "./progress.js";
+import {createProcessingIndicator, renderJourneyFlow, startProgressPolling} from "./progress.js";
 import {mountPreferences} from "./preferences.js";
 import {uiText as t} from "./ui-text.js";
 
@@ -102,7 +102,6 @@ let hasOlder = false;
 let loadingOlder = false;
 let feedRefreshVersion = 0;
 let conversationLoadVersion = 0;
-let activeDetailRequestId = null;
 let feedConversations = [];
 let chatView = "feed";
 const localConversations = new Map();
@@ -893,7 +892,6 @@ function appendDetailLine(parent, label, value) {
 }
 
 function openRequestDetail(detail) {
-  activeDetailRequestId = detail.request_id;
   requestDetailContent.replaceChildren();
   requestDetailTitle.textContent = t("feed.detailTitle");
   appendDetailLine(requestDetailContent, t("detail.request"), detail.request_id);
@@ -904,7 +902,6 @@ function openRequestDetail(detail) {
   appendDetailLine(requestDetailContent, t("detail.providerDuration"), formatCallDurationTotal(detail.operational.stages));
   appendDetailLine(requestDetailContent, t("detail.estimatedCost"), formatEstimatedCost(detail.estimated_cost));
   appendDetailLine(requestDetailContent, t("detail.pricingBasis"), detail.estimated_cost?.pricing_basis);
-  appendOperationalGraph(requestDetailContent, detail.operational);
   const stages = document.createElement("section");
   stages.className = "detail-section";
   const heading = document.createElement("h3");
@@ -949,21 +946,6 @@ function openRequestDetail(detail) {
     requestDetailContent.append(changes);
   }
   requestDetailSheet.showModal();
-  if (devDetailsEnabled && typeof detail.request_id === "string") {
-    void requestConversation({
-      endpoint: conversationEndpoint,
-      operation: "progress",
-      payload: {request_id: detail.request_id},
-    }).then((progress) => {
-      if (activeDetailRequestId !== detail.request_id ||
-          !Array.isArray(progress?.observed_activity) || !progress.observed_activity.length) return;
-      const current = requestDetailContent.querySelector(".execution-flow");
-      current?.replaceWith(renderExecutionFlow(document, {
-        ...detail.operational,
-        activity: progress.observed_activity,
-      }));
-    }).catch(() => {});
-  }
 }
 
 function formatDuration(value) {
@@ -986,18 +968,6 @@ function formatCallDurationTotal(stages) {
   const calls = stages.flatMap((stage) => stage.provider_calls);
   if (!calls.length || calls.some((call) => typeof call.duration_ms !== "number")) return t("detail.unavailable");
   return `${Math.round(calls.reduce((total, call) => total + call.duration_ms, 0))} ms (${t("detail.overlapNote")})`;
-}
-
-function appendOperationalGraph(parent, operational) {
-  const section = document.createElement("section");
-  section.className = "detail-section";
-  const heading = document.createElement("h3");
-  heading.textContent = t("detail.observedExecution");
-  const note = document.createElement("p");
-  note.className = "detail-muted";
-  note.textContent = t("detail.executionNote");
-  section.append(heading, note, renderExecutionFlow(document, operational));
-  parent.append(section);
 }
 
 function formatUsage(usage) {

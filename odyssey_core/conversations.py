@@ -718,6 +718,7 @@ def _validate_detail_stage(value: Any, *, allow_calls: bool) -> None:
             "luna_rules_examples_bytes",
             "user_request_bytes",
             "structured_output_schema_bytes",
+            "request_bytes",
         }
         if (
             not isinstance(sizes, dict)

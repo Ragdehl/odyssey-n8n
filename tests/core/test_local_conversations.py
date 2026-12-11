@@ -375,6 +375,7 @@ def test_request_detail_preserves_only_bounded_operational_summary(tmp_path: Pat
                             "name": "planner-model",
                             "outcome": "completed",
                             "usage": {"input_tokens": 10, "output_tokens": 2},
+                            "input_sizes": {"request_bytes": 7693},
                         }
                     ],
                 }

@@ -381,7 +381,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, validateProductResponse, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
     .replace('import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
     .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
-    .replace('import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
+    .replace('import {createProcessingIndicator, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
@@ -563,7 +563,7 @@ test("persisted preparing, prepared, and executing states keep an active donut",
   }
 });
 
-test("diagnostic graph keeps every persisted provider attempt under its recorded stage", async () => {
+test("technical details retain provider attempts without the redundant graph", async () => {
   const request_detail = {request_id: "req-graph", estimated_cost: {status: "unavailable", pricing_basis: "2026-12-05"}, operational: {total_duration_ms: 20, stages: [{
     name: "planner", outcome: "completed", duration_ms: 20, estimated_cost_usd: null,
     provider_calls: [
@@ -576,9 +576,9 @@ test("diagnostic graph keeps every persisted provider attempt under its recorded
   await openConversation(page);
   page.elements.conversation.children[0].querySelector(".detail-button").click();
   assert.match(page.elements.conversation.children[0].querySelector(".observed-milestone").textContent, /1 etapa observada/);
-  const graph = page.elements.detailContent.querySelector(".execution-graph");
-  assert.equal(graph.tagName, "svg");
-  assert.equal(graph.getAttribute("aria-label"), "Ejecución observada: 1 etapa");
+  assert.equal(page.elements.detailContent.querySelector(".execution-graph"), null);
+  assert.equal(page.elements.detailContent.querySelector(".execution-flow"), null);
+  assert.equal(page.elements.detailContent.querySelector(".detail-stage").textContent.includes("model-a"), true);
   assert.equal(page.elements.detailContent.textContent.includes("No disponible"), true);
 });
 
@@ -593,7 +593,7 @@ test("production feed keeps details private while retaining the compact state do
   assert.equal(card.querySelector(".observed-milestone"), null);
 });
 
-test("request details explain when the runtime omits stages while retaining observed queue wait", async () => {
+test("request details retain observed queue wait without requiring stages", async () => {
   const detail = {
     request_id: "req-empty", operational: {queue_wait_duration_ms: 12, stages: []},
   };
@@ -601,21 +601,20 @@ test("request details explain when the runtime omits stages while retaining obse
   await openConversation(page, "empty-stages");
   page.elements.conversation.children[0].querySelector(".detail-button").click();
   assert.equal(page.elements.detailContent.querySelector(".execution-graph"), null);
-  assert.match(page.elements.detailContent.textContent, /detalle recibido no incluye etapas/);
   assert.match(page.elements.detailContent.textContent, /12 ms/);
 });
 
-test("DEV detail loads actor-scoped stage summaries from the existing progress operation", async () => {
+test("opening technical details does not reload the journey or duplicate its graph", async () => {
   const detail = {request_id: "req-detail", operational: {stages: []}};
   const page = await mountApp({turnsByConversation: {"thread-detail": [{request_id: "req-detail", role: "assistant", text: "Resultado", request_detail: detail}]}, turns: [], conversations: [{conversation_id: "thread-detail", initial_message: "Consulta", request_detail: detail}], progressSnapshot: {observed_activity: [
     {name: "nova_facts", outcome: "completed", summary: {fact: "Ada joined the studio."}},
   ]}});
   await openConversation(page, "thread-detail");
   page.elements.conversation.children[0].querySelector(".detail-button").click();
-  assert.deepEqual(page.progressRequests, [{request_id: "req-detail"}]);
   await flush();
-  assert.match(page.elements.detailContent.textContent, /Resultados observados por IA/);
-  assert.match(page.elements.detailContent.textContent, /Ada joined the studio/);
+  assert.deepEqual(page.progressRequests, []);
+  assert.equal(page.elements.detailContent.querySelector(".execution-flow"), null);
+  assert.doesNotMatch(page.elements.detailContent.textContent, /Ada joined the studio/);
 });
 
 test("Journey is folded in persisted threads and expands from structured actor-scoped receipts", async () => {
