@@ -155,7 +155,8 @@ export function validateProductResponse(value) {
 
   const result = {request_id, status, kind, message};
   if (value.request_detail !== undefined) {
-    result.request_detail = validateRequestDetail(value.request_detail, request_id);
+    try { result.request_detail = validateRequestDetail(value.request_detail, request_id); }
+    catch { /* Optional inspector telemetry cannot invalidate the functional product result. */ }
   }
   if (value.note_result_snapshot !== undefined) {
     result.note_result_snapshot = validateNoteResultSnapshot(value.note_result_snapshot);

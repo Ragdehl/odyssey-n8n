@@ -498,13 +498,25 @@ def _validate_turn(turn: Any) -> None:
     if turn["role"] not in {"user", "assistant"} or not isinstance(turn["text"], str):
         raise ConversationError("conversation turn is invalid")
     _timestamp(turn["created_at"])
-    _validate_request_detail(turn.get("request_detail"), turn["request_id"], turn["role"])
+    detail = _safe_request_detail(turn.get("request_detail"), turn["request_id"], turn["role"])
+    if detail is None:
+        turn.pop("request_detail", None)
+    else:
+        turn["request_detail"] = detail
     try:
         if turn.get("note_result_snapshot") is not None and turn["role"] != "assistant":
             raise NoteResultSnapshotError("Snapshot belongs only to an assistant turn")
         validate_note_result_snapshot(turn.get("note_result_snapshot"))
     except NoteResultSnapshotError as error:
         raise ConversationError("conversation turn is invalid") from error
+
+
+def _safe_request_detail(value: Any, request_id: str, role: str) -> dict[str, Any] | None:
+    """Treat inspector detail as optional while retaining the existing bounded validator."""
+    try:
+        return _validate_request_detail(value, request_id, role)
+    except (ConversationError, TypeError, ValueError, OverflowError, RecursionError):
+        return None
 
 
 def _validate_request_detail(value: Any, request_id: str, role: str) -> dict[str, Any] | None:

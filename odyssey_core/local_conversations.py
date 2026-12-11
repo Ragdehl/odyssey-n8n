@@ -22,10 +22,10 @@ from .conversations import (
     _RECENT_CONTEXT_MAX_TURNS,
     MAIN_CONVERSATION_ID,
     ConversationError,
+    _safe_request_detail,
     _timestamp,
     _validate_actor,
     _validate_id,
-    _validate_request_detail,
     _validate_turn,
 )
 from .note_result_snapshots import NoteResultSnapshotError, validate_note_result_snapshot
@@ -291,7 +291,9 @@ class LocalConversationStore:
             raise ConversationError("turn is invalid")
         if status is not None and (not isinstance(status, str) or len(status) > 80):
             raise ConversationError("turn is invalid")
-        detail = _validate_request_detail(request_detail, request_id, role)
+        # Inspector detail is optional telemetry. Keep its existing safe projection when valid,
+        # but never let a bad/mismatched detail object veto the visible product turn.
+        detail = _safe_request_detail(request_detail, request_id, role)
         try:
             snapshot = validate_note_result_snapshot(note_result_snapshot)
         except NoteResultSnapshotError as error:
@@ -301,18 +303,22 @@ class LocalConversationStore:
         self.load_or_create_main(now=created_at)
         existing = self._request_entry(request_id, role)
         if existing is not None:
-            if (
-                existing["text"] != text
-                or existing.get("request_detail") != detail
-                or existing.get("note_result_snapshot")
-                != (snapshot.to_payload() if snapshot else None)
-            ):
+            if existing["text"] != text or ("status" in existing and existing["status"] != status):
                 raise ConversationError("request ID is already bound to another turn")
             committed = self._find_committed_turn(request_id, role)
+            recorded_snapshot = (
+                existing.get("note_result_snapshot")
+                if "note_result_snapshot" in existing
+                else committed.get("note_result_snapshot")
+                if committed is not None
+                else None
+            )
+            if recorded_snapshot != (snapshot.to_payload() if snapshot else None):
+                raise ConversationError("request ID is already bound to another turn")
             if committed is not None:
                 if (
                     committed["text"] != text
-                    or committed.get("request_detail") != detail
+                    or committed.get("status") != status
                     or committed.get("note_result_snapshot")
                     != (snapshot.to_payload() if snapshot else None)
                 ):
@@ -347,7 +353,12 @@ class LocalConversationStore:
         # must reach stable storage before that point; retries repair a trailing chunk
         # or index left by interruption before the manifest replacement.
         self._write_request_entry(
-            request_id, role, text, detail, snapshot.to_payload() if snapshot else None
+            request_id,
+            role,
+            text,
+            detail,
+            snapshot.to_payload() if snapshot else None,
+            status=status,
         )
         if chunks and target.name == chunks[-1]["name"]:
             chunks[-1]["count"] += 1
@@ -429,7 +440,9 @@ class LocalConversationStore:
                 turn["request_id"],
                 turn["role"],
                 turn["text"],
-                turn.get("request_detail"),
+                _safe_request_detail(turn.get("request_detail"), turn["request_id"], turn["role"]),
+                turn.get("note_result_snapshot"),
+                status=turn.get("status"),
                 root=staging,
             )
         self._write(
@@ -556,14 +569,19 @@ class LocalConversationStore:
             return None
         entry = self._read_json(path)
         if (
-            not {"request_id", "role", "text", "request_detail"} <= set(entry)
-            or set(entry) - {"request_id", "role", "text", "request_detail", "note_result_snapshot"}
+            not {"request_id", "role", "text"} <= set(entry)
+            or set(entry)
+            - {"request_id", "role", "text", "request_detail", "status", "note_result_snapshot"}
             or entry.get("request_id") != request_id
             or entry.get("role") != role
             or not isinstance(entry.get("text"), str)
         ):
             raise ConversationError("conversation request index is invalid")
-        _validate_request_detail(entry["request_detail"], request_id, role)
+        if entry.get("status") is not None and not isinstance(entry["status"], str):
+            raise ConversationError("conversation request index is invalid")
+        entry["request_detail"] = _safe_request_detail(
+            entry.get("request_detail"), request_id, role
+        )
         try:
             validate_note_result_snapshot(entry.get("note_result_snapshot"))
         except NoteResultSnapshotError as error:
@@ -578,6 +596,7 @@ class LocalConversationStore:
         detail: dict[str, Any] | None,
         snapshot: dict[str, Any] | None = None,
         *,
+        status: str | None = None,
         root: Path | None = None,
     ) -> None:
         self._write(
@@ -587,6 +606,7 @@ class LocalConversationStore:
                 "role": role,
                 "text": text,
                 "request_detail": detail,
+                "status": status,
                 "note_result_snapshot": snapshot,
             },
         )

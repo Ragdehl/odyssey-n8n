@@ -57,7 +57,8 @@ export function validateNotesResponse(value) {
   }
   if (value.kind === "detail") {
     if (!isString(value.body) || !Array.isArray(value.body_blocks) || !Array.isArray(value.links)) throw new NotesRequestError("Detalle inválido.");
-    return {kind: "detail", note: validateSummary(value.note), body: value.body, body_blocks: value.body_blocks.map(validateBodyBlock), links: value.links.map(validateLink), editable_properties: (value.editable_properties ?? []).map(validateEditableProperty), mutation: value.mutation === undefined ? null : validateMutationMetadata(value.mutation)};
+    const operational = optionalOperational(value.operational);
+    return {kind: "detail", note: validateSummary(value.note), body: value.body, body_blocks: value.body_blocks.map(validateBodyBlock), links: value.links.map(validateLink), editable_properties: (value.editable_properties ?? []).map(validateEditableProperty), mutation: value.mutation === undefined ? null : validateMutationMetadata(value.mutation), ...(operational ? {operational} : {})};
   }
   if (value.kind === "backlinks") {
     if (!isText(value.target_id) || !Array.isArray(value.items) || !Number.isInteger(value.total) || !cursor(value.next_cursor)) throw new NotesRequestError("Enlaces entrantes inválidos.");
@@ -80,12 +81,14 @@ function validatePage(value) {
       (value.mode !== "snapshot" && (unavailable.length || snapshotOffset !== null))) {
     throw new NotesRequestError("Página histórica de notas inválida.");
   }
-  let operational;
-  try { operational = value.operational === undefined ? undefined : validateOperational(value.operational); }
-  catch { throw new NotesRequestError("Página de notas inválida."); }
+  const operational = optionalOperational(value.operational);
   return {kind: "page", mode: value.mode, sort: value.sort, ranking_version: value.ranking_version, as_of: value.as_of,
     applied_filters: value.applied_filters.map(validateFilter), items: value.items.map(validateSummary), total: value.total, next_cursor: value.next_cursor,
     unavailable_ids: unavailable, snapshot_offset: snapshotOffset, ...(operational ? {operational} : {})};
+}
+function optionalOperational(value) {
+  if (value === undefined) return undefined;
+  try { return validateOperational(value); } catch { return undefined; }
 }
 function validateSummary(value) { if (!value || typeof value !== "object" || !isText(value.id) || !isText(value.name) || !isText(value.type) || !Array.isArray(value.tags) || !isText(value.created_at) || !isText(value.updated_at) || !value.properties || typeof value.properties !== "object" || Array.isArray(value.properties)) throw new NotesRequestError("Nota inválida."); return {id: value.id, name: value.name, type: value.type, tags: value.tags.filter(isText), created_at: value.created_at, updated_at: value.updated_at, properties: value.properties, ...(value.identity_role === "self" ? {identity_role: "self"} : {})}; }
 function validateType(value) { if (!value || !isText(value.id) || !isText(value.name)) throw new NotesRequestError("Tipo inválido."); return {id: value.id, name: value.name}; }

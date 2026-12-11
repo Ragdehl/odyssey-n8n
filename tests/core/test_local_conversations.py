@@ -320,38 +320,45 @@ def test_request_detail_is_bounded_safe_and_excluded_from_context(tmp_path: Path
     page = store.load_main_page()
     assert page["turns"][0]["request_detail"] == detail
     assert store.recent_context() == [{"role": "assistant", "text": "turn 1"}]
-    with pytest.raises(ConversationError, match="request detail"):
-        _append(store, 3, detail={**detail, "request_id": "req-3", "prompt": "secret"})
-    with pytest.raises(ConversationError, match="request detail"):
-        _append(
-            store,
-            5,
-            detail={
-                **detail,
-                "request_id": "req-5",
-                "operational": {
-                    "total_duration_ms": 1,
-                    "stages": [
-                        {
-                            "name": "x",
-                            "outcome": "ok",
-                            "provider_calls": [
-                                {
-                                    "name": "nested",
-                                    "outcome": "ok",
-                                    "provider_calls": [{"name": "raw", "outcome": "ok"}],
-                                }
-                            ],
-                        }
-                    ],
-                },
+    invalid_details = (
+        {**detail, "request_id": "req-3", "prompt": "secret"},
+        {
+            **detail,
+            "request_id": "req-5",
+            "operational": {
+                "total_duration_ms": 1,
+                "stages": [
+                    {
+                        "name": "x",
+                        "outcome": "ok",
+                        "provider_calls": [
+                            {
+                                "name": "nested",
+                                "outcome": "ok",
+                                "provider_calls": [{"name": "raw", "outcome": "ok"}],
+                            }
+                        ],
+                    }
+                ],
             },
-        )
-    with pytest.raises(ConversationError, match="request detail"):
-        _append(
-            store,
-            7,
-            detail={"request_id": "wrong", "operational": {"total_duration_ms": 1, "stages": []}},
+        },
+        {"request_id": "wrong", "operational": {"total_duration_ms": 1, "stages": []}},
+    )
+    for index, invalid in zip((3, 5, 7), invalid_details, strict=True):
+        request_id = f"req-{index}"
+        _append(store, index, detail=invalid)
+        assert "request_detail" not in store.load_main_page(limit=1)["turns"][0]
+        # Retry the same assistant turn with corrected telemetry, without duplication.
+        _append(store, index, detail=detail | {"request_id": request_id})
+        assert (
+            len(
+                [
+                    turn
+                    for turn in store.load_main_page(limit=50)["turns"]
+                    if turn["request_id"] == request_id
+                ]
+            )
+            == 1
         )
 
 
@@ -393,16 +400,16 @@ def test_request_detail_preserves_only_bounded_operational_summary(tmp_path: Pat
     }
     _append(store, 9, detail=detail)
     assert store.load_main_page()["turns"][0]["request_detail"] == detail
-    with pytest.raises(ConversationError, match="request detail"):
-        _append(
-            store,
-            11,
-            detail={
-                **detail,
-                "request_id": "req-11",
-                "operational": {"total_duration_ms": float("inf"), "stages": []},
-            },
-        )
+    _append(
+        store,
+        11,
+        detail={
+            **detail,
+            "request_id": "req-11",
+            "operational": {"total_duration_ms": float("inf"), "stages": []},
+        },
+    )
+    assert "request_detail" not in store.load_main_page(limit=1)["turns"][0]
 
 
 @pytest.mark.parametrize(
@@ -440,17 +447,55 @@ def test_request_detail_preserves_only_bounded_operational_summary(tmp_path: Pat
         },
     ],
 )
-def test_request_detail_rejects_unbounded_nested_fields(tmp_path: Path, detail: dict) -> None:
-    """Nested inspector data rejects oversized, non-numeric, and non-operational values."""
+def test_invalid_request_detail_is_discarded_without_rejecting_turn(
+    tmp_path: Path, detail: dict
+) -> None:
+    """Nested inspector telemetry is discarded while the visible assistant result persists."""
     store = _store(tmp_path)
-    with pytest.raises(ConversationError, match="request detail"):
-        store.append_turn(
-            request_id="req-invalid",
-            role="assistant",
-            text="reply",
-            created_at=NOW,
-            request_detail={"request_id": "req-invalid", **detail},
-        )
+    store.append_turn(
+        request_id="req-invalid",
+        role="assistant",
+        text="reply",
+        created_at=NOW,
+        status="completed",
+        request_detail={"request_id": "req-invalid", **detail},
+    )
+    assert store.load_main_page()["turns"][0]["text"] == "reply"
+    assert "request_detail" not in store.load_main_page()["turns"][0]
+    store.append_turn(
+        request_id="req-invalid", role="assistant", text="reply", created_at=NOW, status="completed"
+    )
+    assert len(store.load_main_page()["turns"]) == 1
+
+
+def test_invalid_persisted_request_detail_does_not_break_history_or_replay(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.append_turn(
+        request_id="read-detail",
+        role="assistant",
+        text="Resultado",
+        created_at=NOW,
+        status="completed",
+    )
+    chunk_path = store._chunk_path("000001.json")
+    chunk = json.loads(chunk_path.read_text(encoding="utf-8"))
+    chunk["turns"][0]["request_detail"] = {"request_id": "some-other-request", "raw": "x"}
+    chunk_path.write_text(json.dumps(chunk), encoding="utf-8")
+    index_path = store._request_path("read-detail", "assistant")
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index["request_detail"] = {"request_id": "read-detail", "operational": {"stages": "bad"}}
+    index_path.write_text(json.dumps(index), encoding="utf-8")
+
+    assert store.load_main_page()["turns"][0]["text"] == "Resultado"
+    assert "request_detail" not in store.load_main_page()["turns"][0]
+    replay = store.append_turn(
+        request_id="read-detail",
+        role="assistant",
+        text="Resultado",
+        created_at=NOW,
+        status="completed",
+    )
+    assert len(replay["turns"]) == 1
 
 
 def test_assistant_snapshot_is_durable_idempotent_and_excluded_from_recent_context(

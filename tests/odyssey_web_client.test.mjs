@@ -237,7 +237,7 @@ test("product response validation accepts only the narrow browser contract", () 
   );
 });
 
-test("request detail accepts estimated cost with a dated pricing basis", () => {
+test("invalid optional request detail does not invalidate a functional product response", () => {
   const result = validateProductResponse({
     request_id: "web-cost",
     status: "completed",
@@ -250,7 +250,7 @@ test("request detail accepts estimated cost with a dated pricing basis", () => {
     },
   });
   assert.equal(result.request_detail.estimated_cost.amount_usd, 0.000123);
-  assert.throws(() => validateProductResponse({
+  const degraded = validateProductResponse({
     request_id: "web-cost",
     status: "completed",
     kind: "answer",
@@ -260,6 +260,14 @@ test("request detail accepts estimated cost with a dated pricing basis", () => {
       operational: {total_duration_ms: 10, stages: []},
       estimated_cost: {status: "estimated", amount_usd: 0, pricing_basis: "unknown"},
     },
+  });
+  assert.equal(degraded.status, "completed");
+  assert.equal(degraded.kind, "answer");
+  assert.equal(degraded.message, "Hecho.");
+  assert.equal(degraded.request_detail, undefined);
+  assert.throws(() => validateProductResponse({
+    request_id: "web-cost", status: "completed", kind: "answer", message: "Hecho.",
+    note_result_snapshot: {version: 99},
   }), ProductRequestError);
 });
 
@@ -296,6 +304,18 @@ test("intelligent Notes measures only its browser product transport wall", async
   const result = await requestNotes({operation: "intelligent", payload: {query: "Marta"},
     fetchImpl: async () => response({payload: value}), monotonicImpl: () => moments.shift()});
   assert.equal(result.operational.browser_product_duration_ms, 35);
+});
+
+test("invalid Notes telemetry is discarded while valid page and detail data survive", () => {
+  const page = validateNotesResponse({...notePage(), operational: {total_duration_ms: "bad", stages: []}});
+  assert.equal(page.items[0].name, "Marta");
+  assert.equal(page.operational, undefined);
+  const detail = validateNotesResponse({kind: "detail", note: noteSummary(), body: "Marta",
+    body_blocks: [{kind: "paragraph", segments: [{text: "Marta"}]}], links: [],
+    operational: {stages: "invalid"}});
+  assert.equal(detail.body, "Marta");
+  assert.equal(detail.operational, undefined);
+  assert.throws(() => validateNotesResponse({...notePage(), items: [{...noteSummary(), id: ""}]}), NotesRequestError);
 });
 
 test("request detail retains only validated bounded operational evidence", () => {
