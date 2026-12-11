@@ -70,6 +70,7 @@ class WriteStageAdapters(Protocol):
         unit: Mapping[str, Any],
         temporal_interpretation: Mapping[str, Any] | None,
         provisional_destination: Mapping[str, Any] | None,
+        resolved_bindings: Sequence[Mapping[str, Any]] | None = None,
     ) -> Mapping[str, Any]: ...
 
     def vesta_prepared(
@@ -2014,7 +2015,9 @@ class SequentialWritePlanner:
                             prepared_destination,
                             *((recovery_bindings,) if combined_write else ()),
                         )
-                        if prepare_nova and prepared_nova is None
+                        if prepare_nova
+                        and prepared_nova is None
+                        and not _nova_requires_atlas_bindings(prepared_destination, hermes)
                         else None
                     )
                     if properties_future is not None:
@@ -2217,6 +2220,24 @@ class SequentialWritePlanner:
                 )
                 return PlannerClarification("WRITE_DESTINATION_UNRESOLVED")
 
+            if (
+                prepare_nova
+                and prepared_nova is None
+                and _nova_requires_atlas_bindings(destination, hermes)
+            ):
+                # Polaris can select a collection or multiple owners before Atlas,
+                # but Nova needs their actual bindings to produce owner-specific facts.
+                # Defer this single existing call; never rerun a prepared Nova result.
+                prepared_nova = invoke(
+                    "nova_facts",
+                    nova_prepared_call,
+                    hermes,
+                    nova_unit,
+                    temporal_interpretation,
+                    destination,
+                    bindings,
+                )
+
             resolved_nova = getattr(self.adapters, "nova_facts_resolved", None)
             if prepared_nova is not None:
                 facts = prepared_nova
@@ -2326,27 +2347,26 @@ class SequentialWritePlanner:
                 else None
             )
             nova_consumes_self = (
-                isinstance(fact_text, str)
-                and (
-                    f"{{{authenticated_self_ref}|" in fact_text
-                    or f"{{{authenticated_self_ref}}}" in fact_text
+                authenticated_self_ref is not None
+                and any(
+                    f"{{{authenticated_self_ref}|" in text
+                    or f"{{{authenticated_self_ref}}}" in text
+                    for text in ((fact_text,) if isinstance(fact_text, str) else ())
+                    + tuple(
+                        row["text"]
+                        for row in facts.get("owner_facts", ())
+                        if isinstance(row, Mapping) and isinstance(row.get("text"), str)
+                    )
                 )
                 if authenticated_self_ref is not None
                 else False
             )
-            property_rows = (
-                properties.get("properties", ()) if isinstance(properties, Mapping) else ()
-            )
-            vesta_consumes_self = authenticated_self_ref is not None and any(
-                isinstance(row, Mapping) and row.get("target_ref") == authenticated_self_ref
-                for row in property_rows
-            )
-            self_consumed = (
-                lowering_destination == "self" or nova_consumes_self or vesta_consumes_self
-            )
             implicit_fact_references: tuple[FactReference, ...] = ()
+            # self_role is global; it cannot safely assign SELF to selected owners
+            # independently, so distributed owner_facts rely only on their own refs.
             if (
                 isinstance(fact_text, str)
+                and not facts.get("owner_facts")
                 and facts.get("self_role") == "participant"
                 and isinstance(authenticated_self, Mapping)
                 and isinstance(authenticated_self.get("stable_id"), str)
@@ -2365,7 +2385,7 @@ class SequentialWritePlanner:
                     "core.lowering", "skipped", {"reason": "AUTHENTICATED_SELF_UNAVAILABLE"}
                 )
                 return PlannerClarification("WRITE_DESTINATION_UNRESOLVED")
-            if self_consumed and authenticated_self_ref is not None:
+            if authenticated_self_ref is not None:
                 matching_self = next(
                     (
                         item
@@ -2374,6 +2394,12 @@ class SequentialWritePlanner:
                         and item.get("state") in {"existing", "self"}
                     ),
                     None,
+                )
+                self_is_collection_member = any(
+                    member.get("stable_id") == authenticated_self["stable_id"]
+                    for binding in bindings
+                    if binding.get("state") == "collection"
+                    for member in binding.get("members", ())
                 )
                 lowering_bindings = tuple(bindings)
                 if matching_self is not None:
@@ -2385,7 +2411,7 @@ class SequentialWritePlanner:
                     )
                     if lowering_destination == "self":
                         lowering_destination = matching_self.get("ref")
-                else:
+                elif not self_is_collection_member:
                     lowering_bindings = (
                         *bindings,
                         {
@@ -2399,6 +2425,16 @@ class SequentialWritePlanner:
                     )
                 if lowering_destination == "self":
                     lowering_destination = authenticated_self_ref
+            extra_destinations = (
+                tuple(
+                    authenticated_self_ref
+                    if ref == "self" and authenticated_self_ref is not None
+                    else ref
+                    for ref in destination.get("additional_destinations", ())
+                )
+                if destination is not None
+                else ()
+            )
             try:
                 reference_unit_indexes: dict[str, int] = {}
                 lowered = lower_write_proposal(
@@ -2408,12 +2444,23 @@ class SequentialWritePlanner:
                     fact_result=(
                         {
                             **facts,
+                            "owner_destinations": extra_destinations,
                             "fact": {
                                 "destination": lowering_destination,
-                                "text": facts["fact"].get("text"),
+                                "text": (
+                                    facts["fact"].get("text")
+                                    if isinstance(facts.get("fact"), Mapping)
+                                    else facts.get("owner_facts", [{}])[0].get("text")
+                                    if facts.get("owner_facts")
+                                    and isinstance(facts["owner_facts"][0], Mapping)
+                                    else None
+                                ),
                             },
                         }
-                        if callable(polaris_call) and isinstance(facts.get("fact"), Mapping)
+                        if callable(polaris_call)
+                        and (
+                            isinstance(facts.get("fact"), Mapping) or bool(facts.get("owner_facts"))
+                        )
                         else facts
                     ),
                     property_result=properties,
@@ -2621,3 +2668,29 @@ def _proposed_types(atenea: Mapping[str, Any] | None, reference_index: int) -> l
             if isinstance(types, Sequence) and not isinstance(types, (str, bytes)):
                 return list(types)
     return []
+
+
+def _nova_requires_atlas_bindings(
+    destination: Mapping[str, Any] | None, hermes: Mapping[str, Any]
+) -> bool:
+    """Whether Polaris selected owners whose identities are unavailable before Atlas."""
+    if not isinstance(destination, Mapping):
+        return False
+    additional = destination.get("additional_destinations", ())
+    if isinstance(additional, Sequence) and not isinstance(additional, (str, bytes)) and additional:
+        return True
+    selected = destination.get("destination")
+    if not isinstance(selected, str) or not selected.startswith("r"):
+        return False
+    suffix = selected[1:]
+    if not suffix.isdigit():
+        return False
+    references = hermes.get("references", ())
+    index = int(suffix)
+    return (
+        isinstance(references, Sequence)
+        and not isinstance(references, (str, bytes))
+        and index < len(references)
+        and isinstance(references[index], Mapping)
+        and references[index].get("cardinality") == "set"
+    )

@@ -295,7 +295,13 @@ def test_collection_owner_fans_out_once_per_canonical_member_without_self_links(
                 ],
             },
         ),
-        fact_result={"fact": {"destination": "r2", "text": "{r2|Mis hijos} se apellidan Solís."}},
+        fact_result={
+            "fact": {"destination": "r2", "text": "{r2|Mis hijos} se apellidan Solís."},
+            "owner_facts": [
+                {"destination": "r0", "text": "Nora se apellida Solís."},
+                {"destination": "r3", "text": "Alex se apellida Solís."},
+            ],
+        },
         property_result={"properties": []},
         schema={"types": [{"id": "person", "properties": []}]},
         occurrence_date=None,
@@ -305,13 +311,10 @@ def test_collection_owner_fans_out_once_per_canonical_member_without_self_links(
     units = plan.actions[0].units
     assert len(units) == 2
     assert [unit.facts for unit in units] == [
-        ("Mis hijos (Nora, {{ref:0}}) se apellidan Solís.",),
-        ("Mis hijos ({{ref:0}}, Alex) se apellidan Solís.",),
+        ("Nora se apellida Solís.",),
+        ("Alex se apellida Solís.",),
     ]
-    assert [
-        [(reference.target_index, reference.mention) for reference in unit.references]
-        for unit in units
-    ] == [[(1, "Alex")], [(0, "Nora")]]
+    assert all(unit.references == () for unit in units)
     assert all(unit.fact_references_by_fact == ((),) for unit in units)
     assert reference_unit_indexes == {"r0": 0, "r1": 0, "r3": 1}
 
@@ -866,7 +869,11 @@ def test_collection_destination_distributes_one_fact_to_each_resolved_member() -
             "fact": {
                 "destination": "r1",
                 "text": "{r1|Mis hijos} se apellidan Solís Vera.",
-            }
+            },
+            "owner_facts": [
+                {"destination": "r2", "text": "Bruno se apellida Solís Vera."},
+                {"destination": "r3", "text": "Chloe se apellida Solís Vera."},
+            ],
         },
         property_result={"properties": []},
         schema=schema,
@@ -877,14 +884,9 @@ def test_collection_destination_distributes_one_fact_to_each_resolved_member() -
     action = plan.actions[0]
     assert len(action.units) == 3
     assert action.units[0].reference_lookup_only
-    assert action.units[1].facts == (
-        "Mis hijos (Bruno Sintético, {{ref:0}}) se apellidan Solís Vera.",
-    )
-    assert action.units[2].facts == (
-        "Mis hijos ({{ref:0}}, Chloe Sintética) se apellidan Solís Vera.",
-    )
-    assert [row.target_index for row in action.units[1].references] == [2]
-    assert [row.target_index for row in action.units[2].references] == [1]
+    assert action.units[1].facts == ("Bruno se apellida Solís Vera.",)
+    assert action.units[2].facts == ("Chloe se apellida Solís Vera.",)
+    assert action.units[1].references == action.units[2].references == ()
     assert action.atlas_bindings == (
         (0, "edgar-synthetic"),
         (1, "bruno-synthetic"),
@@ -920,3 +922,180 @@ def test_collection_destination_requires_complete_non_empty_members() -> None:
         **shared,
     )
     assert incomplete.code in {"WRITE_CLARIFICATION", "WRITE_DESTINATION_UNRESOLVED"}
+
+
+def test_collection_destination_rejects_partial_owner_facts() -> None:
+    with pytest.raises(WriteProposalError, match="complete confirmed owner set"):
+        lower_write_proposal(
+            bindings=(
+                {
+                    "ref": "r1",
+                    "state": "collection",
+                    "mention": "the members",
+                    "members": [
+                        {"stable_id": "a", "name": "A", "type": "person"},
+                        {"stable_id": "b", "name": "B", "type": "person"},
+                    ],
+                },
+            ),
+            fact_result={
+                "fact": {"destination": "r1", "text": "The fact."},
+                "owner_facts": [{"destination": "r2", "text": "A fact."}],
+            },
+            property_result={"properties": []},
+            schema={"types": [{"id": "person", "properties": []}]},
+            occurrence_date=None,
+        )
+
+
+def test_explicit_individual_destinations_receive_distinct_facts_in_one_action() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "person",
+                "mention": "Ada",
+                "name": "Ada",
+                "stable_id": "ada",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "type": "person",
+                "mention": "Noa",
+                "name": "Noa",
+                "stable_id": "noa",
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r0", "text": "Ada and Noa each teach."},
+            "owner_destinations": ["r1"],
+            "owner_facts": [
+                {"destination": "r0", "text": "Ada teaches."},
+                {"destination": "r1", "text": "Noa teaches."},
+            ],
+        },
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+    )
+    assert len(plan.actions) == 1
+    assert [unit.facts for unit in plan.actions[0].units] == [("Ada teaches.",), ("Noa teaches.",)]
+    assert all(not unit.references for unit in plan.actions[0].units)
+
+
+def test_calendar_destination_keeps_group_occurrence_as_one_fact() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "collection",
+                "mention": "the group",
+                "members": [
+                    {"stable_id": "a", "name": "A", "type": "person"},
+                    {"stable_id": "b", "name": "B", "type": "person"},
+                ],
+            },
+        ),
+        fact_result={"fact": {"destination": "calendar", "text": "The group met."}},
+        property_result={"properties": []},
+        schema={
+            "types": [
+                {"id": "person", "properties": []},
+                {"id": "calendar_day", "properties": [], "managed_by": "calendar"},
+            ]
+        },
+        occurrence_date=None,
+        calendar_date="2026-12-10",
+    )
+    facts = [fact for unit in plan.actions[0].units for fact in unit.facts]
+    assert facts == ["The group met."]
+
+
+def test_d2_recorded_explicit_owner_facts_replay_without_self_links() -> None:
+    """Replay the recorded D2 Polaris/Nova values through the current Core lowering."""
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "name": "Ada",
+                "mention": "Ada",
+                "type": "person",
+                "stable_id": "ada-fixture",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "name": "Noa",
+                "mention": "Noa",
+                "type": "person",
+                "stable_id": "noa-fixture",
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r0", "text": "{r0|Ada} habla español."},
+            "owner_destinations": ["r1"],
+            "owner_facts": [
+                {"destination": "r0", "text": "{r0|Ada} habla español."},
+                {"destination": "r1", "text": "{r1|Noa} habla español."},
+            ],
+        },
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    action = plan.actions[0]
+    assert [unit.facts for unit in action.units] == [
+        ("Ada habla español.",),
+        ("Noa habla español.",),
+    ]
+    assert all(not unit.references for unit in action.units)
+    assert all(unit.intent == "record" for unit in action.units[:2])
+    assert len([unit for unit in action.units if unit.facts]) == 2
+
+
+def test_d4_recorded_resolved_owner_facts_replay_with_secondary_reference_links() -> None:
+    """Replay the original D4 proposal, where Atlas resolved Nébula."""
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "collection",
+                "mention": "mis hijos",
+                "members": [
+                    {"stable_id": "ada-fixture", "name": "Ada", "type": "person"},
+                    {"stable_id": "noa-fixture", "name": "Noa", "type": "person"},
+                ],
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "name": "Nébula",
+                "mention": "Nébula",
+                "type": "project",
+                "stable_id": "nébula-fixture",
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r0", "text": "Ada trabaja en Nébula."},
+            "owner_facts": [
+                {"destination": "r2", "text": "{r2|Ada} trabaja en {r1|Nébula}."},
+                {"destination": "r3", "text": "{r3|Noa} trabaja en {r1|Nébula}."},
+            ],
+        },
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}, {"id": "project", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    action = plan.actions[0]
+    ada, noa = [unit for unit in action.units if unit.facts]
+    assert ada.facts == ("Ada trabaja en {{ref:0}}.",)
+    assert noa.facts == ("Noa trabaja en {{ref:0}}.",)
+    assert [reference.target_index for reference in ada.references] == [0]
+    assert [reference.target_index for reference in noa.references] == [0]
+    assert [reference.mention for reference in ada.references] == ["Nébula"]
+    assert [reference.mention for reference in noa.references] == ["Nébula"]
