@@ -1,0 +1,60 @@
+{
+  "scope": "lower_write_proposal replay of archived synthetic Polaris/Nova outputs; no provider calls",
+  "D2_recorded_replay": {
+    "source_trace": "traces/D2.json",
+    "owners": [
+      "ada-fixture",
+      "noa-fixture"
+    ],
+    "owner_facts": [
+      "Ada habla español.",
+      "Noa habla español."
+    ],
+    "self_links": 0,
+    "all_confirmed_owners_preserved": true
+  },
+  "D4_recorded_replay": {
+    "source_trace": "traces/D4.json",
+    "binding_r1": "existing nébula-fixture",
+    "owners": [
+      "ada-fixture",
+      "noa-fixture"
+    ],
+    "owner_facts": [
+      "Ada trabaja en Nébula.",
+      "Noa trabaja en Nébula."
+    ],
+    "nebula_links_per_owner": 1,
+    "all_confirmed_owners_preserved": true
+  },
+  "D4_synthetic_unresolved_mutation": {
+    "source_trace": "traces/D4.json",
+    "mutation": "Only in replay fixture, binding r1 changed from existing to unresolved; only Ada owner fact retains {r1|Nébula}; Noa fact uses plain visible wording.",
+    "owner_facts": [
+      "Ada trabaja en Nébula.",
+      "Noa trabaja en Nébula."
+    ],
+    "pending_metadata_by_owner": {
+      "ada-fixture": [
+        "Nébula"
+      ],
+      "noa-fixture": []
+    },
+    "links_to_unresolved_nebula": 0,
+    "all_confirmed_owners_preserved": true
+  },
+  "secondary_group_and_self_collision": {
+    "synthetic": true,
+    "resolved_group_members_saved_as_fact_metadata": [
+      "project-a",
+      "project-b"
+    ],
+    "authenticated_self_binding_reused": true,
+    "duplicate_self_units": 0
+  },
+  "verification": {
+    "focused_proposal_runtime_and_physical_rollback": "58 passed, 3 deselected",
+    "ruff": "passed",
+    "diff_check": "passed"
+  }
+}

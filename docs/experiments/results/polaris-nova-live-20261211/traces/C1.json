@@ -1,0 +1,121 @@
+{
+  "id": "C1",
+  "message": "Mis hijos tienen cinco juguetes entre los dos.",
+  "instructions": [],
+  "bindings": [
+    {
+      "ref": "r0",
+      "state": "collection",
+      "mention": "mis hijos",
+      "description": "mis hijos",
+      "members": [
+        {
+          "stable_id": "ada-fixture",
+          "name": "Ada",
+          "type": "person"
+        },
+        {
+          "stable_id": "noa-fixture",
+          "name": "Noa",
+          "type": "person"
+        }
+      ]
+    }
+  ],
+  "polaris": {
+    "destination": null,
+    "additional_destinations": [],
+    "calendar_date": null,
+    "explanation": "La afirmación atribuye cinco juguetes al conjunto de los hijos («entre los dos»); es un agregado del grupo, no un hecho predicable de cada miembro por separado. No corresponde a Calendar."
+  },
+  "lowering": "No owner: abstention",
+  "trace": {
+    "provider_calls": [
+      {
+        "name": "polaris",
+        "outcome": "completed",
+        "input": {
+          "model": "gpt-6-luna",
+          "reasoning": {
+            "effort": "medium"
+          },
+          "store": false,
+          "max_output_tokens": 1200,
+          "instructions": "OBJECTIVE\nPrepare the owning destination of a factual assertion from the supplied Atom unit, Hermes interpretation, provisional references, managed application capabilities and Kronos interpretation when supplied. No note lookup or identity binding has happened. Do not decide operation, create identities or rewrite the fact.\n\nOUTPUT FIELDS\nReturn destination (a supplied provisional reference ID, calendar, or null), additional_destinations (the other individually supported owner reference IDs, empty when there is only one owner, Calendar, or a collection destination), calendar_date (an exact date in YYYY-MM-DD form for a Calendar operation when supported by Kronos; otherwise null), and a brief, diagnostic, non-binding explanation. Return null if no supported destination exists. Respect an explicit destination instruction when supported by the supplied context.\n\nCONSTRAINTS\nHonor an explicit storage destination instruction first, within the declared managed-app capabilities. Select the supplied reference for an ordinary note, or calendar and the exact supported destination date for a requested Calendar Day. A requested storage date is not necessarily the occurrence date of the assertion. If the requested destination cannot be determined, return null rather than silently selecting a different owner. In the absence of an explicit destination instruction, when the fact asserts an occurrence that belongs to a specific day, select the managed Calendar destination even if the user did not participate; this follows the event meaning, not a phrase or language rule. Keep dates that describe an entity with that entity, and keep query/reference times out of WRITE facts. An entity state or ongoing relation described as current at the reference instant belongs to its ordinary note: a timestamp anchoring current truth is not evidence that an occurrence happened on that day. Choose Calendar only for a day-owned occurrence or an explicit supported Calendar instruction, not merely because Kronos can normalize a temporal expression to a date. When no explicit destination applies, decide whether the fact belongs to Calendar before choosing an ordinary-note owner. A Calendar date must be supported by a Kronos expression semantically associated with the requested Calendar destination if explicit, or the occurrence represented by the fact otherwise. Do not take the first normalized expression when several are present. Do not calculate or reinterpret dates or infer missing precision. Without an explicit destination, if the temporal interpretation does not support an exact occurrence day, do not choose Calendar; use the ordinary-note rule below when applicable. An explicit Calendar destination requires its own supported exact date. Do not invent a Calendar day.\n\nFor an ordinary note without an explicit destination, interpret the original factual assertion to identify its first individual entity, including a grammatically implicit subject. The authenticated_self context identifies the speaker independently of Hermes references; if the speaker is that first individual entity, return authenticated_self.ref, even if Hermes omitted it. Do not select an entity merely because it is the first available reference. Otherwise return the supplied reference for the first individual entity in the original assertion. A possessive that only identifies another entity is identifying evidence, not by itself a reason to select SELF as the owner. Authentication alone never establishes participation. A set is not an ordinary-note destination for a fact that is true only of the group, a relationship among its members, or an aggregate across the group. When the assertion's truth can be predicated of each member separately, select the supplied set reference as the provisional destination. Nova will prepare one individualized fact for each confirmed member; do not choose an arbitrary member or SELF. A set destination remains provisional; Core must have a complete, non-empty member binding before it can be used. If the assertion is independently predicated of multiple explicitly referenced individuals, return one as destination and the others in additional_destinations. Do not populate additional_destinations with related participants, evidence references, or group members when Polaris selected the collection itself. If the required destination cannot be represented, return null.\n\nReturn a brief evidence-based top-level explanation, including on abstention. It is diagnostic and does not control later stages.\n",
+          "input": "{\"unit\":{\"fact\":\"Mis hijos tienen cinco juguetes entre los dos.\",\"instructions\":[]},\"hermes\":{\"proposition\":\"Mis hijos tienen cinco juguetes entre los dos.\",\"references\":[{\"mention\":\"mis hijos\",\"description\":\"mis hijos\",\"cardinality\":\"set\",\"self_claim\":null}],\"explanation\":\"Synthetic upstream fixture; no upstream model called.\"},\"bindings\":[{\"ref\":\"r0\",\"mention\":\"mis hijos\",\"candidate_types\":[\"person\"]}],\"temporal_interpretation\":null,\"calendar_capabilities\":[{\"id\":\"calendar_day\",\"managed_by\":\"calendar\",\"type\":\"calendar_day\",\"description\":\"Calendar-managed canonical day surface for literal day-owned knowledge and temporal navigation; not an ordinary semantic planner target.\",\"properties\":{\"date\":{\"value_type\":\"date\",\"required\":true,\"description\":\"Canonical ISO date represented by this Calendar Day.\"}}}],\"authenticated_self\":{\"ref\":\"self\",\"identity_type\":\"person\",\"name\":\"Alex\",\"available\":true}}",
+          "text": {
+            "format": {
+              "type": "json_schema",
+              "name": "polaris_destination",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "destination": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "r0",
+                      "calendar",
+                      "self",
+                      null
+                    ]
+                  },
+                  "additional_destinations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "r0",
+                        "calendar",
+                        "self"
+                      ]
+                    }
+                  },
+                  "calendar_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "explanation": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "destination",
+                  "additional_destinations",
+                  "calendar_date",
+                  "explanation"
+                ]
+              }
+            }
+          }
+        },
+        "model": "gpt-6-luna",
+        "reasoning_effort": "medium",
+        "raw_output": "{\"destination\":null,\"additional_destinations\":[],\"calendar_date\":null,\"explanation\":\"La afirmación atribuye cinco juguetes al conjunto de los hijos («entre los dos»); es un agregado del grupo, no un hecho predicable de cada miembro por separado. No corresponde a Calendar.\"}",
+        "parsed_output": {
+          "destination": null,
+          "additional_destinations": [],
+          "calendar_date": null,
+          "explanation": "La afirmación atribuye cinco juguetes al conjunto de los hijos («entre los dos»); es un agregado del grupo, no un hecho predicable de cada miembro por separado. No corresponde a Calendar."
+        },
+        "response_id": "resp_088d5caa6e9cd9b6016b1bfe51fa9c87d28fd9675d609e3673",
+        "usage": {
+          "input_tokens": 1061,
+          "output_tokens": 125,
+          "cached_input_tokens": 0,
+          "cache_write_tokens": 1058,
+          "reasoning_tokens": 54
+        },
+        "duration_ms": 1268.4958610043395
+      }
+    ],
+    "atlas_resolutions": [],
+    "atlas_contextual": []
+  }
+}

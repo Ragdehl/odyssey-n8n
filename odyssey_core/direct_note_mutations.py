@@ -289,6 +289,8 @@ class DirectNoteMutationService:
         actor: ActorInput,
         now: str,
         inline_target_id: str | None = None,
+        target_ids: list[str] | None = None,
+        group_only: bool = False,
     ) -> DirectNoteMutationResult:
         """Resolve or unlink one fact-scoped reference through current guarded Markdown."""
         path, note, source_hash = self._load_current(
@@ -310,7 +312,73 @@ class DirectNoteMutationService:
                 raise AtomicFactError("Reference locator is absent or ambiguous")
             selected = matches[0]
             text = selected.text
-            if inline_target_id is not None:
+            if target_ids is not None:
+                if (
+                    reference_index is None
+                    or reference_index >= len(selected.references)
+                    or target_id is not None
+                    or inline_target_id is not None
+                    or not isinstance(target_ids, list)
+                    or len(target_ids) > 64
+                    or any(not isinstance(member, str) or not member for member in target_ids)
+                    or len(set(target_ids)) != len(target_ids)
+                ):
+                    raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+                anchor = selected.references[reference_index]
+                if not anchor.group_id and (
+                    anchor.target_id is not None or anchor.role != "pending_reference"
+                ):
+                    raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+                if anchor.group_id and anchor.role != "collection_member":
+                    raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+                if not anchor.mention:
+                    raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+                if target_ids:
+                    self.notes.details(tuple(target_ids))
+                group_id = anchor.group_id or f"manual:{request_id}"
+                group_indexes = {
+                    index
+                    for index, ref in enumerate(selected.references)
+                    if anchor.group_id and ref.group_id == anchor.group_id
+                } or {reference_index}
+                members = tuple(
+                    replace(
+                        anchor,
+                        role="collection_member",
+                        group_id=group_id,
+                        target_id=member,
+                        reason=None,
+                        candidate_ids=(),
+                    )
+                    for member in target_ids
+                ) or (
+                    replace(
+                        anchor,
+                        role="collection_member",
+                        group_id=group_id,
+                        target_id=None,
+                        candidate_ids=(),
+                    ),
+                )
+                rows = []
+                first = min(group_indexes)
+                for index, ref in enumerate(selected.references):
+                    if index == first:
+                        rows.extend(members)
+                    if index not in group_indexes:
+                        rows.append(ref)
+                references = tuple(rows)
+            elif group_only and (
+                inline_target_id is not None
+                or reference_index is None
+                or reference_index >= len(selected.references)
+                or target_id is None
+                or selected.references[reference_index].target_id is not None
+                or selected.references[reference_index].group_id is not None
+                or selected.references[reference_index].role not in {"pending_reference", "member"}
+            ):
+                raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+            elif inline_target_id is not None:
                 text = self.notes.unlink_fact_target(text, inline_target_id)
                 if text == selected.text:
                     raise AtomicFactError("Inline reference is absent")

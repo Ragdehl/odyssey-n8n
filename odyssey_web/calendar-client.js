@@ -41,6 +41,7 @@ export function validateCalendarResponse(value) {
     return {
       kind: "calendar_day", date: value.date, materialized: value.materialized,
       content: value.content.map(validateBlock),
+      ...(value.mutation ? {mutation: validateMutation(value.mutation)} : {}),
       captures: value.captures.map(validateCapture), references: value.references.map(validateReference),
     };
   }
@@ -60,11 +61,11 @@ function validateMonthDay(value) {
 }
 function validateCapture(value) {
   if (!value || !Array.isArray(value.facts)) throw new CalendarRequestError("Captura inválida.");
-  return {source: validateSummary(value.source), facts: value.facts.map(validateBlock)};
+  return {source: validateSummary(value.source), facts: value.facts.map(validateBlock), ...(value.mutation ? {mutation: validateMutation(value.mutation)} : {})};
 }
 function validateReference(value) {
   if (!value || !Array.isArray(value.blocks)) throw new CalendarRequestError("Referencia inválida.");
-  return {source: validateSummary(value.source), blocks: value.blocks.map(validateBlock)};
+  return {source: validateSummary(value.source), blocks: value.blocks.map(validateBlock), ...(value.mutation ? {mutation: validateMutation(value.mutation)} : {})};
 }
 function validateSummary(value) {
   if (!value || !text(value.id) || !text(value.name) || !text(value.type) || !Array.isArray(value.tags) ||
@@ -73,16 +74,27 @@ function validateSummary(value) {
   }
   return {id: value.id, name: value.name, type: value.type, tags: value.tags.filter(text), created_at: value.created_at, updated_at: value.updated_at, properties: value.properties, ...(value.identity_role === "self" ? {identity_role: "self"} : {})};
 }
+function validateMutation(value) {
+  if (!Number.isInteger(value.revision) || value.revision < 1 || !/^[a-f0-9]{64}$/.test(value.source_hash)) throw new CalendarRequestError("Metadatos de edición inválidos.");
+  return {revision: value.revision, source_hash: value.source_hash};
+}
 function validateBlock(value) {
   if (!value || !["heading", "paragraph", "list_item"].includes(value.kind) || !Array.isArray(value.segments)) throw new CalendarRequestError("Contenido de calendario inválido.");
   const chips = value.reference_chips ?? [];
   if (!Array.isArray(chips)) throw new CalendarRequestError("Referencias de calendario inválidas.");
-  return {kind: value.kind, segments: value.segments.map(validateSegment), reference_chips: chips.map(chip => {
+  if (value.fact_locator !== undefined && (!text(value.fact_locator) || value.kind !== "list_item" || value.deletable !== true)) throw new CalendarRequestError("Hecho editable inválido.");
+  return {kind: value.kind, segments: value.segments.map(validateSegment),
+    ...(value.fact_locator ? {fact_locator: value.fact_locator, deletable: true} : {}),
+    reference_chips: chips.map(chip => {
     if (!chip || typeof chip.mention !== "string" || !["confirmed", "pending"].includes(chip.status) ||
         (chip.status === "confirmed" && (!text(chip.target_id) || !text(chip.target_type) || !text(chip.target_name)))) {
       throw new CalendarRequestError("Referencia de calendario inválida.");
     }
+    if (chip.reference_index !== undefined && (!Number.isInteger(chip.reference_index) || chip.reference_index < 0)) throw new CalendarRequestError("Referencia de calendario inválida.");
+    if (chip.group_id !== undefined && !text(chip.group_id)) throw new CalendarRequestError("Grupo de calendario inválido.");
     return {mention: chip.mention, status: chip.status, target_id: chip.target_id, target_type: chip.target_type,
+      ...(chip.reference_index !== undefined ? {reference_index: chip.reference_index} : {}),
+      ...(chip.role ? {role: chip.role} : {}), ...(chip.group_id ? {group_id: chip.group_id} : {}),
       target_name: chip.target_name, ...(chip.identity_role === "self" ? {identity_role: "self"} : {})};
   })};
 }

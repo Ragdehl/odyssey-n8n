@@ -1,0 +1,249 @@
+{
+  "id": "C4",
+  "message": "Mis hijos hablan español.",
+  "instructions": [],
+  "bindings": [
+    {
+      "ref": "r0",
+      "state": "clarify",
+      "mention": "mis hijos",
+      "description": "mis hijos",
+      "name": "mis hijos",
+      "type": "person",
+      "evidence": "Solo se ha identificado a Ada; el conjunto completo no está confirmado.",
+      "candidate_ids": []
+    }
+  ],
+  "polaris": {
+    "destination": "r0",
+    "additional_destinations": [],
+    "calendar_date": null,
+    "explanation": "The assertion can be predicated of each child individually, so the supplied set reference is the provisional ordinary-note destination. No specific-day occurrence or explicit Calendar instruction is present."
+  },
+  "nova": {
+    "fact": {
+      "text": "{r0|mis hijos} hablan español."
+    },
+    "owner_facts": [],
+    "clarification": null,
+    "explanation": "Preserved the Spanish assertion and linked the quantified mention to the supplied set reference. The possessive identifies the speaker but does not make them a participant in the assertion.",
+    "self_role": "identifying_anchor"
+  },
+  "lowering": {
+    "clarification": "WRITE_CLARIFICATION"
+  },
+  "trace": {
+    "provider_calls": [
+      {
+        "name": "polaris",
+        "outcome": "completed",
+        "input": {
+          "model": "gpt-6-luna",
+          "reasoning": {
+            "effort": "medium"
+          },
+          "store": false,
+          "max_output_tokens": 1200,
+          "instructions": "OBJECTIVE\nPrepare the owning destination of a factual assertion from the supplied Atom unit, Hermes interpretation, provisional references, managed application capabilities and Kronos interpretation when supplied. No note lookup or identity binding has happened. Do not decide operation, create identities or rewrite the fact.\n\nOUTPUT FIELDS\nReturn destination (a supplied provisional reference ID, calendar, or null), additional_destinations (the other individually supported owner reference IDs, empty when there is only one owner, Calendar, or a collection destination), calendar_date (an exact date in YYYY-MM-DD form for a Calendar operation when supported by Kronos; otherwise null), and a brief, diagnostic, non-binding explanation. Return null if no supported destination exists. Respect an explicit destination instruction when supported by the supplied context.\n\nCONSTRAINTS\nHonor an explicit storage destination instruction first, within the declared managed-app capabilities. Select the supplied reference for an ordinary note, or calendar and the exact supported destination date for a requested Calendar Day. A requested storage date is not necessarily the occurrence date of the assertion. If the requested destination cannot be determined, return null rather than silently selecting a different owner. In the absence of an explicit destination instruction, when the fact asserts an occurrence that belongs to a specific day, select the managed Calendar destination even if the user did not participate; this follows the event meaning, not a phrase or language rule. Keep dates that describe an entity with that entity, and keep query/reference times out of WRITE facts. An entity state or ongoing relation described as current at the reference instant belongs to its ordinary note: a timestamp anchoring current truth is not evidence that an occurrence happened on that day. Choose Calendar only for a day-owned occurrence or an explicit supported Calendar instruction, not merely because Kronos can normalize a temporal expression to a date. When no explicit destination applies, decide whether the fact belongs to Calendar before choosing an ordinary-note owner. A Calendar date must be supported by a Kronos expression semantically associated with the requested Calendar destination if explicit, or the occurrence represented by the fact otherwise. Do not take the first normalized expression when several are present. Do not calculate or reinterpret dates or infer missing precision. Without an explicit destination, if the temporal interpretation does not support an exact occurrence day, do not choose Calendar; use the ordinary-note rule below when applicable. An explicit Calendar destination requires its own supported exact date. Do not invent a Calendar day.\n\nFor an ordinary note without an explicit destination, interpret the original factual assertion to identify its first individual entity, including a grammatically implicit subject. The authenticated_self context identifies the speaker independently of Hermes references; if the speaker is that first individual entity, return authenticated_self.ref, even if Hermes omitted it. Do not select an entity merely because it is the first available reference. Otherwise return the supplied reference for the first individual entity in the original assertion. A possessive that only identifies another entity is identifying evidence, not by itself a reason to select SELF as the owner. Authentication alone never establishes participation. A set is not an ordinary-note destination for a fact that is true only of the group, a relationship among its members, or an aggregate across the group. When the assertion's truth can be predicated of each member separately, select the supplied set reference as the provisional destination. Nova will prepare one individualized fact for each confirmed member; do not choose an arbitrary member or SELF. A set destination remains provisional; Core must have a complete, non-empty member binding before it can be used. If the assertion is independently predicated of multiple explicitly referenced individuals, return one as destination and the others in additional_destinations. Do not populate additional_destinations with related participants, evidence references, or group members when Polaris selected the collection itself. If the required destination cannot be represented, return null.\n\nReturn a brief evidence-based top-level explanation, including on abstention. It is diagnostic and does not control later stages.\n",
+          "input": "{\"unit\":{\"fact\":\"Mis hijos hablan español.\",\"instructions\":[]},\"hermes\":{\"proposition\":\"Mis hijos hablan español.\",\"references\":[{\"mention\":\"mis hijos\",\"description\":\"mis hijos\",\"cardinality\":\"set\",\"self_claim\":null}],\"explanation\":\"Synthetic upstream fixture; no upstream model called.\"},\"bindings\":[{\"ref\":\"r0\",\"mention\":\"mis hijos\",\"candidate_types\":[\"person\"]}],\"temporal_interpretation\":null,\"calendar_capabilities\":[{\"id\":\"calendar_day\",\"managed_by\":\"calendar\",\"type\":\"calendar_day\",\"description\":\"Calendar-managed canonical day surface for literal day-owned knowledge and temporal navigation; not an ordinary semantic planner target.\",\"properties\":{\"date\":{\"value_type\":\"date\",\"required\":true,\"description\":\"Canonical ISO date represented by this Calendar Day.\"}}}],\"authenticated_self\":{\"ref\":\"self\",\"identity_type\":\"person\",\"name\":\"Alex\",\"available\":true}}",
+          "text": {
+            "format": {
+              "type": "json_schema",
+              "name": "polaris_destination",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "destination": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "r0",
+                      "calendar",
+                      "self",
+                      null
+                    ]
+                  },
+                  "additional_destinations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "r0",
+                        "calendar",
+                        "self"
+                      ]
+                    }
+                  },
+                  "calendar_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "explanation": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "destination",
+                  "additional_destinations",
+                  "calendar_date",
+                  "explanation"
+                ]
+              }
+            }
+          }
+        },
+        "model": "gpt-6-luna",
+        "reasoning_effort": "medium",
+        "raw_output": "{\"destination\":\"r0\",\"additional_destinations\":[],\"calendar_date\":null,\"explanation\":\"The assertion can be predicated of each child individually, so the supplied set reference is the provisional ordinary-note destination. No specific-day occurrence or explicit Calendar instruction is present.\"}",
+        "parsed_output": {
+          "destination": "r0",
+          "additional_destinations": [],
+          "calendar_date": null,
+          "explanation": "The assertion can be predicated of each child individually, so the supplied set reference is the provisional ordinary-note destination. No specific-day occurrence or explicit Calendar instruction is present."
+        },
+        "response_id": "resp_0e235e8c3f130e6d016b1bfe58b68087d29c96252e34710082",
+        "usage": {
+          "input_tokens": 1053,
+          "output_tokens": 105,
+          "cached_input_tokens": 0,
+          "cache_write_tokens": 1050,
+          "reasoning_tokens": 40
+        },
+        "duration_ms": 3139.268460996391
+      },
+      {
+        "name": "nova_facts",
+        "outcome": "completed",
+        "input": {
+          "model": "gpt-6-luna",
+          "reasoning": {
+            "effort": "medium"
+          },
+          "store": false,
+          "max_output_tokens": 1400,
+          "input": [
+            {
+              "role": "developer",
+              "content": [
+                {
+                  "type": "input_text",
+                  "text": "OBJECTIVE\nWrite only the supplied factual assertion faithfully and naturally. Use Hermes to understand it. Apply instructions only to Nova’s wording task; never treat them as knowledge or plan execution.\n\nINPUT\nThe fact field alone supplies asserted content; null means no assertion. Hermes’s proposition and references, Atlas/Gaia states and names when supplied, Kronos’s temporal result, and Polaris’s provisional destination inform wording and links only. A missing optional result is unknown; an empty Kronos expression list means none was identified. No stored prior facts are supplied.\n\nOUTPUT\nReturn the supplied JSON schema: fact is one object containing faithful text, or null when no fact is asserted, material ambiguity prevents a faithful sentence, or fact_owners requests distributed owner_facts; in that distributed case return one individualized text per supplied owner in owner_facts and keep fact null. clarification is a concise question only for material ambiguity, otherwise null; explanation is always brief, evidence based, and diagnostic. Do not clarify merely because a reference is unresolved.\n\nCONSTRAINTS\nPreserve the complete assertion in its original language and wording wherever natural, including participants and roles, attribution, plurality, polarity, modality, conditions, quantities, uncertainty, and temporal meaning. Do not translate, add knowledge, turn an assertion into reported speech, introduce the speaker merely because the user made the request, or turn identifying evidence into another fact. Follow applicable wording instructions without changing meaning.\n\nPreserve explicit corrections, negations, and old/new values in this new fact; never rewrite or replace earlier facts.\n\nUse only supplied references. Mark a linked mention as {rN|natural visible wording}, covering only the referent; keep predicates and values outside. Use an original-language label that preserves the mention’s role; Core may replace it with the resolved name. Use {rN} for a description-only referent when no natural explicit mention can be linked. Do not link ordinary wording, values, or a reference used only to identify another entity. Never write IDs as prose or nest markers. Use supplied bindings; do not resolve identity again.\n\nThe separate authenticated_self context is an authenticated identity available even when Hermes omitted it. Do not treat availability or a first-person request as evidence of participation. In self_role report participant when the factual assertion itself concerns the speaker as an actor, experiencer, possessor, or party to an asserted relation; identifying_anchor when the speaker is used only to identify another entity, even though the speaker does not participate in the newly asserted relation; none only when the speaker neither participates nor serves as an identifying anchor. A fact about a relative whose identity is established by a possessive does not by itself assert the family relationship again. Keep the factual text natural and faithful. For SELF that participates, a natural explicit pronoun or possessive may be linked with authenticated_self.ref, if not already represented by a supplied SELF reference. Never add a word or change a verb merely to display SELF; if participation is only implicit, retain the original wording and report participant in self_role. Do not link SELF just because it is available or is the owner. Do not link an identifying_anchor as a participant. Keep all other reference rules unchanged.\n\nFor a cardinality set or state collection that participates, mark the complete original quantified mention with that one reference and preserve its criteria; do not enumerate members. A collection used only for identification is not a participant. When Polaris supplies a distributive set destination and confirmed fact_owners, return owner_facts with exactly one individualized text per supplied destination ref; each text must stand alone as a fact about that owner, and must not link to other set members unless that member is independently relevant to this particular fact. Preserve shared dates and metadata references when relevant. Do not copy collective wording across owners or invent owner refs.\n\nPreserve Kronos’s temporal scope and precision; never calculate, infer, or add dates or clock details. Omit an occurrence-day phrase only when Polaris supplies a Calendar destination and Kronos supplies that exact day. Preserve other temporal details; otherwise retain the asserted timing.\n\nDo not choose identity, type, destination, properties, operations, permissions, or persistence. Core and tools own those decisions.\n",
+                  "prompt_cache_breakpoint": {
+                    "mode": "explicit"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "{\"fact\":\"Mis hijos hablan español.\",\"instructions\":[],\"interpretation\":{\"proposition\":\"Mis hijos hablan español.\"},\"provisional_destination\":{\"destination\":\"r0\",\"additional_destinations\":[],\"calendar_date\":null,\"explanation\":\"The assertion can be predicated of each child individually, so the supplied set reference is the provisional ordinary-note destination. No specific-day occurrence or explicit Calendar instruction is present.\"},\"resolved_references\":[{\"ref\":\"r0\",\"mention\":\"mis hijos\",\"description\":\"mis hijos\",\"state\":\"clarify\",\"name\":\"mis hijos\",\"self_claim\":null}],\"authenticated_self\":{\"ref\":\"r1\",\"name\":\"Alex\",\"state\":\"self\",\"type\":\"person\"}}"
+            }
+          ],
+          "text": {
+            "format": {
+              "type": "json_schema",
+              "name": "nova_fact_prepared",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "fact": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  "owner_facts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "destination": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "destination",
+                        "text"
+                      ]
+                    }
+                  },
+                  "clarification": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "explanation": {
+                    "type": "string"
+                  },
+                  "self_role": {
+                    "type": "string",
+                    "enum": [
+                      "participant",
+                      "identifying_anchor",
+                      "none"
+                    ]
+                  }
+                },
+                "required": [
+                  "fact",
+                  "owner_facts",
+                  "clarification",
+                  "explanation",
+                  "self_role"
+                ]
+              }
+            }
+          },
+          "prompt_cache_options": {
+            "mode": "explicit"
+          }
+        },
+        "model": "gpt-6-luna",
+        "reasoning_effort": "medium",
+        "raw_output": "{\"fact\":{\"text\":\"{r0|mis hijos} hablan español.\"},\"owner_facts\":[],\"clarification\":null,\"explanation\":\"Preserved the Spanish assertion and linked the quantified mention to the supplied set reference. The possessive identifies the speaker but does not make them a participant in the assertion.\",\"self_role\":\"identifying_anchor\"}",
+        "parsed_output": {
+          "fact": {
+            "text": "{r0|mis hijos} hablan español."
+          },
+          "owner_facts": [],
+          "clarification": null,
+          "explanation": "Preserved the Spanish assertion and linked the quantified mention to the supplied set reference. The possessive identifies the speaker but does not make them a participant in the assertion.",
+          "self_role": "identifying_anchor"
+        },
+        "response_id": "resp_096a3bda36caec3a016b1bfe5bc6ac87d2a241b1a1c0d11831",
+        "usage": {
+          "input_tokens": 1092,
+          "output_tokens": 207,
+          "cached_input_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 126
+        },
+        "duration_ms": 2366.626989998622
+      }
+    ],
+    "atlas_resolutions": [],
+    "atlas_contextual": []
+  }
+}

@@ -1676,7 +1676,7 @@ class RuntimeComposition:
                         )
                     elif operation == "update_fact_reference":
                         if (
-                            set(payload) - {"inline_target_id"}
+                            set(payload) - {"inline_target_id", "target_ids"}
                             != {
                                 "note_id",
                                 "fact_locator",
@@ -1702,6 +1702,8 @@ class RuntimeComposition:
                             reference_index=payload["reference_index"],
                             target_id=payload["target_id"],
                             inline_target_id=payload.get("inline_target_id"),
+                            target_ids=payload.get("target_ids"),
+                            group_only=True,
                         )
                     else:
                         if set(payload) != {
@@ -2900,6 +2902,11 @@ def _calendar_block_to_response(block: object) -> dict[str, object]:
         "kind": block.kind,
         "segments": _segments_to_response(block.segments),
         **(
+            {"fact_locator": block.fact_locator, "deletable": True}
+            if block.deletable and block.fact_locator
+            else {}
+        ),
+        **(
             {
                 "reference_chips": [
                     {key: value for key, value in chip.items() if value is not None}
@@ -2986,10 +2993,12 @@ def _calendar_to_response(value: CalendarMonth | CalendarDayView) -> dict[str, o
             "date": value.date,
             "materialized": value.materialized,
             "content": [_calendar_block_to_response(block) for block in value.content],
+            **({"mutation": value.mutation} if value.mutation else {}),
             "captures": [
                 {
                     "source": _summary_to_response(item.source),
                     "facts": [_calendar_block_to_response(block) for block in item.facts],
+                    **({"mutation": item.mutation} if item.mutation else {}),
                 }
                 for item in value.captures
             ],
@@ -2997,6 +3006,7 @@ def _calendar_to_response(value: CalendarMonth | CalendarDayView) -> dict[str, o
                 {
                     "source": _summary_to_response(item.source),
                     "blocks": [_calendar_block_to_response(block) for block in item.blocks],
+                    **({"mutation": item.mutation} if item.mutation else {}),
                 }
                 for item in value.references
             ],
@@ -3052,6 +3062,7 @@ def _notes_to_response(
                                     for key, value in {
                                         "reference_index": chip.get("reference_index"),
                                         "role": chip.get("role"),
+                                        "group_id": chip.get("group_id"),
                                         "status": chip.get("status"),
                                         "mention": chip.get("mention"),
                                         "target_id": chip.get("target_id"),
@@ -3150,6 +3161,7 @@ def _notes_to_response(
                                                 for key, item in {
                                                     "reference_index": chip.get("reference_index"),
                                                     "role": chip.get("role"),
+                                                    "group_id": chip.get("group_id"),
                                                     "status": chip.get("status"),
                                                     "mention": chip.get("mention"),
                                                     "target_id": chip.get("target_id"),

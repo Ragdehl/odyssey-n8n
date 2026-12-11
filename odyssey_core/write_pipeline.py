@@ -2405,6 +2405,11 @@ class SequentialWritePlanner:
                     ),
                     reference_unit_indexes=reference_unit_indexes,
                     implicit_fact_references=implicit_fact_references,
+                    group_refs=frozenset(
+                        f"r{index}"
+                        for index, row in enumerate(hermes.get("references", ()))
+                        if isinstance(row, Mapping) and row.get("cardinality") == "set"
+                    ),
                 )
             except Exception as error:
                 self._record_trace(

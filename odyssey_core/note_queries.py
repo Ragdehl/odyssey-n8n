@@ -304,20 +304,21 @@ def _presentation_blocks(
             reference_chips: list[Mapping[str, Any]] = []
             if fact is not None:
                 for reference_index, reference in enumerate(fact.references):
-                    if reference.target_id == source_id:
+                    if reference.target_id == source_id and not reference.group_id:
                         continue
                     target = (
                         (notes_by_id or {}).get(reference.target_id)
                         if reference.target_id
                         else None
                     )
-                    if reference.target_id in inline_target_ids:
+                    if reference.target_id in inline_target_ids and not reference.group_id:
                         continue
                     if reference.target_id is not None and target is not None:
                         reference_chips.append(
                             {
                                 "reference_index": reference_index,
                                 "role": reference.role,
+                                "group_id": reference.group_id,
                                 "status": "confirmed",
                                 "mention": reference.mention or target.summary.name,
                                 "target_id": target.summary.id,
@@ -332,6 +333,7 @@ def _presentation_blocks(
                             {
                                 "reference_index": reference_index,
                                 "role": reference.role,
+                                "group_id": reference.group_id,
                                 "status": "pending",
                                 "mention": reference.mention or "",
                                 "description": reference.description,

@@ -355,6 +355,10 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
         parent.append(link);
       }
     },
+    appendFactPresentation(parent, block, options) {
+      globalThis.__odysseyTestNotes.appendBodySegments(parent, block.segments, options.open);
+    },
+    openFactReferenceEditor() {},
     requestNotes: notesController.requestNotes ?? (async () => { throw new Error("detail is unavailable in this fixture"); }),
   };
   globalThis.__odysseyTestCalendar = {mountCalendar() {}};
@@ -375,7 +379,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   const source = await readFile(new URL("../odyssey_web/app.js", import.meta.url), "utf8");
   const testable = source
     .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, validateProductResponse, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
-    .replace('import {appendBodySegments, createReferenceChip, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, createReferenceChip, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
+    .replace('import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
     .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
     .replace('import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")

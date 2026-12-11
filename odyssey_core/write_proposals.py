@@ -74,6 +74,7 @@ def _materialize_provisional_references(
     plain_mentions: Mapping[str, str],
     collections: Mapping[str, Sequence[str]] | None = None,
     pending_mentions: Mapping[str, str] | None = None,
+    group_references: list[FactReference] | None = None,
 ) -> str:
     """Resolve canonical placeholders and nested identifying mentions before lowering."""
     collections = collections or {}
@@ -122,7 +123,17 @@ def _materialize_provisional_references(
         char = text[cursor]
         if char == "{":
             ref, label, canonical, cursor = read_marker(cursor)
-            if ref in collections:
+            if ref in collections and group_references is not None:
+                # Store membership independently of wording; the current fact retains its literal mention.
+                group_id = f"{ref}:{cursor}"
+                group_references.extend(
+                    FactReference(
+                        "collection_member", label, bindings[member]["stable_id"], group_id=group_id
+                    )
+                    for member in collections[ref]
+                )
+                result.append(label)
+            elif ref in collections:
                 # The original quantified mention remains factual wording; the
                 # parenthesis records its concrete membership at write time.
                 links = ", ".join(
@@ -164,6 +175,7 @@ def lower_write_proposal(
     plain_mentions: Mapping[str, str] | None = None,
     reference_unit_indexes: dict[str, int] | None = None,
     implicit_fact_references: tuple[FactReference, ...] = (),
+    group_refs: frozenset[str] = frozenset(),
 ) -> RequestPlan | PlannerClarification:
     """Compile Nova Facts and Vesta Properties into one existing validated WRITE action.
 
@@ -255,6 +267,7 @@ def lower_write_proposal(
     refs_in_fact: list[str] = []
     pending_fact_references: list[FactReference] = []
     pending_mentions: dict[str, str] = {}
+    group_references: list[FactReference] = []
     if fact is not None:
         if any(not members for members in collections.values()):
             return PlannerClarification("WRITE_EMPTY_COLLECTION")
@@ -268,8 +281,13 @@ def lower_write_proposal(
                     pending_mentions[match.group(1)] = mention
                     pending_fact_references.append(
                         FactReference(
-                            role="pending_reference",
+                            role="collection_member"
+                            if match.group(1) in group_refs
+                            else "pending_reference",
                             mention=mention,
+                            group_id=f"{match.group(1)}:{match.start()}"
+                            if match.group(1) in group_refs
+                            else None,
                             target_id=None,
                             description=unresolved.get("description")
                             if isinstance(unresolved.get("description"), str)
@@ -294,6 +312,11 @@ def lower_write_proposal(
                 {**discarded, **collection_mentions},
                 collections,
                 pending_mentions,
+                (
+                    group_references
+                    if fact["destination"] not in collections and not fact_result.get("owner_facts")
+                    else None
+                ),
             ),
         }
         for match in _FACT_REFERENCE.finditer(fact["text"]):
@@ -319,6 +342,7 @@ def lower_write_proposal(
     owner_facts = fact_result.get("owner_facts", ())
     owner_texts: dict[str, str] = {}
     owner_pending_metadata: dict[str, tuple[FactReference, ...]] = {}
+    owner_group_metadata: dict[str, tuple[FactReference, ...]] = {}
     if collection_owner_refs or len(owner_refs) > 1:
         if not isinstance(owner_facts, Sequence) or isinstance(owner_facts, (str, bytes)):
             raise WriteProposalError("Distributed WRITE requires one fact per confirmed owner")
@@ -364,6 +388,7 @@ def lower_write_proposal(
                             else (),
                         )
                     )
+            owner_group_rows: list[FactReference] = []
             owner_text = _materialize_provisional_references(
                 owner_text,
                 binding_by_ref,
@@ -373,6 +398,7 @@ def lower_write_proposal(
                 },
                 collections,
                 owner_pending_mentions,
+                owner_group_rows,
             )
             for match in _FACT_REFERENCE.finditer(owner_text):
                 ref = match.group(1)
@@ -387,6 +413,7 @@ def lower_write_proposal(
                 raise WriteProposalError("Owner fact contains an unrecognized reference marker")
             owner_texts[owner_ref_for_text] = owner_text
             owner_pending_metadata[owner_ref_for_text] = tuple(owner_pending_rows)
+            owner_group_metadata[owner_ref_for_text] = tuple(owner_group_rows)
         if set(owner_texts) != owner_refs or not owner_refs:
             raise WriteProposalError(
                 "Distributed WRITE does not cover the complete confirmed owner set"
@@ -575,7 +602,11 @@ def lower_write_proposal(
             lowered = _FACT_REFERENCE.sub(lower_marker, fact_text)
             references = tuple(link_rows)
             facts = (lowered,)
-        fact_metadata = tuple(pending_fact_references) + owner_pending_metadata.get(ref, ())
+        fact_metadata = (
+            owner_pending_metadata.get(ref, ()) + owner_group_metadata.get(ref, ())
+            if ref in owner_texts
+            else tuple(pending_fact_references) + tuple(group_references)
+        )
         owner_id = binding.get("stable_id") if has_fact else None
         if has_fact:
             fact_metadata += tuple(
@@ -632,7 +663,9 @@ def lower_write_proposal(
                 references=tuple(link_rows),
                 occurrence_date=occurrence_date,
                 fact_references_by_fact=(
-                    tuple(pending_fact_references) + tuple(implicit_fact_references),
+                    tuple(pending_fact_references)
+                    + tuple(group_references)
+                    + tuple(implicit_fact_references),
                 ),
             )
         )

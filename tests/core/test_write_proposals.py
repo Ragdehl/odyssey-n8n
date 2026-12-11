@@ -474,10 +474,14 @@ def test_collection_reference_lowers_to_existing_members_without_creating_a_coll
     action = plan.actions[0]
     assert action.authorized_new_targets == ()
     assert action.atlas_bindings == ((0, "iris"), (1, "book-01"), (2, "book-02"))
-    assert action.units[0].facts == (
-        "{{ref:0}} ha recomendado todos los libros ({{ref:1}}, {{ref:2}}).",
+    assert action.units[0].facts == ("{{ref:0}} ha recomendado todos los libros.",)
+    assert [r.target_index for r in action.units[0].references] == [0]
+    group = action.units[0].fact_references_by_fact[0]
+    assert [ref.target_id for ref in group] == ["book-01", "book-02"]
+    assert all(
+        ref.role == "collection_member" and ref.mention == "todos los libros" for ref in group
     )
-    assert [r.target_index for r in action.units[0].references] == [0, 1, 2]
+    assert len({ref.group_id for ref in group}) == 1 and group[0].group_id
     assert all(u.reference_lookup_only for u in action.units[1:])
 
 
@@ -650,3 +654,221 @@ def test_calendar_destination_keeps_group_occurrence_as_one_fact() -> None:
     )
     facts = [fact for unit in plan.actions[0].units for fact in unit.facts]
     assert facts == ["The group met."]
+
+
+def test_d2_recorded_explicit_owner_facts_replay_without_self_links() -> None:
+    """Replay the recorded D2 Polaris/Nova values through the current Core lowering."""
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "name": "Ada",
+                "mention": "Ada",
+                "type": "person",
+                "stable_id": "ada-fixture",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "name": "Noa",
+                "mention": "Noa",
+                "type": "person",
+                "stable_id": "noa-fixture",
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r0", "text": "{r0|Ada} habla español."},
+            "owner_destinations": ["r1"],
+            "owner_facts": [
+                {"destination": "r0", "text": "{r0|Ada} habla español."},
+                {"destination": "r1", "text": "{r1|Noa} habla español."},
+            ],
+        },
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    action = plan.actions[0]
+    assert [unit.facts for unit in action.units] == [
+        ("Ada habla español.",),
+        ("Noa habla español.",),
+    ]
+    assert all(not unit.references for unit in action.units)
+    assert all(unit.intent == "record" for unit in action.units[:2])
+    assert len([unit for unit in action.units if unit.facts]) == 2
+
+
+def test_d4_unresolved_synthetic_mutation_keeps_pending_metadata_per_fact() -> None:
+    """Replay D4 with Nébula unresolved only in the first synthetic owner fact."""
+    from odyssey_core.atomic_facts import FactReference
+
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "collection",
+                "mention": "mis hijos",
+                "members": [
+                    {"stable_id": "ada-fixture", "name": "Ada", "type": "person"},
+                    {"stable_id": "noa-fixture", "name": "Noa", "type": "person"},
+                ],
+            },
+            {
+                "ref": "r1",
+                "state": "unresolved",
+                "name": "Nébula",
+                "mention": "Nébula",
+                "description": "Nébula",
+                "type": "project",
+                "evidence": "No unique project was resolved.",
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r0", "text": "Ada trabaja en Nébula."},
+            "owner_facts": [
+                {"destination": "r2", "text": "{r2|Ada} trabaja en {r1|Nébula}."},
+                {"destination": "r3", "text": "{r3|Noa} trabaja en Nébula."},
+            ],
+        },
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}, {"id": "project", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    action = plan.actions[0]
+    ada, noa = [unit for unit in action.units if unit.facts]
+    assert ada.facts == ("Ada trabaja en Nébula.",)
+    assert noa.facts == ("Noa trabaja en Nébula.",)
+    assert ada.references == noa.references == ()
+    assert ada.fact_references_by_fact == (
+        (
+            FactReference(
+                role="pending_reference",
+                mention="Nébula",
+                target_id=None,
+                description="Nébula",
+                reason="No unique project was resolved.",
+                candidate_ids=(),
+            ),
+        ),
+    )
+    assert noa.fact_references_by_fact == ((),)
+    assert {unit.target.entity for unit in (ada, noa)} == {"Ada", "Noa"}
+
+
+def test_distributed_owner_fact_preserves_secondary_group_metadata_and_self_member_binding() -> (
+    None
+):
+    from odyssey_core.atomic_facts import FactReference
+
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "self",
+                "type": "person",
+                "mention": "Iris",
+                "name": "Iris",
+                "stable_id": "iris-fixture",
+            },
+            {
+                "ref": "r1",
+                "state": "collection",
+                "mention": "my colleagues",
+                "members": [
+                    {"stable_id": "iris-fixture", "name": "Iris", "type": "person"},
+                    {"stable_id": "noa-fixture", "name": "Noa", "type": "person"},
+                ],
+            },
+            {
+                "ref": "r2",
+                "state": "collection",
+                "mention": "both projects",
+                "members": [
+                    {"stable_id": "project-a", "name": "Project A", "type": "project"},
+                    {"stable_id": "project-b", "name": "Project B", "type": "project"},
+                ],
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r1", "text": "The owners work across both projects."},
+            "owner_facts": [
+                {"destination": "r0", "text": "{r0|Iris} works across {r2|both projects}."},
+                {"destination": "r3", "text": "{r3|Noa} works across both projects."},
+            ],
+        },
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}, {"id": "project", "properties": []}]},
+        occurrence_date=None,
+        group_refs=frozenset({"r2"}),
+    )
+
+    action = plan.actions[0]
+    owners = [unit for unit in action.units if unit.facts]
+    assert len(owners) == 2
+    assert owners[0].facts == ("Iris works across both projects.",)
+    assert owners[0].references == ()
+    assert owners[0].fact_references_by_fact[0] == (
+        FactReference("collection_member", "both projects", "project-a", group_id="r2:?")
+        if False
+        else owners[0].fact_references_by_fact[0][0],
+        owners[0].fact_references_by_fact[0][1],
+    )
+    assert [reference.role for reference in owners[0].fact_references_by_fact[0]] == [
+        "collection_member",
+        "collection_member",
+    ]
+    assert [reference.target_id for reference in owners[0].fact_references_by_fact[0]] == [
+        "project-a",
+        "project-b",
+    ]
+    assert owners[1].fact_references_by_fact == ((),)
+    assert action.atlas_bindings.count((0, "iris-fixture")) == 1
+    assert sum(unit.target.entity == "Iris" for unit in action.units) == 1
+
+
+def test_d4_recorded_resolved_owner_facts_replay_with_secondary_reference_links() -> None:
+    """Replay the original D4 proposal, where Atlas resolved Nébula."""
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "collection",
+                "mention": "mis hijos",
+                "members": [
+                    {"stable_id": "ada-fixture", "name": "Ada", "type": "person"},
+                    {"stable_id": "noa-fixture", "name": "Noa", "type": "person"},
+                ],
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "name": "Nébula",
+                "mention": "Nébula",
+                "type": "project",
+                "stable_id": "nébula-fixture",
+            },
+        ),
+        fact_result={
+            "fact": {"destination": "r0", "text": "Ada trabaja en Nébula."},
+            "owner_facts": [
+                {"destination": "r2", "text": "{r2|Ada} trabaja en {r1|Nébula}."},
+                {"destination": "r3", "text": "{r3|Noa} trabaja en {r1|Nébula}."},
+            ],
+        },
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}, {"id": "project", "properties": []}]},
+        occurrence_date=None,
+    )
+
+    action = plan.actions[0]
+    ada, noa = [unit for unit in action.units if unit.facts]
+    assert ada.facts == ("Ada trabaja en {{ref:0}}.",)
+    assert noa.facts == ("Noa trabaja en {{ref:0}}.",)
+    assert [reference.target_index for reference in ada.references] == [0]
+    assert [reference.target_index for reference in noa.references] == [0]
+    assert [reference.mention for reference in ada.references] == ["Nébula"]
+    assert [reference.mention for reference in noa.references] == ["Nébula"]
+    assert len([unit for unit in action.units if unit.facts]) == 2

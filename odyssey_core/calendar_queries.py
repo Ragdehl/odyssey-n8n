@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from odyssey_core.atomic_facts import capture_heading_date
+from odyssey_core.atomic_facts import AtomicFactError, capture_heading_date, parse_atomic_facts
 from odyssey_core.note_queries import NoteBodyBlock, NotesQueryError, NotesQueryService, NoteSummary
 from odyssey_core.notes import NoteFormatError, NoteValidationError, parse_note, validate_note
 from odyssey_core.storage import NoteUnavailableError, VaultRepository
@@ -49,12 +49,14 @@ class CalendarMonth:
 class CalendarCapture:
     source: NoteSummary
     facts: tuple[NoteBodyBlock, ...]
+    mutation: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class CalendarReference:
     source: NoteSummary
     blocks: tuple[NoteBodyBlock, ...]
+    mutation: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +66,7 @@ class CalendarDayView:
     content: tuple[NoteBodyBlock, ...]
     captures: tuple[CalendarCapture, ...]
     references: tuple[CalendarReference, ...]
+    mutation: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +162,10 @@ def _reference_blocks(
         block
         for block in blocks
         if block.kind != "heading"
-        and any(segment.target_id == target_id for segment in block.segments)
+        and (
+            any(segment.target_id == target_id for segment in block.segments)
+            or any(chip.get("target_id") == target_id for chip in block.reference_chips)
+        )
     )
 
 
@@ -191,6 +197,17 @@ class CalendarQueryService:
             body = note.content
             try:
                 explicit_dates = calendar_day_link_dates(_without_capture_headings(body))
+                try:
+                    facts = parse_atomic_facts(body)
+                except AtomicFactError:
+                    facts = ()
+                metadata_dates = (
+                    normalize_iso_date(ref.target_id[5:])
+                    for fact in facts
+                    for ref in fact.references
+                    if ref.target_id is not None and ref.target_id.startswith("date:")
+                )
+                explicit_dates = tuple(dict.fromkeys((*explicit_dates, *metadata_dates)))
             except TemporalValueError as error:
                 raise CalendarQueryError("Calendar encountered an invalid temporal link") from error
             note_type = str(note.metadata["type"])
@@ -346,11 +363,23 @@ class CalendarQueryService:
             if relevant_capture:
                 facts = _capture_blocks(detail.body_blocks, normalized)
                 if facts:
-                    captures.append(CalendarCapture(detail.note, facts))
+                    captures.append(
+                        CalendarCapture(
+                            detail.note,
+                            facts,
+                            {"revision": detail.revision, "source_hash": detail.source_hash},
+                        )
+                    )
             if relevant_reference:
                 blocks = _reference_blocks(detail.body_blocks, target_id)
                 if blocks:
-                    references.append(CalendarReference(detail.note, blocks))
+                    references.append(
+                        CalendarReference(
+                            detail.note,
+                            blocks,
+                            {"revision": detail.revision, "source_hash": detail.source_hash},
+                        )
+                    )
 
         def summary_key(summary: NoteSummary) -> tuple[str, str]:
             return (summary.name.casefold(), summary.id)
@@ -363,4 +392,7 @@ class CalendarQueryService:
             content,
             tuple(captures),
             tuple(references),
+            {"revision": details[target_id].revision, "source_hash": details[target_id].source_hash}
+            if materialized
+            else None,
         )

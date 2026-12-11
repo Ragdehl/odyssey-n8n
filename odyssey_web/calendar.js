@@ -1,9 +1,9 @@
 import {CalendarRequestError, requestCalendar} from "./calendar-client.js";
-import {appendReferenceSegments, createReferenceChip, typeBadge, typeLabel} from "./notes.js";
+import {appendFactPresentation, openFactReferenceEditor, createReferenceChip, typeBadge, typeLabel} from "./notes.js";
 import {createIcon} from "./icons.js";
 import {uiText as t} from "./ui-text.js";
 
-export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
+export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint = "/api/notes"} = {}) {
   const monthView = root.querySelector("#calendar-month-view");
   const dayView = root.querySelector("#calendar-day-view");
   const title = root.querySelector("#calendar-month-title");
@@ -34,7 +34,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   setIconOnly(today, "today", t("calendar.today"));
   viewSwitcher?.setAttribute("aria-label", t("calendar.viewSelector"));
   const state = {
-    month: localMonth(), monthValue: null, dayValue: null,
+    month: localMonth(), monthValue: null, dayValue: null, editingDay: false,
     monthCache: new Map(), view: readPreference("odyssey.calendar.view", "month", ["month", "7", "3", "1"]),
     rangeStart: readPreference("odyssey.calendar.range-start", localDate()), returnView: "month", loading: false,
     zoom: clampZoom(readPreference("odyssey.calendar.zoom", 1)),
@@ -143,6 +143,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   async function openDay(value) {
     periodRequestGeneration += 1;
     if (!state.dayValue) state.returnView = state.view;
+    if (state.dayValue?.date !== value) state.editingDay = false;
     const generation = ++dayRequestGeneration;
     status.textContent = t("calendar.dayLoading");
     try {
@@ -173,6 +174,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       dayRequestGeneration += 1;
       status.textContent = "";
       state.dayValue = null;
+      state.editingDay = false;
       if (state.returnView === "month") {
         if (state.monthValue?.month === state.month) renderMonth();
         else void loadMonth(state.month);
@@ -191,9 +193,22 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     nextDay.className = "calendar-day-step calendar-day-next";
     navigation.append(previousDay, heading, nextDay);
     header.append(back, navigation);
+    const editable = (day.mutation && day.content.some(block => block.fact_locator))
+      || day.captures.some(item => item.mutation && item.facts.some(block => block.fact_locator))
+      || day.references.some(item => item.mutation && item.blocks.some(block => block.fact_locator));
+    if (editable) {
+      const edit = iconButton(state.editingDay ? "check" : "edit",
+        t(state.editingDay ? "notes.finishEdit" : "notes.edit"), () => {
+          state.editingDay = !state.editingDay;
+          renderDay();
+        });
+      edit.className = "calendar-edit-toggle";
+      header.append(edit);
+      header.className += " has-edit";
+    }
     const sections = document.createElement("div");
     sections.className = "calendar-day-sections";
-    if (day.content.length) sections.append(blockSection(t("calendar.dayContent"), day.content));
+    if (day.content.length) sections.append(blockSection(t("calendar.dayContent"), day.content, {id: `date:${day.date}`, mutation: day.mutation}));
     if (day.captures.length) sections.append(captureSection(day.captures));
     if (day.references.length) sections.append(referenceSection(day.references));
     if (!sections.children.length) {
@@ -205,11 +220,11 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     dayView.replaceChildren(header, sections);
   }
 
-  function blockSection(label, blocks) {
+  function blockSection(label, blocks, source) {
     const section = sectionWithHeading(label);
     const body = document.createElement("div");
     body.className = "calendar-blocks";
-    renderBlocks(body, blocks);
+    renderBlocks(body, blocks, source);
     section.append(body);
     return section;
   }
@@ -222,7 +237,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       group.append(noteButton(capture.source));
       const facts = document.createElement("div");
       facts.className = "calendar-related-blocks";
-      renderBlocks(facts, capture.facts);
+      renderBlocks(facts, capture.facts, {...capture.source, mutation: capture.mutation});
       group.append(facts);
       section.append(group);
     }
@@ -237,7 +252,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       group.append(noteButton(reference.source));
       const blocks = document.createElement("div");
       blocks.className = "calendar-related-blocks";
-      renderBlocks(blocks, reference.blocks);
+      renderBlocks(blocks, reference.blocks, {...reference.source, mutation: reference.mutation});
       group.append(blocks);
       section.append(group);
     }
@@ -255,39 +270,35 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: noteId}}));
   }
 
-  function renderBlocks(parent, blocks) {
+  function renderBlocks(parent, blocks, source) {
     let list = null;
+    const date = state.dayValue?.date;
+    const generation = dayRequestGeneration;
+    const editReference = source?.mutation ? (factLocator, reference, control) => {
+      openFactReferenceEditor({endpoint: notesEndpoint, noteId: source.id, mutation: source.mutation,
+        factLocator, reference, control,
+        beforeSave: () => state.dayValue?.date === date && dayRequestGeneration === generation && !dayView.hidden,
+        onSaved: () => {
+          document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "calendar"}}));
+          void refresh();
+        },
+        onError: () => { status.textContent = t("notes.mutationError"); },
+      });
+    } : null;
     for (const block of blocks) {
+      let item;
       if (block.kind === "list_item") {
-        if (!list) {
-          list = document.createElement("ul");
-          parent.append(list);
-        }
-        const item = document.createElement("li");
-        appendSegments(item, block.segments);
-        appendFallbackReferences(item, block, (id, type) => type === "calendar_day" && id.startsWith("date:") ? void openDay(id.slice(5)) : openNote(id));
+        if (!list) { list = document.createElement("ul"); parent.append(list); }
+        item = document.createElement("li");
         list.append(item);
-        continue;
+      } else {
+        list = null;
+        item = document.createElement(block.kind === "heading" ? "h4" : "p");
+        parent.append(item);
       }
-      list = null;
-      const element = document.createElement(block.kind === "heading" ? "h4" : "p");
-      appendSegments(element, block.segments);
-      appendFallbackReferences(element, block, (id, type) => type === "calendar_day" && id.startsWith("date:") ? void openDay(id.slice(5)) : openNote(id));
-      parent.append(element);
+      appendFactPresentation(item, block, {open: openNote, editReference, editing: state.editingDay,
+        className: "calendar-inline-link reference-chip", fallbackClassName: "calendar-fallback-reference reference-chip"});
     }
-  }
-
-  function appendSegments(parent, segments) {
-    appendReferenceSegments(parent, segments, {
-      typeBadge,
-      typeLabel,
-      className: "calendar-inline-link reference-chip",
-      pendingLabel: t("references.pending"),
-      open(targetId, targetType) {
-        if (targetType === "calendar_day" && targetId.startsWith("date:")) void openDay(targetId.slice(5));
-        else openNote(targetId);
-      },
-    });
   }
 
   previous?.addEventListener("click", () => void loadMonth(shiftMonth(state.month, -1)));
@@ -317,6 +328,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   });
   viewButtons.forEach(([view, control]) => control?.addEventListener("click", () => {
     state.dayValue = null;
+    state.editingDay = false;
     state.view = view;
     persistPreference("odyssey.calendar.view", view);
     if (view === "month") {
@@ -506,21 +518,6 @@ function sectionWithHeading(label) {
   section.append(heading);
   return section;
 }
-function appendFallbackReferences(parent, block, activate = null) {
-  for (const reference of block.reference_chips ?? []) {
-    const pending = reference.status === "pending";
-    parent.append(document.createTextNode(" "));
-    parent.append(createReferenceChip({
-      id: reference.target_id, type: reference.target_type ?? "pending",
-      name: pending ? reference.mention : reference.target_name,
-      identity_role: reference.identity_role, status: reference.status,
-    }, activate && !pending ? () => activate(reference.target_id, reference.target_type) : null, {
-      tagName: activate && !pending ? "button" : "span",
-      className: "calendar-fallback-reference reference-chip",
-      pendingLabel: t("references.pending"),
-    }));
-  }
-}
 function appendPreviews(container, day, className = "calendar-day-previews") {
   const previews = day.previews ?? [];
   if (!previews.length) return;
@@ -529,13 +526,8 @@ function appendPreviews(container, day, className = "calendar-day-previews") {
   for (const block of previews) {
     const item = document.createElement("span");
     item.className = "calendar-day-preview";
-    for (const segment of block.segments) {
-      if (segment.target_id && segment.target_type) {
-        item.append(createReferenceChip({id: segment.target_id, name: segment.text, type: segment.target_type,
-          identity_role: segment.identity_role}, null, {tagName: "span", className: "calendar-preview-reference reference-chip"}));
-      } else item.append(document.createTextNode(segment.text));
-    }
-    appendFallbackReferences(item, block);
+    appendFactPresentation(item, block, {interactive: false,
+      className: "calendar-preview-reference reference-chip", fallbackClassName: "calendar-fallback-reference reference-chip"});
     previewList.append(item);
   }
   const total = day.preview_total ?? previews.length;
