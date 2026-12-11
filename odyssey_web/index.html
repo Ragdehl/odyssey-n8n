@@ -38,10 +38,15 @@
       <div class="drawer-heading"><svg class="brand-mark drawer-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path class="constellation-arcs" d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17"></path><path class="constellation-star" d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)"></path><circle class="constellation-point" cx="77" cy="24" r="4"></circle></svg><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
       <section class="drawer-preferences" aria-labelledby="preferences-title">
         <h2 id="preferences-title" data-i18n="preferences">Preferencias</h2>
-        <label for="appearance-select" data-i18n="appearance">Apariencia</label>
-        <select id="appearance-select" autocomplete="off"><option value="dark" data-i18n="dark">Oscuro</option><option value="light" data-i18n="light">Claro</option></select>
-        <label for="language-select" data-i18n="interface-language">Idioma de interfaz</label>
-        <select id="language-select" autocomplete="off"><option value="es">Español</option><option value="ca">Català</option><option value="fr">Français</option><option value="en">English</option></select>
+        <span data-i18n="appearance">Apariencia</span>
+        <button id="appearance-toggle" class="appearance-toggle" type="button" aria-pressed="false" aria-label="Usar modo claro" title="Usar modo claro"><svg class="odyssey-icon icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42m0-12.72-1.42 1.42m-9.88 9.88-1.42 1.42"/><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg><svg class="odyssey-icon icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path d="M20.5 15.4A8.5 8.5 0 0 1 8.6 3.5 8.5 8.5 0 1 0 20.5 15.4Z"/></svg></button>
+        <span data-i18n="interface-language">Idioma de interfaz</span>
+        <div id="language-options" class="language-options" role="group" aria-label="Idioma de interfaz">
+          <button type="button" data-language="es" aria-label="Español" aria-pressed="true"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#AA151B" d="M0 0h24v16H0z"/><path fill="#F1BF00" d="M0 4h24v8H0z"/><path fill="#AA151B" d="M6 6h2v4H6z"/></svg></button>
+          <button type="button" data-language="ca" aria-label="Català" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#FCDD09" d="M0 0h24v16H0z"/><path fill="#DA121A" d="M0 2h24v2H0zm0 4h24v2H0zm0 4h24v2H0zm0 4h24v2H0z"/></svg></button>
+          <button type="button" data-language="fr" aria-label="Français" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#fff" d="M0 0h24v16H0z"/><path fill="#002395" d="M0 0h8v16H0z"/><path fill="#ED2939" d="M16 0h8v16h-8z"/></svg></button>
+          <button type="button" data-language="en" aria-label="English" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#fff" d="M0 0h24v16H0z"/><path fill="#C8102E" d="M10 0h4v16h-4zM0 6h24v4H0z"/><path fill="#012169" d="M0 0h9l-9 6zm24 0h-9l9 6zM0 16h9l-9-6zm24 0h-9l9-6z"/><path fill="#fff" d="m0 0 24 16m0-16L0 16" stroke="#fff" stroke-width="4"/><path fill="#C8102E" d="m0 0 24 16m0-16L0 16" stroke="#C8102E" stroke-width="1.5"/><path fill="#fff" d="M10 0h4v16h-4zM0 6h24v4H0z"/><path fill="#C8102E" d="M11 0h2v16h-2zM0 7h24v2H0z"/></svg></button>
+        </div>
       </section>
     </aside>
     <section id="chat-surface" class="app-view chat-view" aria-labelledby="chat-title">

@@ -715,7 +715,14 @@ function appendNoteSetAffordance(article, snapshot) {
       (snapshot.version === 1 && typeof snapshot.query !== "string") ||
       ((snapshot.version === 2 || snapshot.version === 3) && (snapshot.kind !== "affected_notes" || snapshot.total < 1))) return;
   if (snapshot.version === 3 && Array.isArray(snapshot.notes)) {
+    const groups = new Map();
+    const seen = new Set();
     for (const note of snapshot.notes) {
+      if (!note || typeof note.note_id !== "string" || seen.has(note.note_id)) continue;
+      seen.add(note.note_id);
+      const type = typeof note.type === "string" && note.type ? note.type : "unknown";
+      const group = groups.get(type) ?? [];
+      groups.set(type, group);
       const bubble = document.createElement("section");
       bubble.className = "message-note-effect";
       const open = createReferenceChip(note, () => {
@@ -749,7 +756,20 @@ function appendNoteSetAffordance(article, snapshot) {
           void hydrateNoteEffectFacts(note, facts, factRows);
         }
       }
-      article.append(bubble);
+      group.push(bubble);
+    }
+    for (const [type, bubbles] of groups) {
+      const group = document.createElement("section");
+      group.className = "message-note-effect-group";
+      group.dataset.noteType = type;
+      if (type !== "unknown") {
+        const heading = document.createElement("h3");
+        heading.className = "message-note-effect-group-title";
+        heading.textContent = t(`type.${type}`) === `type.${type}` ? type : t(`type.${type}`);
+        group.append(heading);
+      }
+      for (const bubble of bubbles) group.append(bubble);
+      article.append(group);
     }
     return;
   }
@@ -1062,7 +1082,7 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
     if (result.kind === "clarification") {
       clarificationStatus.textContent = result.clarification?.continuation === "resume"
         ? t("feed.clarifyResume")
-        : t("feed.clarifyNew");
+        : result.clarification?.options?.length ? t("feed.clarifyNew") : t("feed.clarifyEmpty");
     }
   }
 }

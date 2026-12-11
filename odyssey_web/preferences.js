@@ -1,8 +1,8 @@
 const STRINGS = Object.freeze({
-  es: {insights: "Análisis", mapsSoon: "Maps · Próximamente", feed: "Feed", notes: "Notas", calendar: "Calendario", menu: "Abrir menú", close: "Cerrar menú", preferences: "Preferencias", appearance: "Apariencia", dark: "Oscuro", light: "Claro", language: "Idioma de interfaz", "interface-language": "Idioma de interfaz", today: "Ir a hoy", previous: "Mes anterior", next: "Mes siguiente", searchNotes: "Buscar notas…", filterNotes: "Filtrar notas", send: "Enviar", backFeed: "Volver al feed", newMessage: "Nuevo mensaje", requestPlaceholder: "Pregunta o dile algo a Odyssey", "conversation-title": "Conversación con Odyssey", "request-label": "Pregunta o dile algo a Odyssey", "input-hint": "Enter para enviar · Mayús+Enter para nueva línea", sort: "Ordenar", relevance: "Relevancia", "updated-recently": "Actualizadas recientemente", "created-recently": "Creadas recientemente", "created-first": "Creadas primero"},
-  ca: {insights: "Anàlisi", mapsSoon: "Maps · Properament", feed: "Feed", notes: "Notes", calendar: "Calendari", menu: "Obrir menú", close: "Tancar menú", preferences: "Preferències", appearance: "Aparença", dark: "Fosc", light: "Clar", language: "Idioma de la interfície", "interface-language": "Idioma de la interfície", today: "Ves a avui", previous: "Mes anterior", next: "Mes següent", searchNotes: "Cerca notes…", filterNotes: "Filtra les notes", send: "Envia", backFeed: "Torna al feed", newMessage: "Missatge nou", requestPlaceholder: "Pregunta o parla amb Odyssey", "conversation-title": "Conversa amb Odyssey", "request-label": "Pregunta o parla amb Odyssey", "input-hint": "Retorn per enviar · Majúscules+Retorn per fer una línia nova", sort: "Ordena", relevance: "Rellevància", "updated-recently": "Actualitzades recentment", "created-recently": "Creats recentment", "created-first": "Creats primer"},
-  fr: {insights: "Analyses", mapsSoon: "Maps · Bientôt", feed: "Fil", notes: "Notes", calendar: "Calendrier", menu: "Ouvrir le menu", close: "Fermer le menu", preferences: "Préférences", appearance: "Apparence", dark: "Sombre", light: "Clair", language: "Langue de l’interface", "interface-language": "Langue de l’interface", today: "Aller à aujourd’hui", previous: "Mois précédent", next: "Mois suivant", searchNotes: "Rechercher des notes…", filterNotes: "Filtrer les notes", send: "Envoyer", backFeed: "Retour au fil", newMessage: "Nouveau message", requestPlaceholder: "Posez une question à Odyssey", "conversation-title": "Conversation avec Odyssey", "request-label": "Posez une question à Odyssey", "input-hint": "Entrée pour envoyer · Maj+Entrée pour un retour à la ligne", sort: "Trier", relevance: "Pertinence", "updated-recently": "Modifiées récemment", "created-recently": "Créées récemment", "created-first": "Créées en premier"},
-  en: {insights: "Insights", mapsSoon: "Maps · Coming soon", feed: "Feed", notes: "Notes", calendar: "Calendar", menu: "Open menu", close: "Close menu", preferences: "Preferences", appearance: "Appearance", dark: "Dark", light: "Light", language: "Interface language", "interface-language": "Interface language", today: "Go to today", previous: "Previous month", next: "Next month", searchNotes: "Search notes…", filterNotes: "Filter notes", send: "Send", backFeed: "Back to feed", newMessage: "New message", requestPlaceholder: "Ask Odyssey something", "conversation-title": "Conversation with Odyssey", "request-label": "Ask Odyssey a question", "input-hint": "Enter to send · Shift+Enter for a new line", sort: "Sort", relevance: "Relevance", "updated-recently": "Recently updated", "created-recently": "Recently created", "created-first": "Oldest first"},
+  es: {insights: "Análisis", mapsSoon: "Maps · Próximamente", feed: "Feed", notes: "Notas", calendar: "Calendario", menu: "Abrir menú", close: "Cerrar menú", preferences: "Preferencias", appearance: "Apariencia", dark: "Oscuro", light: "Claro", switchToDark: "Cambiar a modo oscuro", switchToLight: "Cambiar a modo claro", language: "Idioma de interfaz", "interface-language": "Idioma de interfaz", today: "Ir a hoy", previous: "Mes anterior", next: "Mes siguiente", searchNotes: "Buscar notas…", filterNotes: "Filtrar notas", send: "Enviar", backFeed: "Volver al feed", newMessage: "Nuevo mensaje", requestPlaceholder: "Pregunta o dile algo a Odyssey", "conversation-title": "Conversación con Odyssey", "request-label": "Pregunta o dile algo a Odyssey", "input-hint": "Enter para enviar · Mayús+Enter para nueva línea", sort: "Ordenar", relevance: "Relevancia", "updated-recently": "Actualizadas recientemente", "created-recently": "Creadas recientemente", "created-first": "Creadas primero"},
+  ca: {insights: "Anàlisi", mapsSoon: "Maps · Properament", feed: "Feed", notes: "Notes", calendar: "Calendari", menu: "Obrir menú", close: "Tancar menú", preferences: "Preferències", appearance: "Aparença", dark: "Fosc", light: "Clar", switchToDark: "Canvia al mode fosc", switchToLight: "Canvia al mode clar", language: "Idioma de la interfície", "interface-language": "Idioma de la interfície", today: "Ves a avui", previous: "Mes anterior", next: "Mes següent", searchNotes: "Cerca notes…", filterNotes: "Filtra les notes", send: "Envia", backFeed: "Torna al feed", newMessage: "Missatge nou", requestPlaceholder: "Pregunta o parla amb Odyssey", "conversation-title": "Conversa amb Odyssey", "request-label": "Pregunta o parla amb Odyssey", "input-hint": "Retorn per enviar · Majúscules+Retorn per fer una línia nova", sort: "Ordena", relevance: "Rellevància", "updated-recently": "Actualitzades recentment", "created-recently": "Creats recentment", "created-first": "Creats primer"},
+  fr: {insights: "Analyses", mapsSoon: "Maps · Bientôt", feed: "Fil", notes: "Notes", calendar: "Calendrier", menu: "Ouvrir le menu", close: "Fermer le menu", preferences: "Préférences", appearance: "Apparence", dark: "Sombre", light: "Clair", switchToDark: "Passer au mode sombre", switchToLight: "Passer au mode clair", language: "Langue de l’interface", "interface-language": "Langue de l’interface", today: "Aller à aujourd’hui", previous: "Mois précédent", next: "Mois suivant", searchNotes: "Rechercher des notes…", filterNotes: "Filtrer les notes", send: "Envoyer", backFeed: "Retour au fil", newMessage: "Nouveau message", requestPlaceholder: "Posez une question à Odyssey", "conversation-title": "Conversation avec Odyssey", "request-label": "Posez une question à Odyssey", "input-hint": "Entrée pour envoyer · Maj+Entrée pour un retour à la ligne", sort: "Trier", relevance: "Pertinence", "updated-recently": "Modifiées récemment", "created-recently": "Créées récemment", "created-first": "Créées en premier"},
+  en: {insights: "Insights", mapsSoon: "Maps · Coming soon", feed: "Feed", notes: "Notes", calendar: "Calendar", menu: "Open menu", close: "Close menu", preferences: "Preferences", appearance: "Appearance", dark: "Dark", light: "Light", switchToDark: "Switch to dark mode", switchToLight: "Switch to light mode", language: "Interface language", "interface-language": "Interface language", today: "Go to today", previous: "Previous month", next: "Next month", searchNotes: "Search notes…", filterNotes: "Filter notes", send: "Send", backFeed: "Back to feed", newMessage: "New message", requestPlaceholder: "Ask Odyssey something", "conversation-title": "Conversation with Odyssey", "request-label": "Ask Odyssey a question", "input-hint": "Enter to send · Shift+Enter for a new line", sort: "Sort", relevance: "Relevance", "updated-recently": "Recently updated", "created-recently": "Recently created", "created-first": "Oldest first"},
 });
 
 const EXTRA_STRINGS = Object.freeze({
@@ -27,8 +27,8 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
   const drawer = documentImpl.querySelector("#navigation-drawer");
   const backdrop = documentImpl.querySelector("#drawer-backdrop");
   const close = documentImpl.querySelector("#drawer-close");
-  const themeSelect = documentImpl.querySelector("#appearance-select");
-  const languageSelect = documentImpl.querySelector("#language-select");
+  const themeToggle = documentImpl.querySelector("#appearance-toggle");
+  const languageOptions = documentImpl.querySelector("#language-options");
   let returnFocus = null;
 
   function applyLanguage(language) {
@@ -46,6 +46,7 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
       if (button) { button.setAttribute("aria-label", labels[key]); button.title = labels[key]; }
     }
     attr("#menu-button", "aria-label", labels.menu);
+    attr("#language-options", "aria-label", labels.language);
     attr("#drawer-close", "aria-label", labels.close);
     attr("#calendar-prev", "aria-label", labels.previous);
     attr("#calendar-next", "aria-label", labels.next);
@@ -71,19 +72,40 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
     root.dataset.theme = theme;
     const colorScheme = documentImpl.querySelector('meta[name="color-scheme"]');
     colorScheme?.setAttribute("content", theme);
+    if (themeToggle) {
+      const nextLabel = theme === "dark" ? labelsFor(root.lang).switchToLight : labelsFor(root.lang).switchToDark;
+      themeToggle.setAttribute("aria-label", nextLabel);
+      themeToggle.title = nextLabel;
+      themeToggle.setAttribute("aria-pressed", String(theme === "light"));
+      for (const icon of themeToggle.querySelectorAll?.("svg") ?? []) icon.hidden = icon.classList?.contains(theme === "dark" ? "icon-moon" : "icon-sun") ?? false;
+    }
+  }
+
+  function labelsFor(language) { return STRINGS[language] ?? STRINGS.es; }
+
+  function applyLanguageChoice(language) {
+    for (const button of languageOptions?.querySelectorAll?.("[data-language]") ?? []) {
+      button.setAttribute("aria-pressed", String(button.dataset.language === language));
+    }
   }
 
   function persist(key, value) { try { storage?.setItem(key, value); } catch { /* Preferences remain usable for this page. */ } }
   const theme = readPreference(storage, KEYS.theme, "dark", ["dark", "light"]);
   const language = readPreference(storage, KEYS.language, "es", Object.keys(STRINGS));
-  if (themeSelect) themeSelect.value = theme;
-  if (languageSelect) languageSelect.value = language;
-  applyTheme(theme);
   applyLanguage(language);
-  themeSelect?.addEventListener("change", () => { const next = ["dark", "light"].includes(themeSelect.value) ? themeSelect.value : "dark"; applyTheme(next); persist(KEYS.theme, next); });
-  languageSelect?.addEventListener("change", () => {
-    const next = STRINGS[languageSelect.value] ? languageSelect.value : "es";
+  applyTheme(theme);
+  applyLanguageChoice(language);
+  themeToggle?.addEventListener("click", () => {
+    const next = root.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    persist(KEYS.theme, next);
+  });
+  languageOptions?.addEventListener("click", (event) => {
+    const next = event.target?.closest?.("[data-language]")?.dataset?.language;
+    if (!STRINGS[next]) return;
     applyLanguage(next);
+    applyTheme(root.dataset.theme ?? "dark");
+    applyLanguageChoice(next);
     persist(KEYS.language, next);
     documentImpl.dispatchEvent?.(new CustomEvent("odyssey:interface-language-change", {detail: {language: next}}));
   });

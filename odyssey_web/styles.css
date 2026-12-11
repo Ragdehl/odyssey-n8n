@@ -77,8 +77,9 @@ button, textarea { font: inherit; }
 .drawer-close { width: 2.3rem; height: 2.3rem; border: 0; border-radius: .6rem; background: transparent; color: var(--ink); font-size: 1.5rem; cursor: pointer; }
 .drawer-preferences { display: grid; gap: .5rem; margin-top: .25rem; padding-top: 1rem; border-top: 1px solid var(--border); }
 .drawer-preferences h2 { margin: 0 0 .25rem; font-size: .95rem; }
-.drawer-preferences label { margin-top: .25rem; color: var(--muted); font-size: .78rem; }
-.drawer-preferences select { width: 100%; min-height: 2.65rem; padding: .45rem .6rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--surface-raised); color: var(--ink); font: inherit; }
+.drawer-preferences > span { margin-top: .25rem; color: var(--muted); font-size: .78rem; }
+.drawer-preferences .appearance-toggle { justify-self: start; border: 1px solid var(--border); border-radius: .6rem; background: var(--surface-raised); color: var(--ink); cursor: pointer; }
+.drawer-preferences .language-options button { border: 1px solid var(--border); border-radius: .6rem; background: var(--surface-raised); color: var(--ink); cursor: pointer; }
 h1, p { margin: 0; }
 h1 { font-size: 1.1rem; line-height: 1.1; }
 .app-nav-button { display: inline-grid; flex: 0 0 2.4rem; width: 2.4rem; height: 2.4rem; place-items: center; padding: 0; border: 1px solid transparent; border-radius: .7rem; background: transparent; color: var(--muted); }
@@ -212,6 +213,11 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .journey-step > svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: var(--accent-strong); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .journey-step-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .55rem; }
 .journey-step-heading strong { font-size: .8rem; }
+.journey-unit { display: inline-flex; align-items: center; padding: .12rem .38rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: .66rem; font-weight: 650; line-height: 1.35; }
+.journey-unit.type-person { color: #5c6d98; }
+.journey-unit.type-project { color: #697552; }
+.journey-unit.type-document { color: #6f607e; }
+.journey-unit.type-calendar_day { color: #8a6743; }
 .journey-step-status { color: var(--muted); font-size: .69rem; }
 .journey-step-description, .journey-step-output, .journey-step-explanation { margin: .2rem 0 0; font-size: .74rem; line-height: 1.45; overflow-wrap: anywhere; }
 .journey-step-explanation { color: var(--muted); }
@@ -222,10 +228,20 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .journey-terminal-completed { color: var(--success, #496f52); }
 .journey-memory { margin: .55rem 0 0; padding-top: .45rem; border-top: 1px dashed var(--border); color: var(--muted); font-size: .7rem; }
 .message-note-effect { display: grid; gap: .35rem; max-width: 100%; margin-top: .55rem; padding: .6rem .7rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-raised); }
+.message-note-effect-group { display: grid; gap: .15rem; min-width: 0; margin-top: .6rem; padding-top: .25rem; }
+.message-note-effect-group-title { margin: 0; color: var(--muted); font-size: .72rem; font-weight: 650; letter-spacing: .02em; }
+.message-note-effect-group .message-note-effect { margin-top: .25rem; }
 .message-note-effect-name { display: inline-flex; align-items: center; gap: .4rem; justify-self: start; padding: 0; border: 0; background: transparent; color: var(--accent-strong); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
 .message-note-effect-type { width: 1rem; height: 1rem; flex: 0 0 1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .message-note-effect-facts { margin: 0; padding-left: 1.15rem; overflow-wrap: anywhere; }
 .message-note-effect-facts li + li { margin-top: .25rem; }
+.appearance-toggle { display: inline-flex; width: 2.5rem; min-height: 2.5rem; align-items: center; justify-content: center; padding: .35rem; }
+.appearance-toggle .odyssey-icon { width: 1.15rem; height: 1.15rem; }
+.appearance-toggle .odyssey-icon[hidden] { display: none; }
+.language-options { display: flex; flex-wrap: wrap; gap: .45rem; }
+.language-options button { display: inline-grid; min-width: 2.75rem; min-height: 2.5rem; place-items: center; padding: .35rem; }
+.language-options button[aria-pressed="true"] { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+.language-flag { width: 1.5rem; height: 1rem; border: 1px solid var(--border); border-radius: .15rem; }
 .observed-milestone { margin: .35rem 0 0; color: var(--muted); font-size: .76rem; }
 .message-error { color: #7d2b2b; border-color: rgba(160, 48, 48, .2); background: #fff8f7; }
 .message-clarification { width: min(100%, 34rem); }

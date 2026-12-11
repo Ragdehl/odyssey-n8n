@@ -15,6 +15,8 @@ class Element {
   click() { this.listeners.get("click")?.({}); }
   focus() { this.focused = true; }
   querySelector() { return this.firstFocusable ?? null; }
+  querySelectorAll(selector) { return selector === "svg" ? (this.icons ?? []) : selector === "[data-language]" ? (this.buttons ?? []) : []; }
+  closest(selector) { return selector === "[data-language]" && this.dataset.language ? this : null; }
 }
 
 function fixture() {
@@ -28,7 +30,11 @@ function fixture() {
     new Element({i18n: "realm.orfeo.subtitle"}), new Element({i18n: "realm.kronos.subtitle"}), new Element({i18n: "realm.iris.subtitle"})];
   const add = (selector, element = new Element()) => (selectors.set(selector, element), element);
   const menu = add("#menu-button"), drawer = add("#navigation-drawer"), backdrop = add("#drawer-backdrop"), close = add("#drawer-close");
-  const theme = add("#appearance-select"), language = add("#language-select");
+  const theme = add("#appearance-toggle");
+  theme.icons = [new Element(), new Element()]; theme.icons[0].classList.values.add("icon-sun"); theme.icons[1].classList.values.add("icon-moon");
+  const language = add("#language-options");
+  language.buttons = ["es", "ca", "fr", "en"].map((language) => new Element({language}));
+  language.emitLanguage = (code) => language.listeners.get("click")?.({target: language.buttons.find((button) => button.dataset.language === code)});
   drawer.firstFocusable = new Element();
   let routed = 0;
   drawer.querySelectorAll = () => [];
@@ -50,10 +56,13 @@ test("drawer preserves preferences and focus without screen navigation", () => {
   assert.equal(page.routed(), 0);
 
   page.menu.emit("click");
-  page.theme.value = "light"; page.theme.emit("change");
-  page.language.value = "fr"; page.language.emit("change");
+  page.theme.emit("click");
+  page.language.emitLanguage("fr");
   assert.equal(page.root.dataset.theme, "light");
   assert.equal(page.root.lang, "fr");
+  assert.equal(page.theme.getAttribute("aria-pressed"), "true");
+  assert.equal(page.theme.getAttribute("aria-label"), "Passer au mode sombre");
+  assert.equal(page.language.buttons.find((button) => button.dataset.language === "fr").getAttribute("aria-pressed"), "true");
   assert.equal(page.translated[0].textContent, "Fil");
   assert.equal(page.translated[1].textContent, "Préférences");
   assert.equal(page.translated[3].textContent, "Hades");
@@ -63,6 +72,10 @@ test("drawer preserves preferences and focus without screen navigation", () => {
   assert.equal(page.doc.querySelector("#maps-tab").getAttribute("aria-label"), "Maps · Bientôt");
   assert.equal(page.values.get("odyssey.appearance"), "light");
   assert.equal(page.values.get("odyssey.interface-language"), "fr");
+  const reloaded = fixture();
+  mountPreferences({documentImpl: reloaded.doc, storage: page.storage});
+  assert.equal(reloaded.root.dataset.theme, "light");
+  assert.equal(reloaded.root.lang, "fr");
   let prevented = false;
   page.doc.listeners.get("keydown")({key: "Escape", preventDefault() { prevented = true; }});
   assert.equal(prevented, true);

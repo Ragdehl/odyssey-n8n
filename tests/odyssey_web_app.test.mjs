@@ -96,7 +96,12 @@ class FakeElement {
   }
 
   querySelectorAll(selector) {
-    return selector === ".theme-toggle" ? (this._themeButtons ?? []) : [];
+    const result = [];
+    for (const child of this.children) {
+      if (matches(child, selector)) result.push(child);
+      result.push(...child.querySelectorAll(selector));
+    }
+    return result;
   }
 
   addEventListener(type, listener) {
@@ -488,7 +493,9 @@ test("the shell keeps five header destinations and limits the drawer to preferen
   assert.equal(index.includes("drawer-nav-link"), false);
   assert.equal(index.includes("data-view="), false);
   assert.match(index, /class="drawer-preferences"/);
-  assert.equal(index.includes("theme-toggle"), false);
+  assert.match(index, /id="appearance-toggle"[^>]*aria-pressed=/);
+  assert.match(index, /icon-sun/);
+  assert.match(index, /icon-moon/);
   assert.match(index, /id="menu-button"/);
   assert.match(index, /class="brand-wordmark">Odyssey/);
   const marks = [...index.matchAll(/<svg class="brand-mark(?: drawer-mark)?"[\s\S]*?<\/svg>/g)].map(([svg]) => svg);
@@ -497,7 +504,8 @@ test("the shell keeps five header destinations and limits the drawer to preferen
   assert.match(index, /transform="rotate\(-30 50 50\)"/);
   assert.match(index, /M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17/);
   assert.match(index, /id="navigation-drawer"/);
-  assert.match(index, /id="language-select"/);
+  assert.match(index, /id="language-options"/);
+  assert.equal((index.match(/class="language-flag"/g) ?? []).length, 4);
   assert.match(styles, /color-scheme: dark/);
   assert.match(styles, /:root\[data-theme="light"\]/);
 
@@ -851,7 +859,8 @@ test("non-resumable clarification does not claim that a pending operation will c
   }});
   await flush();
   assert.equal(page.elements.clarificationStatus.hidden, false);
-  assert.match(page.elements.clarificationStatus.textContent, /No hay una continuación pendiente/);
+  assert.match(page.elements.clarificationStatus.textContent, /necesita una precisión/);
+  assert.doesNotMatch(page.elements.clarificationStatus.textContent, /candidatos recuperados/);
   assert.equal(page.elements.conversation.querySelector(".clarification-options"), null);
   assert.equal(page.elements.input.disabled, false);
 });
@@ -897,6 +906,42 @@ test("conversation shows persisted facts beside each affected note", async () =>
   bubble.querySelector(".message-note-effect-name").click();
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "ana");
+});
+
+test("thread keeps all affected person and Calendar notes grouped without navigating automatically", async () => {
+  const people = ["Bruno", "Mara"].map((name, index) => ({
+    note_id: `person-${index + 1}`, name, type: "person", facts: [`${name} has a synthetic fact.`],
+  }));
+  const days = ["2026-12-09", "2026-12-10"].map((date) => ({
+    note_id: `date:${date}`, name: date, type: "calendar_day", facts: [`Synthetic event on ${date}.`],
+  }));
+  const notes = [...people, ...days];
+  const page = await mountApp({
+    turns: [
+      {request_id: "multi-effects", role: "user", text: "Guarda el resumen sintético"},
+      {request_id: "multi-effects", role: "assistant", text: "Guardado.", note_result_snapshot: {
+        version: 3, kind: "affected_notes", executed_at: "2026-12-10T10:00:00Z",
+        note_ids: notes.map((note) => note.note_id), total: notes.length, truncated: false,
+        notes: [...notes, people[0]],
+      }},
+    ],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+  });
+  await openConversation(page);
+  const message = page.elements.conversation.children[1];
+  const groups = message.querySelectorAll(".message-note-effect-group");
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups.map((group) => group.dataset.noteType).sort(), ["calendar_day", "person"]);
+  assert.equal(message.querySelectorAll(".message-note-effect").length, 4);
+  assert.equal(message.querySelectorAll(".message-note-effect-facts").length, 4);
+  assert.equal(page.elements.chat.hidden, false);
+  assert.equal(page.elements.notes.hidden, true);
+  assert.equal(page.elements.calendar.hidden, true);
+  assert.equal(page.document.events.some((event) => event.type === "odyssey:open-note" || event.type === "odyssey:open-calendar-day"), false);
+  message.querySelectorAll(".message-note-effect-name").find((button) => button.textContent.includes("date:") || button.title.includes("2026-12-09"))?.click();
+  assert.equal(page.document.events.at(-1).type, "odyssey:open-calendar-day");
+  assert.deepEqual(page.document.events.at(-1).detail, {date: "2026-12-09"});
+  assert.equal(page.elements.calendar.hidden, false);
 });
 
 test("thread fact SVGs use the current text color in dark and light themes", async () => {

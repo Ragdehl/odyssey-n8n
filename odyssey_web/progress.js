@@ -14,7 +14,7 @@ const STAGE_LABELS = Object.freeze({
 });
 
 const AI_PRESENTATION = Object.freeze({
-  hermes: {label: "Hermes", paths: ["M12 3a7 7 0 0 0-7 7v2a7 7 0 0 0 14 0v-2a7 7 0 0 0-7-7Z", "M9 10h.01M15 10h.01M9 15h6"]},
+  hermes: {label: "Hermes", paths: ["M4 20 15.8 4.7a2 2 0 0 1 3.2 2.4L7.2 22 4 20Z", "m13.5 7 3.5 2.7", "M4 20l-.7 2.7L7.2 22"]},
   polaris: {label: "Polaris", paths: ["m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"]},
   nova: {label: "Nova", paths: ["M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"]},
   vesta: {label: "Vesta", paths: ["M5 10 12 4l7 6v10H5z", "M9 20v-6h6v6"]},
@@ -28,6 +28,7 @@ const AI_PRESENTATION = Object.freeze({
   circe: {label: "Circe", paths: ["M12 2 4 12l8 10 8-10L12 2Z", "M12 7v10M8 12h8"]},
   iris: {label: "Iris", paths: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"]},
 });
+const COLORED_NOTE_TYPES = new Set(["person", "project", "document", "calendar_day"]);
 
 function svgIcon(doc, key) {
   const icon = AI_PRESENTATION[key] ?? {paths: ["M5 5h14v14H5z", "M8 9h8M8 12h8M8 15h5"]};
@@ -285,10 +286,14 @@ export function renderJourneyFlow(doc, operational = {}) {
     if (unitId !== null) {
       const unit = doc.createElement("span");
       unit.className = "journey-unit";
-      unit.textContent = t("journey.unit", {value: String(Number(unitId) + 1)});
+      const number = Number(unitId) + 1;
+      const context = resolvedUnitContext(activities, unitId);
+      unit.textContent = `u${number}${context ? ` · ${context.name}` : ""}`;
+      if (COLORED_NOTE_TYPES.has(context?.type)) unit.className += ` type-${context.type}`;
       header.append(unit);
     }
     const rendered = new Set();
+    const explanations = new Set();
     for (const entry of entries) {
       const summary = summarizeJourneyActivity(entry, key);
       if (summary && !rendered.has(summary)) {
@@ -299,7 +304,8 @@ export function renderJourneyFlow(doc, operational = {}) {
         content.append(output);
       }
       const explanation = entry?.summary?.explanation;
-      if (typeof explanation === "string" && explanation.trim()) {
+      if (typeof explanation === "string" && explanation.trim() && !explanations.has(explanation.trim())) {
+        explanations.add(explanation.trim());
         const note = doc.createElement("p");
         note.className = "journey-step-explanation";
         note.textContent = `${t("journey.explanation")}: ${explanation}`;
@@ -317,6 +323,33 @@ export function renderJourneyFlow(doc, operational = {}) {
     root.append(empty);
   }
   return root;
+}
+
+function resolvedUnitContext(activities, unitId) {
+  const mentions = new Set();
+  for (const entry of activities) {
+    if (aiKey(entry?.name) !== "hermes" || entry.unit_id !== unitId || !Array.isArray(entry.summary?.references)) continue;
+    for (const reference of entry.summary.references) {
+      if (typeof reference.mention === "string" && reference.mention.trim()) mentions.add(reference.mention.trim());
+    }
+  }
+  if (!mentions.size) return null;
+  const matches = [];
+  for (const entry of activities) {
+    const key = aiKey(entry?.name);
+    if (!String(key ?? "").startsWith("atlas") || entry.unit_id !== unitId) continue;
+    const references = entry.summary?.references ?? entry.summary?.bindings;
+    if (!Array.isArray(references)) continue;
+    for (const reference of references) {
+      const state = reference.state ?? reference.status;
+      const mention = typeof reference.mention === "string" ? reference.mention.trim() : "";
+      if (state === "resolved" && mentions.has(mention) && typeof reference.name === "string" && reference.name.trim()) {
+        matches.push({name: reference.name.trim(), type: typeof reference.type === "string" ? reference.type : null});
+      }
+    }
+  }
+  const unique = [...new Map(matches.map((match) => [`${match.name}\u0000${match.type ?? ""}`, match])).values()];
+  return unique.length === 1 ? unique[0] : null;
 }
 
 function summarizeJourneyActivity(entry, key) {

@@ -75,15 +75,17 @@ test("Journey is one AI result list, ignores technical stage labels, groups Atla
       {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Ada", status: "resolved"}]}},
       {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Ada", status: "resolved"}]}},
       {name: "atlas", outcome: "completed", unit_id: "0", summary: {references: [{mention: "Mara", status: "ambiguous"}]}},
-      {name: "atlas", outcome: "completed", unit_id: "1", summary: {references: [{mention: "Mara", status: "resolved"}]}},
+      {name: "atlas", outcome: "completed", unit_id: "1", summary: {references: [{mention: "Mara", name: "Mara", type: "person", status: "resolved"}]}},
       {name: "vesta_properties", outcome: "completed", summary: {properties: [{property: "birth_date", value: "1990-03-02"}]}},
       {name: "nova_facts", outcome: "completed", summary: {fact: "Ada estudia música.", explanation: "El texto conserva la afirmación original."}},
+      {name: "nova_facts", outcome: "observed", summary: {fact: "Ada estudia música.", explanation: "El texto conserva la afirmación original."}},
       {name: "hades", outcome: "completed", summary: {saved: 2}},
     ],
   });
   assert.match(journey.textContent, /Nova/);
   assert.match(journey.textContent, /Ada estudia música/);
   assert.match(journey.textContent, /Explicación: El texto conserva la afirmación original/);
+  assert.equal((journey.textContent.match(/Explicación: El texto conserva la afirmación original/g) ?? []).length, 1);
   assert.doesNotMatch(journey.textContent, /planner|secret/);
   assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Atlas")).length, 2);
   assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Hermes")).length, 2);
@@ -95,6 +97,11 @@ test("Journey is one AI result list, ignores technical stage labels, groups Atla
   assert.match(journey.textContent, /Usuario/);
   assert.doesNotMatch(journey.textContent, /r0|resolved|ambiguous|birth_date|person|self/);
   assert.doesNotMatch(journey.textContent, /Hades/);
+  const unitLabels = journey.children.map((step) => step.querySelector(".journey-unit")).filter(Boolean);
+  assert.ok(unitLabels.some((unit) => unit.textContent === "u1"), "an unresolved unit keeps its neutral compact label");
+  const resolvedUnit = unitLabels.find((unit) => unit.textContent === "u2 · Mara");
+  assert.ok(resolvedUnit, "a name is added only after Atlas resolves the Hermes reference");
+  assert.match(resolvedUnit.className, /type-person/);
 });
 
 test("Journey presentation names and descriptions are localized in all supported languages", () => {
