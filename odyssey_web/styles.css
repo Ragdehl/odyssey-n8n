@@ -748,3 +748,7 @@ button:disabled { opacity: .55; }
 .calendar-day-preview .reference-chip { font-size: inherit; padding: 0 .1rem; gap: .08rem; max-width: 100%; vertical-align: baseline; }
 .calendar-day-preview .reference-chip-icon { width: .68em; height: .68em; }
 .calendar-day-preview .reference-chip-icon svg { width: 100%; height: 100%; }
+
+.note-reference-edit-group { display: inline-flex; align-items: center; gap: .08rem; vertical-align: baseline; max-width: 100%; }
+.note-reference-edit-group .note-reference-cross { margin: 0; flex: none; }
+:root .note-reference-edit-group .note-reference-cross, :root .fact-reference-fallback .note-reference-cross { width: 1.15rem; min-width: 1.15rem; height: 1.15rem; padding: 0; }

@@ -148,6 +148,8 @@ class Backlink:
     snippets_truncated: bool
     source_path: str = ""
     source_body: str = ""
+    source_revision: int | None = None
+    source_hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +181,7 @@ class _GroundedNote:
     body: str
     aliases: tuple[str, ...]
     retrieval_text: str = ""
+    revision: int = 1
 
 
 def _normalized(value: str) -> str:
@@ -1081,7 +1084,16 @@ class NotesQueryService:
         return BacklinkPage(
             target_id,
             tuple(
-                Backlink(note.summary, count, snippets, snippets_truncated, note.path, note.body)
+                Backlink(
+                    note.summary,
+                    count,
+                    snippets,
+                    snippets_truncated,
+                    note.path,
+                    note.body,
+                    note.revision,
+                    note.source_hash,
+                )
                 for note, count, snippets, snippets_truncated in page
             ),
             len(ranked),
@@ -1162,6 +1174,7 @@ class NotesQueryService:
                     note.content,
                     tuple(note.metadata.get("aliases", [])),
                     retrieval_text,
+                    revision=note.metadata["revision"],
                 )
             )
             digester.update(note_id.encode())
@@ -1215,6 +1228,7 @@ class NotesQueryService:
                 hashlib.sha256(raw.encode()).hexdigest(),
                 note.content,
                 tuple(note.metadata.get("aliases", [])),
+                revision=note.metadata["revision"],
             )
         return result
 

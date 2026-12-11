@@ -520,7 +520,7 @@ export function mountNotes(root, {
         void saveMetadata(value, metadataForm);
       });
     } else detail.replaceChildren(header, controls, properties, tags, body);
-    void appendBacklinks(timeline, value.note.id);
+    void appendBacklinks(timeline, value.note.id, Boolean(metadataForm));
   }
 
   document.addEventListener("odyssey:interface-language-change", () => {
@@ -562,6 +562,8 @@ export function mountNotes(root, {
   }
 
   async function editFactReference(value, factLocator, reference, control) {
+    const viewedNoteId = state.current?.note.id;
+    const viewVersion = state.detailRequestVersion;
     const dialog = document.createElement("dialog");
     dialog.className = "note-reference-dialog";
     const form = document.createElement("form");
@@ -599,6 +601,7 @@ export function mountNotes(root, {
     dialog.addEventListener("click", (event) => { if (event.target === dialog) close(); });
     const save = async (targetId) => {
       try {
+        if (state.current?.note.id !== viewedNoteId || state.detailRequestVersion !== viewVersion || detail.hidden) { close(); return; }
         control.disabled = true;
         const editing = state.editing;
         const draft = Array.from(detail.querySelectorAll("[data-metadata-field]"), field => ({
@@ -613,9 +616,12 @@ export function mountNotes(root, {
           request_id: mutationRequestId(),
         }});
         close();
+        const stillViewing = state.current?.note.id === viewedNoteId && state.detailRequestVersion === viewVersion && !detail.hidden;
         invalidateNoteData();
-        await open(value.note.id, {history: false});
-        if (editing && state.current?.note.id === value.note.id) {
+        document.dispatchEvent(new CustomEvent("odyssey:notes-mutated"));
+        if (!stillViewing) return;
+        await open(viewedNoteId, {history: false});
+        if (editing && state.current?.note.id === viewedNoteId) {
           state.editing = true;
           renderDetail();
           for (const field of detail.querySelectorAll("[data-metadata-field]")) {
@@ -752,7 +758,7 @@ export function mountNotes(root, {
     return t("notes.mutationError");
   }
 
-  async function appendBacklinks(timeline, id) {
+  async function appendBacklinks(timeline, id, editing = false) {
     const generation = state.backlinkGeneration;
     try {
       let value = state.backlinks.get(id);
@@ -768,14 +774,17 @@ export function mountNotes(root, {
           entry.className = "note-fact-incoming";
           const content = document.createElement("span");
           content.className = "note-fact-content";
-          appendBodySegments(content, snippet.block.segments, open);
+          const editReference = editing && item.mutation && snippet.block.fact_locator
+            ? (locator, reference, control) => void editFactReference({note: item.source, mutation: item.mutation}, locator, reference, control)
+            : null;
+          appendBodySegments(content, snippet.block.segments, open, inlineReferenceEditor(snippet.block, editing, editReference));
           const origin = createReferenceChip(
             {...item.source, name: t("notes.origin", {name: incomingSourceLabel(item.source)})},
             () => void open(item.source.id),
             {className: "note-fact-origin reference-chip", ariaLabel: t("notes.openOrigin", {name: item.source.name})},
           );
           entry.append(content, origin);
-          appendFactReferences(entry, snippet.block, open, null);
+          appendFactReferences(entry, snippet.block, open, editReference, editing);
           timeline.ensure(snippet.heading, snippet.recorded_date).list.append(entry);
         }
         if (item.snippets_truncated) {
@@ -1158,7 +1167,11 @@ function inlineReferenceEditor(block, editing, editReference) {
       reference_index: null, inline_target_id: segment.target_id, removeOnly: true,
     }, cross));
     cross.className = "note-reference-edit note-reference-cross";
-    chip.parentNode.append(cross);
+    const group = document.createElement("span");
+    group.className = "note-reference-edit-group";
+    const parent = chip.parentNode;
+    parent.append(group);
+    group.append(chip, cross);
   };
 }
 function appendFactReferences(parent, block, open, editReference, editing = false) {
@@ -1186,7 +1199,8 @@ function appendFactReferences(parent, block, open, editReference, editing = fals
     if (reference.status === "confirmed" && canEditReference) {
       const edit = iconButton("edit", t("references.edit"), () => editReference(block.fact_locator, reference, edit));
       edit.className = "note-reference-edit";
-      row.append(chip, edit);
+      row.append(chip);
+      if (!editing) row.append(edit);
     } else {
       if (reference.status === "pending" && !editReference) {
         chip.replaceWith(createReferenceChip(note, null, {

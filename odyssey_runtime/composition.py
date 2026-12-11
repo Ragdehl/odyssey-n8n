@@ -3109,6 +3109,16 @@ def _notes_to_response(
                 {
                     "source": _summary_to_response(item.source),
                     "occurrences": item.occurrences,
+                    **(
+                        {
+                            "mutation": {
+                                "revision": item.source_revision,
+                                "source_hash": item.source_hash,
+                            }
+                        }
+                        if item.source_revision is not None and item.source_hash is not None
+                        else {}
+                    ),
                     "snippets": [
                         {
                             **(
@@ -3124,6 +3134,14 @@ def _notes_to_response(
                             "block": {
                                 "kind": occurrence.block.kind,
                                 "segments": _segments_to_response(occurrence.block.segments),
+                                **(
+                                    {
+                                        "fact_locator": occurrence.block.fact_locator,
+                                        "deletable": True,
+                                    }
+                                    if occurrence.block.deletable and occurrence.block.fact_locator
+                                    else {}
+                                ),
                                 **(
                                     {
                                         "reference_chips": [

@@ -125,7 +125,7 @@ function validateBacklink(value) {
     throw new NotesRequestError("Enlaces entrantes inválidos.");
   }
   return {source: validateSummary(value.source), occurrences: count(value.occurrences),
-    snippets: value.snippets.map(validateBacklinkSnippet), snippets_truncated: value.snippets_truncated};
+    snippets: value.snippets.map(validateBacklinkSnippet), snippets_truncated: value.snippets_truncated, ...(value.mutation ? {mutation: validateMutationMetadata(value.mutation)} : {})};
 }
 function validateBacklinkSnippet(value) {
   if (!value || typeof value !== "object" || !value.block || typeof value.block !== "object" ||

@@ -594,6 +594,22 @@ def test_backlink_capture_dates_are_per_fact_and_never_note_lifecycle_dates(
         "2026-12-04",
         None,
     ]
+    from odyssey_runtime.composition import _notes_to_response
+
+    source = notes.details(("day",))["day"]
+    assert backlink.source_revision == source.revision
+    assert backlink.source_hash == source.source_hash
+    projected = next(
+        item
+        for item in _notes_to_response(notes.backlinks("target"))["items"]
+        if item["source"]["id"] == "day"
+    )
+    assert projected["mutation"] == {"revision": source.revision, "source_hash": source.source_hash}
+    assert [snippet["block"].get("fact_locator") for snippet in projected["snippets"]] == [
+        "unit-one:0",
+        "unit-two:0",
+        None,
+    ]
 
 
 def test_marker_only_backlink_uses_exact_git_fact_addition_date(

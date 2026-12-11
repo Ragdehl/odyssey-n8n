@@ -932,3 +932,71 @@ test("deleting a backlink source invalidates cached SELF backlinks and ignores a
   assert.equal(mounted.elements.detail.textContent.includes("Hecho del día"), true);
   assert.deepEqual(mounted.controller.state.backlinks.get("self").items.map((item) => item.source.type), ["calendar_day"]);
 });
+
+
+test("editing incoming facts changes their canonical source and stays on the viewed note", async () => {
+  const calls = [];
+  let linked = true;
+  let added = false;
+  const source = {...pageItem("source", "Usuario"), identity_role: "self"};
+  const mutation = {revision: 9, source_hash: "d".repeat(64)};
+  const mounted = await mountNotes({
+    confirmImpl: () => true,
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return detail(payload.note_id, "Viewed person", {revision: 2, source_hash: "b".repeat(64)});
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 1, next_cursor: null, items: [{
+        source, mutation, occurrences: 1, snippets_truncated: false,
+        snippets: [{recorded_date: "2026-12-09", block: {
+          kind: "list_item", deletable: true, fact_locator: "incoming-1:0",
+          segments: [{text: "Con "}, {text: "Mi", ...(linked ? {target_id: "self", target_type: "person", identity_role: "self"} : {})},
+            {text: " "}, {text: "padre", target_id: "viewed", target_type: "person"}],
+          reference_chips: added ? [{reference_index: 0, role: "reference", status: "confirmed", mention: "New", target_id: "new", target_name: "New", target_type: "person"}] : [],
+        }}],
+      }]};
+      if (operation === "update_fact_reference") {
+        if (payload.inline_target_id) linked = false;
+        else added = true;
+        return {kind: "mutation", operation: "reference_updated", note_id: "source", history: {status: "COMMITTED"}};
+      }
+      if (operation === "query" && payload.query) return page({items: [pageItem("new", "New")]});
+      return page({items: [pageItem("viewed", "Viewed person")]});
+    },
+  });
+  clickFirstNote(mounted);
+  await flush();
+  assert.equal(mounted.elements.detail.querySelector(".note-reference-cross"), null);
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+  await flush();
+  let incoming = mounted.elements.detail.querySelector(".note-fact-incoming");
+  assert.equal(incoming.querySelectorAll(".note-reference-cross").length, 2);
+  assert.ok(incoming.querySelector(".note-reference-add"));
+  const name = mounted.elements.detail.querySelectorAll("[data-metadata-field]").find(field => field.dataset.metadataField === "name");
+  name.value = "Unsaved draft";
+  incoming.querySelector(".note-reference-cross").click();
+  await flush();
+  const removal = calls.find(call => call.operation === "update_fact_reference");
+  assert.equal(removal.payload.note_id, "source");
+  assert.equal(removal.payload.fact_locator, "incoming-1:0");
+  assert.equal(removal.payload.inline_target_id, "self");
+  assert.equal(removal.payload.expected_revision, 9);
+  assert.equal(removal.payload.expected_source_hash, "d".repeat(64));
+  assert.equal(calls.filter(call => call.operation === "detail").at(-1).payload.note_id, "viewed");
+  assert.equal(mounted.elements.detail.querySelectorAll("[data-metadata-field]").find(field => field.dataset.metadataField === "name").value, "Unsaved draft");
+  incoming = mounted.elements.detail.querySelector(".note-fact-incoming");
+  assert.equal(incoming.querySelectorAll(".note-reference-cross").length, 1);
+  assert.match(incoming.textContent, /Mi padre/);
+  incoming.querySelector(".note-reference-add").click();
+  const dialog = mounted.document.body.querySelector(".note-reference-dialog");
+  dialog.querySelector("input").value = "New";
+  dialog.querySelector("form").emit("submit");
+  await flush();
+  dialog.querySelector(".note-reference-option").click();
+  await flush();
+  const addition = calls.filter(call => call.operation === "update_fact_reference").at(-1);
+  assert.equal(addition.payload.note_id, "source");
+  assert.equal(addition.payload.target_id, "new");
+  assert.equal(addition.payload.reference_index, null);
+  assert.ok(mounted.elements.detail.querySelector(".note-reference-fallback"));
+});
