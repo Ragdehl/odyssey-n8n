@@ -147,15 +147,15 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .note-inline-link { color: var(--accent-strong); font-weight: 700; text-decoration: underline; text-underline-offset: .15em; }
 .note-inline-link svg, .backlink svg { width: .88em; height: .88em; margin-right: .16em; vertical-align: -.08em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .reference-chip { --reference-tone: var(--accent-strong); display: inline-flex; align-items: baseline; gap: .16em; max-width: 100%; padding: 0 .18em; border: 1px solid color-mix(in srgb, var(--reference-tone) 52%, transparent); border-radius: .32em; background: color-mix(in srgb, var(--reference-tone) 10%, transparent); color: var(--reference-tone); font-weight: 650; text-decoration: none; overflow-wrap: anywhere; vertical-align: baseline; }
-.reference-chip.type-person { --reference-tone: #b6c1ff; }
-.reference-chip.type-project { --reference-tone: #c0d29a; }
-.reference-chip.type-document { --reference-tone: #d7afe9; }
-.reference-chip.type-calendar_day { --reference-tone: #f0bf8c; }
-.reference-chip.type-task { --reference-tone: #91d7c8; }
-.reference-chip.type-event { --reference-tone: #f2a9bd; }
-.reference-chip.type-product, .reference-chip.type-recipe { --reference-tone: #a9d0ed; }
-.reference-chip.type-purchase, .reference-chip.type-store { --reference-tone: #ecc08e; }
-.reference-chip.is-self { --reference-tone: #cbaaff; }
+:is(.reference-chip, .note-fact-incoming).type-person { --reference-tone: #b6c1ff; }
+:is(.reference-chip, .note-fact-incoming).type-project { --reference-tone: #c0d29a; }
+:is(.reference-chip, .note-fact-incoming).type-document { --reference-tone: #d7afe9; }
+:is(.reference-chip, .note-fact-incoming).type-calendar_day { --reference-tone: #f0bf8c; }
+:is(.reference-chip, .note-fact-incoming).type-task { --reference-tone: #91d7c8; }
+:is(.reference-chip, .note-fact-incoming).type-event { --reference-tone: #f2a9bd; }
+:is(.reference-chip, .note-fact-incoming).type-product, :is(.reference-chip, .note-fact-incoming).type-recipe { --reference-tone: #a9d0ed; }
+:is(.reference-chip, .note-fact-incoming).type-purchase, :is(.reference-chip, .note-fact-incoming).type-store { --reference-tone: #ecc08e; }
+:is(.reference-chip, .note-fact-incoming).is-self { --reference-tone: #cbaaff; }
 .reference-chip.is-pending { border-style: dashed; cursor: help; }
 .reference-chip-icon { display: inline-grid; width: .9em; height: .9em; place-items: center; flex: 0 0 .9em; color: inherit; vertical-align: -.08em; }
 .reference-chip-icon .odyssey-icon, .reference-chip-icon svg { width: .82em; height: .82em; }
@@ -361,8 +361,8 @@ button:disabled { opacity: .55; }
 .note-fact-list > li { position: relative; min-width: 0; margin: 0; padding: .1rem .25rem .1rem .62rem; overflow-wrap: anywhere; }
 .note-fact-list > li::before { position: absolute; top: .38rem; bottom: .38rem; left: .12rem; width: 1px; border-radius: 1px; background: var(--accent-strong); content: ""; }
 .note-fact-list > li + li { margin-top: 0; }
-.note-fact-list > li.note-fact-incoming { display: grid; gap: 0; border-radius: .3rem; background: color-mix(in srgb, var(--insight-series-2) 7%, transparent); }
-.note-fact-list > li.note-fact-incoming::before { background: var(--insight-series-2); }
+.note-fact-list > li.note-fact-incoming { display: grid; gap: 0; border-radius: .3rem; color: var(--ink); background: color-mix(in srgb, var(--reference-tone, var(--accent-strong)) 9%, transparent); }
+.note-fact-list > li.note-fact-incoming::before { background: var(--reference-tone, var(--accent-strong)); }
 .note-fact-content { min-width: 0; overflow-wrap: anywhere; }
 .note-fact-origin { display: inline-flex; align-items: center; gap: .2rem; min-height: 1.65rem; margin: .03rem 0 0; padding: 0 .12rem; border: 0; background: transparent; color: var(--muted); font-size: .68rem; font-weight: 500; text-align: left; cursor: pointer; }
 .note-fact-origin:hover { color: var(--accent-strong); }
@@ -639,30 +639,30 @@ button:disabled { opacity: .55; }
 :root .message-error { color: #ffc1bb; background: #3b2524; border-color: #78403a; }
 :root .request-detail-sheet, :root .notes-filter-sheet { background: var(--surface); color: var(--ink); }
 :root .note-inline-link, :root .calendar-inline-link, :root .notes-status .notes-show-all { color: #84d8c6; }
-:root:not([data-theme="light"]) .reference-chip.type-person { --reference-tone: #b6c1ff; }
-:root:not([data-theme="light"]) .reference-chip.type-project { --reference-tone: #c0d29a; }
-:root:not([data-theme="light"]) .reference-chip.type-document { --reference-tone: #d7afe9; }
-:root:not([data-theme="light"]) .reference-chip.type-calendar_day { --reference-tone: #f0bf8c; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).type-person { --reference-tone: #b6c1ff; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).type-project { --reference-tone: #c0d29a; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).type-document { --reference-tone: #d7afe9; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).type-calendar_day { --reference-tone: #f0bf8c; }
 :root:not([data-theme="light"]) .journey-reference.type-person { color: #b6c1ff; }
 :root:not([data-theme="light"]) .journey-reference.type-project { color: #c0d29a; }
 :root:not([data-theme="light"]) .journey-reference.type-document { color: #d7afe9; }
 :root:not([data-theme="light"]) .journey-reference.type-calendar_day { color: #f0bf8c; }
-:root:not([data-theme="light"]) .reference-chip.type-task { --reference-tone: #91d7c8; }
-:root:not([data-theme="light"]) .reference-chip.type-event { --reference-tone: #f2a9bd; }
-:root:not([data-theme="light"]) .reference-chip.is-self { --reference-tone: #cbaaff; }
-:root[data-theme="light"] .reference-chip.type-person { --reference-tone: #4055a1; }
-:root[data-theme="light"] .reference-chip.type-project { --reference-tone: #526527; }
-:root[data-theme="light"] .reference-chip.type-document { --reference-tone: #704285; }
-:root[data-theme="light"] .reference-chip.type-calendar_day { --reference-tone: #8c531a; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).type-task { --reference-tone: #91d7c8; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).type-event { --reference-tone: #f2a9bd; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).is-self { --reference-tone: #cbaaff; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-person { --reference-tone: #4055a1; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-project { --reference-tone: #526527; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-document { --reference-tone: #704285; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-calendar_day { --reference-tone: #8c531a; }
 :root[data-theme="light"] .journey-reference.type-person { color: #4055a1; }
 :root[data-theme="light"] .journey-reference.type-project { color: #526527; }
 :root[data-theme="light"] .journey-reference.type-document { color: #704285; }
 :root[data-theme="light"] .journey-reference.type-calendar_day { color: #8c531a; }
-:root[data-theme="light"] .reference-chip.type-task { --reference-tone: #17685b; }
-:root[data-theme="light"] .reference-chip.type-event { --reference-tone: #8b3e52; }
-:root[data-theme="light"] .reference-chip.type-product, :root[data-theme="light"] .reference-chip.type-recipe { --reference-tone: #365b7b; }
-:root[data-theme="light"] .reference-chip.type-purchase, :root[data-theme="light"] .reference-chip.type-store { --reference-tone: #80531e; }
-:root[data-theme="light"] .reference-chip.is-self { --reference-tone: #7043aa; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-task { --reference-tone: #17685b; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-event { --reference-tone: #8b3e52; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-product, :root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-recipe { --reference-tone: #365b7b; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-purchase, :root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-store { --reference-tone: #80531e; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).is-self { --reference-tone: #7043aa; }
 :root .reference-chip.is-self { border-color: transparent; background: color-mix(in srgb, var(--reference-tone) 13%, var(--surface)); }
 :root .fact-reference-fallback { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-block: .2rem .1rem; }
 :root .note-reference-fallback { max-width: 100%; font-size: .82em; }
@@ -682,6 +682,7 @@ button:disabled { opacity: .55; }
 :root .reference-chip {
   display: inline-flex;
   min-width: 0;
+  min-height: 0;
   max-width: 100%;
   align-items: center;
   gap: .28rem;
@@ -707,10 +708,10 @@ button:disabled { opacity: .55; }
 :root .reference-chip.is-pending { border-color: var(--reference-tone); border-style: dashed; }
 :root .collection-member.is-pending { --reference-tone: #e6b84a; border-color: color-mix(in srgb, var(--reference-tone) 56%, transparent); border-style: dashed; background: color-mix(in srgb, var(--reference-tone) 8%, transparent); color: var(--reference-tone); }
 :root .reference-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-:root:not([data-theme="light"]) .reference-chip.type-person { --reference-tone: #a4e2d4; }
-:root:not([data-theme="light"]) .reference-chip.is-self { --reference-tone: #d3baff; }
-:root[data-theme="light"] .reference-chip.type-person { --reference-tone: #21695d; }
-:root[data-theme="light"] .reference-chip.is-self { --reference-tone: #7043aa; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).type-person { --reference-tone: #a4e2d4; }
+:root:not([data-theme="light"]) :is(.reference-chip, .note-fact-incoming).is-self { --reference-tone: #d3baff; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).type-person { --reference-tone: #21695d; }
+:root[data-theme="light"] :is(.reference-chip, .note-fact-incoming).is-self { --reference-tone: #7043aa; }
 :root .note-row.note-chip { min-height: 1.9rem; justify-self: start; padding: .12rem .34rem; border-radius: .28rem; box-shadow: none; }
 :root .note-row.note-chip > .reference-chip-icon { width: .9em; height: .9em; flex: 0 0 .9em; }
 :root .note-fact-origin { min-height: 1.35rem; margin-top: .01rem; padding: .05rem .3rem; font-size: .75em; font-weight: 500; }
@@ -753,13 +754,17 @@ button:disabled { opacity: .55; }
 .fact-reference-group { display: inline; }
 :root .reference-chip.fact-group-label { --reference-tone: #91d7c8; }
 :root[data-theme="light"] .reference-chip.fact-group-label { --reference-tone: #21695d; }
+:root .reference-chip.fact-group-label.is-pending,
+:root .reference-chip.type-pending.is-pending { --reference-tone: #a4a4ad; }
+:root[data-theme="light"] .reference-chip.fact-group-label.is-pending,
+:root[data-theme="light"] .reference-chip.type-pending.is-pending { --reference-tone: #666770; }
 .fact-group-label > .odyssey-icon:last-child { width: .8em; height: .8em; }
 .fact-group-members { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: .25rem .25rem .2rem; padding: .35rem; border-radius: .4rem; background: color-mix(in srgb, var(--accent-strong) 7%, transparent); }
 .fact-group-members[hidden] { display: none; }
 .fact-group-member { display: inline-flex; position: relative; align-items: center; }
-:root .fact-group-member-remove { position: absolute; top: -.35rem; right: -.35rem; width: .9rem; min-width: .9rem; height: .9rem; padding: .04rem; margin: 0; border: 0; border-radius: 50%; color: var(--ink); background: var(--surface-raised); display: grid; place-items: center; }
+:root .fact-group-member-remove { position: absolute; top: -.35rem; right: -.35rem; width: .9rem; min-width: .9rem; height: .9rem; min-height: 0; padding: .04rem; margin: 0; border: 0; border-radius: 50%; color: var(--ink); background: var(--surface-raised); display: grid; place-items: center; }
 :root .fact-group-member-remove svg { width: .65rem; height: .65rem; }
-:root .fact-group-member-add { width: 1.35rem; min-width: 1.35rem; height: 1.35rem; padding: .12rem; }
+:root .fact-group-member-add { width: 1.35rem; min-width: 1.35rem; height: 1.35rem; min-height: 0; padding: .12rem; }
 .note-reference-option[aria-pressed="true"] { outline: 1px solid var(--accent-strong); background: var(--surface-raised); }
 
 .calendar-day-header.has-edit { grid-template-columns: auto minmax(0, 1fr) auto; }

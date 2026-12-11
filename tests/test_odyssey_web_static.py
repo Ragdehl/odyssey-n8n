@@ -246,7 +246,7 @@ def test_notes_detail_uses_safe_structured_presentation_and_complete_type_icons(
     client = (WEB_ROOT / "notes-client.js").read_text(encoding="utf-8")
     schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
 
-    assert "renderBody(body, value.body_blocks, open, value.mutation" in notes
+    assert "renderBody(body, value.body_blocks, open, metadataForm && value.mutation" in notes
     assert "appendBodySegments" in notes
     assert 'documentImpl.createElement(pending && !activate ? "span" : tagName)' in notes
     assert "export function createReferenceChip" in notes

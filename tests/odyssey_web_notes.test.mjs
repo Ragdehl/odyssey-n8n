@@ -383,7 +383,7 @@ test("read mode renders linked facts and authorized inline controls without raw 
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
   assert.equal(mounted.elements.detail.querySelector(".note-delete-button"), null);
-  assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
+  assert.equal(mounted.elements.detail.querySelector(".note-fact-delete"), null);
   assert.equal(mounted.elements.detail.querySelector(".note-reference-edit"), null);
   assert.equal(mounted.elements.detail.querySelectorAll(".note-reference-edit").length, 0, "individual references have no generic edit control");
   assert.equal(mounted.elements.detail.querySelector(".note-actions"), null);
@@ -458,14 +458,21 @@ test("manual metadata editing submits only changed name and existing properties,
   assert.equal(mounted.elements.detail.textContent.includes("Odyssey DEV Synthetic User"), false);
 });
 
-test("inline fact and reference controls stay available outside metadata edit mode", async () => {
+test("only edit mode exposes fact deletion; pending references stay accessible in read mode", async () => {
   const {mounted} = await mountMutationNote({confirmImpl: () => true});
-  assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
+  assert.equal(mounted.elements.detail.querySelector(".note-fact-delete"), null);
   assert.equal(mounted.elements.detail.querySelector(".note-reference-edit"), null);
   assert.ok(mounted.elements.detail.querySelector(".note-reference-fallback"));
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
   assert.equal(mounted.elements.detail.querySelector(".note-delete-button"), null);
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Terminar edición");
+  assert.ok(mounted.elements.detail.querySelector(".note-delete-button"));
+  assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
+  assert.equal(mounted.elements.detail.querySelector(".note-reference-edit"), null);
   const factDelete = mounted.elements.detail.querySelector(".note-fact-delete");
   assert.equal(factDelete.textContent, "");
   assert.equal(factDelete["aria-label"], "Eliminar esta información");
@@ -474,12 +481,8 @@ test("inline fact and reference controls stay available outside metadata edit mo
   assert.equal(mounted.elements.detail.textContent.includes("Eliminar"), false);
 
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
-
-  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
-  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Terminar edición");
-  assert.ok(mounted.elements.detail.querySelector(".note-delete-button"));
-  assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
-  assert.equal(mounted.elements.detail.querySelector(".note-reference-edit"), null);
+  await flush();
+  assert.equal(mounted.elements.detail.querySelector(".note-fact-delete"), null);
 });
 
 test("pending reference resolves through the existing locator and revision-bound Notes operation", async () => {
@@ -801,6 +804,8 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   assert.equal(mounted.elements.detail.querySelector(".note-backlinks"), null);
   const incoming = group.querySelector(".note-fact-incoming");
   assert.equal(incoming.querySelector(".note-fact-content").textContent, "Hecho entrante");
+  assert.match(incoming.className, /type-calendar_day/);
+  assert.equal(mounted.elements.detail.querySelector(".note-fact-delete"), null);
   const origin = incoming.querySelector(".note-fact-origin");
   assert.match(origin.children[0].className, /reference-chip-icon/);
   assert.equal(origin.querySelector("svg").children[0].d, "M5 5h14v14H5z");
@@ -963,6 +968,9 @@ test("editing only incoming group members changes their canonical source and pre
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
   await flush();
   let incoming = mounted.elements.detail.querySelector(".note-fact-incoming");
+  assert.match(incoming.className, /type-person/);
+  assert.match(incoming.className, /is-self/);
+  assert.equal(incoming.querySelector(".note-fact-delete"), null);
   assert.equal(incoming.querySelectorAll(".note-reference-cross").length, 2);
   assert.ok(incoming.querySelector(".fact-group-members").querySelector(".note-reference-add"));
   assert.equal(incoming.querySelector(".note-inline-link").textContent, "padre");

@@ -507,7 +507,7 @@ export function mountNotes(root, {
     const body = document.createElement("article");
     body.className = "note-body";
     const timeline = createFactTimeline(body, open);
-    renderBody(body, value.body_blocks, open, value.mutation
+    renderBody(body, value.body_blocks, open, metadataForm && value.mutation
       ? (locator, control) => void deleteFact(value, locator, control)
       : null, timeline, value.mutation
       ? (locator, reference, control) => void editFactReference(value, locator, reference, control)
@@ -696,7 +696,7 @@ export function mountNotes(root, {
       for (const item of value.items) {
         for (const snippet of item.snippets) {
           const entry = document.createElement("li");
-          entry.className = "note-fact-incoming";
+          entry.className = `note-fact-incoming type-${item.source.type}${item.source.identity_role === "self" ? " is-self" : ""}`;
           const content = document.createElement("span");
           content.className = "note-fact-content";
           const editReference = item.mutation && snippet.block.fact_locator
