@@ -355,7 +355,7 @@ test("Notes groups and counts come from capabilities and paginate within one typ
   assert.equal(mounted.elements.list.children[0].dataset.type, "person");
   assert.equal(mounted.elements.list.children[1].dataset.type, "project");
   assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-count").textContent, "9");
-  assert.equal(mounted.elements.list.children[0].querySelector(".notes-type-toggle").children.at(-1).tagName, "svg");
+  assert.ok(mounted.elements.list.children[0].querySelector(".notes-type-chevron").querySelector("svg"));
   const personChip = mounted.elements.list.children[0].querySelector(".note-chip");
   assert.ok(personChip.querySelector(".note-type")?.querySelector("svg"));
   assert.equal(personChip["aria-label"], "Persona · Ada");
@@ -858,10 +858,9 @@ test("backlink marker dates remain registration dates and property labels react 
 
   assert.equal(propertyTerms().includes("Date de naissance"), true);
   assert.equal(propertyTerms().some((term) => term.includes("birth_date")), false);
-  const filterType = mounted.elements.filterFields.querySelector("#filter-type");
-  filterType.value = "person";
-  filterType.emit("change");
-  assert.equal(mounted.elements.filterFields.textContent.includes("Date de naissance"), true);
+  assert.equal(mounted.elements.filterFields.textContent.includes("Date de naissance"), false);
+  mounted.elements.list.querySelector(".notes-type-filter").click();
+  assert.equal(mounted.elements.list.querySelector(".notes-type-filter-panel").textContent.includes("Date de naissance"), true);
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
   assert.equal(mounted.elements.detail.querySelector(".note-metadata-editor").textContent.includes("Date de naissance"), true);
   assert.equal(recordedGroup()?.textContent.includes("Nació este día"), true);
@@ -1036,4 +1035,69 @@ test("pending group replaces its exact mention inline and supports explicit mult
   dialog.querySelector(".note-reference-save-group").click();
   await flush();
   assert.deepEqual(calls.find(call => call.operation === "update_fact_reference").payload.target_ids, ["a", "b"]);
+});
+
+test("Hades per-type filters combine with global criteria without hiding or requerying other types", async () => {
+  const calls = [];
+  const mounted = await mountNotes({requestNotes: async ({operation, payload}) => {
+    if (operation === "capabilities") return {
+      types: [{id:"project", name:"Project"}, {id:"person",name:"Person"}, {id:"document",name:"Document"}],
+      fields: [
+        {id:"birth_date",value_type:"date",operators:["gte","lt"],applies_to:["person"]},
+        {id:"relationship_to_user",value_type:"array[string]",operators:["contains"],applies_to:["person"]},
+        {id:"language",value_type:"string",operators:["eq"],applies_to:["document"]},
+      ],
+    };
+    calls.push(payload);
+    const type = payload.filters.find(f=>f.field==="type").value;
+    if (type==="project") return page({items:[],total:0});
+    if (type==="document") return page({items:[{...pageItem("doc","Document A"),type:"document"}],total:1});
+    const specific = payload.filters.some(f=>f.field==="relationship_to_user");
+    return page({items:specific?[pageItem("child","Bruno")]:[pageItem("child","Bruno"),pageItem("parent","Juan")],total:specific?1:2});
+  }});
+  const group = id => mounted.elements.list.children.find(e=>e.dataset.type===id);
+  assert.deepEqual(mounted.elements.list.children.map(e=>e.dataset.type),["project","person","document"]);
+  assert.equal(group("project").querySelector(".notes-type-toggle")["aria-expanded"],"false");
+  assert.equal(group("person").querySelector(".notes-type-toggle")["aria-expanded"],"true");
+  assert.equal(group("person").querySelector(".notes-type-count").textContent,"2");
+  group("person").querySelector(".notes-type-filter").click();
+  let panel=group("person").querySelector(".notes-type-filter-panel");
+  assert.ok(panel.querySelector("#filter-birth_date-from"));
+  assert.equal(panel.querySelector("#filter-language"),null);
+  panel.querySelector("#filter-relationship_to_user").value="hijo";
+  panel.emit("submit");
+  await flush(); await flush();
+  assert.deepEqual(mounted.elements.list.children.map(e=>e.dataset.type),["project","person","document"]);
+  assert.equal(group("person").querySelector(".notes-type-count").textContent,"1/2");
+  assert.equal(group("person").textContent.includes("Juan"),false);
+  assert.equal(group("document").textContent.includes("Document A"),true);
+  assert.equal(calls.filter(p=>p.filters.some(f=>f.value==="document")).length,1);
+  assert.equal(calls.filter(p=>p.filters.some(f=>f.value==="project")).length,1);
+  assert.equal(mounted.controller.state.filters.length,0);
+  assert.equal(mounted.elements.chips.children.length,0);
+  assert.ok(group("person").querySelector(".notes-local-filter-chip"));
+  group("document").querySelector(".notes-type-filter").click();
+  panel=group("document").querySelector(".notes-type-filter-panel");
+  assert.equal(panel.querySelector("#filter-relationship_to_user"),null);
+  panel.querySelector("#filter-language").value="fr";
+  panel.emit("submit");
+  await flush(); await flush();
+  assert.equal(group("person").querySelector(".notes-type-count").textContent,"1/2");
+  assert.ok(group("document").querySelector(".notes-local-filter-chip"));
+  mounted.elements.filters.click();
+  assert.equal(mounted.elements.filterFields.querySelector("#filter-relationship_to_user"),null);
+  mounted.elements.filterFields.querySelector("#filter-tags").value="work";
+  mounted.elements.filterForm.emit("submit");
+  await flush(); await flush();
+  assert.equal(calls.filter(p=>p.filters.some(f=>f.value==="person")).at(-2).filters.some(f=>f.field==="tags"&&f.value==="work"),true);
+  assert.equal(mounted.controller.state.typeFilters.get("person").length,1);
+  group("person").querySelector(".notes-local-filter-chip").click();
+  await flush(); await flush();
+  assert.equal(group("person").querySelector(".notes-type-count").textContent,"2");
+  assert.ok(group("document").querySelector(".notes-local-filter-chip"));
+  assert.ok(mounted.elements.chips.querySelector(".notes-filter-chip"));
+  mounted.elements.filterClear.click();
+  await flush(); await flush();
+  assert.equal(mounted.controller.state.filters.length,0);
+  assert.equal(mounted.controller.state.typeFilters.get("document").length,1);
 });

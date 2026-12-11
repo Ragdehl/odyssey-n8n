@@ -27,7 +27,7 @@ export function mountNotes(root, {
     query: "", filters: [], sort: "relevance", items: [], cursor: null, loading: false,
     current: null, back: [], forward: [], feedScroll: 0, historical: false, mode: "feed",
     snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false, metadataEditing: false,
-    groups: new Map(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false, detailRefreshNeeded: false,
+    groups: new Map(), typeFilters: new Map(), openTypeFilter: null, expandedTypes: new Set(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false, detailRefreshNeeded: false,
     backlinks: new Map(), backlinkGeneration: 0, detailRequestVersion: 0,
   };
   const search = root.querySelector("#notes-search");
@@ -139,17 +139,28 @@ export function mountNotes(root, {
   async function loadGroup(typeId, {reset = false, mode = state.mode, render = true} = {}) {
     const previous = state.groups.get(typeId) ?? {items: [], cursor: null, total: 0, loading: false};
     if (previous.loading || (!reset && !previous.cursor)) return;
-    state.groups.set(typeId, {...previous, loading: true, error: false});
+    const pending = {...previous, loading: true, error: false};
+    state.groups.set(typeId, pending);
+    const filters = filtersForType(typeId);
+    const hasSpecific = Boolean(state.typeFilters.get(typeId)?.length);
+    const payload = {mode, query: state.query, filters, sort: state.sort,
+      page_size: GROUP_PAGE_SIZE, cursor: reset ? null : previous.cursor, snapshot_ids: []};
     try {
-      const page = await requestNotes({endpoint, operation: "query", payload: {
-        mode, query: state.query, filters: filtersForType(typeId), sort: state.sort,
-        page_size: GROUP_PAGE_SIZE, cursor: reset ? null : previous.cursor, snapshot_ids: [],
-      }});
+      const [page, baseline] = hasSpecific && reset
+        ? await Promise.all([
+          requestNotes({endpoint, operation: "query", payload}),
+          requestNotes({endpoint, operation: "query", payload: {
+            ...payload, filters: filtersForType(typeId, false), page_size: 1, cursor: null,
+          }}),
+        ])
+        : [await requestNotes({endpoint, operation: "query", payload}), null];
+      if (state.groups.get(typeId) !== pending || state.historical) return;
       state.groups.set(typeId, {
         items: reset ? [...page.items] : [...previous.items, ...page.items],
-        cursor: page.next_cursor, total: page.total, loading: false, error: false,
+        cursor: page.next_cursor, total: page.total, baseline: baseline?.total ?? (hasSpecific ? previous.baseline : page.total), loading: false, error: false,
       });
     } catch (error) {
+      if (state.groups.get(typeId) !== pending || state.historical) return;
       if (error instanceof NotesRequestError && error.code === "STALE_CURSOR" && !reset) {
         state.groups.set(typeId, {...previous, cursor: null, loading: false});
         await loadGroup(typeId, {reset: true, mode, render});
@@ -168,20 +179,15 @@ export function mountNotes(root, {
 
   function eligibleTypes() {
     const selected = state.filters.find((filter) => filter.field === "type" && filter.op === "eq")?.value;
-    const specific = state.filters.filter((filter) => !GENERAL_FIELDS.has(filter.field));
-    return state.capabilities.types.filter((type) => (!selected || type.id === selected) && specific.every((filter) => {
-      const field = state.capabilities.fields.find((candidate) => candidate.id === filter.field);
-      return field?.applies_to.includes(type.id);
-    }));
+    return state.capabilities.types.filter(type => !selected || type.id === selected);
   }
 
-  function filtersForType(typeId) {
-    return [
-      ...state.filters.filter((filter) => filter.field !== "type" && (
-        GENERAL_FIELDS.has(filter.field) || state.capabilities.fields.find((field) => field.id === filter.field)?.applies_to.includes(typeId)
-      )),
+  function filtersForType(typeId, includeSpecific = true) {
+    return uniqueFilters([
+      ...state.filters.filter(filter => filter.field !== "type" && GENERAL_FIELDS.has(filter.field)),
       {field: "type", op: "eq", value: typeId},
-    ];
+      ...(includeSpecific ? state.typeFilters.get(typeId) ?? [] : []),
+    ]);
   }
 
   async function loadCapabilities() {
@@ -229,6 +235,8 @@ export function mountNotes(root, {
     state.historical = false;
     state.query = "";
     state.filters = [];
+    state.typeFilters.clear();
+    state.openTypeFilter = null;
     state.sort = "relevance";
     state.items = [];
     state.cursor = null;
@@ -298,31 +306,88 @@ export function mountNotes(root, {
 
   function typeGroup(type, group = {items: [], cursor: null, total: 0}) {
     const section = document.createElement("section");
-    section.className = "notes-type-group";
+    section.className = `notes-type-group type-${type.id}`;
     section.dataset.type = type.id;
     const header = document.createElement("header");
     header.className = "notes-type-group-header";
-    const collapsed = state.collapsedTypes.has(type.id);
+    const active = state.historical ? [] : state.typeFilters.get(type.id) ?? [];
+    const collapsed = state.collapsedTypes.has(type.id) ||
+      (!state.expandedTypes.has(type.id) && !group.total && !active.length && !group.error);
     const toggle = button("", () => {
-      if (state.collapsedTypes.has(type.id)) state.collapsedTypes.delete(type.id);
-      else state.collapsedTypes.add(type.id);
+      if (collapsed) {
+        state.collapsedTypes.delete(type.id);
+        state.expandedTypes.add(type.id);
+      } else {
+        state.collapsedTypes.add(type.id);
+        state.expandedTypes.delete(type.id);
+      }
       renderList();
     });
     toggle.className = "notes-type-toggle";
     toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.append(
-      typeBadge(type.id),
-      document.createTextNode(TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id))),
-      createIcon("chevron-down"),
-    );
+    const name = document.createElement("span");
+    name.className = "notes-type-name";
+    name.textContent = TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id));
     const count = document.createElement("span");
     count.className = "notes-type-count";
-    count.textContent = String(group.total ?? 0);
-    header.append(toggle, count);
+    count.textContent = active.length && Number.isInteger(group.baseline)
+      ? `${group.total ?? 0}/${group.baseline}` : String(group.total ?? 0);
+    const rule = document.createElement("span");
+    rule.className = "notes-type-rule";
+    toggle.append(typeBadge(type.id), name, count, rule);
+    const chevron = createIcon("chevron-down");
+    const arrow = button("", () => toggle.click());
+    arrow.className = "notes-type-chevron";
+    arrow.setAttribute("aria-label", name.textContent);
+    arrow.setAttribute("aria-expanded", String(!collapsed));
+    arrow.append(chevron);
+    header.append(toggle);
+    if (!state.historical) {
+      const filter = iconButton("filter", t("notes.typeFilters", {type: name.textContent}), () => {
+        state.openTypeFilter = state.openTypeFilter === type.id ? null : type.id;
+        renderList();
+      });
+      filter.className = "notes-type-filter";
+      filter.setAttribute("aria-expanded", String(state.openTypeFilter === type.id));
+      filter.setAttribute("aria-pressed", String(Boolean(active.length)));
+      if (active.length) {
+        const n = document.createElement("span");
+        n.className = "notes-type-filter-count";
+        n.textContent = String(active.length);
+        filter.append(n);
+      }
+      header.append(filter);
+    }
+    header.append(arrow);
+    section.append(header);
+    if (!state.historical && state.openTypeFilter === type.id) section.append(typeFilterPanel(type));
+    if (active.length) {
+      const row = document.createElement("div");
+      row.className = "notes-type-filter-chips";
+      active.forEach((filter, index) => {
+        const value = filterValueLabel(filter);
+        const chip = button("", () => {
+          state.typeFilters.set(type.id, active.filter((_, i) => i !== index));
+          state.openTypeFilter = null;
+          void refreshType(type.id);
+        });
+        chip.className = "notes-filter-chip notes-local-filter-chip";
+        chip.setAttribute("aria-label", t("notes.deleteFilter", {field: filterLabel(filter.field), value}));
+        chip.append(document.createTextNode(`${filterLabel(filter.field)}: ${value}`), createIcon("close"));
+        row.append(chip);
+      });
+      section.append(row);
+    }
     const body = document.createElement("div");
     body.className = "notes-type-group-body";
     body.hidden = collapsed;
     for (const note of group.items ?? []) body.append(noteRow(note, () => void open(note.id)));
+    if (!group.total && active.length && !group.error) {
+      const empty = document.createElement("span");
+      empty.className = "notes-type-specific-empty";
+      empty.textContent = t("notes.empty");
+      body.append(empty);
+    }
     if (group.error) {
       const error = document.createElement("p");
       error.className = "notes-group-error";
@@ -334,13 +399,74 @@ export function mountNotes(root, {
       more.className = "notes-group-more";
       body.append(more);
     }
-    section.append(header, body);
+    section.append(body);
     return section;
+  }
+
+  function typeFilterPanel(type) {
+    const form = document.createElement("form");
+    form.className = "notes-type-filter-panel";
+    const heading = document.createElement("header");
+    const title = document.createElement("strong");
+    title.textContent = t("notes.typeFilters", {type: TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id))});
+    const close = iconButton("close", t("ui.close"), () => {
+      state.openTypeFilter = null;
+      renderList();
+    });
+    heading.append(title, close);
+    const fields = document.createElement("div");
+    fields.className = "notes-type-specific-filters";
+    const definitions = renderTypeSpecificFields(type.id, fields);
+    const values = state.typeFilters.get(type.id) ?? [];
+    syncTypeSpecificFields(type.id, fields, values, definitions);
+    const actions = document.createElement("div");
+    actions.className = "notes-filter-actions";
+    const clear = button(t("ui.clear"), () => {
+      state.typeFilters.delete(type.id);
+      state.openTypeFilter = null;
+      void refreshType(type.id);
+    });
+    clear.className = "filter-secondary";
+    const apply = document.createElement("button");
+    apply.type = "submit";
+    apply.textContent = t("ui.apply");
+    apply.disabled = !definitions.length;
+    actions.append(clear, apply);
+    form.append(heading, fields, actions);
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const next = readSpecificFilters(definitions, fields);
+      state.typeFilters.set(type.id, next);
+      state.openTypeFilter = null;
+      state.collapsedTypes.delete(type.id);
+      state.expandedTypes.add(type.id);
+      void refreshType(type.id);
+    });
+    return form;
+  }
+
+  async function refreshType(typeId) {
+    if (state.historical) return;
+    if (state.loading) {
+      state.pendingGroupRefresh = true;
+      return;
+    }
+    // Supersede an in-flight pagination request for this type only.
+    state.groups.delete(typeId);
+    renderList();
+    try {
+      await loadGroup(typeId, {reset: true});
+    } catch {
+      renderList();
+      status.textContent = t("notes.groupUpdateError");
+    }
   }
 
   function updateControlAvailability() {
     sort.disabled = state.historical;
     filterButton.disabled = state.historical || !state.capabilities.types.length;
+    filterButton.setAttribute("aria-pressed", String(Boolean(state.filters.length) && !state.historical));
+    sort.title = `${t("ui.sort")}: ${sort.selectedOptions?.[0]?.textContent ?? state.sort}`;
   }
 
   function renderFilterChips() {
@@ -402,6 +528,7 @@ export function mountNotes(root, {
         state.forward = [];
       }
       state.current = value;
+      state.openTypeFilter = null;
       state.detailRefreshNeeded = false;
       state.editing = false;
       state.feedScroll = list.scrollTop;
@@ -527,9 +654,8 @@ export function mountNotes(root, {
     for (const [control, key] of [[createTypeButton, "notes.createTypeSoon"], [schemaInfoButton, "notes.schemaInfoSoon"]]) {
       if (control) { control.setAttribute("aria-label", t(key)); control.title = t(key); }
     }
-    const selectedFilterType = filterFields?.querySelector("#filter-type")?.value;
     renderFilterFields();
-    if (selectedFilterType) renderTypeSpecificFields(selectedFilterType);
+    syncFilterForm();
     if (state.current) renderDetail();
     else {
       renderList();
@@ -734,133 +860,117 @@ export function mountNotes(root, {
   }
 
   function syncFilterForm() {
+    if (!filterForm || !filterFields) return;
     filterForm.reset();
-    const type = state.filters.find((filter) => filter.field === "type" && filter.op === "eq");
-    const tags = state.filters.filter((filter) => filter.field === "tags" && filter.op === "contains");
-    setFormValue("filter-type", type?.value ?? "");
-    setFormValue("filter-tags", tags.map((filter) => filter.value).join(", "));
-    syncRange("created_at", "filter-created");
-    syncRange("updated_at", "filter-updated");
-    syncTypeSpecificFields(typeof type?.value === "string" ? type.value : "");
+    const type = state.filters.find(filter => filter.field === "type" && filter.op === "eq");
+    const tags = state.filters.filter(filter => filter.field === "tags" && filter.op === "contains");
+    setFormValue("filter-type", type?.value ?? "", filterFields);
+    setFormValue("filter-tags", tags.map(filter => filter.value).join(", "), filterFields);
+    syncRange("created_at", "filter-created", filterFields, state.filters);
+    syncRange("updated_at", "filter-updated", filterFields, state.filters);
   }
 
-  function syncRange(field, prefix) {
-    const lower = state.filters.find((filter) => filter.field === field && filter.op === "gte");
-    const upper = state.filters.find((filter) => filter.field === field && ["lt", "lte"].includes(filter.op));
+  function syncRange(field, prefix, root, filters) {
+    const lower = filters.find(filter => filter.field === field && filter.op === "gte");
+    const upper = filters.find(filter => filter.field === field && ["lt", "lte"].includes(filter.op));
     const dateTime = fieldFormat(field) === "date-time";
-    setFormValue(`${prefix}-from`, displayRangeValue(lower?.value, dateTime));
-    setFormValue(`${prefix}-to`, upper?.op === "lt" && !dateTime ? previousDatePart(upper?.value) : displayRangeValue(upper?.value, dateTime));
+    setFormValue(`${prefix}-from`, displayRangeValue(lower?.value, dateTime), root);
+    setFormValue(`${prefix}-to`, upper?.op === "lt" && !dateTime ? previousDatePart(upper?.value) : displayRangeValue(upper?.value, dateTime), root);
   }
 
   function renderFilterFields() {
     filterFields.replaceChildren(
-      selectField("filter-type", t("notes.filterNoteType"), state.capabilities.types),
+      selectField("filter-type", t("notes.filterNoteType"), state.capabilities.types.map(type => ({...type, name: TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id))}))),
       textField("filter-tags", t("notes.filterTags"), t("notes.tagHint")),
       rangeField("filter-created", lifecycleLabel("created_at"), "created_at", fieldFormat("created_at") === "date-time" ? "datetime-local" : "date"),
       rangeField("filter-updated", lifecycleLabel("updated_at"), "updated_at", fieldFormat("updated_at") === "date-time" ? "datetime-local" : "date"),
-      extraFieldsContainer(),
     );
-    filterFields.querySelector("#filter-type")?.addEventListener("change", (event) => {
-      renderTypeSpecificFields(event.currentTarget.value);
-    });
   }
 
-  function extraFieldsContainer() {
-    const container = document.createElement("section");
-    container.id = "notes-type-specific-filters";
-    container.className = "notes-type-specific-filters";
-    return container;
-  }
-
-  function renderTypeSpecificFields(noteType) {
-    const container = filterFields?.querySelector("#notes-type-specific-filters");
-    if (!container) return;
-    container.replaceChildren();
-    const fields = state.capabilities.fields.filter((field) => (
-      !GENERAL_FIELDS.has(field.id) && field.applies_to.includes(noteType)
-    ));
-    if (!fields.length) {
-      if (noteType) {
-        const message = document.createElement("p");
-        message.className = "notes-type-specific-empty";
-        message.textContent = t("notes.noTypeProperties");
-        container.append(message);
-      }
-      return;
-    }
-    const heading = document.createElement("h3");
-    heading.textContent = t("notes.typeProperties");
-    container.append(heading);
+  function renderTypeSpecificFields(noteType, container) {
+    const fields = state.capabilities.fields.filter(field => !GENERAL_FIELDS.has(field.id) && field.applies_to.includes(noteType));
+    const rendered = [];
     for (const field of fields) {
-      if (field.value_type === "date") {
-        container.append(rangeField(`filter-${field.id}`, filterLabel(field.id), field.id));
+      if (field.value_type === "date" || field.format === "date-time") {
+        container.append(rangeField(`filter-${field.id}`, filterLabel(field.id), field.id,
+          field.format === "date-time" ? "datetime-local" : "date"));
       } else if (field.value_type === "integer") {
         container.append(numberRangeField(`filter-${field.id}`, filterLabel(field.id), field.id));
       } else if (field.value_type === "array[string]" && field.operators.includes("contains")) {
         container.append(textField(`filter-${field.id}`, filterLabel(field.id), t("notes.valuesHint"), field.id));
       } else if (field.value_type === "string" && field.operators.includes("eq")) {
         container.append(textField(`filter-${field.id}`, filterLabel(field.id), t("notes.exactHint"), field.id));
+      } else continue;
+      rendered.push(field);
+    }
+    if (!rendered.length) {
+      const message = document.createElement("p");
+      message.className = "notes-type-specific-empty";
+      message.textContent = t("notes.noTypeProperties");
+      container.append(message);
+    }
+    return rendered;
+  }
+
+  function syncTypeSpecificFields(noteType, root, filters, fields) {
+    for (const field of fields) {
+      const prefix = `filter-${field.id}`;
+      if (field.value_type === "date" || field.format === "date-time") {
+        syncRange(field.id, prefix, root, filters);
+      } else if (field.value_type === "integer") {
+        setFormValue(`${prefix}-from`, filters.find(f => f.field === field.id && f.op === "gte")?.value ?? "", root);
+        setFormValue(`${prefix}-to`, filters.find(f => f.field === field.id && f.op === "lte")?.value ?? "", root);
+      } else if (field.value_type === "array[string]") {
+        setFormValue(prefix, filters.filter(f => f.field === field.id && f.op === "contains").map(f => f.value).join(", "), root);
+      } else {
+        const value = filters.find(f => f.field === field.id && f.op === "eq")?.value;
+        setFormValue(prefix, value === undefined ? "" : String(value), root);
       }
     }
   }
 
-  function syncTypeSpecificFields(noteType) {
-    renderTypeSpecificFields(noteType);
-    for (const field of state.capabilities.fields) {
-      if (GENERAL_FIELDS.has(field.id) || !field.applies_to.includes(noteType)) continue;
+  function readSpecificFilters(fields, root) {
+    const next = [];
+    for (const field of fields) {
       const prefix = `filter-${field.id}`;
-      if (field.value_type === "date") {
-        syncRange(field.id, prefix);
+      if (field.value_type === "date" || field.format === "date-time") {
+        appendDateRange(next, field.id, prefix, root);
       } else if (field.value_type === "integer") {
-        const lower = state.filters.find((filter) => filter.field === field.id && filter.op === "gte");
-        const upper = state.filters.find((filter) => filter.field === field.id && filter.op === "lte");
-        setFormValue(`${prefix}-from`, lower?.value ?? "");
-        setFormValue(`${prefix}-to`, upper?.value ?? "");
+        appendNumberRange(next, field.id, prefix, root);
       } else if (field.value_type === "array[string]") {
-        setFormValue(prefix, state.filters.filter((filter) => filter.field === field.id && filter.op === "contains").map((filter) => filter.value).join(", "));
-      } else if (field.value_type === "string") {
-        setFormValue(prefix, state.filters.find((filter) => filter.field === field.id && filter.op === "eq")?.value ?? "");
+        for (const value of splitValues(formValue(prefix, root))) next.push({field: field.id, op: "contains", value});
+      } else {
+        const value = formValue(prefix, root);
+        if (value) next.push({field: field.id, op: "eq", value});
       }
     }
+    return next;
   }
 
   function applyFilters() {
     const next = [];
-    const type = formValue("filter-type");
+    const type = formValue("filter-type", filterFields);
     if (type) next.push({field: "type", op: "eq", value: type});
-    for (const tag of splitValues(formValue("filter-tags"))) next.push({field: "tags", op: "contains", value: tag});
-    appendDateRange(next, "created_at", "filter-created");
-    appendDateRange(next, "updated_at", "filter-updated");
-    for (const field of state.capabilities.fields) {
-      if (GENERAL_FIELDS.has(field.id) || !field.applies_to.includes(type)) continue;
-      const prefix = `filter-${field.id}`;
-      if (field.value_type === "date") {
-        appendDateRange(next, field.id, prefix);
-      } else if (field.value_type === "integer") {
-        appendNumberRange(next, field.id, prefix);
-      } else if (field.value_type === "array[string]" && field.operators.includes("contains")) {
-        for (const value of splitValues(formValue(prefix))) next.push({field: field.id, op: "contains", value});
-      } else if (field.value_type === "string" && field.operators.includes("eq")) {
-        const value = formValue(prefix);
-        if (value) next.push({field: field.id, op: "eq", value});
-      }
-    }
+    for (const tag of splitValues(formValue("filter-tags", filterFields))) next.push({field: "tags", op: "contains", value: tag});
+    appendDateRange(next, "created_at", "filter-created", filterFields);
+    appendDateRange(next, "updated_at", "filter-updated", filterFields);
     state.filters = next;
+    state.openTypeFilter = null;
     filterSheet?.close();
     void refreshCurrentList();
   }
 
-  function appendDateRange(target, field, prefix) {
-    const from = formValue(`${prefix}-from`);
-    const to = formValue(`${prefix}-to`);
+  function appendDateRange(target, field, prefix, root) {
+    const from = formValue(`${prefix}-from`, root);
+    const to = formValue(`${prefix}-to`, root);
     const dateTime = fieldFormat(field) === "date-time";
     if (from) target.push({field, op: "gte", value: dateTime ? timezoneAwareDateTime(from) : from});
     if (to) target.push({field, op: dateTime ? "lte" : "lt", value: dateTime ? timezoneAwareDateTime(to) : nextDate(to)});
   }
 
-  function appendNumberRange(target, field, prefix) {
-    const from = formValue(`${prefix}-from`);
-    const to = formValue(`${prefix}-to`);
+  function appendNumberRange(target, field, prefix, root) {
+    const from = formValue(`${prefix}-from`, root);
+    const to = formValue(`${prefix}-to`, root);
     if (from !== "") target.push({field, op: "gte", value: Number(from)});
     if (to !== "") target.push({field, op: "lte", value: Number(to)});
   }
@@ -888,7 +998,6 @@ export function mountNotes(root, {
   document.querySelector("#notes-filter-clear")?.addEventListener("click", () => {
     state.filters = [];
     filterForm?.reset();
-    filterFields?.querySelector("#notes-type-specific-filters")?.replaceChildren();
     filterSheet?.close();
     void refreshCurrentList();
   });
@@ -902,6 +1011,8 @@ export function mountNotes(root, {
     const isAffected = snapshot.kind === "affected_notes";
     state.query = isAffected ? "" : snapshot.query;
     state.filters = isAffected ? [] : snapshot.filters;
+    state.typeFilters.clear();
+    state.openTypeFilter = null;
     state.sort = isAffected ? "relevance" : snapshot.sort;
     state.historical = true;
     state.snapshot = snapshot;
@@ -1586,8 +1697,8 @@ function uniqueFilters(filters) {
   });
 }
 function lifecycleLabel(field) { return `${filterLabel(field)} · hora local`; }
-function formValue(id) { return document.querySelector(`#${id}`)?.value?.trim() ?? ""; }
-function setFormValue(id, value) { const input = document.querySelector(`#${id}`); if (input) input.value = value; }
+function formValue(id, root = document) { return root.querySelector(`#${id}`)?.value?.trim() ?? ""; }
+function setFormValue(id, value, root = document) { const input = root.querySelector(`#${id}`); if (input) input.value = value; }
 function splitValues(value) { return value.split(",").map((item) => item.trim()).filter(Boolean); }
 function nextDate(value) { const date = new Date(`${value}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + 1); return date.toISOString().slice(0, 10); }
 function datePart(value) { return typeof value === "string" ? value.slice(0, 10) : ""; }

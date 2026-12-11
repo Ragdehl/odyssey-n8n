@@ -85,30 +85,32 @@
       <header class="realm-heading"><svg class="odyssey-icon realm-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h9l3 3v15H6z"></path><path d="M14 3v5h4"></path><path d="M9 12h6M9 16h6"></path></svg><div><h1 id="notes-title" data-i18n="realm.hades">Hades</h1><p data-i18n="realm.hades.subtitle">El reino de la memoria</p></div></header>
       <section id="notes-list-view" class="notes-list-view" aria-label="Explorar notas">
         <div class="notes-controls">
+          <p id="notes-status" class="notes-status" aria-live="polite"></p>
           <div class="notes-control-actions">
             <button id="notes-filters" class="notes-filter-button" type="button" aria-label="Filtrar notas" title="Filtrar notas" disabled></button>
+            <label class="notes-sort-label" for="notes-sort">
+              <span class="sr-only" data-i18n="sort">Ordenar</span>
+              <svg class="odyssey-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h14M4 10h10M4 15h6M19 11v9m-4-4 4 4 4-4"></path></svg>
+              <select id="notes-sort">
+                <option value="relevance" data-i18n="relevance">Relevancia</option>
+                <option value="updated_desc" data-i18n="updated-recently">Actualizadas recientemente</option>
+                <option value="created_desc" data-i18n="created-recently">Creadas recientemente</option>
+                <option value="created_asc" data-i18n="created-first">Creadas primero</option>
+              </select>
+            </label>
             <button id="notes-create-type" class="notes-schema-future" type="button" aria-label="Crear tipo próximamente" title="Crear tipo próximamente" disabled aria-disabled="true"></button>
             <button id="notes-schema-info" class="notes-schema-future" type="button" aria-label="Información del esquema próximamente" title="Información del esquema próximamente" disabled aria-disabled="true"></button>
           </div>
-          <label class="notes-sort-label" for="notes-sort"><span data-i18n="sort">Ordenar</span>
-            <select id="notes-sort">
-              <option value="relevance" data-i18n="relevance">Relevancia</option>
-              <option value="updated_desc" data-i18n="updated-recently">Actualizadas recientemente</option>
-              <option value="created_desc" data-i18n="created-recently">Creadas recientemente</option>
-              <option value="created_asc" data-i18n="created-first">Creadas primero</option>
-            </select>
-          </label>
         </div>
         <div id="notes-filter-chips" class="notes-filter-chips" aria-label="Filtros activos"></div>
-        <p id="notes-status" class="notes-status" aria-live="polite"></p>
+        <form id="notes-search-form" class="notes-search-dock" role="search" novalidate aria-label="Búsqueda en la memoria">
+          <span id="notes-search-icon" class="notes-search-icon" aria-hidden="true"></span>
+          <label class="sr-only" for="notes-search">Buscar notas</label>
+          <input id="notes-search" type="search" placeholder="Buscar notas…" autocomplete="off">
+        </form>
         <section id="notes-list" class="notes-list" aria-label="Resultados de notas"></section>
       </section>
       <article id="note-detail" class="note-detail" hidden></article>
-      <form id="notes-search-form" class="notes-search-dock" role="search" novalidate aria-label="Búsqueda en la memoria">
-        <span id="notes-search-icon" class="notes-search-icon" aria-hidden="true"></span>
-        <label class="sr-only" for="notes-search">Buscar notas</label>
-        <input id="notes-search" type="search" placeholder="Buscar notas…" autocomplete="off">
-      </form>
     </section>
     <section id="calendar-surface" class="app-view calendar-workspace" aria-labelledby="calendar-title" hidden>
       <header class="realm-heading"><svg class="odyssey-icon realm-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"></path><path d="M12 7v5l3 2"></path></svg><div><h1 id="calendar-title" data-i18n="realm.kronos">Kronos</h1><p data-i18n="realm.kronos.subtitle">El curso del tiempo</p></div></header>
