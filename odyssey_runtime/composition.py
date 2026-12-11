@@ -251,6 +251,7 @@ class RuntimeComposition:
     intelligent_notes_execute: (
         Callable[[str, Sequence[object]], NotePage | tuple[NotePage, OperationalEvidence]] | None
     ) = None
+    atlas_reference_candidates: Callable[[str, str, str, str], Sequence[str]] | None = None
     direct_notes_mutations: DirectNoteMutationService | None = None
     notes_mutation_actor: (
         Callable[[AuthenticatedActorContext | None, ExternalPrincipal | None], object] | None
@@ -1614,6 +1615,37 @@ class RuntimeComposition:
                 ),
                 self_note_id,
             )
+        if operation == "reference_atlas_search":
+            if (
+                set(payload) != {"note_id", "mention", "query", "fact"}
+                or any(
+                    not isinstance(payload.get(key), str)
+                    for key in ("note_id", "mention", "query", "fact")
+                )
+                or not payload["note_id"].strip()
+                or len(payload["mention"]) > 1024
+                or len(payload["query"]) > 2048
+                or len(payload["fact"]) > 4096
+            ):
+                raise ValueError("Atlas reference search payload is invalid")
+            if self.atlas_reference_candidates is None:
+                raise ValueError("Atlas reference search is unavailable")
+            ids = self.atlas_reference_candidates(
+                str(payload["query"]), str(payload["mention"]), str(payload["fact"]), actor
+            )
+            items = []
+            for note_id in dict.fromkeys(item for item in ids if isinstance(item, str)):
+                if note_id == payload["note_id"]:
+                    continue
+                try:
+                    items.append(_summary_to_response(self.notes_service.detail(note_id).note))
+                except (NotesQueryError, ValueError, KeyError):
+                    continue
+                if len(items) >= 20:
+                    break
+            return _project_identity_presentation(
+                {"kind": "reference_candidates", "items": items}, self_note_id
+            )
         if operation == "detail":
             if set(payload) != {"note_id"} or not isinstance(payload["note_id"], str):
                 raise ValueError("Notes detail payload is invalid")
@@ -2835,6 +2867,25 @@ def build_runtime_from_environment() -> RuntimeComposition:
         )
         return result, tuple(stage.last_atlas_evidence)
 
+    def atlas_reference_candidates(
+        query: str, mention: str, fact: str, actor_id: str
+    ) -> Sequence[str]:
+        """Use the existing local Atlas READ selector for a manual picker search."""
+        from .write_stages import GuardedWriteStageAdapters
+
+        stage = GuardedWriteStageAdapters(
+            schema=schema,
+            repository=repository,
+            semantic_index=semantic_index,
+            embedder=embedder,
+            actor=AuthenticatedActorContext(actor_id),
+            self_binding_repository=self_binding_repository,
+            context_index=context_index,
+        )
+        question = "\n".join(value for value in (query, mention, fact) if value.strip())
+        knowledge = stage.atlas_read((), question)
+        return tuple(item.id for item in knowledge.items)
+
     insights_service = InsightsService(
         context_index=context_index,
         root_resolver=conversation_root_resolver,
@@ -2862,6 +2913,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
         clarification_classifier=OpenAILunaClarificationClassifier(),
         clarification_continuation_enabled=True,
         intelligent_notes_execute=intelligent_notes,
+        atlas_reference_candidates=atlas_reference_candidates,
         direct_notes_mutations=DirectNoteMutationService(
             repository,
             schema,

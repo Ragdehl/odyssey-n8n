@@ -13,7 +13,7 @@ export class NotesRequestError extends Error {
 /** Request one typed Notes operation without granting browser-side semantic authority. */
 export async function requestNotes({endpoint = "/api/notes", operation, payload = {}, fetchImpl = globalThis.fetch,
   monotonicImpl = globalThis.performance?.now?.bind(globalThis.performance)}) {
-  if (!["capabilities", "query", "intelligent", "detail", "backlinks", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference"].includes(operation)) {
+  if (!["capabilities", "query", "intelligent", "reference_atlas_search", "detail", "backlinks", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference"].includes(operation)) {
     throw new NotesRequestError("Operación de notas no compatible.");
   }
   let response;
@@ -51,6 +51,10 @@ export function validateNotesResponse(value) {
     return {kind: "capabilities", types: value.types.map(validateType), fields: value.fields.map(validateField)};
   }
   if (value.kind === "page") return validatePage(value);
+  if (value.kind === "reference_candidates") {
+    if (!Array.isArray(value.items)) throw new NotesRequestError("Candidatos de referencia inválidos.");
+    return {kind: "reference_candidates", items: value.items.map(validateSummary)};
+  }
   if (value.kind === "detail") {
     if (!isString(value.body) || !Array.isArray(value.body_blocks) || !Array.isArray(value.links)) throw new NotesRequestError("Detalle inválido.");
     return {kind: "detail", note: validateSummary(value.note), body: value.body, body_blocks: value.body_blocks.map(validateBodyBlock), links: value.links.map(validateLink), editable_properties: (value.editable_properties ?? []).map(validateEditableProperty), mutation: value.mutation === undefined ? null : validateMutationMetadata(value.mutation)};

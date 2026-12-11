@@ -126,6 +126,60 @@ def test_capabilities_and_local_search_are_schema_grounded_and_zero_provider(
     assert [item.id for item in page.items] == ["ada"]
 
 
+def test_synthetic_reference_reproduction_local_misses_contextual_mention_but_embeddings_find_candidate(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Reproduce the picker's lexical-only limitation while grounding semantic retrieval in an injected vector seam."""
+
+    class ContextFixtureEmbedder:
+        model_name = "tests/reference-context"
+        model_version = "1"
+
+        def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+            return [
+                [1.0, 0.0] if "worked together on the proof" in text else [0.0, 1.0]
+                for text in texts
+            ]
+
+        def embed_queries(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+            return [[1.0, 0.0] if "colleague in the fact" in text else [0.0, 1.0] for text in texts]
+
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write(
+        vault,
+        "people/ada.md",
+        "ada",
+        "Ada Lovelace",
+        "We worked together on the proof.",
+        updated="2026-09-18T00:00:00Z",
+        note_type="person",
+    )
+    write(
+        vault,
+        "people/other.md",
+        "other",
+        "Other person",
+        "Lives nearby.",
+        updated="2026-09-18T00:00:00Z",
+        note_type="person",
+    )
+    repository = VaultRepository(vault)
+    index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
+    embedder = ContextFixtureEmbedder()
+    index.rebuild(repository, schema, embedder)
+    notes = NotesQueryService(repository, schema, index)
+
+    assert notes.query(mode="local", query="the colleague in the fact").items == ()
+    assert [
+        item.id
+        for item in notes.query(
+            mode="intelligent", query="the colleague in the fact", embedder=embedder
+        ).items
+    ][0] == "ada"
+    assert [item.id for item in notes.query(mode="local", query="Ada Lovelace").items] == ["ada"]
+
+
 def test_local_notes_search_uses_shared_incoming_fact_projection(
     tmp_path: Path, schema: dict
 ) -> None:

@@ -1066,6 +1066,58 @@ def test_runtime_intelligent_notes_rejects_invalid_transport_without_replanning(
         runtime.notes("intelligent", {"query": "Ada", "filters": [], "cursor": "forbidden"})
 
 
+def test_atlas_reference_search_is_manual_read_only_and_returns_grounded_ids() -> None:
+    calls = []
+    summaries = {
+        "candidate": NoteSummary(
+            "candidate",
+            "Ada Lovelace",
+            "person",
+            ("mathematician",),
+            "2026-01-01T00:00:00Z",
+            "2026-09-01T00:00:00Z",
+            {},
+        ),
+    }
+
+    runtime = RuntimeComposition(
+        core_execute=lambda *args: _result(),
+        refresh_indexes=lambda: None,
+        notes_service=SimpleNamespace(
+            detail=lambda note_id: SimpleNamespace(note=summaries[note_id])
+        ),
+        atlas_reference_candidates=lambda query, mention, fact, actor: (
+            calls.append((query, mention, fact, actor)) or ["candidate", "missing", "source"]
+        ),
+    )
+    response = runtime.notes(
+        "reference_atlas_search",
+        {
+            "note_id": "source",
+            "mention": "my old colleague",
+            "query": "Ada",
+            "fact": "I worked with Ada on the proof.",
+        },
+    )
+
+    assert response["kind"] == "reference_candidates"
+    assert [item["id"] for item in response["items"]] == ["candidate"]
+    assert calls == [
+        ("Ada", "my old colleague", "I worked with Ada on the proof.", "odyssey-runtime")
+    ]
+    with pytest.raises(ValueError, match="payload is invalid"):
+        runtime.notes(
+            "reference_atlas_search",
+            {
+                "note_id": "source",
+                "mention": "Ada",
+                "query": "Ada",
+                "fact": "x",
+                "write": True,
+            },
+        )
+
+
 def test_intelligent_notes_uses_the_injected_planner_and_surfaces_deduplicated_filters(
     monkeypatch, tmp_path: Path
 ) -> None:

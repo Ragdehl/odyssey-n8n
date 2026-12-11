@@ -637,7 +637,7 @@ export function mountNotes(root, {
     renderBody(body, value.body_blocks, open, metadataForm && value.mutation
       ? (locator, control) => void deleteFact(value, locator, control)
       : null, timeline, value.mutation
-      ? (locator, reference, control) => void editFactReference(value, locator, reference, control)
+      ? (locator, reference, control, factText) => void editFactReference(value, locator, reference, control, factText)
       : null, Boolean(metadataForm));
     if (metadataForm) {
       metadataForm.append(header, controls, properties, tags, body);
@@ -687,7 +687,7 @@ export function mountNotes(root, {
     }
   }
 
-  function editFactReference(value, factLocator, reference, control) {
+  function editFactReference(value, factLocator, reference, control, factText = "") {
     const viewedNoteId = state.current?.note.id;
     const viewVersion = state.detailRequestVersion;
     let editing = false;
@@ -695,7 +695,7 @@ export function mountNotes(root, {
     const stillViewing = () => state.current?.note.id === viewedNoteId &&
       state.detailRequestVersion === viewVersion && !detail.hidden;
     openFactReferenceEditor({endpoint, noteId: value.note.id, mutation: value.mutation,
-      factLocator, reference, control,
+      factLocator, reference, factText, control,
       beforeSave() {
         if (!stillViewing()) return false;
         editing = state.editing;
@@ -826,7 +826,7 @@ export function mountNotes(root, {
           const content = document.createElement("span");
           content.className = "note-fact-content";
           const editReference = item.mutation && snippet.block.fact_locator
-            ? (locator, reference, control) => void editFactReference({note: item.source, mutation: item.mutation}, locator, reference, control)
+            ? (locator, reference, control, factText) => void editFactReference({note: item.source, mutation: item.mutation}, locator, reference, control, factText)
             : null;
           appendFactPresentation(content, snippet.block, {open, editReference, editing});
           const origin = createReferenceChip(
@@ -1233,7 +1233,7 @@ export function appendFactPresentation(parent, block, {
     if (!members) {
       const pending = reference.status === "pending";
       const activate = pending
-        ? (canEdit ? () => editReference(block.fact_locator, reference, chip) : null)
+        ? (canEdit ? () => editReference(block.fact_locator, reference, chip, visible) : null)
         : (interactive ? () => navigate(reference.target_id, reference.target_type) : null);
       const chip = createReferenceChip({
         id: reference.target_id, name: pending || entry.inline ? reference.mention : reference.target_name,
@@ -1250,7 +1250,7 @@ export function appendFactPresentation(parent, block, {
     const label = createReferenceChip({name: reference.mention, type: "collection",
       status: pending ? "pending" : "confirmed"}, interactive && (resolved.length || canEdit) ? () => {
         if (pending && canEdit && !resolved.length) {
-          editReference(block.fact_locator, {...reference, memberIds}, label);
+          editReference(block.fact_locator, {...reference, memberIds}, label, visible);
           return;
         }
         panel.hidden = !panel.hidden;
@@ -1273,7 +1273,7 @@ export function appendFactPresentation(parent, block, {
       wrapper.append(chip);
       if (editing && canEdit) {
         const remove = iconButton("close", t("references.unlink"), () => editReference(block.fact_locator,
-          {...reference, memberIds, targetIds: memberIds.filter(id => id !== member.target_id)}, remove));
+          {...reference, memberIds, targetIds: memberIds.filter(id => id !== member.target_id)}, remove, visible));
         remove.className = "note-reference-cross fact-group-member-remove";
         wrapper.append(remove);
       }
@@ -1281,7 +1281,7 @@ export function appendFactPresentation(parent, block, {
     }
     if (editing && canEdit) {
       const add = iconButton("plus", t("references.add"), () => editReference(block.fact_locator,
-        {...reference, memberIds}, add));
+        {...reference, memberIds}, add, visible));
       add.className = "note-reference-add fact-group-member-add";
       panel.append(add);
     }
@@ -1335,7 +1335,7 @@ export function appendFactPresentation(parent, block, {
 
 /** Shared revision-bound picker for Hades, Kronos and thread fact occurrences. */
 export function openFactReferenceEditor({
-  endpoint = "/api/notes", noteId, mutation, factLocator, reference, control,
+  endpoint = "/api/notes", noteId, mutation, factLocator, reference, factText = "", control,
   beforeSave = () => true, onSaved = () => {}, onError = () => {},
 }) {
   if (!mutation || !factLocator || !Number.isInteger(reference.reference_index)) return;
@@ -1373,15 +1373,23 @@ export function openFactReferenceEditor({
   title.textContent = reference.group_id && reference.memberIds?.length ? t("references.add") : t("references.resolve");
   const description = document.createElement("p");
   description.textContent = reference.mention || reference.description || "";
+  const fact = document.createElement("p");
+  fact.className = "note-reference-fact";
+  fact.textContent = factText;
   const query = document.createElement("input");
   query.type = "search";
   query.className = "note-reference-search";
+  query.value = reference.mention || "";
   query.autocomplete = "off";
   query.placeholder = t("references.search");
   query.setAttribute("aria-label", t("references.search"));
   const search = document.createElement("button");
   search.type = "submit";
   search.textContent = t("references.searchAction");
+  const atlasSearch = document.createElement("button");
+  atlasSearch.type = "button";
+  atlasSearch.className = "note-reference-atlas-search";
+  atlasSearch.textContent = t("references.searchAtlas");
   const results = document.createElement("div");
   results.className = "note-reference-results";
   const selected = new Set(reference.memberIds ?? []);
@@ -1406,7 +1414,7 @@ export function openFactReferenceEditor({
     saveGroup.hidden = !group;
     saveGroup.disabled = true;
     updateSaveLabel();
-    results.replaceChildren();
+    renderCandidates();
   });
   saveGroup.addEventListener("click", () => void save(null, [...selected]));
   const cancel = document.createElement("button");
@@ -1418,47 +1426,93 @@ export function openFactReferenceEditor({
   const feedback = document.createElement("p");
   feedback.className = "note-reference-feedback";
   showError = () => { feedback.textContent = t("notes.mutationError"); };
-  form.append(title, description, groupToggle, query, search, results, feedback, actions);
+  form.append(title, description, fact, groupToggle, query, search, atlasSearch, results, feedback, actions);
   dialog.append(form);
   document.body.append(dialog);
   close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
   cancel.addEventListener("click", close);
   dialog.addEventListener("click", event => { if (event.target === dialog) close(); });
   let generation = 0;
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    const version = ++generation;
+  let debounce = null;
+  const candidates = new Map();
+  function renderCandidates() {
     results.replaceChildren();
-    feedback.textContent = "";
-    const term = query.value.trim();
-    if (!term) return;
-    try {
-      const page = await requestNotes({endpoint, operation: "query", payload: {
-        mode: "local", query: term, filters: [], sort: "relevance", page_size: 20,
-      }});
-      if (version !== generation) return;
-      for (const note of page.items) {
+    for (const note of candidates.values()) {
+      if (!group && note.id === noteId) continue;
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "note-reference-option";
+      option.append(typeBadge(note.type), document.createTextNode(note.name));
+      if (group) option.setAttribute("aria-pressed", String(selected.has(note.id)));
+      option.addEventListener("click", () => {
+        if (!group) { void save(note.id); return; }
+        if (selected.has(note.id)) selected.delete(note.id);
+        else selected.add(note.id);
+        option.setAttribute("aria-pressed", String(selected.has(note.id)));
+        saveGroup.disabled = !selected.size;
+        updateSaveLabel();
+      });
+      results.append(option);
+    }
+  }
+  async function lookup(term, {atlas = false, contextual = false} = {}) {
+    const version = ++generation;
+    if (!atlas) candidates.clear();
+    renderCandidates();
+    feedback.textContent = t("references.loading");
+    const queryText = term.trim();
+    const contextualQuery = [...new Set([
+      reference.mention, reference.description, reference.reason, factText, queryText,
+    ].filter(Boolean))].join(" ");
+    if (!queryText && !contextual) { feedback.textContent = t("references.noResults"); return; }
+    const requests = atlas
+      ? [requestNotes({endpoint, operation: "reference_atlas_search", payload: {
+        note_id: noteId, mention: reference.mention ?? "", query: contextualQuery, fact: factText,
+      }})]
+      : [
+        ...(queryText ? [requestNotes({endpoint, operation: "query", payload: {
+          mode: "local", query: queryText, filters: [], sort: "relevance", page_size: contextual ? 4 : 20,
+        }})] : []),
+        requestNotes({endpoint, operation: "query", payload: {
+          mode: "intelligent", query: contextualQuery,
+          filters: [], sort: "relevance", page_size: contextual ? 4 : 20,
+        }}),
+      ];
+    const settled = await Promise.allSettled(requests);
+    if (version !== generation || dialog.open === false) return;
+    let successes = 0;
+    for (const outcome of settled) {
+      if (outcome.status !== "fulfilled") continue;
+      successes += 1;
+      for (const note of outcome.value.items ?? []) {
+        if (contextual && candidates.size >= 4) break;
         if (!group && note.id === noteId) continue;
-        const option = document.createElement("button");
-        option.type = "button";
-        option.className = "note-reference-option";
-        option.append(typeBadge(note.type), document.createTextNode(note.name));
-        if (group) option.setAttribute("aria-pressed", String(selected.has(note.id)));
-        option.addEventListener("click", () => {
-          if (!group) { void save(note.id); return; }
-          if (selected.has(note.id)) selected.delete(note.id);
-          else selected.add(note.id);
-          option.setAttribute("aria-pressed", String(selected.has(note.id)));
-          saveGroup.disabled = !selected.size;
-          updateSaveLabel();
-        });
-        results.append(option);
+        if (!candidates.has(note.id)) candidates.set(note.id, note);
       }
-      if (!results.children.length) feedback.textContent = t("references.noResults");
-    } catch (error) { feedback.textContent = t("notes.loadError"); onError(error); }
+    }
+    renderCandidates();
+    feedback.textContent = settled.some(outcome => outcome.status === "rejected")
+      ? t("references.searchError") : successes === 0 ? t("references.searchError")
+        : results.children.length ? "" : t("references.noResults");
+    if (successes === 0) onError(settled.find(outcome => outcome.status === "rejected")?.reason);
+  }
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    clearTimeout(debounce);
+    void lookup(query.value);
+  });
+  query.addEventListener("input", () => {
+    generation += 1;
+    clearTimeout(debounce);
+    debounce = setTimeout(() => void lookup(query.value), 250);
+  });
+  atlasSearch.addEventListener("click", () => {
+    clearTimeout(debounce);
+    void lookup(query.value, {atlas: true});
   });
   dialog.showModal();
   query.focus();
+  void lookup(reference.mention || "", {contextual: true});
 }
 export function appendBodySegments(parent, segments, open, onRendered = null) {
   appendReferenceSegments(parent, segments, {

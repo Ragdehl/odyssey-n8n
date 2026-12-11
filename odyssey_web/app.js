@@ -842,10 +842,10 @@ async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((tex
         selectSurface("notes");
         document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: targetId}}));
       };
-      const editReference = detail.mutation && typeof fact.locator === "string" ? (factLocator, reference, control) => {
+      const editReference = detail.mutation && typeof fact.locator === "string" ? (factLocator, reference, control, factText) => {
         openFactReferenceEditor({
           endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes",
-          noteId: note.note_id, mutation: detail.mutation, factLocator, reference, control,
+          noteId: note.note_id, mutation: detail.mutation, factLocator, reference, factText, control,
           beforeSave: () => item.isConnected !== false,
           onSaved: () => {
             document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "thread"}}));

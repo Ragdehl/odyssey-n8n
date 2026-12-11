@@ -679,6 +679,8 @@ button:disabled { opacity: .55; }
 :root .note-reference-dialog::backdrop { background: rgba(15, 23, 42, .48); }
 :root .note-reference-picker { display: grid; gap: .75rem; padding: 1rem; }
 :root .note-reference-picker h2 { margin: 0; font-size: 1.1rem; }
+:root .note-reference-fact { max-height: 7rem; margin: 0; padding: .65rem; overflow: auto; border-left: .2rem solid var(--accent-strong); border-radius: .25rem; background: var(--surface-raised); white-space: pre-wrap; }
+:root .note-reference-feedback { min-height: 1.25em; margin: 0; color: var(--muted-ink); }
 :root .note-reference-picker input { min-width: 0; padding: .7rem; border: 1px solid var(--border); border-radius: .55rem; color: var(--ink); background: var(--surface-raised); }
 :root .note-reference-results { display: grid; gap: .35rem; max-height: 36dvh; overflow: auto; }
 :root .note-reference-option { display: flex; align-items: center; gap: .5rem; min-height: 2.7rem; padding: .55rem; border: 1px solid var(--border); border-radius: .55rem; color: var(--ink); background: var(--surface-raised); text-align: left; }

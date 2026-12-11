@@ -385,6 +385,9 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
 
 test("n8n Notes transport admits and forwards revision-bound metadata edits", async () => {
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  assert.match(workflow, /reference_atlas_search: new Set\(\['operation', 'note_id', 'mention', 'query', 'fact'\]\)/);
+  assert.match(workflow, /operation !== 'reference_atlas_search' \|\| \(note_id && note_id\.length <= 128 && mention\.length <= 1024 && query\.length <= 2048 && fact\.length <= 4096\)/);
+  assert.match(workflow, /operation === 'reference_atlas_search'\) Object\.assign\(forwarded, \{ note_id, mention, query, fact \}\)/);
   assert.match(workflow, /edit_metadata: new Set\(\['operation', 'note_id', 'changes', 'expected_revision', 'expected_source_hash', 'request_id'\]\)/);
   assert.match(workflow, /const changes = body\.changes && typeof body\.changes === 'object' && !Array\.isArray\(body\.changes\)/);
   assert.match(workflow, /const mutation = \['delete_fact', 'delete_note', 'edit_metadata', 'update_fact_reference'\]\.includes\(operation\)/);

@@ -274,9 +274,9 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
     let list = null;
     const date = state.dayValue?.date;
     const generation = dayRequestGeneration;
-    const editReference = source?.mutation ? (factLocator, reference, control) => {
+    const editReference = source?.mutation ? (factLocator, reference, control, factText) => {
       openFactReferenceEditor({endpoint: notesEndpoint, noteId: source.id, mutation: source.mutation,
-        factLocator, reference, control,
+        factLocator, reference, factText, control,
         beforeSave: () => state.dayValue?.date === date && dayRequestGeneration === generation && !dayView.hidden,
         onSaved: () => {
           document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "calendar"}}));

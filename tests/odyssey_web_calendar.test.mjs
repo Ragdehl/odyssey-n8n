@@ -119,6 +119,139 @@ function deferred() {
   return {promise, resolve, reject};
 }
 
+function notePage(items = [], mode = "local") {
+  return {kind: "page", mode, sort: "relevance", ranking_version: "ui2-feed-v1",
+    as_of: "2026-10-01T00:00:00Z", applied_filters: [], items, total: items.length,
+    next_cursor: null, unavailable_ids: [], snapshot_offset: null};
+}
+
+test("shared reference picker shows contextual evidence, combines local search, and keeps group selection", async () => {
+  const document = new FakeDocument();
+  globalThis.document = document;
+  const requests = [];
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (body.operation === "reference_atlas_search") {
+      return {ok: true, async json() { return {kind: "reference_candidates", items: [summary("atlas-id", "Atlas result")]}; }};
+    }
+    const semantic = body.mode === "intelligent";
+    return {ok: true, async json() {
+      return notePage(semantic ? [summary("context-id", "Context result")] : [summary("literal-id", "Literal alias")], body.mode);
+    }};
+  };
+  try {
+    openFactReferenceEditor({noteId: "source", mutation: {revision: 1, source_hash: "a".repeat(64)},
+      factLocator: "fact-1", factText: "I worked with the colleague on the proof.",
+      reference: {reference_index: 0, mention: "the colleague", status: "pending", group_id: "group-1", memberIds: ["kept-id"]}});
+    await flush();
+    const dialog = document.body.querySelector("dialog");
+    assert.ok(dialog.textContent.includes("I worked with the colleague on the proof."));
+    assert.ok(requests.some(item => item.operation === "query" && item.mode === "intelligent" &&
+      item.query.includes("I worked with the colleague on the proof.")));
+    assert.equal(dialog.querySelector(".note-reference-results").children.length, 2);
+
+    const searchInput = dialog.querySelector(".note-reference-search");
+    const form = dialog.querySelector("form");
+    searchInput.value = "Exact alias";
+    form.emit("submit");
+    await flush();
+    assert.ok(requests.some(item => item.mode === "local" && item.query === "Exact alias"));
+    const results = dialog.querySelector(".note-reference-results");
+    results.children[0].click();
+    assert.equal(results.children[0].getAttribute?.("aria-pressed") ?? results.children[0]["aria-pressed"], "true");
+    searchInput.value = "another term";
+    form.emit("submit");
+    await flush();
+    assert.equal(dialog.querySelector(".note-reference-save-group").textContent, "Guardar grupo (2)");
+
+    dialog.querySelector(".note-reference-atlas-search").click();
+    await flush();
+    assert.equal(requests.at(-1).operation, "reference_atlas_search");
+    assert.equal(requests.at(-1).fact, "I worked with the colleague on the proof.");
+    assert.ok(dialog.querySelector(".note-reference-results").textContent.includes("Atlas result"));
+    assert.ok(dialog.querySelector(".note-reference-results").textContent.includes("Literal alias"));
+  } finally {
+    delete globalThis.fetch;
+    delete globalThis.document;
+  }
+});
+
+test("initial reference suggestions are capped and remain visible when switching to group", async () => {
+  const document = new FakeDocument();
+  globalThis.document = document;
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    const offset = body.mode === "local" ? 0 : 4;
+    return {ok: true, async json() {
+      return notePage(Array.from({length: 4}, (_, i) => summary(`candidate-${offset+i}`, `Candidate ${offset+i}`)), body.mode);
+    }};
+  };
+  try {
+    openFactReferenceEditor({noteId: "source", mutation: {revision: 1, source_hash: "a".repeat(64)},
+      factLocator: "fact-3", factText: "The group attended the meeting.",
+      reference: {reference_index: 0, mention: "the group", status: "pending"}});
+    await flush();
+    const dialog = document.body.querySelector("dialog");
+    const results = dialog.querySelector(".note-reference-results");
+    assert.equal(results.children.length, 4);
+    const toggle = dialog.querySelector(".note-reference-group-toggle");
+    toggle.checked = true;
+    toggle.emit("change");
+    assert.equal(results.children.length, 4);
+    results.children[0].click();
+    assert.equal(dialog.querySelector(".note-reference-save-group").textContent, "Guardar grupo (1)");
+  } finally {
+    delete globalThis.fetch;
+    delete globalThis.document;
+  }
+});
+
+test("shared reference picker ignores an older search response and reports failures", async () => {
+  const document = new FakeDocument();
+  globalThis.document = document;
+  const pending = new Map();
+  globalThis.fetch = (_url, options) => {
+    const body = JSON.parse(options.body);
+    return new Promise(resolve => pending.set(`${body.mode}:${body.query}`, resolve));
+  };
+  try {
+    openFactReferenceEditor({noteId: "source", mutation: {revision: 1, source_hash: "b".repeat(64)},
+      factLocator: "fact-2", reference: {reference_index: 0, mention: "friend", status: "pending"}});
+    await flush();
+    const dialog = document.body.querySelector("dialog");
+    const form = dialog.querySelector("form");
+    const input = dialog.querySelector(".note-reference-search");
+    input.value = "older"; form.emit("submit");
+    input.value = "newer"; form.emit("submit");
+    await flush();
+    assert.deepEqual([...pending.keys()].sort(), ["intelligent:friend", "intelligent:friend newer", "intelligent:friend older", "local:friend", "local:newer", "local:older"].sort());
+    const resolveFor = (mode, query, id, name) => pending.get(`${mode}:${query}`)?.({ok: true, async json() {
+      return notePage([summary(id, name)], mode);
+    }});
+    resolveFor("local", "newer", "new-local", "Newer local");
+    resolveFor("intelligent", "friend newer", "new-semantic", "Newer semantic");
+    await flush();
+    resolveFor("local", "older", "old-local", "Older local");
+    resolveFor("intelligent", "friend older", "old-semantic", "Older semantic");
+    await flush();
+    assert.ok(dialog.querySelector(".note-reference-results").textContent.includes("Newer local"));
+    assert.equal(dialog.querySelector(".note-reference-results").textContent.includes("Older"), false);
+
+    const next = dialog.querySelector(".note-reference-search");
+    next.value = "broken"; dialog.querySelector("form").emit("submit");
+    await flush();
+    for (const [key, resolve] of pending) {
+      if (key.endsWith(":broken")) resolve({ok: false, async json() { return {error: "failure"}; }});
+    }
+    await flush();
+    assert.ok(dialog.querySelector(".note-reference-feedback").textContent.length > 0);
+  } finally {
+    delete globalThis.fetch;
+    delete globalThis.document;
+  }
+});
+
 async function mountCalendar(requestCalendar) {
   const document = new FakeDocument();
   const root = new FakeElement("section");

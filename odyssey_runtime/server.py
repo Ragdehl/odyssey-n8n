@@ -281,6 +281,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "capabilities",
                         "query",
                         "intelligent",
+                        "reference_atlas_search",
                         "detail",
                         "backlinks",
                         "delete_fact",
