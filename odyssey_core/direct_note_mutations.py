@@ -281,54 +281,83 @@ class DirectNoteMutationService:
         *,
         note_id: str,
         fact_locator: str,
-        reference_index: int,
+        reference_index: int | None,
         target_id: str | None,
         expected_revision: int,
         expected_source_hash: str,
         request_id: str,
         actor: ActorInput,
         now: str,
+        inline_target_id: str | None = None,
     ) -> DirectNoteMutationResult:
         """Resolve or unlink one fact-scoped reference through current guarded Markdown."""
         path, note, source_hash = self._load_current(
             note_id, expected_revision, expected_source_hash
         )
-        if (
+        if reference_index is not None and (
             isinstance(reference_index, bool)
             or not isinstance(reference_index, int)
             or reference_index < 0
         ):
             raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+        if inline_target_id is not None and (reference_index is not None or target_id is not None):
+            raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
         try:
             matches = [
                 fact for fact in parse_atomic_facts(note.content) if fact.locator == fact_locator
             ]
-            if len(matches) != 1 or reference_index >= len(matches[0].references):
+            if len(matches) != 1:
                 raise AtomicFactError("Reference locator is absent or ambiguous")
             selected = matches[0]
-            reference = selected.references[reference_index]
-            if target_id is None:
+            text = selected.text
+            if inline_target_id is not None:
+                text = self.notes.unlink_fact_target(text, inline_target_id)
+                if text == selected.text:
+                    raise AtomicFactError("Inline reference is absent")
                 references = tuple(
-                    item
-                    for index, item in enumerate(selected.references)
-                    if index != reference_index
+                    ref for ref in selected.references if ref.target_id != inline_target_id
                 )
-            else:
+            elif reference_index is None:
+                if target_id is None or target_id == note_id:
+                    raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
                 self.notes.details((target_id,))[target_id]
-                if target_id == note_id:
-                    raise DirectNoteMutationError("FACT_REFERENCE_OWNER_LINK")
-                updated = replace(
-                    reference,
-                    role="reference" if reference.role == "pending_reference" else reference.role,
-                    target_id=target_id,
-                    reason=None,
-                    candidate_ids=(),
-                )
-                references = tuple(
-                    updated if index == reference_index else item
-                    for index, item in enumerate(selected.references)
-                )
-            body = replace_atomic_fact(note.content, selected, selected.text, references=references)
+                if any(ref.target_id == target_id for ref in selected.references):
+                    references = selected.references
+                elif self.notes.unlink_fact_target(text, target_id) != text:
+                    references = selected.references
+                else:
+                    references = (
+                        *selected.references,
+                        FactReference(role="reference", mention=None, target_id=target_id),
+                    )
+            else:
+                if reference_index >= len(selected.references):
+                    raise AtomicFactError("Reference locator is absent or ambiguous")
+                reference = selected.references[reference_index]
+                if target_id is None:
+                    references = tuple(
+                        item
+                        for index, item in enumerate(selected.references)
+                        if index != reference_index
+                    )
+                else:
+                    self.notes.details((target_id,))[target_id]
+                    if target_id == note_id:
+                        raise DirectNoteMutationError("FACT_REFERENCE_OWNER_LINK")
+                    updated = replace(
+                        reference,
+                        role="reference"
+                        if reference.role == "pending_reference"
+                        else reference.role,
+                        target_id=target_id,
+                        reason=None,
+                        candidate_ids=(),
+                    )
+                    references = tuple(
+                        updated if index == reference_index else item
+                        for index, item in enumerate(selected.references)
+                    )
+            body = replace_atomic_fact(note.content, selected, text, references=references)
         except DirectNoteMutationError:
             raise
         except (AtomicFactError, KeyError, ValueError) as error:

@@ -14,7 +14,7 @@ const STAGE_LABELS = Object.freeze({
 });
 
 const AI_PRESENTATION = Object.freeze({
-  hermes: {label: "Hermes", paths: ["M4 20 15.8 4.7a2 2 0 0 1 3.2 2.4L7.2 22 4 20Z", "m13.5 7 3.5 2.7", "M4 20l-.7 2.7L7.2 22"]},
+  hermes: {label: "Hermes", paths: ["M21 3C14 3 6 6 4 12c-1 3 0 6 3 7 6 2 11-6 14-16Z", "M4 21c4-5 8-9 13-13", "m8 16-1-4m5 1-1-4m5 1-1-4"]},
   polaris: {label: "Polaris", paths: ["m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"]},
   nova: {label: "Nova", paths: ["M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"]},
   vesta: {label: "Vesta", paths: ["M5 10 12 4l7 6v10H5z", "M9 20v-6h6v6"]},
@@ -253,17 +253,18 @@ export function renderJourneyFlow(doc, operational = {}) {
   root.className = "journey-steps";
   const activities = Array.isArray(operational?.activity) ? operational.activity : [];
   const groups = new Map();
-  for (const entry of activities) {
+  for (const [index, entry] of activities.entries()) {
     if (!entry || typeof entry.name !== "string") continue;
     if (entry.name.trim().toLowerCase() === "hades") continue;
     const key = aiKey(entry.name) ?? "other";
     const unitId = typeof entry.unit_id === "string" && /^\d+$/.test(entry.unit_id) ? entry.unit_id : null;
     const groupKey = `${key}\u0000${unitId ?? ""}`;
-    const group = groups.get(groupKey) ?? {key, entries: [], unitId};
+    const group = groups.get(groupKey) ?? {key, entries: [], unitId, lastIndex: index};
     group.entries.push(entry);
+    group.lastIndex = index;
     groups.set(groupKey, group);
   }
-  const append = ({key, entries, unitId}) => {
+  const append = ({key, entries, unitId, lastIndex}) => {
     const last = entries.at(-1);
     const card = doc.createElement("li");
     card.className = "journey-step";
@@ -286,11 +287,16 @@ export function renderJourneyFlow(doc, operational = {}) {
     if (unitId !== null) {
       const unit = doc.createElement("span");
       unit.className = "journey-unit";
-      const number = Number(unitId) + 1;
-      const context = resolvedUnitContext(activities, unitId);
-      unit.textContent = `u${number}${context ? ` · ${context.name}` : ""}`;
-      if (COLORED_NOTE_TYPES.has(context?.type)) unit.className += ` type-${context.type}`;
+      unit.textContent = t("journey.unit", {value: Number(unitId) + 1});
       header.append(unit);
+      const references = resolvedUnitContext(activities, unitId, key, lastIndex) ?? [];
+      for (const reference of references) {
+        const chip = doc.createElement("span");
+        chip.className = `journey-reference${COLORED_NOTE_TYPES.has(reference.type) ? ` type-${reference.type}` : ""}`;
+        chip.textContent = reference.name;
+        chip.setAttribute("aria-label", reference.type ? `${localizedNoteType(reference.type)}: ${reference.name}` : reference.name);
+        header.append(chip);
+      }
     }
     const rendered = new Set();
     const explanations = new Set();
@@ -325,9 +331,11 @@ export function renderJourneyFlow(doc, operational = {}) {
   return root;
 }
 
-function resolvedUnitContext(activities, unitId) {
+function resolvedUnitContext(activities, unitId, stageKey, throughIndex) {
+  if (stageKey === "hermes") return [];
   const mentions = new Set();
-  for (const entry of activities) {
+  for (const [index, entry] of activities.entries()) {
+    if (index > throughIndex) break;
     if (aiKey(entry?.name) !== "hermes" || entry.unit_id !== unitId || !Array.isArray(entry.summary?.references)) continue;
     for (const reference of entry.summary.references) {
       if (typeof reference.mention === "string" && reference.mention.trim()) mentions.add(reference.mention.trim());
@@ -335,7 +343,8 @@ function resolvedUnitContext(activities, unitId) {
   }
   if (!mentions.size) return null;
   const matches = [];
-  for (const entry of activities) {
+  for (const [index, entry] of activities.entries()) {
+    if (index > throughIndex) break;
     const key = aiKey(entry?.name);
     if (!String(key ?? "").startsWith("atlas") || entry.unit_id !== unitId) continue;
     const references = entry.summary?.references ?? entry.summary?.bindings;
@@ -349,7 +358,7 @@ function resolvedUnitContext(activities, unitId) {
     }
   }
   const unique = [...new Map(matches.map((match) => [`${match.name}\u0000${match.type ?? ""}`, match])).values()];
-  return unique.length === 1 ? unique[0] : null;
+  return unique;
 }
 
 function summarizeJourneyActivity(entry, key) {

@@ -529,6 +529,12 @@ class LocalConversationStore:
             self._write(path, {"turns": turns[:committed_count]})
         return self._read_chunk(path, committed_count)
 
+    def has_committed_assistant_turn(self, request_id: str) -> bool:
+        """Check the durable index before looking for a turn across page boundaries."""
+        return self._request_entry(request_id, "assistant") is not None and (
+            self._find_committed_turn(request_id, "assistant") is not None
+        )
+
     def _find_committed_turn(self, request_id: str, role: str) -> dict[str, Any] | None:
         """Check whether an idempotency index entry is visible under the manifest."""
         manifest = self._manifest()

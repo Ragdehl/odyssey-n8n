@@ -77,7 +77,12 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
       themeToggle.setAttribute("aria-label", nextLabel);
       themeToggle.title = nextLabel;
       themeToggle.setAttribute("aria-pressed", String(theme === "light"));
-      for (const icon of themeToggle.querySelectorAll?.("svg") ?? []) icon.hidden = icon.classList?.contains(theme === "dark" ? "icon-moon" : "icon-sun") ?? false;
+      for (const icon of themeToggle.querySelectorAll?.("svg") ?? []) {
+        const hidden = icon.classList?.contains(theme === "dark" ? "icon-moon" : "icon-sun") ?? false;
+        icon.hidden = hidden;
+        if (hidden) icon.setAttribute("hidden", "");
+        else icon.removeAttribute?.("hidden");
+      }
     }
   }
 

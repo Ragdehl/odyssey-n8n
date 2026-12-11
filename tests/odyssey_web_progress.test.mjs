@@ -24,6 +24,12 @@ class Element {
     }
     return null;
   }
+  querySelectorAll(selector) {
+    return this.children.flatMap((child) => [
+      ...(selector.startsWith(".") && child.className.split(" ").includes(selector.slice(1)) ? [child] : []),
+      ...child.querySelectorAll(selector),
+    ]);
+  }
 }
 
 const doc = {
@@ -98,16 +104,42 @@ test("Journey is one AI result list, ignores technical stage labels, groups Atla
   assert.doesNotMatch(journey.textContent, /r0|resolved|ambiguous|birth_date|person|self/);
   assert.doesNotMatch(journey.textContent, /Hades/);
   const unitLabels = journey.children.map((step) => step.querySelector(".journey-unit")).filter(Boolean);
-  assert.ok(unitLabels.some((unit) => unit.textContent === "u1"), "an unresolved unit keeps its neutral compact label");
-  const resolvedUnit = unitLabels.find((unit) => unit.textContent === "u2 · Mara");
-  assert.ok(resolvedUnit, "a name is added only after Atlas resolves the Hermes reference");
-  assert.match(resolvedUnit.className, /type-person/);
+  assert.ok(unitLabels.some((unit) => unit.textContent === "Unidad 1"), "work units are labeled separately from references");
+  const hermesStep = journey.children.find((step) => step.querySelector("strong")?.textContent === "Hermes" && step.querySelector(".journey-unit")?.textContent === "Unidad 2");
+  assert.equal(hermesStep.querySelector(".journey-reference"), null, "Atlas results are not retroprojected into Hermes");
+  const resolvedStep = journey.children.find((step) => step.querySelector("strong")?.textContent === "Atlas" && step.querySelector(".journey-unit")?.textContent === "Unidad 2");
+  const resolvedReference = resolvedStep.querySelector(".journey-reference");
+  assert.equal(resolvedReference.textContent, "Mara");
+  assert.match(resolvedReference.className, /type-person/);
+});
+
+test("Journey shows several names only after observed Atlas resolutions and omits unrelated unit labels", () => {
+  const journey = renderJourneyFlow(doc, {activity: [
+    {name: "hermes", unit_id: "2", outcome: "completed", summary: {references: [
+      {mention: "Ari", cardinality: "single"}, {mention: "Lee", cardinality: "single"}, {mention: "mis amigos", cardinality: "set"},
+    ]}},
+    {name: "orfeo", outcome: "completed", summary: {units: []}},
+    {name: "atlas_recovery", unit_id: "2", outcome: "completed", summary: {references: [
+      {mention: "Ari", name: "Ari", type: "person", status: "resolved"},
+      {mention: "Lee", name: "Lee", type: "person", status: "resolved"},
+      {mention: "mis amigos", status: "incomplete"},
+    ]}},
+    {name: "nova_facts", unit_id: "2", outcome: "completed", summary: {fact: "Ari and Lee arrived with friends."}},
+  ]});
+  const steps = journey.children.filter((row) => row.className === "journey-step");
+  const hermes = steps.find((step) => step.querySelector("strong")?.textContent === "Hermes");
+  const orfeo = steps.find((step) => step.querySelector("strong")?.textContent === "Orfeo");
+  const atlas = steps.find((step) => step.querySelector("strong")?.textContent === "Atlas");
+  assert.equal(hermes.querySelectorAll(".journey-reference").length, 0);
+  assert.equal(orfeo.querySelector(".journey-unit"), null);
+  assert.deepEqual(atlas.querySelectorAll(".journey-reference").map((chip) => chip.textContent), ["Ari", "Lee"]);
+  assert.ok(atlas.querySelectorAll(".journey-reference").every((chip) => chip.className.includes("type-person")));
 });
 
 test("Journey presentation names and descriptions are localized in all supported languages", () => {
   for (const language of ["es", "ca", "fr", "en"]) {
     const catalog = uiCatalog(language);
-    for (const key of ["journey.title", "journey.empty", "journey.waiting", "journey.progress", "journey.output", "journey.memorySaved", "journey.self", "journey.single", "journey.set", "journey.ai.atenea.description", "journey.ai.iris.description", "journey.terminal.error", "journey.terminal.clarification", "journey.outcome.ambiguous", "journey.operation.WRITE"]) {
+    for (const key of ["journey.title", "journey.empty", "journey.waiting", "journey.progress", "journey.members", "journey.unit", "journey.output", "journey.memorySaved", "journey.self", "journey.single", "journey.set", "journey.ai.atenea.description", "journey.ai.iris.description", "journey.terminal.error", "journey.terminal.clarification", "journey.outcome.ambiguous", "journey.operation.WRITE"]) {
       assert.equal(typeof catalog[key], "string", `${language} is missing ${key}`);
     }
     for (const outcome of ["completed", "failed", "skipped", "observed", "started"]) assert.equal(typeof catalog[`journey.outcome.${outcome}`], "string");

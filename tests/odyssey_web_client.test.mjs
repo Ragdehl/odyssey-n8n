@@ -355,7 +355,7 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
   assert.match(workflow, /'turn', 'progress', 'archive'/);
   assert.match(workflow, /operation === 'archive' && \(!conversation_id \|\| request_id !== undefined \|\| role !== undefined/);
   assert.match(workflow, /operation === 'progress' && \(!request_id \|\| !safeId\(request_id\)\)/);
-  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst routeCode =/u)?.[1];
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)?.[1];
   assert.equal(typeof helperSource, "string");
   const {safeOperational} = new Function(`${helperSource}; return {safeOperational};`)();
   const projected = safeOperational({total_duration_ms: null, queue_wait_duration_ms: 17, stages: [{
@@ -372,6 +372,12 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
   assert.equal(projected.stages[0].provider_calls[0].input_sizes.request_bytes, 247);
   assert.equal(projected.queue_wait_duration_ms, 17);
   assert.equal(projected.activity.length, 3);
+  const many = safeOperational({stages: Array.from({length: 24}, () => ({name: "stage", outcome: "completed", provider_calls: []})), activity: [
+    {name: "atlas", outcome: "completed", summary: {references: [{mention: "Mara", status: "resolved", name: "Mara", type: "person"}], explanation: "Evidence"}},
+  ]});
+  assert.equal(many.stages.length, 16);
+  assert.equal(many.activity[0].summary.explanation, "Evidence");
+  assert.equal(many.activity[0].summary.references[0].name, "Mara");
   assert.equal(projected.activity[0].summary.explanation, "Una unidad factual observada.");
   assert.deepEqual(projected.activity[1].summary.references[0], {mention: "Mara", status: "resolved"});
   assert.deepEqual(projected.activity[2].summary.properties[0], {property: "birth_date", value: "1995-11-17"});
@@ -381,18 +387,19 @@ test("n8n Notes transport admits and forwards revision-bound metadata edits", as
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
   assert.match(workflow, /edit_metadata: new Set\(\['operation', 'note_id', 'changes', 'expected_revision', 'expected_source_hash', 'request_id'\]\)/);
   assert.match(workflow, /const changes = body\.changes && typeof body\.changes === 'object' && !Array\.isArray\(body\.changes\)/);
-  assert.match(workflow, /const mutation = \['delete_fact', 'delete_note', 'edit_metadata'\]\.includes\(operation\)/);
+  assert.match(workflow, /const mutation = \['delete_fact', 'delete_note', 'edit_metadata', 'update_fact_reference'\]\.includes\(operation\)/);
   assert.match(workflow, /operation !== 'edit_metadata' \|\| \(changes && Object\.keys\(changes\)\.length > 0 && Object\.keys\(changes\)\.length <= 16\)/);
   assert.match(workflow, /operation === 'edit_metadata' \? \{ changes \} : \{\}/);
 });
 
 test("clarification route keeps the runtime message and separates resumable choices from a new request", async () => {
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
-  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst routeCode =/u)?.[1];
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)?.[1];
   const routeSource = workflow.match(/const routeCode = `([\s\S]*?)`;\n\nconst authenticatedActor/u)?.[1];
   assert.equal(typeof helperSource, "string");
   assert.equal(typeof routeSource, "string");
-  const executable = routeSource.replace("${detailHelpers}", helperSource);
+  const presentationSource = workflow.match(/const productPresentation = `([\s\S]*?)`;\nconst routeCode =/u)?.[1];
+  const executable = routeSource.replace("${productPresentation}", presentationSource.replace("${detailHelpers}", helperSource));
   const route = new Function("$input", "$", executable);
   const request = {request: "original", request_id: "web-clarification"};
   const result = route(

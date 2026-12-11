@@ -1016,3 +1016,51 @@ def test_fact_replacement_rejects_duplicate_locator(tmp_path):
             now=NOW,
         )
     assert repository.read_text(path) == body
+
+
+def test_add_and_unlink_fact_references_preserve_text(tmp_path: Path) -> None:
+    repository, _notes, service, _schema = build(tmp_path)
+    write(repository.root, "people/grace.md", "grace", "Grace", "")
+    write(
+        repository.root,
+        "people/ada.md",
+        "ada",
+        "Ada",
+        append_atomic_facts(
+            "",
+            ("Ada met [[people/grace|Grace]].", "Ada plays piano."),
+            "ref-test",
+            (0, 1),
+            NOW,
+        ),
+    )
+
+    def update(locator, index, target, request_id, **kwargs):
+        revision, source_hash = mutation_tokens(repository, "people/ada.md")
+        return service.update_fact_reference(
+            note_id="ada",
+            fact_locator=locator,
+            reference_index=index,
+            target_id=target,
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id=request_id,
+            actor="test",
+            now=NOW,
+            **kwargs,
+        )
+
+    first, second = parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)
+    assert (
+        update(first.locator, None, None, "unlink-inline", inline_target_id="grace").operation
+        == "reference_updated"
+    )
+    assert update(second.locator, None, "grace", "add-reference").operation == "reference_updated"
+    facts = parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)
+    assert facts[0].text == "Ada met Grace."
+    assert facts[1].text == "Ada plays piano."
+    assert facts[1].references[0].target_id == "grace"
+    assert update(second.locator, 0, None, "remove-reference").operation == "reference_updated"
+    assert not parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)[
+        1
+    ].references

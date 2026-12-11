@@ -34,7 +34,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   setIconOnly(today, "today", t("calendar.today"));
   viewSwitcher?.setAttribute("aria-label", t("calendar.viewSelector"));
   const state = {
-    month: localMonth(), monthValue: null, dayValue: null, dayCache: new Map(),
+    month: localMonth(), monthValue: null, dayValue: null,
     monthCache: new Map(), view: readPreference("odyssey.calendar.view", "month", ["month", "7", "3", "1"]),
     rangeStart: readPreference("odyssey.calendar.range-start", localDate()), returnView: "month", loading: false,
     zoom: clampZoom(readPreference("odyssey.calendar.zoom", 1)),
@@ -44,28 +44,31 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   setIconOnly(zoomIn, "plus", t("calendar.zoomIn"));
   updateZoomControls();
   let dayRequestGeneration = 0;
+  let periodRequestGeneration = 0;
   const inFlightDays = new Map();
   const inFlightMonths = new Map();
 
   async function loadMonth(value = state.month) {
-    if (state.loading) return;
+    const generation = ++periodRequestGeneration;
+    dayRequestGeneration += 1;
     state.loading = true;
     status.textContent = t("calendar.loading");
     try {
       const month = await requestMonth(value);
+      if (generation !== periodRequestGeneration) return;
       state.month = month.month;
       state.monthValue = month;
       state.monthCache.set(month.month, month);
       if (state.view === "month") renderMonth();
       status.textContent = "";
     } catch (error) {
-      if (state.view === "month") {
+      if (generation === periodRequestGeneration && state.view === "month") {
         status.textContent = error instanceof CalendarRequestError
           ? t("calendar.loadError")
           : t("calendar.unavailable");
       }
     } finally {
-      state.loading = false;
+      if (generation === periodRequestGeneration) state.loading = false;
     }
   }
 
@@ -108,27 +111,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     number.className = "calendar-day-number";
     number.textContent = String(Number(day.date.slice(-2)));
     value.replaceChildren(number);
-    const cachedDay = state.dayCache.get(day.date);
-    if (cachedDay) {
-      const previews = calendarPreviews(cachedDay);
-      if (previews.length) {
-        const previewList = document.createElement("span");
-        previewList.className = "calendar-day-previews";
-        for (const preview of previews.slice(0, 3)) {
-          const item = document.createElement("span");
-          item.className = "calendar-day-preview";
-          item.textContent = preview;
-          previewList.append(item);
-        }
-        if (previews.length > 3) {
-          const more = document.createElement("span");
-          more.className = "calendar-day-preview-more";
-          more.textContent = t("calendar.more", {count: previews.length - 3});
-          previewList.append(more);
-        }
-        value.append(previewList);
-      }
-    }
+    appendPreviews(value, day);
     const indicators = document.createElement("span");
     indicators.className = "calendar-day-indicators";
     if (day.has_content) indicators.append(indicator("contenido"));
@@ -158,13 +141,13 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   }
 
   async function openDay(value) {
+    periodRequestGeneration += 1;
     if (!state.dayValue) state.returnView = state.view;
     const generation = ++dayRequestGeneration;
     status.textContent = t("calendar.dayLoading");
     try {
       const day = await requestDay(value);
       if (generation !== dayRequestGeneration) return;
-      state.dayCache.set(value, day);
       state.dayValue = day;
       if (state.month !== value.slice(0, 7)) {
         state.month = value.slice(0, 7);
@@ -186,7 +169,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     dayView.hidden = false;
     const header = document.createElement("header");
     header.className = "calendar-day-header";
-    const back = iconButton("chevron-left", t(state.returnView === "month" ? "calendar.backMonth" : "calendar.backPeriod"), () => {
+    const back = iconButton("calendar", t(state.returnView === "month" ? "calendar.backMonth" : "calendar.backPeriod"), () => {
       dayRequestGeneration += 1;
       status.textContent = "";
       state.dayValue = null;
@@ -282,12 +265,14 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
         }
         const item = document.createElement("li");
         appendSegments(item, block.segments);
+        appendFallbackReferences(item, block, (id, type) => type === "calendar_day" && id.startsWith("date:") ? void openDay(id.slice(5)) : openNote(id));
         list.append(item);
         continue;
       }
       list = null;
       const element = document.createElement(block.kind === "heading" ? "h4" : "p");
       appendSegments(element, block.segments);
+      appendFallbackReferences(element, block, (id, type) => type === "calendar_day" && id.startsWith("date:") ? void openDay(id.slice(5)) : openNote(id));
       parent.append(element);
     }
   }
@@ -359,7 +344,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   updateExpandButton();
   if (state.view === "month") void loadMonth();
   else void loadRange();
-  return {state, openDay, loadMonth, loadRange};
+  return {state, openDay, loadMonth, loadRange, refresh};
 
   function setZoom(value) {
     state.zoom = clampZoom(value);
@@ -387,7 +372,8 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
   async function loadRange() {
     const count = Number(state.view);
     if (!Number.isInteger(count) || count < 1 || count > 7 || !rangeView) return;
-    const generation = ++dayRequestGeneration;
+    const generation = ++periodRequestGeneration;
+    dayRequestGeneration += 1;
     state.dayValue = null;
     status.textContent = t("calendar.loading");
     try {
@@ -396,10 +382,11 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       await Promise.all(months.map(async (month) => {
         if (!state.monthCache.has(month)) {
           const value = await requestMonth(month);
+          if (generation !== periodRequestGeneration) return;
           state.monthCache.set(month, value);
         }
       }));
-      if (generation !== dayRequestGeneration) return;
+      if (generation !== periodRequestGeneration) return;
       state.month = dates[0].slice(0, 7);
       state.monthValue = state.monthCache.get(state.month);
       monthView.hidden = true;
@@ -412,7 +399,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       rangeGrid.replaceChildren(...dates.map((date) => rangeDayButton(date)));
       status.textContent = "";
     } catch (error) {
-      if (generation !== dayRequestGeneration) return;
+      if (generation !== periodRequestGeneration) return;
       status.textContent = error instanceof CalendarRequestError ? t("calendar.loadError") : t("calendar.unavailable");
     }
   }
@@ -439,14 +426,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
       if (day.reference_count) parts.push(t("calendar.referenceCount", {count: day.reference_count}));
       if (parts.length) summary.textContent = parts.join(" · ");
       value.append(summary);
-      const cached = state.dayCache.get(date);
-      const preview = cached && calendarPreviews(cached)[0];
-      if (preview) {
-        const excerpt = document.createElement("span");
-        excerpt.className = "calendar-range-preview";
-        excerpt.textContent = preview;
-        value.append(excerpt);
-      }
+      appendPreviews(value, day, "calendar-range-preview");
       const indicators = document.createElement("span");
       indicators.className = "calendar-range-day-indicators";
       if (day.has_content) indicators.append(indicator("contenido"));
@@ -464,6 +444,35 @@ export function mountCalendar(root, {endpoint = "/api/calendar"} = {}) {
     state.rangeStart = shiftDate(state.rangeStart, direction * count);
     persistView();
     void loadRange();
+  }
+
+  async function refresh() {
+    if (state.dayValue) {
+      const date = state.dayValue.date;
+      const month = date.slice(0, 7);
+      state.monthCache.delete(month);
+      inFlightMonths.delete(month);
+      inFlightDays.delete(date);
+      const generation = ++periodRequestGeneration;
+      const refreshed = await requestMonth(month).catch(() => null);
+      if (generation !== periodRequestGeneration) return;
+      if (refreshed) { state.monthCache.set(month, refreshed); state.monthValue = refreshed; }
+      await openDay(date);
+      return;
+    }
+    if (state.view === "month") {
+      state.monthCache.delete(state.month);
+      inFlightMonths.delete(state.month);
+      await loadMonth(state.month);
+      return;
+    }
+    const count = Number(state.view);
+    const dates = Array.from({length: count}, (_, index) => shiftDate(state.rangeStart, index));
+    for (const month of new Set(dates.map((date) => date.slice(0, 7)))) {
+      state.monthCache.delete(month);
+      inFlightMonths.delete(month);
+    }
+    await loadRange();
   }
 
   function updateViewButtons() {
@@ -497,23 +506,46 @@ function sectionWithHeading(label) {
   section.append(heading);
   return section;
 }
-function calendarPreviews(day) {
-  const previews = [];
-  const firstText = (blocks) => blocks
-    .filter((block) => block.kind !== "heading")
-    .map((block) => block.segments.map((segment) => segment.text).join("").replace(/\s+/g, " ").trim())
-    .find(Boolean);
-  const content = firstText(day.content);
-  if (content) previews.push(content);
-  for (const capture of day.captures) {
-    const text = firstText(capture.facts);
-    if (text) previews.push(text);
+function appendFallbackReferences(parent, block, activate = null) {
+  for (const reference of block.reference_chips ?? []) {
+    const pending = reference.status === "pending";
+    parent.append(document.createTextNode(" "));
+    parent.append(createReferenceChip({
+      id: reference.target_id, type: reference.target_type ?? "pending",
+      name: pending ? reference.mention : reference.target_name,
+      identity_role: reference.identity_role, status: reference.status,
+    }, activate && !pending ? () => activate(reference.target_id, reference.target_type) : null, {
+      tagName: activate && !pending ? "button" : "span",
+      className: "calendar-fallback-reference reference-chip",
+      pendingLabel: t("references.pending"),
+    }));
   }
-  for (const reference of day.references) {
-    const text = firstText(reference.blocks);
-    if (text) previews.push(text);
+}
+function appendPreviews(container, day, className = "calendar-day-previews") {
+  const previews = day.previews ?? [];
+  if (!previews.length) return;
+  const previewList = document.createElement("span");
+  previewList.className = className;
+  for (const block of previews) {
+    const item = document.createElement("span");
+    item.className = "calendar-day-preview";
+    for (const segment of block.segments) {
+      if (segment.target_id && segment.target_type) {
+        item.append(createReferenceChip({id: segment.target_id, name: segment.text, type: segment.target_type,
+          identity_role: segment.identity_role}, null, {tagName: "span", className: "calendar-preview-reference reference-chip"}));
+      } else item.append(document.createTextNode(segment.text));
+    }
+    appendFallbackReferences(item, block);
+    previewList.append(item);
   }
-  return previews;
+  const total = day.preview_total ?? previews.length;
+  if (total > previews.length) {
+    const more = document.createElement("span");
+    more.className = "calendar-day-preview-more";
+    more.textContent = t("calendar.more", {count: total - previews.length});
+    previewList.append(more);
+  }
+  container.append(previewList);
 }
 function indicator(kind) {
   const value = document.createElement("span");

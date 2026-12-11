@@ -76,9 +76,10 @@ def service(tmp_path: Path, schema: dict) -> CalendarQueryService:
         "date:2026-10-01",
         "2026-10-01",
         "calendar_day",
-        "- Compré una bici.",
+        "- Compré una bici. [[people/self|yo]].",
         properties={"date": "2026-10-01"},
     )
+    write(vault, "people/self.md", "self", "Usuario", "person", "")
     write(
         vault,
         "people/marta.md",
@@ -95,9 +96,7 @@ def service(tmp_path: Path, schema: dict) -> CalendarQueryService:
         "journal-one",
         "Captura de proyecto",
         "project",
-        "# Added 01-10-2026\n"
-        "- Hoy fue un buen día.\n"
-        "- Hablé con [[people/marta|Marta]].",
+        "# Added 01-10-2026\n- Hoy fue un buen día.\n- Hablé con [[people/marta|Marta]].",
     )
     write(
         vault,
@@ -145,7 +144,9 @@ def test_day_keeps_own_content_capture_and_explicit_reference_separate(
         "".join(segment.text for segment in block.segments) for block in day.content
     )
     assert [item.source.id for item in day.captures] == ["journal-one", "marta"]
-    assert ["".join(segment.text for segment in block.segments) for block in day.captures[0].facts] == [
+    assert [
+        "".join(segment.text for segment in block.segments) for block in day.captures[0].facts
+    ] == [
         "Hoy fue un buen día.",
         "Hablé con Marta.",
     ]
@@ -178,6 +179,61 @@ def test_day_projects_all_relevant_notes_in_one_detail_batch(
     assert day.captures and day.references
     assert len(batches) == 1
     assert set(batches[0]) == {"date:2026-10-01", "marta", "journal-one", "trip"}
+
+
+def test_month_projects_bounded_previews_with_all_categories_in_one_detail_batch(
+    tmp_path: Path, schema: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calendar = service(tmp_path, schema)
+    original_details = calendar.notes_service.details
+    batches: list[tuple[str, ...]] = []
+
+    def record_details(note_ids: Sequence[str]):
+        batches.append(tuple(note_ids))
+        return original_details(note_ids)
+
+    monkeypatch.setattr(calendar.notes_service, "details", record_details)
+    month = calendar.month("2026-10")
+    day = month.days[0]
+    assert len(batches) == 1
+    assert set(batches[0]) == {"date:2026-10-01", "marta", "journal-one", "trip"}
+    assert day.preview_total == 6
+    assert len(day.previews) == 3
+    assert ["".join(segment.text for segment in block.segments) for block in day.previews] == [
+        "Compré una bici. yo.",
+        "Hoy fue un buen día.",
+        "La reserva corresponde al 1 de octubre.",
+    ]
+    self_links = [
+        segment
+        for block in day.previews
+        for segment in block.segments
+        if segment.target_id == "self"
+    ]
+    temporal_links = [
+        segment
+        for block in day.previews
+        for segment in block.segments
+        if segment.target_type == "calendar_day"
+    ]
+    assert self_links and temporal_links
+
+
+def test_month_preview_updates_after_note_mutation(tmp_path: Path, schema: dict) -> None:
+    calendar = service(tmp_path, schema)
+    write(
+        tmp_path / "vault",
+        "calendar/days/2026-10-01.md",
+        "date:2026-10-01",
+        "2026-10-01",
+        "calendar_day",
+        "- Cambié el dato del día.",
+        properties={"date": "2026-10-01"},
+    )
+    day = calendar.month("2026-10").days[0]
+    assert "Cambié el dato del día." in " ".join(
+        segment.text for block in day.previews for segment in block.segments
+    )
 
 
 def test_virtual_day_remains_openable_when_only_property_relationship_exists(

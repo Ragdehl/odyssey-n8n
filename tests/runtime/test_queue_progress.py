@@ -249,3 +249,58 @@ def test_progress_projects_private_incremental_ai_results_without_exposing_trace
     ]
     assert "trace" not in progress
     assert "stages" not in progress["observed_activity"][0]
+
+
+def test_conversation_recovers_all_saved_deliveries_without_queue_or_execution(tmp_path):
+    actor = "11111111-2222-4333-8444-555555555555"
+    auth = AuthenticatedActorContext(actor)
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("Must not execute")
+        ),
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    store = LocalDeliveryResultStore(resolver.resolve(actor) / "delivery-results")
+    conversation_id = "main"
+    for request_id in ("old-one", "old-two"):
+        runtime.append_conversation_turn(
+            conversation_id, request_id, "user", request_id, authenticated_actor=auth
+        )
+        store.save(
+            request_id,
+            store.fingerprint(request_id, conversation_id),
+            {
+                "request_id": request_id,
+                "status": "completed",
+                "product_outcome": "ANSWER",
+                "message": "saved",
+                "operational": {
+                    "activity": [
+                        {
+                            "name": "orfeo",
+                            "outcome": "completed",
+                            "summary": {"explanation": "retained"},
+                        }
+                    ]
+                },
+            },
+            "2026-12-11T10:00:00Z",
+        )
+    page = runtime.main_conversation(auth)
+    assert [turn["delivery_result"]["request_id"] for turn in page["turns"]] == [
+        "old-one",
+        "old-two",
+    ]
+    runtime.append_conversation_turn(
+        conversation_id, "old-two", "assistant", "saved", authenticated_actor=auth
+    )
+    page = runtime.main_conversation(auth, limit=2)
+    assert all("delivery_result" not in turn for turn in page["turns"])
+    assert (
+        runtime.main_conversation(auth, limit=1, before=page["before"])["turns"][0][
+            "delivery_result"
+        ]["request_id"]
+        == "old-one"
+    )

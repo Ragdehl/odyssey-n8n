@@ -24,6 +24,7 @@ from odyssey_core.context import (
     _INDEX_MARKERS as CONTEXT_INDEX_MARKERS,
 )
 from odyssey_core.context import (
+    _WIKILINK_PATTERN,
     ContextFilter,
     ContextIndex,
     ContextIndexError,
@@ -870,19 +871,35 @@ class NotesQueryService:
         """Return one current note with safe presentation blocks and resolved literal links."""
         return self.details((note_id,))[note_id]
 
-    def details(self, note_ids: Sequence[str]) -> dict[str, NoteDetail]:
-        """Project several current notes from one validated vault view."""
-        notes = self._grounded_vault_notes()
-        unique_ids = tuple(dict.fromkeys(note_ids))
-        if any(note_id not in notes for note_id in unique_ids):
-            raise NotesQueryError("Note is unavailable")
+    def _current_link_resolver(self, notes: Mapping[str, _GroundedNote]):
         path_map = {note.path.removesuffix(".md").casefold(): note for note in notes.values()}
         basenames: dict[str, list[_GroundedNote]] = {}
         for note in notes.values():
             basenames.setdefault(
                 note.path.removesuffix(".md").rsplit("/", 1)[-1].casefold(), []
             ).append(note)
-        resolve = _link_resolver(path_map, basenames, self.repository.list_markdown_paths())
+        return _link_resolver(path_map, basenames, self.repository.list_markdown_paths())
+
+    def unlink_fact_target(self, text: str, target_id: str) -> str:
+        """Return the same text without literal wikilinks to one grounded target."""
+        notes = self._grounded_vault_notes()
+        resolve = self._current_link_resolver(notes)
+
+        def unlink(match):
+            target = resolve(match.group(1))
+            if target is None or target.summary.id != target_id:
+                return match.group(0)
+            return match.group(2) if match.group(2) is not None else match.group(1)
+
+        return _WIKILINK_PATTERN.sub(unlink, text)
+
+    def details(self, note_ids: Sequence[str]) -> dict[str, NoteDetail]:
+        """Project several current notes from one validated vault view."""
+        notes = self._grounded_vault_notes()
+        unique_ids = tuple(dict.fromkeys(note_ids))
+        if any(note_id not in notes for note_id in unique_ids):
+            raise NotesQueryError("Note is unavailable")
+        resolve = self._current_link_resolver(notes)
         results: dict[str, NoteDetail] = {}
         for note_id in unique_ids:
             current = notes[note_id]

@@ -80,7 +80,7 @@ class FakeElement {
 }
 
 class FakeDocument {
-  constructor() { this._elements = new Map(); this._listeners = new Map(); this.events = []; }
+  constructor() { this._elements = new Map(); this._listeners = new Map(); this.events = []; this.body = new FakeElement("body"); }
   createElement(tagName) { return new FakeElement(tagName); }
   createElementNS(_namespace, tagName) { return new FakeElement(tagName); }
   createTextNode(value) { return new FakeText(value); }
@@ -217,8 +217,13 @@ async function mountMutationNote({confirmImpl}) {
     {kind: "list_item", deletable: true, fact_locator: "request-1:0", segments: [
       {text: "Ada conoce a "}, {text: "Axel", target_id: "axel", target_type: "person"},
       {text: " y "}, {text: "Denis", target_id: "denis", target_type: "person"}, {text: "."},
+    ], reference_chips: [
+      {reference_index: 0, role: "member", status: "pending", mention: "mis amigos"},
+      {reference_index: 1, role: "member", status: "confirmed", mention: "Axel", target_id: "axel", target_name: "Axel", target_type: "person"},
     ]},
-    {kind: "list_item", segments: [{text: "Contenido de referencia visible una vez."}]},
+    {kind: "list_item", segments: [{text: "Contenido de referencia visible una vez."}], reference_chips: [
+      {reference_index: 0, role: "member", status: "pending", mention: "sin localizador"},
+    ]},
   ];
   const mounted = await mountNotes({
     confirmImpl,
@@ -231,6 +236,10 @@ async function mountMutationNote({confirmImpl}) {
         kind: "mutation", operation: operation === "delete_fact" ? "fact_deleted" : "note_deleted",
         note_id: "ada", history: {status: "COMMITTED"},
       };
+      if (operation === "update_fact_reference") return {
+        kind: "mutation", operation: "reference_updated", note_id: "ada", history: {status: "COMMITTED"},
+      };
+      if (operation === "query" && payload.query) return page({items: [pageItem("target-note", "Target note")]});
       return page({items: [pageItem("ada", "Ada")]});
     },
   });
@@ -368,13 +377,15 @@ test("Notes groups and counts come from capabilities and paginate within one typ
   assert.equal(personQueries[1].payload.page_size, 8);
 });
 
-test("read mode renders linked facts once without destructive controls or raw Markdown", async () => {
+test("read mode renders linked facts and authorized inline controls without raw Markdown", async () => {
   const {mounted} = await mountMutationNote({confirmImpl: () => true});
 
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
   assert.equal(mounted.elements.detail.querySelector(".note-delete-button"), null);
-  assert.equal(mounted.elements.detail.querySelector(".note-fact-delete"), null);
+  assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
+  assert.ok(mounted.elements.detail.querySelector(".note-reference-edit"));
+  assert.equal(mounted.elements.detail.querySelectorAll(".note-reference-edit").length, 1, "a reference without a fact locator has no inactive edit control");
   assert.equal(mounted.elements.detail.querySelector(".note-actions"), null);
   assert.equal(mounted.elements.detail.textContent.includes("[["), false);
   assert.equal(mounted.elements.detail.textContent.includes("request-1:0"), false);
@@ -447,14 +458,14 @@ test("manual metadata editing submits only changed name and existing properties,
   assert.equal(mounted.elements.detail.textContent.includes("Odyssey DEV Synthetic User"), false);
 });
 
-test("entering and leaving edit mode reveals only safe inline mutation controls", async () => {
+test("inline fact and reference controls stay available outside metadata edit mode", async () => {
   const {mounted} = await mountMutationNote({confirmImpl: () => true});
-  enterEditMode(mounted);
-
+  assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
+  assert.ok(mounted.elements.detail.querySelector(".note-reference-edit"));
+  assert.ok(mounted.elements.detail.querySelector(".note-reference-fallback"));
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
-  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Terminar edición");
-  assert.equal(mounted.elements.detail.querySelector(".note-delete-button").textContent, "");
-  assert.equal(mounted.elements.detail.querySelector(".note-delete-button")["aria-label"], "Eliminar nota");
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
+  assert.equal(mounted.elements.detail.querySelector(".note-delete-button"), null);
   const factDelete = mounted.elements.detail.querySelector(".note-fact-delete");
   assert.equal(factDelete.textContent, "");
   assert.equal(factDelete["aria-label"], "Eliminar esta información");
@@ -465,9 +476,36 @@ test("entering and leaving edit mode reveals only safe inline mutation controls"
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
 
   assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle").textContent, "");
-  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Editar nota");
-  assert.equal(mounted.elements.detail.querySelector(".note-delete-button"), null);
-  assert.equal(mounted.elements.detail.querySelector(".note-fact-delete"), null);
+  assert.equal(mounted.elements.detail.querySelector(".note-edit-toggle")["aria-label"], "Terminar edición");
+  assert.ok(mounted.elements.detail.querySelector(".note-delete-button"));
+  assert.ok(mounted.elements.detail.querySelector(".note-fact-delete"));
+  assert.ok(mounted.elements.detail.querySelector(".note-reference-edit"));
+});
+
+test("pending reference resolves through the existing locator and revision-bound Notes operation", async () => {
+  const {mounted, calls} = await mountMutationNote({confirmImpl: () => true});
+  mounted.elements.detail.querySelector(".note-reference-fallback").click();
+  const dialog = mounted.document.body.querySelector(".note-reference-dialog");
+  const query = dialog.querySelector("input");
+  query.value = "Target";
+  dialog.querySelector("form").emit("submit");
+  await flush();
+  dialog.querySelector(".note-reference-option").click();
+  await flush();
+  const update = calls.find(({operation}) => operation === "update_fact_reference");
+  assert.deepEqual(update.payload, {
+    note_id: "ada", fact_locator: "request-1:0", reference_index: 0, target_id: "target-note",
+    expected_revision: 7, expected_source_hash: "a".repeat(64), request_id: update.payload.request_id,
+  });
+  assert.match(update.payload.request_id, /^notes-[a-f0-9]{32}$/);
+  assert.equal(mounted.elements.status.textContent, "Referencia actualizada.");
+  mounted.elements.detail.querySelector(".note-reference-fallback").click();
+  mounted.document.body.querySelector(".note-reference-unlink").click();
+  await flush();
+  const unlink = calls.filter(({operation}) => operation === "update_fact_reference").at(-1);
+  assert.equal(unlink.payload.target_id, null);
+  assert.equal(unlink.payload.fact_locator, "request-1:0");
+  assert.equal(unlink.payload.reference_index, 0);
 });
 
 test("cancel fact deletion keeps the detail open and sends no mutation request", async () => {
@@ -727,7 +765,8 @@ test("Calendar Day inline links hand navigation to Calendar instead of opening m
   clickFirstNote(mounted);
   await flush();
   const dateLink = mounted.elements.detail.querySelector(".note-fact-heading")?.querySelector("a");
-  assert.equal(dateLink.textContent, "1 oct 2026");
+  assert.equal(dateLink.textContent, "1");
+  assert.match(mounted.elements.detail.querySelector(".note-month-heading").textContent, /octubre.*2026/);
   dateLink.click();
   assert.equal(mounted.document.events.at(-1).type, "odyssey:open-calendar-day");
   assert.deepEqual(mounted.document.events.at(-1).detail, {date: "2026-10-01"});
@@ -761,7 +800,7 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   const group = mounted.elements.detail.querySelector(".note-fact-group");
   assert.equal(group.dataset.date, "2026-10-01");
   assert.equal(group.querySelector(".note-fact-list").children.length, 2);
-  assert.deepEqual(mounted.elements.detail.querySelector(".note-timeline").children.map((section) => section.dataset.date), [
+  assert.deepEqual(mounted.elements.detail.querySelectorAll(".note-fact-group").map((section) => section.dataset.date), [
     "2026-10-01", "2026-09-30",
   ]);
   assert.equal(mounted.elements.detail.querySelector(".note-backlinks"), null);

@@ -473,7 +473,7 @@ class RuntimeComposition:
                             0.0, timing["execution_started_at"] - timing["preparation_finished_at"]
                         )
                     response = self._queued_response(
-                        request_id, state, queue_wait_duration_ms=queue_wait
+                        request_id, state, queue_id=queue_id, queue_wait_duration_ms=queue_wait
                     )
                     store.save(request_id, fingerprint, response, _current_time()["timestamp"])
                     condition.notify_all()
@@ -807,7 +807,9 @@ class RuntimeComposition:
                 trace = trace_store.load_incremental_diagnostic_trace(request_id, fingerprint)
                 trace_activity = diagnostic_trace_to_activity(trace)
                 if trace_activity:
-                    observed_activity = trace_activity
+                    observed_activity = trace_activity + [
+                        entry for entry in observed_activity if entry not in trace_activity
+                    ]
             except (DeliveryResultError, KeyError, TypeError, ValueError, OSError):
                 # Private diagnostics are optional; queue progress remains available.
                 pass
@@ -893,6 +895,7 @@ class RuntimeComposition:
         request_id: str,
         state: Mapping[str, Any],
         *,
+        queue_id: str | None = None,
         queue_wait_duration_ms: float | None = None,
     ) -> dict[str, Any]:
         """Project durable per-unit results onto the existing product response envelope."""
@@ -983,7 +986,7 @@ class RuntimeComposition:
             and self.conversation_root_resolver is not None
         ):
             try:
-                receipt = self.operation_queue.receipt(self.queue_workspace, request_id)
+                receipt = self.operation_queue.receipt(self.queue_workspace, queue_id or request_id)
                 actor = receipt.get("actor")
                 if isinstance(actor, str) and isinstance(receipt.get("message"), str):
                     conversation_id = receipt.get("conversation_id") or MAIN_CONVERSATION_ID
@@ -1672,17 +1675,25 @@ class RuntimeComposition:
                             **common, fact_locator=payload["fact_locator"]
                         )
                     elif operation == "update_fact_reference":
-                        if set(payload) != {
-                            "note_id",
-                            "fact_locator",
-                            "reference_index",
-                            "target_id",
-                            "expected_revision",
-                            "expected_source_hash",
-                            "request_id",
-                        } or (
-                            payload.get("target_id") is not None
-                            and not isinstance(payload.get("target_id"), str)
+                        if (
+                            set(payload) - {"inline_target_id"}
+                            != {
+                                "note_id",
+                                "fact_locator",
+                                "reference_index",
+                                "target_id",
+                                "expected_revision",
+                                "expected_source_hash",
+                                "request_id",
+                            }
+                            or (
+                                payload.get("target_id") is not None
+                                and not isinstance(payload.get("target_id"), str)
+                            )
+                            or (
+                                payload.get("inline_target_id") is not None
+                                and not isinstance(payload.get("inline_target_id"), str)
+                            )
                         ):
                             raise ValueError("Notes fact reference payload is invalid")
                         result = self.direct_notes_mutations.update_fact_reference(
@@ -1690,6 +1701,7 @@ class RuntimeComposition:
                             fact_locator=payload["fact_locator"],
                             reference_index=payload["reference_index"],
                             target_id=payload["target_id"],
+                            inline_target_id=payload.get("inline_target_id"),
                         )
                     else:
                         if set(payload) != {
@@ -2072,6 +2084,7 @@ class RuntimeComposition:
             store = self._conversation_store(actor, conversation_id)
             store.load_or_create_main(now=_current_time()["timestamp"])
             page = store.load_main_page(limit=40 if limit is None else limit, before=before)
+            self._attach_missing_delivery_results(actor, conversation_id, store, page)
         return _project_identity_presentation(
             page,
             self._bound_self_note_id(
@@ -2202,15 +2215,41 @@ class RuntimeComposition:
         """Load one actor-owned durable conversation for browser resume."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
         with self._conversation_lock:
-            page = self._conversation_store(actor, conversation_id).load_main_page(
-                limit=limit, before=before
-            )
+            store = self._conversation_store(actor, conversation_id)
+            page = store.load_main_page(limit=limit, before=before)
+            self._attach_missing_delivery_results(actor, conversation_id, store, page)
         return _project_identity_presentation(
             page,
             self._bound_self_note_id(
                 actor, authenticated_actor is not None or external_principal is not None
             ),
         )
+
+    def _attach_missing_delivery_results(
+        self, actor: str, conversation_id: str, store: LocalConversationStore, page: dict[str, Any]
+    ) -> None:
+        """Recover undelivered results from actor-scoped receipts without executing a request."""
+        if self.conversation_root_resolver is None:
+            return
+        delivery_store = LocalDeliveryResultStore(
+            self.conversation_root_resolver.resolve(actor) / "delivery-results"
+        )
+        answered = {turn["request_id"] for turn in page["turns"] if turn["role"] == "assistant"}
+        for turn in page["turns"]:
+            request_id = turn["request_id"]
+            if turn["role"] != "user" or request_id in answered:
+                continue
+            if store.has_committed_assistant_turn(request_id):
+                continue
+            try:
+                result = delivery_store.load(
+                    request_id, delivery_store.fingerprint(turn["text"], conversation_id)
+                )
+            except (DeliveryResultError, OSError):
+                continue
+            if result is not None:
+                # The authenticated workflow uses the same bounded product projection as live delivery.
+                turn["delivery_result"] = result
 
     def append_conversation_turn(
         self,
@@ -2860,6 +2899,16 @@ def _calendar_block_to_response(block: object) -> dict[str, object]:
     return {
         "kind": block.kind,
         "segments": _segments_to_response(block.segments),
+        **(
+            {
+                "reference_chips": [
+                    {key: value for key, value in chip.items() if value is not None}
+                    for chip in block.reference_chips
+                ]
+            }
+            if block.reference_chips
+            else {}
+        ),
     }
 
 
@@ -2925,6 +2974,8 @@ def _calendar_to_response(value: CalendarMonth | CalendarDayView) -> dict[str, o
                     "has_content": item.has_content,
                     "captured_fact_count": item.captured_fact_count,
                     "reference_count": item.reference_count,
+                    "previews": [_calendar_block_to_response(block) for block in item.previews],
+                    "preview_total": item.preview_total,
                 }
                 for item in value.days
             ],

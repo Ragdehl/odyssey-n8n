@@ -441,18 +441,31 @@ export function mountNotes(root, {
       renderList();
       renderStatus();
     });
+    const metadataForm = state.editing && value.mutation ? document.createElement("form") : null;
+    if (metadataForm) metadataForm.className = "note-metadata-editor";
     const title = document.createElement("h2");
-    title.append(typeBadge(value.note.type), document.createTextNode(value.note.name));
+    title.append(typeBadge(value.note.type), metadataForm
+      ? createMetadataField({id: "name", value: value.note.name})
+      : document.createTextNode(value.note.name));
     const headerControls = document.createElement("div");
     headerControls.className = "note-edit-controls";
     const edit = iconButton(state.editing ? "check" : "edit", state.editing ? t("notes.finishEdit") : t("notes.edit"), () => {
+      if (metadataForm) {
+        void saveMetadata(value, metadataForm);
+        return;
+      }
       state.editing = !state.editing;
       state.metadataEditing = state.editing && Boolean(value.mutation);
       renderDetail();
     });
     edit.className = "note-edit-toggle";
     headerControls.append(edit);
-    if (state.editing && value.mutation) {
+    if (metadataForm) {
+      headerControls.append(iconButton("close", t("notes.cancelProperties"), () => {
+        state.editing = false;
+        state.metadataEditing = false;
+        renderDetail();
+      }));
       const removeNote = iconButton("trash", t("notes.delete"), () => void deleteNote(value, removeNote));
       removeNote.className = "note-danger-button note-delete-button";
       headerControls.append(removeNote);
@@ -483,7 +496,8 @@ export function mountNotes(root, {
     const properties = document.createElement("dl");
     properties.className = "note-properties";
     for (const [key, raw] of Object.entries(value.note.properties).slice(0, 6)) {
-      property(properties, uiPropertyLabel(key), raw);
+      const definition = metadataForm && (value.editable_properties ?? []).find((field) => field.id === key);
+      property(properties, uiPropertyLabel(key), definition ? createMetadataField({...definition, value: raw}) : raw);
     }
     property(properties, t("notes.createdAt"), readableDate(value.note.created_at));
     property(properties, t("notes.updatedAt"), readableDate(value.note.updated_at));
@@ -493,17 +507,19 @@ export function mountNotes(root, {
     const body = document.createElement("article");
     body.className = "note-body";
     const timeline = createFactTimeline(body, open);
-    renderBody(body, value.body_blocks, open, state.editing && value.mutation
+    renderBody(body, value.body_blocks, open, value.mutation
       ? (locator, control) => void deleteFact(value, locator, control)
       : null, timeline, value.mutation
       ? (locator, reference, control) => void editFactReference(value, locator, reference, control)
-      : null);
-    const metadataForm = state.metadataEditing && value.mutation ? createMetadataEditor(value) : null;
-    detail.replaceChildren(header, ...(metadataForm ? [metadataForm] : []), controls, properties, tags, body);
-    if (metadataForm) metadataForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      void saveMetadata(value, metadataForm);
-    });
+      : null, Boolean(metadataForm));
+    if (metadataForm) {
+      metadataForm.append(header, controls, properties, tags, body);
+      detail.replaceChildren(metadataForm);
+      metadataForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        void saveMetadata(value, metadataForm);
+      });
+    } else detail.replaceChildren(header, controls, properties, tags, body);
     void appendBacklinks(timeline, value.note.id);
   }
 
@@ -551,9 +567,9 @@ export function mountNotes(root, {
     const form = document.createElement("form");
     form.className = "note-reference-picker";
     const title = document.createElement("h2");
-    title.textContent = reference.status === "pending" ? t("references.resolve") : t("references.edit");
+    title.textContent = reference.reference_index === null ? t("references.add") : reference.status === "pending" ? t("references.resolve") : t("references.edit");
     const explanation = document.createElement("p");
-    explanation.textContent = reference.reason || reference.description || reference.mention;
+    explanation.textContent = reference.reason || reference.description || reference.mention || "";
     const query = document.createElement("input");
     query.type = "search";
     query.autocomplete = "off";
@@ -573,19 +589,25 @@ export function mountNotes(root, {
     cancel.textContent = t("notes.cancelProperties");
     const actions = document.createElement("div");
     actions.className = "note-reference-dialog-actions";
-    actions.append(unlink, cancel);
+    if (reference.reference_index !== null) actions.append(unlink);
+    actions.append(cancel);
     form.append(title, explanation, query, searchButton, results, actions);
     dialog.append(form);
     document.body.append(dialog);
-    const close = () => { dialog.close(); dialog.remove(); };
+    const close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
     cancel.addEventListener("click", close);
     dialog.addEventListener("click", (event) => { if (event.target === dialog) close(); });
     const save = async (targetId) => {
       try {
         control.disabled = true;
+        const editing = state.editing;
+        const draft = Array.from(detail.querySelectorAll("[data-metadata-field]"), field => ({
+          key: field.dataset.metadataField, value: field.value, checked: field.checked,
+        }));
         await requestNotes({endpoint, operation: "update_fact_reference", payload: {
           note_id: value.note.id, fact_locator: factLocator,
           reference_index: reference.reference_index, target_id: targetId,
+          ...(reference.inline_target_id ? {inline_target_id: reference.inline_target_id} : {}),
           expected_revision: value.mutation.revision,
           expected_source_hash: value.mutation.source_hash,
           request_id: mutationRequestId(),
@@ -593,6 +615,14 @@ export function mountNotes(root, {
         close();
         invalidateNoteData();
         await open(value.note.id, {history: false});
+        if (editing && state.current?.note.id === value.note.id) {
+          state.editing = true;
+          renderDetail();
+          for (const field of detail.querySelectorAll("[data-metadata-field]")) {
+            const saved = draft.find(item => item.key === field.dataset.metadataField);
+            if (saved) { field.value = saved.value; field.checked = saved.checked; }
+          }
+        }
         status.textContent = t("references.saved");
       } catch (error) {
         control.disabled = false;
@@ -628,6 +658,11 @@ export function mountNotes(root, {
         status.textContent = t("notes.loadError");
       }
     });
+    if (reference.removeOnly) {
+      if (confirmImpl(t("references.confirmUnlink"))) void save(null);
+      else dialog.remove();
+      return;
+    }
     dialog.showModal();
     query.focus();
   }
@@ -670,6 +705,7 @@ export function mountNotes(root, {
       return;
     }
     if (!Object.keys(changes).length) {
+      state.editing = false;
       state.metadataEditing = false;
       renderDetail();
       return;
@@ -690,52 +726,25 @@ export function mountNotes(root, {
     }
   }
 
-  function createMetadataEditor(value) {
-    const form = document.createElement("form");
-    form.className = "note-metadata-editor";
-    const fields = [
-      {id: "name", value: value.note.name},
-      ...(value.editable_properties ?? []).filter(({id}) => Object.hasOwn(value.note.properties ?? {}, id))
-        .map((definition) => ({...definition, value: value.note.properties[definition.id]})),
-    ];
-    for (const field of fields) {
-      const label = document.createElement("label");
-      label.textContent = field.id === "name" ? t("notes.metadataName") : uiPropertyLabel(field.id);
-      let input;
-      if (field.value_type === "boolean") {
-        input = document.createElement("input");
-        input.type = "checkbox";
-        input.checked = field.value;
-      } else if (field.value_type === "array[string]" || field.value_type === "object") {
-        input = document.createElement("textarea");
-        input.value = JSON.stringify(field.value);
-      } else if (field.value_type === "date") {
-        input = document.createElement("input");
-        input.type = "date";
-        input.value = String(field.value ?? "");
-      } else {
-        input = document.createElement("input");
-        input.type = field.value_type === "integer" ? "number" : "text";
-        input.value = String(field.value ?? "");
-      }
-      input.dataset.metadataField = field.id;
-      input.dataset.valueType = field.value_type ?? "string";
-      input.setAttribute("aria-label", label.textContent);
-      label.append(input);
-      form.append(label);
+  function createMetadataField(field) {
+    let input;
+    if (field.value_type === "boolean") {
+      input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = field.value;
+    } else if (field.value_type === "array[string]" || field.value_type === "object") {
+      input = document.createElement("textarea");
+      input.rows = 1;
+      input.value = JSON.stringify(field.value);
+    } else {
+      input = document.createElement("input");
+      input.type = field.value_type === "date" ? "date" : field.value_type === "integer" ? "number" : "text";
+      input.value = String(field.value ?? "");
     }
-    const actions = document.createElement("div");
-    actions.className = "note-metadata-actions";
-    const save = document.createElement("button");
-    save.type = "submit";
-    save.textContent = t("notes.saveProperties");
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.textContent = t("notes.cancelProperties");
-    cancel.addEventListener("click", () => { state.metadataEditing = false; renderDetail(); });
-    actions.append(save, cancel);
-    form.append(actions);
-    return form;
+    input.dataset.metadataField = field.id;
+    input.dataset.valueType = field.value_type ?? "string";
+    input.setAttribute("aria-label", field.id === "name" ? t("notes.metadataName") : uiPropertyLabel(field.id));
+    return input;
   }
 
   function mutationErrorMessage(error) {
@@ -1044,7 +1053,7 @@ function createFactTimeline(parent, open) {
       const heading = document.createElement("h3");
       heading.className = "note-fact-heading";
       if (date) {
-        const label = new Intl.DateTimeFormat(document.documentElement?.lang || "es", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"}).format(new Date(`${date}T12:00:00Z`));
+        const label = new Intl.DateTimeFormat(document.documentElement?.lang || "es", {day: "numeric", timeZone: "UTC"}).format(new Date(`${date}T12:00:00Z`));
         const target = segments?.find((segment) => segment.target_type === "calendar_day" && segment.target_id === `date:${date}`);
         if (target) appendBodySegments(heading, [{text: label, target_type: "calendar_day", target_id: target.target_id}], open);
         else heading.textContent = label;
@@ -1055,13 +1064,25 @@ function createFactTimeline(parent, open) {
       const group = {section, list};
       groups.set(key, group);
       const ordered = [...groups.keys()].sort((a, b) => a === "undated" ? 1 : b === "undated" ? -1 : b.localeCompare(a));
-      root.replaceChildren(...ordered.map((groupKey) => groups.get(groupKey).section));
+      const nodes = [];
+      let previousMonth = null;
+      for (const groupKey of ordered) {
+        if (groupKey !== "undated" && groupKey.slice(0, 7) !== previousMonth) {
+          previousMonth = groupKey.slice(0, 7);
+          const month = document.createElement("h3");
+          month.className = "note-month-heading";
+          month.textContent = new Intl.DateTimeFormat(document.documentElement?.lang || "es", {month: "long", year: "numeric", timeZone: "UTC"}).format(new Date(`${groupKey}T12:00:00Z`));
+          nodes.push(month);
+        }
+        nodes.push(groups.get(groupKey).section);
+      }
+      root.replaceChildren(...nodes);
       return group;
     },
   };
 }
 
-function renderBody(parent, blocks, open, removeFact = null, timeline = null, editReference = null) {
+function renderBody(parent, blocks, open, removeFact = null, timeline = null, editReference = null, editing = false) {
   if (!blocks.length) {
     const empty = document.createElement("p");
     empty.className = "note-empty-body";
@@ -1086,15 +1107,15 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
           item.className = "note-editable-fact";
           const content = document.createElement("span");
           content.className = "note-fact-content";
-          appendBodySegments(content, block.segments, open);
+          appendBodySegments(content, block.segments, open, inlineReferenceEditor(block, editing, editReference));
           const remove = iconButton("trash", t("notes.deleteFact"), () => removeFact(block.fact_locator, remove));
           remove.className = "note-fact-delete note-danger-button";
           remove.setAttribute("aria-label", t("notes.deleteFact"));
           item.append(content, remove);
-          appendFactReferences(item, block, open, editReference);
+          appendFactReferences(item, block, open, editReference, editing);
         } else {
-          appendBodySegments(item, block.segments, open);
-          appendFactReferences(item, block, open, editReference);
+          appendBodySegments(item, block.segments, open, inlineReferenceEditor(block, editing, editReference));
+          appendFactReferences(item, block, open, editReference, editing);
         }
         group.list.append(item);
         continue;
@@ -1108,15 +1129,15 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
         item.className = "note-editable-fact";
         const content = document.createElement("span");
         content.className = "note-fact-content";
-        appendBodySegments(content, block.segments, open);
+        appendBodySegments(content, block.segments, open, inlineReferenceEditor(block, editing, editReference));
         const remove = iconButton("trash", t("notes.deleteFact"), () => removeFact(block.fact_locator, remove));
         remove.className = "note-fact-delete note-danger-button";
         remove.setAttribute("aria-label", t("notes.deleteFact"));
         item.append(content, remove);
-        appendFactReferences(item, block, open, editReference);
+        appendFactReferences(item, block, open, editReference, editing);
       } else {
-        appendBodySegments(item, block.segments, open);
-        appendFactReferences(item, block, open, editReference);
+        appendBodySegments(item, block.segments, open, inlineReferenceEditor(block, editing, editReference));
+        appendFactReferences(item, block, open, editReference, editing);
       }
       list.append(item);
       continue;
@@ -1129,11 +1150,22 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
     parent.append(element);
   }
 }
-function appendFactReferences(parent, block, open, editReference) {
-  if (!Array.isArray(block.reference_chips) || !block.reference_chips.length) return;
+function inlineReferenceEditor(block, editing, editReference) {
+  if (!editing || !editReference || !block.fact_locator) return null;
+  return (chip, segment) => {
+    if (!segment.target_id) return;
+    const cross = iconButton("close", t("references.unlink"), () => editReference(block.fact_locator, {
+      reference_index: null, inline_target_id: segment.target_id, removeOnly: true,
+    }, cross));
+    cross.className = "note-reference-edit note-reference-cross";
+    chip.parentNode.append(cross);
+  };
+}
+function appendFactReferences(parent, block, open, editReference, editing = false) {
+  const canEditReference = typeof block.fact_locator === "string" && Boolean(editReference);
   const row = document.createElement("div");
   row.className = "fact-reference-fallback";
-  for (const reference of block.reference_chips) {
+  for (const reference of block.reference_chips ?? []) {
     const note = {
       id: reference.target_id,
       name: reference.status === "confirmed" ? reference.target_name : reference.mention,
@@ -1143,7 +1175,7 @@ function appendFactReferences(parent, block, open, editReference) {
     };
     const chip = createReferenceChip(note, reference.status === "confirmed"
       ? () => void open(reference.target_id)
-      : editReference ? () => editReference(block.fact_locator, reference, chip) : null, {
+      : canEditReference ? () => editReference(block.fact_locator, reference, chip) : null, {
       tagName: "button",
       className: "note-reference-fallback reference-chip",
       ariaLabel: reference.status === "pending"
@@ -1151,7 +1183,7 @@ function appendFactReferences(parent, block, open, editReference) {
         : `${typeLabel(reference.target_type)}: ${reference.target_name}`,
       pendingLabel: t("references.pending"),
     });
-    if (reference.status === "confirmed" && editReference) {
+    if (reference.status === "confirmed" && canEditReference) {
       const edit = iconButton("edit", t("references.edit"), () => editReference(block.fact_locator, reference, edit));
       edit.className = "note-reference-edit";
       row.append(chip, edit);
@@ -1166,15 +1198,26 @@ function appendFactReferences(parent, block, open, editReference) {
       }
       row.append(chip);
     }
+    if (editing && canEditReference) {
+      const cross = iconButton("close", t("references.unlink"), () => editReference(block.fact_locator, {...reference, removeOnly: true}, cross));
+      cross.className = "note-reference-edit note-reference-cross";
+      row.append(cross);
+    }
   }
-  parent.append(row);
+  if (editing && canEditReference) {
+    const plus = iconButton("plus", t("references.add"), () => editReference(block.fact_locator, {reference_index: null}, plus));
+    plus.className = "note-reference-edit note-reference-add";
+    row.append(plus);
+  }
+  if (row.children.length) parent.append(row);
 }
-export function appendBodySegments(parent, segments, open) {
+export function appendBodySegments(parent, segments, open, onRendered = null) {
   appendReferenceSegments(parent, segments, {
     typeBadge,
     typeLabel,
     className: "note-inline-link reference-chip",
     pendingLabel: t("references.pending"),
+    onRendered,
     open(targetId, targetType) {
       if (targetType === "calendar_day" && targetId.startsWith("date:")) {
         document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: targetId.slice(5)}}));
@@ -1294,7 +1337,8 @@ function property(parent, key, value) {
   const term = document.createElement("dt");
   term.textContent = key.replaceAll("_", " ");
   const description = document.createElement("dd");
-  description.textContent = Array.isArray(value) ? value.join(", ") : String(value);
+  if (value && typeof value === "object" && value.dataset?.metadataField) description.append(value);
+  else description.textContent = Array.isArray(value) ? value.join(", ") : String(value);
   parent.append(term, description);
 }
 function button(label, action) {

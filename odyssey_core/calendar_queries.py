@@ -35,6 +35,8 @@ class CalendarMonthDay:
     has_content: bool
     captured_fact_count: int
     reference_count: int
+    previews: tuple[NoteBodyBlock, ...] = ()
+    preview_total: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,7 +211,7 @@ class CalendarQueryService:
         return tuple(scanned)
 
     def month(self, value: str) -> CalendarMonth:
-        """Return every day in one month with bounded deterministic activity indicators."""
+        """Return month indicators and bounded previews from one grouped note-detail read."""
         month = normalize_month(value)
         dates = _month_dates(month)
         state = {
@@ -221,19 +223,78 @@ class CalendarQueryService:
             }
             for value in dates
         }
-        for note in self._scan():
+        scanned = self._scan()
+        relevant: dict[str, list[_ScannedNote]] = {item: [] for item in dates}
+        materialized: dict[str, _ScannedNote] = {}
+        for note in scanned:
             if note.calendar_date in state:
                 state[note.calendar_date]["materialized"] = True
                 state[note.calendar_date]["has_content"] = bool(note.body.strip())
+                materialized[note.calendar_date] = note
             for captured_date, count in note.capture_counts.items():
                 if captured_date in state:
                     state[captured_date]["captured_fact_count"] += count
+                    if count:
+                        relevant[captured_date].append(note)
             for referenced_date in note.explicit_dates:
                 if referenced_date in state:
                     state[referenced_date]["reference_count"] += 1
+                    relevant[referenced_date].append(note)
+        relevant = {
+            day: list({note.id: note for note in notes}.values()) for day, notes in relevant.items()
+        }
+
+        detail_ids = tuple(
+            dict.fromkeys(
+                [note.id for note in materialized.values()]
+                + [note.id for notes in relevant.values() for note in notes]
+            )
+        )
+        try:
+            details = self.notes_service.details(detail_ids) if detail_ids else {}
+        except NotesQueryError as error:
+            raise CalendarQueryError("Calendar month detail is unavailable") from error
+
+        projected: list[CalendarMonthDay] = []
+        for day_date in dates:
+            day = self._project_day(
+                day_date,
+                state[day_date]["materialized"],
+                details,
+                relevant.get(day_date, ()),
+            )
+            groups = (
+                tuple(block for block in day.content if block.kind != "heading"),
+                tuple(
+                    block
+                    for capture in day.captures
+                    for block in capture.facts
+                    if block.kind != "heading"
+                ),
+                tuple(
+                    block
+                    for reference in day.references
+                    for block in reference.blocks
+                    if block.kind != "heading"
+                ),
+            )
+            blocks = tuple(block for group in groups for block in group)
+            representatives = tuple(group[0] for group in groups if group)
+            remainder = list(blocks)
+            for block in representatives:
+                remainder.remove(block)
+            previews = (*representatives, *remainder)[:3]
+            projected.append(
+                CalendarMonthDay(
+                    date=day_date,
+                    **state[day_date],
+                    previews=previews,
+                    preview_total=len(blocks),
+                )
+            )
         return CalendarMonth(
             month,
-            tuple(CalendarMonthDay(date=value, **state[value]) for value in dates),
+            tuple(projected),
         )
 
     def day(self, value: str) -> CalendarDayView:
@@ -248,13 +309,11 @@ class CalendarQueryService:
         related = tuple(
             note
             for note in scanned
-            if note.capture_counts.get(normalized, 0) > 0
-            or normalized in note.explicit_dates
+            if note.capture_counts.get(normalized, 0) > 0 or normalized in note.explicit_dates
         )
         detail_ids = tuple(
             dict.fromkeys(
-                ([target_id] if resolved.materialized else [])
-                + [note.id for note in related]
+                ([target_id] if resolved.materialized else []) + [note.id for note in related]
             )
         )
         try:
@@ -263,8 +322,19 @@ class CalendarQueryService:
             if resolved.materialized:
                 raise CalendarQueryError("Calendar day detail is unavailable") from error
             raise CalendarQueryError("Calendar related note is unavailable") from error
+        return self._project_day(normalized, resolved.materialized, details, related)
+
+    def _project_day(
+        self,
+        normalized: str,
+        materialized: bool,
+        details: dict[str, Any],
+        related: tuple[_ScannedNote, ...] | list[_ScannedNote],
+    ) -> CalendarDayView:
+        """Project one day from already scanned notes and one grouped details result."""
+        target_id = calendar_day_id(normalized)
         content: tuple[NoteBodyBlock, ...] = ()
-        if resolved.materialized:
+        if materialized:
             content = details[target_id].body_blocks
 
         captures: list[CalendarCapture] = []
@@ -289,7 +359,7 @@ class CalendarQueryService:
         references.sort(key=lambda item: summary_key(item.source))
         return CalendarDayView(
             normalized,
-            resolved.materialized,
+            materialized,
             content,
             tuple(captures),
             tuple(references),

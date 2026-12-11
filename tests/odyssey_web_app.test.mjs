@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   ProductRequestError,
   findRecoverableSubmission,
+  validateProductResponse,
 } from "../odyssey_web/client.js";
 import {createIcon} from "../odyssey_web/icons.js";
 import {renderJourneyFlow} from "../odyssey_web/progress.js";
@@ -285,6 +286,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
       throw new Error("submission is not exercised in this fixture");
     }),
     findRecoverableSubmission,
+    validateProductResponse,
     requestProductResult,
     requestConversation: async ({operation, payload}) => {
       if (operation === "list") return {conversations: conversationRows};
@@ -372,7 +374,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   };
   const source = await readFile(new URL("../odyssey_web/app.js", import.meta.url), "utf8");
   const testable = source
-    .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
+    .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, validateProductResponse, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
     .replace('import {appendBodySegments, createReferenceChip, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, createReferenceChip, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
     .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
     .replace('import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
@@ -712,6 +714,41 @@ test("Journey falls back to structured activity stored with the assistant turn",
   assert.match(journey.textContent, /Apolo/);
   assert.match(journey.textContent, /Necesito saber qué fecha quieres decir/);
   assert.ok(journey.querySelector(".journey-terminal-clarification"));
+});
+
+test("thread keeps the group's original wording and exposes only observed members in an expandable bubble", async () => {
+  let resolveResult;
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "thread-group"}],
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "group-write", conversationId}),
+    requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
+  });
+  await openConversation(page, "thread-group");
+  page.elements.input.value = "Ari vino con mis amigos";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  await openConversation(page, "thread-created-1");
+  resolveResult({request_id: "group-write", status: "completed", kind: "acknowledgement", message: "Guardado.",
+      note_result_snapshot: {version: 3, kind: "affected_notes", executed_at: "2026-12-11T10:00:00Z", note_ids: ["person-ari"], total: 1, truncated: false,
+        notes: [{note_id: "person-ari", name: "Ari", type: "person", facts: ["Ari vino con mis amigos."]}]},
+      collection_members: [
+        {value: "Ari", kind: "identity", source_note_id: "source", stable_note_id: "ari"},
+        {value: "mis amigos", kind: "identity", source_note_id: "source", stable_note_id: null},
+        {value: "los viernes", kind: "literal", source_note_id: "source", stable_note_id: null},
+      ]});
+  await flush();
+  const result = page.elements.conversation.children.find((message) => message.className.includes("message-odyssey"));
+  assert.equal(result.querySelector(".message-text").textContent, "Guardado");
+  assert.equal(result.querySelector(".message-note-effect-facts").textContent, "Ari vino con mis amigos.");
+  const members = result.querySelector(".message-collection-members");
+  assert.ok(members);
+  assert.equal(members.open, undefined);
+  assert.equal(members.querySelector("summary").textContent, "Miembros");
+  assert.deepEqual(members.querySelectorAll(".collection-member").map((chip) => chip.textContent), ["Ari", "mis amigos", "los viernes"]);
+  const pendingGroup = members.querySelectorAll(".collection-member")[1];
+  assert.match(pendingGroup.className, /is-pending/);
+  assert.match(pendingGroup.className, /collection-member/);
+  assert.equal(result.querySelector(".message-note-effect-facts").textContent.includes("("), false);
 });
 
 test("five messages keep distinct threads across out-of-order replies and reload", async () => {
@@ -1100,4 +1137,22 @@ test("Calendar and Notes events switch only the visible application surface", as
   assert.equal(page.elements.chat.hidden, true);
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.elements.calendar.hidden, true);
+});
+
+test("reload renders every saved delivery directly without sending a product request", async () => {
+  const saved = (id) => ({
+    request_id: id, status: "completed", kind: "acknowledgement", message: "Guardado " + id,
+    request_detail: {request_id: id, operational: {total_duration_ms: null, stages: [], activity: [
+      {name: "orfeo", outcome: "completed", summary: {units: [{unit: 1, operation: "WRITE", fact: "Test"}], explanation: "Explicación conservada."}},
+    ]}},
+    note_result_snapshot: {version: 2, kind: "affected_notes", executed_at: "2026-12-11T10:00:00Z", note_ids: ["ada"], total: 1, truncated: false},
+  });
+  const page = await mountApp({turns: ["req-one", "req-two"].map(id => ({
+    request_id: id, role: "user", text: "Mensaje " + id, saved_result: saved(id),
+  })), requestProductResult: () => { throw new Error("Must not reexecute"); }});
+  await openConversation(page);
+  assert.equal(page.elements.conversation.querySelectorAll(".message-journey").length, 2);
+  assert.match(page.elements.conversation.textContent, /Explicación conservada/);
+  assert.equal(page.elements.conversation.querySelector(".recovery-control"), null);
+  assert.equal(page.persisted.length, 0);
 });

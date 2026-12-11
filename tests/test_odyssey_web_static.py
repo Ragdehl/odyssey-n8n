@@ -75,7 +75,7 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     # their status through the shared accessible status element.
     assert "renderFeedStatus(" in app
     assert "showFeed()" in app
-    assert "findRecoverableSubmission(data.turns, conversationId)" in app
+    assert "findRecoverableSubmission((data.turns ?? []).filter" in app
     assert 'action.setAttribute("aria-label", t("feed.recovering"))' in app
     assert 'label.textContent = t("feed.recovering")' in app
     assert "appendRecoveryControl(recoverable, userMessage)" in app
@@ -170,7 +170,7 @@ def test_chat_notes_and_calendar_are_exclusive_application_views_with_safe_no_js
     assert index.index('id="calendar-surface"') > index.index('id="notes-surface"')
 
     app = (WEB_ROOT / "app.js").read_text(encoding="utf-8")
-    assert "function selectSurface(surface)" in app
+    assert "function selectSurface(surface," in app
     assert 'chatSurface.hidden = active !== "chat"' in app
     assert 'notesSurface.hidden = active !== "notes"' in app
     assert 'calendarSurface.hidden = active !== "calendar"' in app
@@ -246,7 +246,7 @@ def test_notes_detail_uses_safe_structured_presentation_and_complete_type_icons(
     client = (WEB_ROOT / "notes-client.js").read_text(encoding="utf-8")
     schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
 
-    assert "renderBody(body, value.body_blocks, open, state.editing" in notes
+    assert "renderBody(body, value.body_blocks, open, value.mutation" in notes
     assert "appendBodySegments" in notes
     assert 'documentImpl.createElement(pending ? "span" : tagName)' in notes
     assert "export function createReferenceChip" in notes

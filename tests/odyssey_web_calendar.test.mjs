@@ -231,7 +231,8 @@ test("month to Day to related Note is a bounded Calendar UI end-to-end flow", as
   const calls = [];
   const month = {
     kind: "calendar_month", month: "2026-10", days: [
-      {date: "2026-10-01", materialized: true, has_content: true, captured_fact_count: 2, reference_count: 1},
+      {date: "2026-10-01", materialized: true, has_content: true, captured_fact_count: 2, reference_count: 1,
+        previews: [block("Compré una bici."), linkedBlock("Empezó en ", "Airbus", "airbus", "project"), linkedBlock("La reserva corresponde al ", "1 de octubre", "date:2026-10-01", "calendar_day")], preview_total: 6},
       {date: "2026-10-02", materialized: false, has_content: false, captured_fact_count: 0, reference_count: 0},
     ],
   };
@@ -251,6 +252,11 @@ test("month to Day to related Note is a bounded Calendar UI end-to-end flow", as
   assert.equal(cells.length, 2);
   assert.equal(cells[0].dataset.date, "2026-10-01");
   assert.equal(cells[0].querySelectorAll(".calendar-indicator").length, 3);
+  assert.equal(cells[0].querySelectorAll(".calendar-day-preview").map((item) => item.textContent).join(" "), "Compré una bici. Empezó en Airbus La reserva corresponde al 1 de octubre");
+  assert.equal(cells[0].querySelectorAll(".calendar-day-preview-more")[0].textContent, "+3 más");
+  assert.equal(cells[0].querySelectorAll(".calendar-inline-link").length, 0);
+  assert.equal(cells[0].querySelectorAll(".calendar-preview-reference").length, 2);
+  assert.ok(cells[0].querySelectorAll(".calendar-preview-reference").every(chip => chip.tagName === "span"));
 
   cells[0].click();
   await flush();
@@ -267,7 +273,7 @@ test("month to Day to related Note is a bounded Calendar UI end-to-end flow", as
   mounted.elements.dayView.children[0].children[0].click();
   const loadedMonthCell = mounted.elements.grid.querySelectorAll(".calendar-day-cell")[0];
   assert.equal(loadedMonthCell.querySelector(".calendar-day-number")?.textContent, "1");
-  assert.equal(loadedMonthCell.querySelectorAll(".calendar-day-preview").map((item) => item.textContent).join(" "), "Compré una bici. Empezó en Airbus La reserva corresponde al 1 de octubre.");
+  assert.equal(loadedMonthCell.querySelectorAll(".calendar-day-preview").map((item) => item.textContent).join(" "), "Compré una bici. Empezó en Airbus La reserva corresponde al 1 de octubre");
 
   const inlineLink = mounted.elements.dayView.querySelector(".calendar-inline-link");
   assert.ok(inlineLink?.querySelector(".note-type"));
@@ -293,6 +299,8 @@ test("Day navigation opens the previous and next natural dates without returning
 
   mounted.elements.grid.querySelector(".calendar-day-cell").click();
   await flush();
+  const returnToPeriod = mounted.elements.dayView.querySelector(".calendar-day-header").querySelector("button");
+  assert.match(returnToPeriod.querySelector("svg").class, /icon-calendar/);
   mounted.elements.dayView.querySelector(".calendar-day-previous").click();
   await flush();
   assert.deepEqual(calls.at(-1), {operation: "day", payload: {date: "2026-09-30"}});
@@ -396,7 +404,8 @@ test("Calendar 7/3/1 views use month summaries, keep day details on demand, and 
       kind: "calendar_month", month,
       days: Array.from({length: last}, (_, index) => {
         const date = `${month}-${String(index + 1).padStart(2, "0")}`;
-        return {date, materialized: index === 30, has_content: index === 30, captured_fact_count: index === 30 ? 2 : 0, reference_count: 0};
+        return {date, materialized: index === 30, has_content: index === 30, captured_fact_count: index === 30 ? 2 : 0, reference_count: 0,
+          previews: index === 30 ? [block("Primer fact"), block("Segundo fact"), block("Referencia visible")] : [], preview_total: index === 30 ? 5 : 0};
       }),
     };
   };
@@ -413,7 +422,9 @@ test("Calendar 7/3/1 views use month summaries, keep day details on demand, and 
   assert.equal(mounted.elements.rangeView.hidden, false);
   assert.equal(mounted.elements.rangeGrid.children.length, 7);
   assert.equal(mounted.elements.rangeGrid.children[0].dataset.date, "2026-10-30");
-  assert.equal(mounted.elements.rangeGrid.children[0].textContent.includes("Dato real del día"), false);
+  assert.equal(mounted.elements.rangeGrid.children[1].textContent.includes("Primer fact"), true);
+  assert.equal(mounted.elements.rangeGrid.children[1].textContent.includes("Referencia visible"), true);
+  assert.equal(mounted.elements.rangeGrid.children[1].querySelectorAll(".calendar-day-preview-more")[0].textContent, "+2 más");
   assert.deepEqual(calls.filter((item) => item.operation === "month").slice(-2).map((item) => item.payload.month), ["2026-10", "2026-11"]);
 
   mounted.elements.rangeGrid.children[1].click();
@@ -434,4 +445,30 @@ test("Calendar 7/3/1 views use month summaries, keep day details on demand, and 
   await flush();
   assert.equal(mounted.elements.rangeGrid.children.length, 1);
   assert.equal(calls.some((item) => item.operation === "schedule"), false);
+});
+
+
+test("month refresh replaces previews and preserves SELF and fallback labels without opening a day", async () => {
+  let changed = false;
+  const calls = [];
+  const mounted = await mountCalendar(async ({operation}) => {
+    calls.push(operation);
+    return validateCalendarResponse({kind: "calendar_month", month: "2026-10", days: [{
+      date: "2026-10-01", materialized: true, has_content: true, captured_fact_count: 0, reference_count: 0,
+      preview_total: 1, previews: [{kind: "list_item", segments: [
+        {text: "Yo", target_id: "self", target_type: "person", identity_role: "self"},
+        {text: changed ? " actualizado" : " antes"},
+      ], reference_chips: [{mention: "Proyecto", status: "confirmed", target_id: "p", target_type: "project", target_name: "Proyecto"}]}],
+    }]});
+  });
+  const first = mounted.elements.grid.querySelector(".calendar-day-cell");
+  assert.ok(first.querySelector(".is-self"));
+  assert.ok(first.querySelector(".calendar-fallback-reference"));
+  assert.match(first.textContent, /antes/);
+  changed = true;
+  await mounted.controller.refresh();
+  const after = mounted.elements.grid.querySelector(".calendar-day-cell");
+  assert.match(after.textContent, /actualizado/);
+  assert.doesNotMatch(after.textContent, /antes/);
+  assert.deepEqual(calls, ["month", "month"]);
 });

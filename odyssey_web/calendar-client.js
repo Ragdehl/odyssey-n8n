@@ -54,6 +54,8 @@ function validateMonthDay(value) {
     date: value.date, materialized: value.materialized, has_content: value.has_content,
     captured_fact_count: count(value.captured_fact_count),
     reference_count: count(value.reference_count),
+    previews: Array.isArray(value.previews) ? value.previews.map(validateBlock) : [],
+    preview_total: value.preview_total === undefined ? 0 : count(value.preview_total),
   };
 }
 function validateCapture(value) {
@@ -69,17 +71,26 @@ function validateSummary(value) {
       !text(value.created_at) || !text(value.updated_at) || !value.properties || typeof value.properties !== "object" || Array.isArray(value.properties)) {
     throw new CalendarRequestError("Nota relacionada inválida.");
   }
-  return {id: value.id, name: value.name, type: value.type, tags: value.tags.filter(text), created_at: value.created_at, updated_at: value.updated_at, properties: value.properties};
+  return {id: value.id, name: value.name, type: value.type, tags: value.tags.filter(text), created_at: value.created_at, updated_at: value.updated_at, properties: value.properties, ...(value.identity_role === "self" ? {identity_role: "self"} : {})};
 }
 function validateBlock(value) {
   if (!value || !["heading", "paragraph", "list_item"].includes(value.kind) || !Array.isArray(value.segments)) throw new CalendarRequestError("Contenido de calendario inválido.");
-  return {kind: value.kind, segments: value.segments.map(validateSegment)};
+  const chips = value.reference_chips ?? [];
+  if (!Array.isArray(chips)) throw new CalendarRequestError("Referencias de calendario inválidas.");
+  return {kind: value.kind, segments: value.segments.map(validateSegment), reference_chips: chips.map(chip => {
+    if (!chip || typeof chip.mention !== "string" || !["confirmed", "pending"].includes(chip.status) ||
+        (chip.status === "confirmed" && (!text(chip.target_id) || !text(chip.target_type) || !text(chip.target_name)))) {
+      throw new CalendarRequestError("Referencia de calendario inválida.");
+    }
+    return {mention: chip.mention, status: chip.status, target_id: chip.target_id, target_type: chip.target_type,
+      target_name: chip.target_name, ...(chip.identity_role === "self" ? {identity_role: "self"} : {})};
+  })};
 }
 function validateSegment(value) {
   if (!value || typeof value.text !== "string") throw new CalendarRequestError("Segmento de calendario inválido.");
   const linked = value.target_id !== undefined || value.target_type !== undefined;
   if (linked && (!text(value.target_id) || !text(value.target_type))) throw new CalendarRequestError("Enlace de calendario inválido.");
-  return linked ? {text: value.text, target_id: value.target_id, target_type: value.target_type} : {text: value.text};
+  return linked ? {text: value.text, target_id: value.target_id, target_type: value.target_type, ...(value.identity_role === "self" ? {identity_role: "self"} : {})} : {text: value.text};
 }
 function count(value) { if (!Number.isInteger(value) || value < 0) throw new CalendarRequestError("Conteo de calendario inválido."); return value; }
 function text(value) { return typeof value === "string" && value.length > 0; }

@@ -3,6 +3,7 @@ import {
   createConversationId,
   createSubmission,
   findRecoverableSubmission,
+  validateProductResponse,
   renderProductResultWithContinuity,
   requestProductResult,
   requestConversation,
@@ -347,16 +348,18 @@ async function refreshFeed() {
 
 // Application controllers remain mounted for the page lifetime so each surface keeps its local state.
 let notesController = null;
+let calendarController = null;
 if (notesSurface) {
   notesController = mountNotes(notesSurface, {endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes"});
 }
 if (calendarSurface) {
-  mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar"});
+  calendarController = mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar"});
 }
 const insightsController = insightsSurface ? mountInsights(insightsSurface, {
   endpoint: document.querySelector('meta[name="odyssey-insights-endpoint"]')?.content ?? "/api/insights",
 }) : null;
-function selectSurface(surface) {
+function selectSurface(surface, {refreshCalendar = true} = {}) {
+  const previous = document.documentElement.dataset.activeView;
   const active = ["chat", "notes", "calendar", "insights"].includes(surface) ? surface : "chat";
   if (chatSurface) chatSurface.hidden = active !== "chat";
   if (notesSurface) notesSurface.hidden = active !== "notes";
@@ -368,6 +371,7 @@ function selectSurface(surface) {
   calendarTab?.setAttribute("aria-current", active === "calendar" ? "page" : "false");
   insightsTab?.setAttribute("aria-current", active === "insights" ? "page" : "false");
   if (active === "notes") notesController?.refreshIfStale?.();
+  if (active === "calendar" && previous !== "calendar" && refreshCalendar) void calendarController?.refresh?.();
   if (active === "insights") void insightsController?.refresh();
 }
 chatTab?.addEventListener("click", () => selectSurface("chat"));
@@ -399,7 +403,8 @@ document.querySelector("#brand-home")?.addEventListener("click", (event) => {
   selectSurface("chat");
 });
 document.addEventListener("odyssey:open-note", () => selectSurface("notes"));
-document.addEventListener("odyssey:open-calendar-day", () => selectSurface("calendar"));
+document.addEventListener("odyssey:open-calendar-day", () => selectSurface("calendar", {refreshCalendar: false}));
+document.addEventListener("odyssey:notes-mutated", () => void calendarController?.refresh?.());
 document.addEventListener("odyssey:navigate", (event) => selectSurface(event.detail?.view));
 selectSurface("chat");
 
@@ -433,18 +438,22 @@ async function displayConversation(requestedId) {
   retrySubmissions.clear();
   recoveryControls.clear();
   const userMessages = new Map();
+  const recoveredIds = new Set();
   for (const turn of data.turns ?? []) {
     const message = appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status);
-    if (turn.role === "user" && typeof turn.request_id === "string") userMessages.set(turn.request_id, message);
+    if (turn.role === "user" && typeof turn.request_id === "string") {
+      userMessages.set(turn.request_id, message);
+      if (renderSavedDelivery(turn, requestedId)) recoveredIds.add(turn.request_id);
+    }
     if (turn.role === "assistant") {
       appendDetailButton(message, turn.request_detail);
-      appendNoteSetAffordance(message, turn.note_result_snapshot);
       attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
+      appendNoteSetAffordance(message, turn.note_result_snapshot);
     }
   }
   const active = activeSubmissionsByConversation.get(requestedId);
   if (active) for (const submission of active.values()) appendLoading(requestedId, submission.requestId);
-  const recoverable = findRecoverableSubmission(data.turns, conversationId);
+  const recoverable = findRecoverableSubmission((data.turns ?? []).filter(turn => !recoveredIds.has(turn.request_id)), conversationId);
   if (recoverable && !active?.has(recoverable.requestId)) {
     try {
       const progress = await requestConversation({endpoint: conversationEndpoint, operation: "progress", payload: {request_id: recoverable.requestId}});
@@ -471,6 +480,20 @@ async function displayConversation(requestedId) {
     }
   }
   conversation.scrollTop = conversation.scrollHeight;
+}
+
+function renderSavedDelivery(turn, threadId, prepend = false) {
+  if (!turn.saved_result) return false;
+  let result;
+  try {
+    result = validateProductResponse(turn.saved_result);
+    if (result.request_id !== turn.request_id) return false;
+  } catch { return false; }
+  const message = appendMessage("odyssey", result.message, result.status, {prepend, scroll: false, conversationId: threadId});
+  renderProductResult(result, threadId, {message});
+  // The result is already durable. Reading it must not append a late assistant turn
+  // or repeat a knowledge mutation, including when restoring an older page.
+  return true;
 }
 
 async function loadMainConversation() {
@@ -537,11 +560,12 @@ async function loadOlderConversation() {
     const data = await requestConversation({endpoint: conversationEndpoint, operation: "load", payload: {conversation_id: threadId, limit: 40, before: cursor}});
     if (threadId !== conversationId || cursor !== olderCursor) return;
     for (const turn of [...(data.turns ?? [])].reverse()) {
+      if (turn.role === "user") renderSavedDelivery(turn, threadId, true);
       const message = appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {prepend: true, scroll: false});
       if (turn.role === "assistant") {
         appendDetailButton(message, turn.request_detail);
-        appendNoteSetAffordance(message, turn.note_result_snapshot);
         attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
+        appendNoteSetAffordance(message, turn.note_result_snapshot);
       }
     }
     olderCursor = data.before ?? null;
@@ -1061,8 +1085,8 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
     message.querySelector(".message-text").textContent = t("feed.resultSaved");
     message.classList.add("message-acknowledgement");
   }
+  appendCollectionMembers(message, result.collection_members);
   appendDetailButton(message, result.request_detail);
-  appendNoteSetAffordance(message, result.note_result_snapshot);
   const resultTerminal = result.kind === "clarification" ? {kind: "clarification", message: t("journey.terminal.clarification")}
     : result.status === "partial" ? {kind: "partial", message: t("journey.terminal.partial")}
       : result.status !== "completed" ? {kind: "error", message: t("journey.terminal.error")} : null;
@@ -1076,6 +1100,7 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
     journeyRecord.indicator?.complete({success: result.status === "completed"});
     renderJourneyRecord(journeyRecord);
   }
+  appendNoteSetAffordance(message, result.note_result_snapshot);
   appendClarificationCard(message, result.clarification);
   if (clarificationStatus) {
     clarificationStatus.hidden = result.kind !== "clarification";
@@ -1085,6 +1110,39 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
         : result.clarification?.options?.length ? t("feed.clarifyNew") : t("feed.clarifyEmpty");
     }
   }
+}
+
+function appendCollectionMembers(article, members) {
+  if (!Array.isArray(members) || !members.length) return;
+  const disclosure = document.createElement("details");
+  disclosure.className = "message-collection-members";
+  const summary = document.createElement("summary");
+  summary.textContent = t("journey.members");
+  const chips = document.createElement("div");
+  chips.className = "collection-member-list";
+  for (const member of members) {
+    const resolved = member.kind === "identity" && typeof member.stable_note_id === "string" &&
+      /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(member.stable_note_id);
+    const pending = member.kind === "identity" && member.stable_note_id === null;
+    const chip = document.createElement(resolved ? "button" : "span");
+    chip.className = `reference-chip collection-member${pending ? " is-pending" : ""}`;
+    chip.textContent = member.value;
+    if (resolved) {
+      chip.type = "button";
+      chip.setAttribute("aria-label", t("feed.openNote", {name: member.value}));
+      chip.addEventListener("click", () => {
+        selectSurface("notes");
+        document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: member.stable_note_id}}));
+      });
+    } else if (pending) {
+      chip.setAttribute("role", "status");
+      chip.setAttribute("aria-label", `${t("references.pending")}: ${member.value}`);
+      chip.title = t("references.pending");
+    }
+    chips.append(chip);
+  }
+  disclosure.append(summary, chips);
+  article.append(disclosure);
 }
 
 function appendClarificationCard(article, clarification) {
@@ -1213,6 +1271,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     submissionErrors.delete(targetConversationId);
     retrySubmissions.delete(submission.requestId);
     if (result.note_result_snapshot?.kind === "affected_notes") {
+      document.dispatchEvent(new CustomEvent("odyssey:notes-mutated"));
       notesController?.markStale?.();
       if (notesSurface && !notesSurface.hidden) notesController?.refreshIfStale?.();
       if (insightsSurface && !insightsSurface.hidden) void insightsController?.refresh();
@@ -1234,6 +1293,11 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
       },
       persistAssistantTurn: async () => {
         if (!targetConversationId) return;
+        // Browser elapsed time is local presentation data, not part of the idempotent stored turn.
+        const requestDetail = result.request_detail && {
+          ...result.request_detail, operational: {...result.request_detail.operational},
+        };
+        if (requestDetail) delete requestDetail.operational.browser_product_duration_ms;
         await requestConversation({
           endpoint: conversationEndpoint,
           operation: "turn",
@@ -1243,7 +1307,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
             role: "assistant",
             text: result.message,
             status: result.status,
-            request_detail: result.request_detail,
+            request_detail: requestDetail,
             note_result_snapshot: result.note_result_snapshot,
           },
         });

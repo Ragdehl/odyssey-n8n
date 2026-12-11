@@ -32,7 +32,7 @@ body {
   background: radial-gradient(circle at top right, rgba(142, 100, 194, .16), transparent 34rem), var(--page);
 }
 
-:root[data-theme="light"] { color-scheme: light; --page: #f6f3fa; --surface: #fff; --surface-raised: #f0eaf8; --ink: #292234; --muted: #625a6e; --accent: #674395; --accent-strong: #7049a4; --control: #e9e1f2; --control-ink: #342747; --border: rgba(65, 45, 86, .18); --focus: #69469b; --insight-series-2: #287c70; --insight-series-3: #9a5a18; --insight-series-4: #ad3e5e; --insight-series-5: #3a5fad; --insight-series-6: #76509b; }
+:root[data-theme="light"] { color-scheme: only light; --page: #f6f3fa; --surface: #fff; --surface-raised: #f0eaf8; --ink: #292234; --muted: #625a6e; --accent: #674395; --accent-strong: #7049a4; --control: #e9e1f2; --control-ink: #342747; --border: rgba(65, 45, 86, .18); --focus: #69469b; --insight-series-2: #287c70; --insight-series-3: #9a5a18; --insight-series-4: #ad3e5e; --insight-series-5: #3a5fad; --insight-series-6: #76509b; }
 :root[data-theme="light"] body { background: radial-gradient(circle at top right, rgba(142, 100, 194, .1), transparent 34rem), var(--page); }
 
 button, textarea { font: inherit; }
@@ -204,6 +204,11 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .message { max-width: 88%; padding: .75rem .85rem; border: 1px solid rgba(23, 32, 51, .09); border-radius: 1rem; background: rgba(255, 255, 255, .95); box-shadow: 0 .35rem 1rem rgba(34, 45, 74, .06); }
 .message-user { justify-self: end; background: #eceafd; border-color: rgba(76, 67, 181, .14); }
 .message-odyssey { justify-self: start; }
+.message-collection-members { margin-top: .45rem; color: var(--text); }
+.message-collection-members > summary { width: fit-content; color: var(--accent-strong); cursor: pointer; font-size: .76rem; font-weight: 650; }
+.collection-member-list { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+.collection-member { font: inherit; font-size: .75rem; }
+.collection-member:where(button) { cursor: pointer; }
 .message-loading { color: #677088; }
 .message-journey { margin-top: .75rem; border-top: 1px solid var(--border); padding-top: .5rem; color: var(--text); }
 .message-journey > summary { width: fit-content; color: var(--accent-strong); cursor: pointer; font-size: .78rem; font-weight: 650; }
@@ -218,6 +223,11 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .journey-unit.type-project { color: #697552; }
 .journey-unit.type-document { color: #6f607e; }
 .journey-unit.type-calendar_day { color: #8a6743; }
+.journey-reference { display: inline-flex; align-items: center; max-width: 100%; padding: .12rem .38rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: .66rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.journey-reference.type-person { color: #5c6d98; }
+.journey-reference.type-project { color: #697552; }
+.journey-reference.type-document { color: #6f607e; }
+.journey-reference.type-calendar_day { color: #8a6743; }
 .journey-step-status { color: var(--muted); font-size: .69rem; }
 .journey-step-description, .journey-step-output, .journey-step-explanation { margin: .2rem 0 0; font-size: .74rem; line-height: 1.45; overflow-wrap: anywhere; }
 .journey-step-explanation { color: var(--muted); }
@@ -495,7 +505,8 @@ button:disabled { opacity: .55; }
 .calendar-range-day-label { color: var(--muted); font-size: .72rem; font-weight: 700; }
 .calendar-range-day-number { font-size: 1.25rem; font-weight: 650; line-height: 1; }
 .calendar-range-summary { display: flex; flex-wrap: wrap; gap: .2rem .4rem; color: var(--muted); font-size: .68rem; line-height: 1.3; }
-.calendar-range-preview { display: -webkit-box; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; color: var(--ink); font-size: .68rem; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.calendar-range-preview { display: grid; max-width: 100%; overflow: hidden; gap: .2rem; color: var(--ink); font-size: .68rem; line-height: 1.3; }
+.calendar-range-preview .calendar-day-preview { font-size: inherit; -webkit-line-clamp: 2; }
 .calendar-range-day-indicators { display: flex; gap: .2rem; margin-top: auto; }
 .calendar-grid { display: block; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .calendar-weekdays, .calendar-cells { display: grid; min-width: calc(7 * 6rem * var(--calendar-zoom, 1)); grid-template-columns: repeat(7, minmax(calc(6rem * var(--calendar-zoom, 1)), 1fr)); gap: .3rem; }
@@ -632,6 +643,10 @@ button:disabled { opacity: .55; }
 :root:not([data-theme="light"]) .reference-chip.type-project { --reference-tone: #c0d29a; }
 :root:not([data-theme="light"]) .reference-chip.type-document { --reference-tone: #d7afe9; }
 :root:not([data-theme="light"]) .reference-chip.type-calendar_day { --reference-tone: #f0bf8c; }
+:root:not([data-theme="light"]) .journey-reference.type-person { color: #b6c1ff; }
+:root:not([data-theme="light"]) .journey-reference.type-project { color: #c0d29a; }
+:root:not([data-theme="light"]) .journey-reference.type-document { color: #d7afe9; }
+:root:not([data-theme="light"]) .journey-reference.type-calendar_day { color: #f0bf8c; }
 :root:not([data-theme="light"]) .reference-chip.type-task { --reference-tone: #91d7c8; }
 :root:not([data-theme="light"]) .reference-chip.type-event { --reference-tone: #f2a9bd; }
 :root:not([data-theme="light"]) .reference-chip.is-self { --reference-tone: #cbaaff; }
@@ -639,6 +654,10 @@ button:disabled { opacity: .55; }
 :root[data-theme="light"] .reference-chip.type-project { --reference-tone: #526527; }
 :root[data-theme="light"] .reference-chip.type-document { --reference-tone: #704285; }
 :root[data-theme="light"] .reference-chip.type-calendar_day { --reference-tone: #8c531a; }
+:root[data-theme="light"] .journey-reference.type-person { color: #4055a1; }
+:root[data-theme="light"] .journey-reference.type-project { color: #526527; }
+:root[data-theme="light"] .journey-reference.type-document { color: #704285; }
+:root[data-theme="light"] .journey-reference.type-calendar_day { color: #8c531a; }
 :root[data-theme="light"] .reference-chip.type-task { --reference-tone: #17685b; }
 :root[data-theme="light"] .reference-chip.type-event { --reference-tone: #8b3e52; }
 :root[data-theme="light"] .reference-chip.type-product, :root[data-theme="light"] .reference-chip.type-recipe { --reference-tone: #365b7b; }
@@ -686,6 +705,7 @@ button:disabled { opacity: .55; }
 :root .reference-chip .reference-chip-label { min-width: 0; color: currentColor; overflow-wrap: anywhere; }
 :root button.reference-chip { cursor: pointer; }
 :root .reference-chip.is-pending { border-color: var(--reference-tone); border-style: dashed; }
+:root .collection-member.is-pending { --reference-tone: #e6b84a; border-color: color-mix(in srgb, var(--reference-tone) 56%, transparent); border-style: dashed; background: color-mix(in srgb, var(--reference-tone) 8%, transparent); color: var(--reference-tone); }
 :root .reference-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 :root:not([data-theme="light"]) .reference-chip.type-person { --reference-tone: #a4e2d4; }
 :root:not([data-theme="light"]) .reference-chip.is-self { --reference-tone: #d3baff; }
@@ -695,3 +715,36 @@ button:disabled { opacity: .55; }
 :root .note-row.note-chip > .reference-chip-icon { width: .9em; height: .9em; flex: 0 0 .9em; }
 :root .note-fact-origin { min-height: 1.35rem; margin-top: .01rem; padding: .05rem .3rem; font-size: .75em; font-weight: 500; }
 :root .message-note-effect-name { min-height: 1.55rem; }
+
+/* Inline note editing and compact month/day chronology. */
+:root[data-theme="light"] .appearance-toggle .icon-sun,
+:root:not([data-theme="light"]) .appearance-toggle .icon-moon { display: none; }
+:root[data-theme="light"] .appearance-toggle .icon-moon,
+:root:not([data-theme="light"]) .appearance-toggle .icon-sun { display: block; }
+:root[data-theme="light"] .notes-filter-chip,
+:root[data-theme="light"] .message-user { background: #e9e1f4; color: var(--ink); }
+:root[data-theme="light"] .note-inline-link,
+:root[data-theme="light"] .calendar-inline-link,
+:root[data-theme="light"] .notes-status .notes-show-all { color: #21695d; }
+:root .note-metadata-editor { display: contents; }
+.note-view-header h2 { display: flex; align-items: center; flex: 1; min-width: 0; gap: .3rem; }
+:root .note-metadata-editor input:not([type="checkbox"]),
+:root .note-metadata-editor textarea { width: 100%; min-width: 0; min-height: 0; height: auto; padding: 0 .12rem; line-height: inherit; border: 0; border-radius: .2rem; background: var(--surface-raised); color: var(--ink); font: inherit; box-shadow: inset 0 -1px var(--accent-strong); }
+:root .note-metadata-editor textarea { resize: vertical; }
+:root .note-metadata-editor input[type="checkbox"] { width: auto; min-height: 0; }
+.note-timeline { gap: .18rem; }
+.note-month-heading { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-weight: 600; }
+.note-body .note-month-heading { margin: .55rem 0 .18rem; font-size: .77rem; }
+.note-month-heading::after { content: ""; height: 1px; flex: 1; background: var(--border); }
+.note-fact-group[data-date]:not([data-date="undated"]) { grid-template-columns: 2rem minmax(0, 1fr); align-items: start; gap: .25rem; }
+.note-body .note-fact-heading { margin: .25rem 0 0; font-size: .65rem; text-align: left; }
+.note-fact-heading::before, .note-fact-heading::after { display: none; }
+.note-body .note-fact-list { margin: 0; padding: 0; }
+.note-fact-group .note-fact-more { grid-column: 1 / -1; }
+
+.note-reference-cross { width: 1.15rem; min-width: 1.15rem; height: 1.15rem; padding: 0; margin-left: .1rem; vertical-align: middle; }
+.note-reference-add { width: 1.45rem; height: 1.45rem; padding: .2rem; }
+
+.calendar-day-preview .reference-chip { font-size: inherit; padding: 0 .1rem; gap: .08rem; max-width: 100%; vertical-align: baseline; }
+.calendar-day-preview .reference-chip-icon { width: .68em; height: .68em; }
+.calendar-day-preview .reference-chip-icon svg { width: 100%; height: 100%; }
