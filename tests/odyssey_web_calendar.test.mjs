@@ -180,8 +180,10 @@ test("shared reference picker shows contextual evidence, combines local search, 
 test("initial reference suggestions are capped and remain visible when switching to group", async () => {
   const document = new FakeDocument();
   globalThis.document = document;
+  const requests = [];
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
+    requests.push(body);
     const offset = body.mode === "local" ? 0 : 4;
     return {ok: true, async json() {
       return notePage(Array.from({length: 4}, (_, i) => summary(`candidate-${offset+i}`, `Candidate ${offset+i}`)), body.mode);
@@ -195,12 +197,25 @@ test("initial reference suggestions are capped and remain visible when switching
     const dialog = document.body.querySelector("dialog");
     const results = dialog.querySelector(".note-reference-results");
     assert.equal(results.children.length, 4);
+    assert.match(results.children[0].className, /reference-chip/);
+    results.children[0].click();
+    await flush();
+    assert.equal(requests.some(r => r.operation === "update_fact_reference"), false);
+    assert.equal(dialog.open, true);
+    assert.equal(dialog.querySelectorAll(".note-reference-selected-chip").length, 1);
     const toggle = dialog.querySelector(".note-reference-group-toggle");
     toggle.checked = true;
     toggle.emit("change");
     assert.equal(results.children.length, 4);
-    results.children[0].click();
     assert.equal(dialog.querySelector(".note-reference-save-group").textContent, "Guardar grupo (1)");
+    dialog.querySelector(".note-reference-selected-chip").click();
+    assert.equal(dialog.querySelector(".note-reference-save-group").disabled, true);
+    results.children[1].click();
+    assert.equal(dialog.querySelector(".note-reference-save-group").textContent, "Guardar grupo (1)");
+    dialog.querySelector(".note-reference-dialog-actions").children[1].click();
+    await flush();
+    assert.equal(document.body.querySelector("dialog"), null);
+    assert.equal(requests.some(r => r.operation === "update_fact_reference"), false);
   } finally {
     delete globalThis.fetch;
     delete globalThis.document;

@@ -74,8 +74,8 @@ class FakeElement {
   click() { this.emit("click"); }
   setAttribute(name, value) { this[name] = value; }
   focus() {}
-  showModal() {}
-  close() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   reset() { this.value = ""; }
 }
 
@@ -494,6 +494,12 @@ test("pending reference resolves through the existing locator and revision-bound
   dialog.querySelector("form").emit("submit");
   await flush();
   dialog.querySelector(".note-reference-option").click();
+  await flush();
+  assert.equal(calls.filter(({operation}) => operation === "update_fact_reference").length, 0);
+  assert.equal(dialog.open, true);
+  assert.ok(dialog.querySelector(".note-reference-selected-chip"));
+  assert.equal(dialog.querySelector(".note-reference-save-group").textContent, "Guardar referencia");
+  dialog.querySelector(".note-reference-save-group").click();
   await flush();
   const update = calls.find(({operation}) => operation === "update_fact_reference");
   assert.deepEqual(update.payload, {
@@ -1003,7 +1009,8 @@ test("editing only incoming group members changes their canonical source and pre
   assert.equal(mounted.elements.detail.querySelectorAll(".fact-group-member").length, 2);
 });
 
-test("pending group replaces its exact mention inline and supports explicit multiple selection", async () => {
+for (const memberCount of [1, 2]) {
+test(`pending group preserves its identity and saves ${memberCount} explicitly selected member(s)`, async () => {
   const calls = [];
   const mounted = await mountNotes({
     confirmImpl: () => true,
@@ -1031,11 +1038,20 @@ test("pending group replaces its exact mention inline and supports explicit mult
   dialog.querySelector(".note-reference-search").value = "a";
   dialog.querySelector("form").emit("submit");
   await flush();
-  for (const option of dialog.querySelectorAll(".note-reference-option")) option.click();
+  dialog.querySelector(".note-reference-option").click();
+  await flush();
+  assert.equal(calls.some(call => call.operation === "update_fact_reference"), false);
+  assert.equal(dialog.open, true);
+  assert.equal(dialog.querySelector(".note-reference-save-group").textContent, "Guardar grupo (1)");
+  if (memberCount === 2) dialog.querySelectorAll(".note-reference-option")[1].click();
+  assert.equal(calls.some(call => call.operation === "update_fact_reference"), false);
   dialog.querySelector(".note-reference-save-group").click();
   await flush();
-  assert.deepEqual(calls.find(call => call.operation === "update_fact_reference").payload.target_ids, ["a", "b"]);
+  const payload = calls.find(call => call.operation === "update_fact_reference").payload;
+  assert.equal(payload.target_id, null);
+  assert.deepEqual(payload.target_ids, memberCount === 1 ? ["a"] : ["a", "b"]);
 });
+}
 
 test("Hades per-type filters combine with global criteria without hiding or requerying other types", async () => {
   const calls = [];

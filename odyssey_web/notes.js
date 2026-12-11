@@ -1244,13 +1244,15 @@ export function appendFactPresentation(parent, block, {
     }
     const resolved = members.filter(member => member.status === "confirmed");
     const memberIds = resolved.map(member => member.target_id);
+    const memberNotes = resolved.map(member => ({id: member.target_id, name: member.target_name,
+      type: member.target_type, identity_role: member.identity_role}));
     const pending = !resolved.length || members.some(member => member.status === "pending");
     const holder = document.createElement("span");
     holder.className = "fact-reference-group";
     const label = createReferenceChip({name: reference.mention, type: "collection",
       status: pending ? "pending" : "confirmed"}, interactive && (resolved.length || canEdit) ? () => {
         if (pending && canEdit && !resolved.length) {
-          editReference(block.fact_locator, {...reference, memberIds}, label, visible);
+          editReference(block.fact_locator, {...reference, memberIds, memberNotes}, label, visible);
           return;
         }
         panel.hidden = !panel.hidden;
@@ -1281,7 +1283,7 @@ export function appendFactPresentation(parent, block, {
     }
     if (editing && canEdit) {
       const add = iconButton("plus", t("references.add"), () => editReference(block.fact_locator,
-        {...reference, memberIds}, add, visible));
+        {...reference, memberIds, memberNotes}, add, visible));
       add.className = "note-reference-add fact-group-member-add";
       panel.append(add);
     }
@@ -1342,9 +1344,12 @@ export function openFactReferenceEditor({
   let saving = false;
   let close = () => {};
   let showError = () => {};
+  let updateSaveControl = () => {};
   const save = async (targetId, targetIds) => {
-    if (saving || !beforeSave()) { close(); return; }
+    if (saving) return;
+    if (!beforeSave()) { close(); return; }
     saving = true;
+    updateSaveControl();
     if (control) control.disabled = true;
     try {
       const bytes = new Uint8Array(16);
@@ -1361,7 +1366,7 @@ export function openFactReferenceEditor({
       showError();
       onError(error);
       if (control) control.disabled = false;
-    } finally { saving = false; }
+    } finally { saving = false; updateSaveControl(); }
   };
   if (Array.isArray(reference.targetIds)) { void save(null, reference.targetIds); return; }
   if (!reference.group_id && reference.status !== "pending") return;
@@ -1393,6 +1398,14 @@ export function openFactReferenceEditor({
   const results = document.createElement("div");
   results.className = "note-reference-results";
   const selected = new Set(reference.memberIds ?? []);
+  const selectedNotes = new Map((reference.memberNotes ?? []).map(note => [note.id, note]));
+  const selection = document.createElement("section");
+  selection.className = "note-reference-selection";
+  const selectionTitle = document.createElement("p");
+  selectionTitle.className = "note-reference-selection-title";
+  const selectedResults = document.createElement("div");
+  selectedResults.className = "note-reference-selected";
+  selection.append(selectionTitle, selectedResults);
   let group = Boolean(reference.group_id);
   const groupToggle = document.createElement("label");
   const check = document.createElement("input");
@@ -1404,19 +1417,43 @@ export function openFactReferenceEditor({
   const saveGroup = document.createElement("button");
   saveGroup.type = "button";
   saveGroup.className = "note-reference-save-group";
-  const updateSaveLabel = () => { saveGroup.textContent = `${t("references.saveGroup")} (${selected.size})`; };
-  updateSaveLabel();
-  saveGroup.hidden = !group;
-  saveGroup.disabled = !selected.size;
+  updateSaveControl = () => {
+    saveGroup.textContent = group ? `${t("references.saveGroup")} (${selected.size})` : t("references.saveReference");
+    saveGroup.disabled = saving || !selected.size || (!group && selected.size !== 1);
+  };
+  function renderSelection() {
+    selectionTitle.textContent = `${t("references.selected")} (${selected.size})`;
+    selectedResults.replaceChildren();
+    for (const id of selected) {
+      const note = selectedNotes.get(id) ?? {id, name: id, type: "pending"};
+      const chip = createReferenceChip(note, () => {
+        if (saving) return;
+        selected.delete(id);
+        selectedNotes.delete(id);
+        renderSelection();
+        syncCandidateSelection();
+      }, {className: "reference-chip note-reference-selected-chip",
+        ariaLabel: `${t("references.unlink")}: ${note.name}`});
+      chip.append(createIcon("close"));
+      selectedResults.append(chip);
+    }
+    updateSaveControl();
+  }
   check.addEventListener("change", () => {
+    if (saving) { check.checked = group; return; }
     group = check.checked;
-    selected.clear();
-    saveGroup.hidden = !group;
-    saveGroup.disabled = true;
-    updateSaveLabel();
+    if (!group && selected.size > 1) {
+      selected.clear();
+      selectedNotes.clear();
+    }
+    renderSelection();
     renderCandidates();
   });
-  saveGroup.addEventListener("click", () => void save(null, [...selected]));
+  saveGroup.addEventListener("click", () => {
+    if (saving || !selected.size) return;
+    if (group) void save(null, [...selected]);
+    else if (selected.size === 1) void save([...selected][0]);
+  });
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.textContent = t("notes.cancelProperties");
@@ -1426,34 +1463,49 @@ export function openFactReferenceEditor({
   const feedback = document.createElement("p");
   feedback.className = "note-reference-feedback";
   showError = () => { feedback.textContent = t("notes.mutationError"); };
-  form.append(title, description, fact, groupToggle, query, search, atlasSearch, results, feedback, actions);
+  form.append(title, description, fact, groupToggle, query, search, atlasSearch, results, selection, feedback, actions);
   dialog.append(form);
   document.body.append(dialog);
-  close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
-  cancel.addEventListener("click", close);
-  dialog.addEventListener("click", event => { if (event.target === dialog) close(); });
   let generation = 0;
   let debounce = null;
   const candidates = new Map();
+  close = () => {
+    generation += 1;
+    clearTimeout(debounce);
+    if (dialog.open) dialog.close();
+    dialog.remove();
+  };
+  cancel.addEventListener("click", () => { if (!saving) close(); });
+  dialog.addEventListener("cancel", event => { event.preventDefault(); if (!saving) close(); });
+  dialog.addEventListener("click", event => { if (event.target === dialog && !saving) close(); });
+  function syncCandidateSelection() {
+    for (const option of results.querySelectorAll(".note-reference-option")) {
+      option.setAttribute("aria-pressed", String(selected.has(option.dataset.noteId)));
+    }
+  }
   function renderCandidates() {
     results.replaceChildren();
     for (const note of candidates.values()) {
       if (!group && note.id === noteId) continue;
-      const option = document.createElement("button");
-      option.type = "button";
-      option.className = "note-reference-option";
-      option.append(typeBadge(note.type), document.createTextNode(note.name));
-      if (group) option.setAttribute("aria-pressed", String(selected.has(note.id)));
-      option.addEventListener("click", () => {
-        if (!group) { void save(note.id); return; }
-        if (selected.has(note.id)) selected.delete(note.id);
-        else selected.add(note.id);
-        option.setAttribute("aria-pressed", String(selected.has(note.id)));
-        saveGroup.disabled = !selected.size;
-        updateSaveLabel();
-      });
+      if (selected.has(note.id)) selectedNotes.set(note.id, note);
+      const option = createReferenceChip(note, () => {
+        if (saving) return;
+        if (selected.has(note.id)) {
+          selected.delete(note.id);
+          selectedNotes.delete(note.id);
+        } else {
+          if (!group) { selected.clear(); selectedNotes.clear(); }
+          selected.add(note.id);
+          selectedNotes.set(note.id, note);
+        }
+        renderSelection();
+        syncCandidateSelection();
+      }, {className: "reference-chip note-reference-option"});
+      option.dataset.noteId = note.id;
+      option.setAttribute("aria-pressed", String(selected.has(note.id)));
       results.append(option);
     }
+    renderSelection();
   }
   async function lookup(term, {atlas = false, contextual = false} = {}) {
     const version = ++generation;
@@ -1510,6 +1562,7 @@ export function openFactReferenceEditor({
     clearTimeout(debounce);
     void lookup(query.value, {atlas: true});
   });
+  renderSelection();
   dialog.showModal();
   query.focus();
   void lookup(reference.mention || "", {contextual: true});
