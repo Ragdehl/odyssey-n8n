@@ -1,0 +1,19 @@
+--- a/experiments/semantic_reference_lab/nova_v34_sequential_properties.py
++++ b/experiments/semantic_reference_lab/nova_v34_sequential_properties.py
+@@ properties_payload: nova_facts projection
+-        "nova_facts": output,
++        "nova_facts": {
++            "fact": output.get("fact"),
++            "clarification": None,
++        },
+
+--- a/tests/experiments/test_nova_v34_sequential_properties.py
++++ b/tests/experiments/test_nova_v34_sequential_properties.py
+@@ specialist input assertion
+-    assert actual["nova_facts"] == facts["parsed_json"]
++    assert actual["nova_facts"] == {"fact": facts["parsed_json"]["fact"], "clarification": None}
++    assert "explanation" not in actual["nova_facts"]
+@@ projection coverage
++Added offline assertions for fact=null creation, clarification/error abstention, and all 41 saved Facts responses producing exactly 37 eligible payloads.
+
+Prompt hashes before and after remain unchanged: Facts `fe0eb704b81f430458fbf37e9fb30c983f817c24e3b2e7f6b537fb3a536f0308`; Properties `8be7b47ffda628daf9dec45992882613dd2a952c48537bea5eaaba949b5c0dc4`.

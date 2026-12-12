@@ -1,0 +1,316 @@
+{
+  "status": "RECONCILED",
+  "calls": 18,
+  "unique_response_ids": 18,
+  "matched_reservations": 18,
+  "matched_settlements": 18,
+  "settled_cost_usd": "0.007739",
+  "per_case": [
+    {
+      "case_id": "N01",
+      "response_id": "resp_0e1a616dfcdfbf17016b0c79fdbb3c87d2a727082229f37b76",
+      "attempt_id": "kronos-compact-20261129-N01",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000219",
+      "receipt_usage": {
+        "input_tokens": 556,
+        "cached_input_tokens": 0,
+        "output_tokens": 73
+      },
+      "provider_usage": {
+        "input_tokens": 556,
+        "output_tokens": 73
+      }
+    },
+    {
+      "case_id": "N11",
+      "response_id": "resp_01107ba736ebf60c016b0c7a075c8c87d2a0ab648cb3a55510",
+      "attempt_id": "kronos-compact-20261129-N11",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000492",
+      "receipt_usage": {
+        "input_tokens": 565,
+        "cached_input_tokens": 0,
+        "output_tokens": 278
+      },
+      "provider_usage": {
+        "input_tokens": 565,
+        "output_tokens": 278
+      }
+    },
+    {
+      "case_id": "N12",
+      "response_id": "resp_052f79f27df9002a016b0c7a0c4c2487d2a14e84cb21468e7f",
+      "attempt_id": "kronos-compact-20261129-N12",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000301",
+      "receipt_usage": {
+        "input_tokens": 557,
+        "cached_input_tokens": 0,
+        "output_tokens": 135
+      },
+      "provider_usage": {
+        "input_tokens": 557,
+        "output_tokens": 135
+      }
+    },
+    {
+      "case_id": "N24",
+      "response_id": "resp_0db6fcadd2b3035b016b0c7a0fff2887d2866f7625ab1dd13f",
+      "attempt_id": "kronos-compact-20261129-N24",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000295",
+      "receipt_usage": {
+        "input_tokens": 566,
+        "cached_input_tokens": 0,
+        "output_tokens": 129
+      },
+      "provider_usage": {
+        "input_tokens": 566,
+        "output_tokens": 129
+      }
+    },
+    {
+      "case_id": "N28",
+      "response_id": "resp_0483654663a90e4e016b0c7a1437cc87d2af75f0cafc113147",
+      "attempt_id": "kronos-compact-20261129-N28",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000373",
+      "receipt_usage": {
+        "input_tokens": 557,
+        "cached_input_tokens": 0,
+        "output_tokens": 189
+      },
+      "provider_usage": {
+        "input_tokens": 557,
+        "output_tokens": 189
+      }
+    },
+    {
+      "case_id": "N29",
+      "response_id": "resp_081b4e83d04c850c016b0c7a292d3887d28c6aa45fda8db91c",
+      "attempt_id": "kronos-compact-20261129-N29",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000535",
+      "receipt_usage": {
+        "input_tokens": 562,
+        "cached_input_tokens": 0,
+        "output_tokens": 311
+      },
+      "provider_usage": {
+        "input_tokens": 562,
+        "output_tokens": 311
+      }
+    },
+    {
+      "case_id": "N30",
+      "response_id": "resp_09f1522bb96b6c82016b0c7a2dc24c87d29f851fa75188ec25",
+      "attempt_id": "kronos-compact-20261129-N30",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000395",
+      "receipt_usage": {
+        "input_tokens": 562,
+        "cached_input_tokens": 0,
+        "output_tokens": 205
+      },
+      "provider_usage": {
+        "input_tokens": 562,
+        "output_tokens": 205
+      }
+    },
+    {
+      "case_id": "H03",
+      "response_id": "resp_0e4c70e691eac804016b0c7a313b1487d28d0c5cafbba7a9fb",
+      "attempt_id": "kronos-compact-20261129-H03",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000420",
+      "receipt_usage": {
+        "input_tokens": 561,
+        "cached_input_tokens": 0,
+        "output_tokens": 224
+      },
+      "provider_usage": {
+        "input_tokens": 561,
+        "output_tokens": 224
+      }
+    },
+    {
+      "case_id": "H11",
+      "response_id": "resp_09035a822e434747016b0c7a35389887d2b94321b4005373ad",
+      "attempt_id": "kronos-compact-20261129-H11",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000546",
+      "receipt_usage": {
+        "input_tokens": 573,
+        "cached_input_tokens": 0,
+        "output_tokens": 318
+      },
+      "provider_usage": {
+        "input_tokens": 573,
+        "output_tokens": 318
+      }
+    },
+    {
+      "case_id": "router-v2-unresolved",
+      "response_id": "resp_066221b824b8cf08016b0c7a3a1e1087d2a72ecf8572d75f60",
+      "attempt_id": "kronos-compact-20261129-router-v2-unresolved",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000321",
+      "receipt_usage": {
+        "input_tokens": 556,
+        "cached_input_tokens": 0,
+        "output_tokens": 150
+      },
+      "provider_usage": {
+        "input_tokens": 556,
+        "output_tokens": 150
+      }
+    },
+    {
+      "case_id": "router-v2-planned-day",
+      "response_id": "resp_0b96426396f2dfbd016b0c7a58d6b487d2a6b72e3dd262ad2a",
+      "attempt_id": "kronos-compact-20261129-router-v2-planned-day",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000391",
+      "receipt_usage": {
+        "input_tokens": 557,
+        "cached_input_tokens": 0,
+        "output_tokens": 203
+      },
+      "provider_usage": {
+        "input_tokens": 557,
+        "output_tokens": 203
+      }
+    },
+    {
+      "case_id": "router-v2-multiple-expressions",
+      "response_id": "resp_0796f0a0d043e71e016b0c7a5d40b487d2b74a04a9391035a4",
+      "attempt_id": "kronos-compact-20261129-router-v2-multiple-expressions",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000476",
+      "receipt_usage": {
+        "input_tokens": 559,
+        "cached_input_tokens": 0,
+        "output_tokens": 267
+      },
+      "provider_usage": {
+        "input_tokens": 559,
+        "output_tokens": 267
+      }
+    },
+    {
+      "case_id": "router-v2-exact-datetime",
+      "response_id": "resp_02d30d2dfab1a4c9016b0c7a6127a887d2a5e8f7ba29709121",
+      "attempt_id": "kronos-compact-20261129-router-v2-exact-datetime",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000439",
+      "receipt_usage": {
+        "input_tokens": 561,
+        "cached_input_tokens": 0,
+        "output_tokens": 239
+      },
+      "provider_usage": {
+        "input_tokens": 561,
+        "output_tokens": 239
+      }
+    },
+    {
+      "case_id": "router-v2-date-range",
+      "response_id": "resp_03f6a36db3c35367016b0c7a651e0487d2af1eca00889a4a53",
+      "attempt_id": "kronos-compact-20261129-router-v2-date-range",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000392",
+      "receipt_usage": {
+        "input_tokens": 563,
+        "cached_input_tokens": 0,
+        "output_tokens": 203
+      },
+      "provider_usage": {
+        "input_tokens": 563,
+        "output_tokens": 203
+      }
+    },
+    {
+      "case_id": "router-core-v1-relational-datetime",
+      "response_id": "resp_0f51c6c203f1ead2016b0c7a6977ac87d29d508e576e1be410",
+      "attempt_id": "kronos-compact-20261129-router-core-v1-relational-datetime",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000394",
+      "receipt_usage": {
+        "input_tokens": 570,
+        "cached_input_tokens": 0,
+        "output_tokens": 203
+      },
+      "provider_usage": {
+        "input_tokens": 570,
+        "output_tokens": 203
+      }
+    },
+    {
+      "case_id": "router-core-v1-multiple-scope",
+      "response_id": "resp_03410e98aac7f603016b0c7a800ef887d291b152aeb8f6f705",
+      "attempt_id": "kronos-compact-20261129-router-core-v1-multiple-scope",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000568",
+      "receipt_usage": {
+        "input_tokens": 568,
+        "cached_input_tokens": 0,
+        "output_tokens": 335
+      },
+      "provider_usage": {
+        "input_tokens": 568,
+        "output_tokens": 335
+      }
+    },
+    {
+      "case_id": "router-core-v1-day-event",
+      "response_id": "resp_0f0151f433d1fccd016b0c7a84bed487d29e9777859598f249",
+      "attempt_id": "kronos-compact-20261129-router-core-v1-day-event",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000386",
+      "receipt_usage": {
+        "input_tokens": 563,
+        "cached_input_tokens": 0,
+        "output_tokens": 198
+      },
+      "provider_usage": {
+        "input_tokens": 563,
+        "output_tokens": 198
+      }
+    },
+    {
+      "case_id": "router-core-v1-qualified-entity-date",
+      "response_id": "resp_012530d125b0b829016b0c7a89205887d2ad36c3b0cfe499d7",
+      "attempt_id": "kronos-compact-20261129-router-core-v1-qualified-entity-date",
+      "reservation_present": true,
+      "settled_receipt_present": true,
+      "settled_usd": "0.000796",
+      "receipt_usage": {
+        "input_tokens": 563,
+        "cached_input_tokens": 0,
+        "output_tokens": 509
+      },
+      "provider_usage": {
+        "input_tokens": 563,
+        "output_tokens": 509
+      }
+    }
+  ]
+}

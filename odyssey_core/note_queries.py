@@ -33,7 +33,7 @@ from odyssey_core.context import (
     _normalize_filters,
 )
 from odyssey_core.filtering import supported_filter_operators
-from odyssey_core.notes import NoteFormatError, NoteValidationError, parse_note, validate_note
+from odyssey_core.notes import Note, NoteFormatError, NoteValidationError, parse_note, validate_note
 from odyssey_core.schema_types import is_application_managed_type, ordinary_type_definitions
 from odyssey_core.semantic import TextEmbedder
 from odyssey_core.storage import NoteUnavailableError, VaultRepository
@@ -151,6 +151,7 @@ class Backlink:
     source_body: str = ""
     source_revision: int | None = None
     source_hash: str | None = None
+    property_links: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -677,6 +678,44 @@ def _presentation_text(blocks: Sequence[NoteBodyBlock]) -> str:
     return " ".join("".join(segment.text for segment in block.segments) for block in blocks).strip()
 
 
+def _editable_property(
+    definition: Mapping[str, Any],
+    current_properties: Mapping[str, Any],
+    notes: Mapping[str, _GroundedNote],
+) -> Mapping[str, Any]:
+    """Project one declared editor field and its current active stable-ID targets."""
+    result: dict[str, Any] = {
+        "id": definition["id"],
+        "value_type": definition["value_type"],
+        "required": definition.get("required") is True,
+        "enum": list(definition.get("constraints", {}).get("enum", [])),
+    }
+    if definition.get("value_type") in {"note", "array[note]"}:
+        constraints = definition.get("constraints", {})
+        target_types = constraints.get("target_types")
+        current = current_properties.get(definition["id"])
+        current_ids = (
+            set(current if isinstance(current, list) else [current])
+            if current is not None
+            else set()
+        )
+        options = [
+            {"id": note.summary.id, "name": note.summary.name, "type": note.summary.type}
+            for note in notes.values()
+            if target_types is None or note.summary.type in target_types
+        ]
+        known_ids = {option["id"] for option in options}
+        options.extend(
+            {"id": note_id, "name": "Unavailable note", "type": None, "unavailable": True}
+            for note_id in sorted(current_ids - known_ids)
+        )
+        options.sort(key=lambda option: (_normalized(str(option["name"])), str(option["id"])))
+        result["target_types"] = list(target_types) if target_types is not None else None
+        result["hierarchy"] = constraints.get("hierarchy") is True
+        result["reference_options"] = options
+    return result
+
+
 class NotesQueryService:
     """Serve bounded Notes projections while retaining Markdown as the only read authority."""
 
@@ -688,12 +727,74 @@ class NotesQueryService:
         self.schema = schema
         self.context_index = context_index
 
+    def _grounded_notes_by_id(self, note_ids: Sequence[str]) -> list[tuple[str, Note, str]]:
+        """Re-ground only indexed identities needed by a guarded mutation."""
+        unique_ids = tuple(dict.fromkeys(note_ids))
+        if not unique_ids:
+            return []
+        index_path = getattr(self.context_index, "path", None)
+        rows = []
+        if index_path is not None:
+            placeholders = ",".join("?" for _ in unique_ids)
+            try:
+                with sqlite3.connect(f"file:{index_path}?mode=ro", uri=True) as connection:
+                    rows = list(
+                        connection.execute(
+                            f"SELECT id, path FROM notes WHERE id IN ({placeholders})",
+                            unique_ids,
+                        )
+                    )
+            except sqlite3.Error as error:
+                raise NotesQueryError("Notes index is unavailable") from error
+        result: list[tuple[str, Note, str]] = []
+        found_ids: set[str] = set()
+        for indexed_id, path in rows:
+            try:
+                raw = self.repository.read_text(path)
+                note = parse_note(raw)
+                validate_note(note, self.schema)
+            except (NoteUnavailableError, NoteFormatError, NoteValidationError) as error:
+                raise NotesQueryError("Indexed note is unavailable or invalid") from error
+            source_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            if note.metadata.get("id") != indexed_id:
+                raise NotesQueryError("Indexed note identity disagrees with Markdown")
+            result.append((path, note, source_hash))
+            found_ids.add(str(indexed_id))
+        missing_ids = set(unique_ids) - found_ids
+        if missing_ids:
+            # A reference may have been created since the last snapshot. Locate only these
+            # requested identities; malformed unrelated files do not become edit blockers.
+            for path in self.repository.list_markdown_paths():
+                try:
+                    raw = self.repository.read_text(path)
+                    note = parse_note(raw)
+                except (NoteUnavailableError, NoteFormatError, ValueError):
+                    continue
+                note_id = note.metadata.get("id")
+                if note_id not in missing_ids:
+                    continue
+                try:
+                    validate_note(note, self.schema)
+                except NoteValidationError as error:
+                    raise NotesQueryError("Requested note identity is invalid") from error
+                result.append((path, note, hashlib.sha256(raw.encode("utf-8")).hexdigest()))
+                found_ids.add(str(note_id))
+        return result
+
     def capabilities(self) -> NoteCapabilities:
         """Project ordinary semantic types and their Core-supported browser filters."""
         visible_types = ordinary_type_definitions(self.schema)
         universal_fields = {
             item["id"] for item in self.schema["metadata_fields"] if item.get("filterable") is True
         }
+        reference_notes = (
+            self._grounded_vault_notes()
+            if any(
+                definition.get("value_type") in {"note", "array[note]"}
+                for definition in _filter_definitions(self.schema).values()
+            )
+            else {}
+        )
         fields: list[Mapping[str, Any]] = []
         for field, definition in sorted(_filter_definitions(self.schema).items()):
             applies_to = tuple(
@@ -703,15 +804,25 @@ class NotesQueryService:
             )
             if field not in universal_fields and not applies_to:
                 continue
-            fields.append(
-                {
-                    "id": field,
-                    "value_type": definition["value_type"],
-                    "operators": supported_filter_operators(definition),
-                    "applies_to": applies_to,
-                    "format": definition.get("constraints", {}).get("format"),
-                }
-            )
+            capability = {
+                "id": field,
+                "value_type": definition["value_type"],
+                "operators": supported_filter_operators(definition),
+                "applies_to": applies_to,
+                "format": definition.get("constraints", {}).get("format"),
+                "enum": list(definition.get("constraints", {}).get("enum", [])),
+                "enum_by_type": definition.get("enum_by_type", {}),
+            }
+            if definition["value_type"] in {"note", "array[note]"}:
+                constraints = definition.get("constraints", {})
+                target_types = constraints.get("target_types")
+                capability["target_types"] = target_types
+                capability["reference_options"] = [
+                    {"id": note.summary.id, "name": note.summary.name, "type": note.summary.type}
+                    for note in reference_notes.values()
+                    if target_types is None or note.summary.type in target_types
+                ]
+            fields.append(capability)
         return NoteCapabilities(
             types=tuple({"id": item["id"], "name": item["name"]} for item in visible_types),
             fields=tuple(fields),
@@ -1008,16 +1119,11 @@ class NotesQueryService:
                 current.source_hash,
                 atomic_facts,
                 tuple(
-                    {
-                        "id": definition["id"],
-                        "value_type": definition["value_type"],
-                        "required": definition.get("required") is True,
-                    }
+                    _editable_property(definition, current.summary.properties, notes)
                     for definition in next(
                         item for item in self.schema["types"] if item["id"] == current.summary.type
                     )["properties"]
-                    if definition["id"] in current.summary.properties
-                    and not is_application_managed_type(self.schema, current.summary.type)
+                    if not is_application_managed_type(self.schema, current.summary.type)
                 ),
             )
         return results
@@ -1063,17 +1169,21 @@ class NotesQueryService:
         fingerprint = hashlib.sha256(f"backlinks:{target_id}".encode()).hexdigest()
         if target_id not in {note.summary.id for note in all_notes}:
             raise NotesQueryError("Note is unavailable")
-        source_ids: set[str] = set()
-        try:
-            with sqlite3.connect(f"file:{self.context_index.path}?mode=ro", uri=True) as connection:
-                rows = connection.execute(
-                    "SELECT source_id FROM note_links WHERE target_id = ?",
-                    (target_id,),
-                )
-                source_ids.update(str(source_id) for (source_id,) in rows)
-        except sqlite3.Error as error:
-            raise NotesQueryError("Notes index is unavailable") from error
         by_id = {note.summary.id: note for note in all_notes}
+        # Both backlinks and property ownership are projected from the same re-grounded
+        # Markdown snapshot, so stale index link rows cannot hide or fabricate an edge.
+        property_links_by_source: dict[str, tuple[str, ...]] = {}
+        for source in all_notes:
+            fields = tuple(
+                sorted(
+                    field
+                    for field, value in source.summary.properties.items()
+                    if target_id in (value if isinstance(value, list) else [value])
+                )
+            )
+            if fields:
+                property_links_by_source[source.summary.id] = fields
+        source_ids = set(by_id)
         path_map = {note.path.removesuffix(".md").casefold(): note for note in all_notes}
         basenames: dict[str, list[_GroundedNote]] = {}
         for note in all_notes:
@@ -1110,8 +1220,17 @@ class NotesQueryService:
                 source_id=source_id,
                 historical_name=historical_name,
             )
-            if count:
-                evidence.append((source, count, snippets, snippets_truncated))
+            property_links = property_links_by_source.get(source_id, ())
+            if count or property_links:
+                evidence.append(
+                    (
+                        source,
+                        count + len(property_links),
+                        snippets,
+                        snippets_truncated,
+                        property_links,
+                    )
+                )
         ranked = sorted(
             evidence,
             key=lambda item: (
@@ -1146,8 +1265,9 @@ class NotesQueryService:
                     note.body,
                     note.revision,
                     note.source_hash,
+                    property_links,
                 )
-                for note, count, snippets, snippets_truncated in page
+                for note, count, snippets, snippets_truncated, property_links in page
             ),
             len(ranked),
             next_cursor,

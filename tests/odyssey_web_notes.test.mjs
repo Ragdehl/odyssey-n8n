@@ -56,7 +56,7 @@ class FakeElement {
   }
   remove() { this.parentNode?.removeChild(this); }
   querySelector(selector) {
-    for (const child of this.children) {
+    for (const child of Array.from(this.children)) {
       if (matches(child, selector)) return child;
       const nested = child.querySelector?.(selector);
       if (nested) return nested;
@@ -64,7 +64,7 @@ class FakeElement {
     return null;
   }
   querySelectorAll(selector) {
-    return this.children.flatMap((child) => [
+    return Array.from(this.children).flatMap((child) => [
       ...(matches(child, selector) ? [child] : []),
       ...(child.querySelectorAll?.(selector) ?? []),
     ]);
@@ -273,6 +273,65 @@ function capabilities() {
   return {types: [{id: "person", name: "Persona"}], fields: []};
 }
 
+test("Hades renders schema enum properties as canonical filter selectors", async () => {
+  const calls = [];
+  const mounted = await mountNotes({requestNotes: async ({operation, payload}) => {
+    if (operation === "capabilities") return {
+      types: [{id: "project", name: "Project"}],
+      fields: [{id: "category", value_type: "string", operators: ["eq"], applies_to: ["project"], enum: ["research", "personal"]}],
+    };
+    calls.push(payload);
+    return page({items: [{...pageItem("p", "Project"), type: "project"}]});
+  }});
+  const group = () => mounted.elements.list.children[0];
+  group().querySelector(".notes-type-filter").click();
+  const selector = group().querySelector("#filter-category");
+  assert.equal(selector.tagName, "select");
+  assert.deepEqual(selector.children.map((option) => option.value), ["", "research", "personal"]);
+  selector.value = "personal";
+  assert.equal(selector.value, "personal");
+});
+
+test("Hades filters note references by stable ID and scopes enum options to the selected type", async () => {
+  const calls = [];
+  const mounted = await mountNotes({requestNotes: async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "capabilities") return {
+      types: [{id: "project", name: "Project"}, {id: "task", name: "Task"}],
+      fields: [
+        {id: "parent_task", value_type: "note", operators: ["eq"], applies_to: ["project"], reference_options: [{id: "task-1", name: "Parent Task", type: "task"}]},
+        {id: "depends_on", value_type: "array[note]", operators: ["contains"], applies_to: ["project"], reference_options: [{id: "task-1", name: "Parent Task", type: "task"}, {id: "task-2", name: "Other Task", type: "task"}]},
+        {id: "status", value_type: "string", operators: ["eq"], applies_to: ["project", "task"], enum: ["planned", "active", "open", "done"], enum_by_type: {project: ["planned", "active"], task: ["open", "done"]}},
+      ],
+    };
+    return page({items: []});
+  }});
+  const projectGroup = () => mounted.elements.list.children[0];
+  projectGroup().querySelector(".notes-type-filter").click();
+  const form = projectGroup().querySelector(".notes-type-filter-panel");
+  assert.deepEqual(form.querySelector("#filter-status").children.map((option) => option.value), ["", "planned", "active"]);
+  const parent = form.querySelector("#filter-parent_task");
+  assert.deepEqual(parent.children.map((option) => option.value), ["", "task-1"]);
+  assert.equal(parent.children[1].textContent, "Parent Task");
+  parent.value = "task-1";
+  const dependencies = form.querySelector("#filter-depends_on");
+  assert.equal(dependencies.multiple, true);
+  dependencies.children[1].selected = true;
+  form.emit("submit");
+  await flush();
+  const scopedQuery = calls.filter((call) => call.operation === "query" && call.payload.filters.some((filter) => filter.field === "parent_task"));
+  assert.ok(scopedQuery.length);
+  assert.deepEqual(scopedQuery.at(-1).payload.filters, [
+    {field: "type", op: "eq", value: "project"},
+    {field: "parent_task", op: "eq", value: "task-1"},
+    {field: "depends_on", op: "contains", value: "task-2"},
+  ]);
+  projectGroup().querySelector(".notes-type-filter").click();
+  const synced = projectGroup().querySelector(".notes-type-filter-panel");
+  assert.equal(synced.querySelector("#filter-parent_task").value, "task-1");
+  assert.equal(synced.querySelector("#filter-depends_on").children[1].selected, true);
+});
+
 function enterEditMode(mounted) {
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
 }
@@ -421,10 +480,15 @@ test("manual metadata editing submits only changed name and existing properties,
       if (operation === "capabilities") return capabilities();
       if (operation === "detail") return {
         ...detail(payload.note_id, name, {revision: calls.filter((call) => call.operation === "detail").length, source_hash: "c".repeat(64)}),
-        note: {...detail(payload.note_id, name).note, properties: {birth_date: birthDate, relationship_to_user: ["parent"]}},
+        note: {...detail(payload.note_id, name).note, properties: {birth_date: birthDate, relationship_to_user: ["parent"], related: ["target"]}},
         editable_properties: [
           {id: "birth_date", value_type: "date", required: false},
           {id: "relationship_to_user", value_type: "array[string]", required: false},
+          {id: "category", value_type: "string", required: false, enum: ["research", "personal"]},
+          {id: "related", value_type: "array[note]", required: false, reference_options: [
+            {id: "target", name: "Renamed target", type: "project"},
+            {id: "other", name: "Other project", type: "project"},
+          ]},
         ],
       };
       if (operation === "edit_metadata") {
@@ -443,19 +507,83 @@ test("manual metadata editing submits only changed name and existing properties,
   assert.equal(mounted.elements.detail.querySelector(".note-metadata-edit"), null);
   const form = mounted.elements.detail.querySelector(".note-metadata-editor");
   const fields = form.querySelectorAll("[data-metadata-field]");
+  const category = fields.find((field) => field.dataset.metadataField === "category");
+  assert.equal(category.tagName, "select");
+  assert.deepEqual(category.children.map((option) => option.value), ["", "research", "personal"]);
+  assert.equal(category.value, "");
+  const related = fields.find((field) => field.dataset.metadataField === "related");
+  assert.equal(related.multiple, true);
+  assert.deepEqual(related.children.map((option) => option.textContent), ["Renamed target", "Other project"]);
+  related.children[1].selected = true;
+  const relatedOptions = Array.from(related.children);
+  related.children = {0: relatedOptions[0], 1: relatedOptions[1], length: relatedOptions.length};
   fields.find((field) => field.dataset.metadataField === "name").value = "Usuario";
   fields.find((field) => field.dataset.metadataField === "birth_date").value = "1995-11-18";
+  category.value = "personal";
   form.emit("submit");
   await flush();
 
   const editCall = calls.find((call) => call.operation === "edit_metadata");
-  assert.deepEqual(editCall.payload.changes, {name: "Usuario", birth_date: "1995-11-18"});
+  assert.deepEqual(editCall.payload.changes, {name: "Usuario", birth_date: "1995-11-18", category: "personal"});
+  assert.deepEqual(editCall.payload.member_changes, [{field: "related", op: "add_member", value: "other"}]);
   assert.equal(editCall.payload.note_id, "self");
   assert.equal(editCall.payload.expected_revision, 1);
   assert.equal(editCall.payload.expected_source_hash, "c".repeat(64));
   assert.equal(calls.filter((call) => call.operation === "detail").length, 2);
   assert.match(mounted.elements.detail.textContent, /Usuario/);
   assert.equal(mounted.elements.detail.textContent.includes("Odyssey DEV Synthetic User"), false);
+});
+
+test("metadata edit with absent properties saves only a changed name", async () => {
+  const calls = [];
+  const mounted = await mountNotes({requestNotes: async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "capabilities") return capabilities();
+    if (operation === "detail") return {
+      ...detail(payload.note_id, "Ada", {revision: 1, source_hash: "d".repeat(64)}),
+      editable_properties: [
+        {id: "integer_value", value_type: "integer"},
+        {id: "string_value", value_type: "string"},
+        {id: "flag", value_type: "boolean"},
+        {id: "items", value_type: "array[string]"},
+        {id: "data", value_type: "object"},
+        {id: "category", value_type: "string", enum: ["research", "personal"]},
+        {id: "parent", value_type: "note", reference_options: [{id: "other", name: "Other"}]},
+      ],
+    };
+    if (operation === "backlinks") return {kind: "backlinks", target_id: "ada", items: [], total: 0};
+    return page({items: []});
+  }});
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "ada"}});
+  await flush();
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+  mounted.elements.detail.querySelector(".note-metadata-editor").querySelector("[data-metadata-field]").value = "Ada Byron";
+  mounted.elements.detail.querySelector(".note-metadata-editor").emit("submit");
+  await flush();
+  const editCall = calls.find((call) => call.operation === "edit_metadata");
+  assert.deepEqual(editCall.payload.changes, {name: "Ada Byron"});
+  assert.equal(editCall.payload.member_changes, undefined);
+});
+
+test("opening and saving metadata without changes does not call the mutation endpoint", async () => {
+  const calls = [];
+  const mounted = await mountNotes({requestNotes: async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "capabilities") return capabilities();
+    if (operation === "detail") return {
+      ...detail(payload.note_id, "Ada", {revision: 1, source_hash: "e".repeat(64)}),
+      editable_properties: [{id: "items", value_type: "array[string]"}, {id: "flag", value_type: "boolean"}],
+    };
+    if (operation === "backlinks") return {kind: "backlinks", target_id: "ada", items: [], total: 0};
+    return page({items: []});
+  }});
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "ada"}});
+  await flush();
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+  mounted.elements.detail.querySelector(".note-metadata-editor").emit("submit");
+  await flush();
+  assert.equal(calls.some((call) => call.operation === "edit_metadata"), false);
+  assert.equal(mounted.elements.detail.querySelector(".note-metadata-editor"), null);
 });
 
 test("only edit mode exposes fact deletion; pending references stay accessible in read mode", async () => {

@@ -1,0 +1,6151 @@
+{
+  "status": "exact output schemas built from existing per-case test NoteSchema; Vesta input preview still uses prior V3.4 Facts outputs",
+  "nova_facts": [
+    {
+      "case_id": "N02",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N05",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H01",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N01",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N03",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N04",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N06",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N07",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N08",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N09",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N10",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N11",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "r3",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N12",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N13",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N14",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N15",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N16",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N18",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N19",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N20",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N21",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N22",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N23",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N24",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N25",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N27",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N28",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N29",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "N30",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H02",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H03",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H04",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H05",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "r2",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H06",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H08",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "r1",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H09",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H10",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H11",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H12",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H14",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    },
+    {
+      "case_id": "H15",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "destination": {
+                "type": "string",
+                "enum": [
+                  "r0",
+                  "calendar"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination",
+              "text"
+            ]
+          },
+          "clarification": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calendar_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fact",
+          "clarification",
+          "calendar_date"
+        ]
+      }
+    }
+  ],
+  "vesta_properties_preview": [
+    {
+      "case_id": "N02",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N05",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H01",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N01",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N03",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N04",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N06",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N07",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N08",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N09",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N10",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N11",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r3"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N12",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N13",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N14",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N18",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N19",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N20",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N21",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N22",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N23",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N24",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N25",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N27",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N28",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "color"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "anio",
+                        "plazas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N29",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "N30",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H02",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H03",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H04",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "idioma",
+                        "isbn"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "paginas"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H05",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r2"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H06",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "fase"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "prioridad"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H08",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "ciudad",
+                        "profesion"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H10",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H11",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H12",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "codigo_postal",
+                        "municipio"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    },
+    {
+      "case_id": "H14",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "properties": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "target_ref": {
+                      "type": "string",
+                      "enum": [
+                        "r0"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "estado",
+                        "fecha_firma"
+                      ]
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "set"
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target_ref",
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "properties"
+        ]
+      }
+    }
+  ]
+}

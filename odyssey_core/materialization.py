@@ -20,7 +20,7 @@ from odyssey_core.atomic_facts import (
     render_atomic_facts,
 )
 from odyssey_core.fact_selection import AtomicFactSelector, FactCandidate, validate_fact_selection
-from odyssey_core.notes import Note, parse_note, validate_note
+from odyssey_core.notes import Note, parse_note, validate_note, validate_note_references
 from odyssey_core.observability import normalize_provider_usage
 from odyssey_core.persistence import (
     ActorInput,
@@ -235,7 +235,9 @@ def materialize_create(
         if request_id is not None and prepared_facts
         else "\n".join(prepared_facts)
     )
-    _validate_create_candidate(metadata, content, preflight.stable_id or "", actor, now, schema)
+    _validate_create_candidate(
+        metadata, content, preflight.stable_id or "", actor, now, schema, repository
+    )
     _materialize_new_calendar_links(
         content, repository=repository, schema=schema, actor=actor, now=now
     )
@@ -297,11 +299,29 @@ def _stage_create_metadata(unit: KnowledgeUnit, preflight: UnitTargetPreflight) 
         "name": preflight.canonical_name,
         "type": unit.target.type,
     }
+    member_fields: set[str] = set()
+    scalar_fields: set[str] = set()
     for change in unit.properties:
         if not isinstance(change, PropertyChange) or change.field in {"name", "type", "tags"}:
             raise MaterializationError("CREATE property mutation is not canonical")
+        is_member_change = change.op in {"add_member", "remove_member"}
+        if (is_member_change and change.field in scalar_fields) or (
+            not is_member_change and change.field in member_fields
+        ):
+            raise MaterializationError("Conflicting CREATE property mutations")
+        (member_fields if is_member_change else scalar_fields).add(change.field)
         if change.op == "set":
             metadata[change.field] = change.value
+        elif change.op == "add_member":
+            current = list(metadata.get(change.field, []))
+            if change.value not in current:
+                current.append(change.value)
+            metadata[change.field] = current
+        elif change.op == "remove_member":
+            was_present = change.field in metadata
+            current = [item for item in metadata.get(change.field, []) if item != change.value]
+            if current or was_present:
+                metadata[change.field] = current
         elif change.op == "remove":
             metadata.pop(change.field, None)
         else:
@@ -330,6 +350,7 @@ def _validate_create_candidate(
     actor: ActorInput,
     now: str,
     schema: dict[str, Any],
+    repository: VaultRepository,
 ) -> None:
     """Validate the complete staged CREATE note before invoking persistence."""
     lifecycle = {
@@ -341,7 +362,9 @@ def _validate_create_candidate(
         "revision": 1,
         "schema_version": schema.get("schema_version"),
     }
-    validate_note(Note(metadata={**metadata, **lifecycle}, content=content), schema)
+    candidate = Note(metadata={**metadata, **lifecycle}, content=content)
+    validate_note(candidate, schema)
+    _validate_repository_references(candidate, schema, repository)
 
 
 @dataclass(frozen=True, slots=True)
@@ -540,7 +563,7 @@ def materialize_update(
         raise MaterializationError("Whole-note delete materialization is not implemented")
     path, existing = _load_existing_target(repository, schema, decision)
     set_metadata, remove_metadata = _stage_structured_mutations(
-        existing, unit.properties, unit.tag_changes
+        existing, unit.properties, unit.tag_changes, schema
     )
     prepared_facts = rendered_facts if rendered_facts is not None else unit.facts
     references_by_fact = unit.fact_references_by_fact or None
@@ -673,7 +696,7 @@ def materialize_update(
         if request_id is not None:
             _validate_request_atomic_facts_preserved(existing.content, content, request_id)
         _validate_bound_wikilinks(existing.content, content, remaining_facts, unit.intent)
-    _validate_staged_note(existing, schema, set_metadata, remove_metadata, content)
+    _validate_staged_note(existing, schema, set_metadata, remove_metadata, content, repository)
     if not set_metadata and not remove_metadata and content == existing.content:
         return EntityPersistenceResult(
             PersistenceOperation.NO_CHANGE,
@@ -784,7 +807,7 @@ def materialize_type_migration(
     metadata = dict(existing.metadata)
     metadata["type"] = unit.destination_type
     set_metadata, remove_metadata = _stage_structured_mutations(
-        existing, unit.properties, unit.tag_changes
+        existing, unit.properties, unit.tag_changes, schema
     )
     metadata.update(set_metadata)
     for field in remove_metadata:
@@ -958,14 +981,46 @@ def _load_existing_target(
 
 
 def _stage_structured_mutations(
-    existing: Note, properties: tuple[PropertyChange, ...], tag_changes: tuple[TagChange, ...]
+    existing: Note,
+    properties: tuple[PropertyChange, ...],
+    tag_changes: tuple[TagChange, ...],
+    schema: dict[str, Any],
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     """Stage canonical property and explicit free-form tag mutations without persistence."""
     set_metadata: dict[str, Any] = {}
     remove_metadata: list[str] = []
+    member_fields: set[str] = set()
+    scalar_fields: set[str] = set()
     for change in properties:
+        is_member_change = change.op in {"add_member", "remove_member"}
+        if (is_member_change and change.field in scalar_fields) or (
+            not is_member_change and change.field in member_fields
+        ):
+            raise MaterializationError("Conflicting UPDATE property mutations")
+        (member_fields if is_member_change else scalar_fields).add(change.field)
         if change.op == "set":
             set_metadata[change.field] = change.value
+        elif change.op in {"add_member", "remove_member"}:
+            property_definition = next(
+                item
+                for item in next(
+                    row for row in schema["types"] if row["id"] == existing.metadata["type"]
+                )["properties"]
+                if item["id"] == change.field
+            )
+            if property_definition.get("value_type") != "array[note]" or not isinstance(
+                change.value, str
+            ):
+                raise MaterializationError("Note array member mutation is invalid")
+            was_present = change.field in set_metadata or change.field in existing.metadata
+            current = list(set_metadata.get(change.field, existing.metadata.get(change.field, [])))
+            if change.op == "add_member" and change.value not in current:
+                current.append(change.value)
+                was_present = True
+            elif change.op == "remove_member":
+                current = [item for item in current if item != change.value]
+            if was_present:
+                set_metadata[change.field] = current
         elif change.op == "remove":
             remove_metadata.append(change.field)
         else:
@@ -997,13 +1052,53 @@ def _validate_staged_note(
     set_metadata: Mapping[str, Any],
     remove_metadata: tuple[str, ...],
     content: str,
+    repository: VaultRepository,
 ) -> None:
     """Validate complete in-memory structured and body changes before persistence."""
     metadata = dict(existing.metadata)
     metadata.update(set_metadata)
     for field in remove_metadata:
         metadata.pop(field, None)
-    validate_note(Note(metadata=metadata, content=content), schema)
+    candidate = Note(metadata=metadata, content=content)
+    validate_note(candidate, schema)
+    _validate_repository_references(candidate, schema, repository, existing)
+
+
+def _validate_repository_references(
+    candidate: Note,
+    schema: dict[str, Any],
+    repository: VaultRepository,
+    previous: Note | None = None,
+) -> None:
+    """Check stable relation IDs against the same authoritative workspace snapshot source."""
+    candidate_id = candidate.metadata.get("id")
+    property_definitions = next(
+        row for row in schema["types"] if row["id"] == candidate.metadata.get("type")
+    )["properties"]
+    relation_fields = {
+        row["id"]
+        for row in property_definitions
+        if row.get("value_type") in {"note", "array[note]"}
+    }
+    if not any(
+        candidate.metadata.get(field)
+        != (previous.metadata.get(field) if previous is not None else None)
+        for field in relation_fields
+    ):
+        return
+    targets = []
+    for path in repository.list_markdown_paths():
+        try:
+            current = parse_note(repository.read_text(path))
+            validate_note(current, schema)
+        except (OSError, ValueError) as error:
+            raise MaterializationError("Reference targets cannot be validated safely") from error
+        if current.metadata.get("id") != candidate_id:
+            targets.append(current)
+    try:
+        validate_note_references(candidate, schema, targets, previous=previous)
+    except ValueError as error:
+        raise MaterializationError("Note reference integrity check failed") from error
 
 
 def _validate_operation(item: object) -> WriterOperation:

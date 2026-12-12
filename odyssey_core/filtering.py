@@ -24,6 +24,8 @@ def supported_filter_operators(definition: Mapping[str, object]) -> tuple[str, .
     constraints = definition.get("constraints", {})
     if value_type == "array[string]":
         return ("contains",)
+    if value_type == "array[note]":
+        return ("contains",)
     if value_type == "string":
         return (
             ("eq", "in", "gt", "gte", "lt", "lte")
@@ -32,4 +34,6 @@ def supported_filter_operators(definition: Mapping[str, object]) -> tuple[str, .
         )
     if value_type in {"integer", "date"}:
         return ("eq", "in", "gt", "gte", "lt", "lte")
+    if value_type == "note":
+        return ("eq", "in")
     raise ValueError(f"Unsupported filter field value type: {value_type!r}")

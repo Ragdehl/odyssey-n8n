@@ -58,6 +58,55 @@ def test_lowering_preserves_fact_owner_links_property_target_and_identity_bindin
     assert action.authorized_new_targets == ((0, "Ada", "person"),)
 
 
+def test_note_property_references_lower_local_refs_to_confirmed_stable_ids() -> None:
+    schema = {
+        "types": [
+            {
+                "id": "task",
+                "properties": [
+                    {
+                        "id": "depends_on",
+                        "value_type": "array[note]",
+                        "required": False,
+                        "description": "Dependencies",
+                        "constraints": {"target_types": ["task"], "unique_items": True},
+                    }
+                ],
+            }
+        ]
+    }
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "task",
+                "mention": "Task A",
+                "name": "Task A",
+                "stable_id": "task-a",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "type": "task",
+                "mention": "Task B",
+                "name": "Task B",
+                "stable_id": "task-b",
+            },
+        ),
+        fact_result={"fact": None},
+        property_result={
+            "properties": [
+                {"target_ref": "r0", "field": "depends_on", "op": "add_member", "value": "r1"}
+            ]
+        },
+        schema=schema,
+        occurrence_date=None,
+    )
+    assert plan.actions[0].units[0].properties[0].value == "task-b"
+    assert plan.actions[0].units[0].properties[0].op == "add_member"
+
+
 def test_lowering_preserves_each_visible_alias_for_repeated_identity_reference() -> None:
     plan = lower_write_proposal(
         bindings=(

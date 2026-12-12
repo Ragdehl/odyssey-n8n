@@ -310,6 +310,25 @@ def test_pre_atlas_vesta_nova_and_atlas_share_provisional_evidence_without_note_
 ) -> None:
     _use_synthetic_stage_prompts(monkeypatch, tmp_path)
     case, schema, repository, _bindings = _synthetic_resolved_case(tmp_path)
+    person = next(row for row in schema["types"] if row["id"] == "person")
+    person["properties"].append(
+        {
+            "id": "category",
+            "value_type": "string",
+            "required": False,
+            "description": "Synthetic category",
+            "constraints": {"enum": ["research", "personal"]},
+        }
+    )
+    person["properties"].append(
+        {
+            "id": "related",
+            "value_type": "array[note]",
+            "required": False,
+            "description": "Related people",
+            "constraints": {"target_types": ["person"], "unique_items": True},
+        }
+    )
     adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
     adapter.schema = schema
     adapter.repository = repository
@@ -360,8 +379,33 @@ def test_pre_atlas_vesta_nova_and_atlas_share_provisional_evidence_without_note_
     vesta_input = json.loads(observed[0][1]["input"])
     nova_input = json.loads(observed[1][1]["input"])
     assert vesta_input["operation"] == "WRITE"
+    vesta_person = next(row for row in vesta_input["note_schema"] if row["id"] == "person")
+    assert next(prop for prop in vesta_person["properties"] if prop["id"] == "category")[
+        "constraints"
+    ]["enum"] == ["research", "personal"]
+    assert (
+        next(prop for prop in vesta_person["properties"] if prop["id"] == "related")["value_type"]
+        == "array[note]"
+    )
     assert vesta_input["fact"] == unit["fact"]
     assert vesta_input["instructions"] == unit["instructions"]
+    vesta_result_schema = observed[0][1]["text"]["format"]["schema"]
+    category_item = next(
+        item
+        for item in vesta_result_schema["properties"]["properties"]["items"]["anyOf"]
+        if item["properties"]["field"].get("enum") == ["category"]
+    )
+    assert {"type": "string", "enum": ["research", "personal"]} in category_item["properties"][
+        "value"
+    ]["anyOf"]
+    related_item = next(
+        item
+        for item in vesta_result_schema["properties"]["properties"]["items"]["anyOf"]
+        if item["properties"]["field"].get("enum") == ["related"]
+        and "add_member" in item["properties"]["op"].get("enum", [])
+    )
+    assert related_item["properties"]["op"]["enum"] == ["add_member", "remove_member"]
+    assert related_item["properties"]["value"] == {"type": "string", "enum": ["r0", "r1"]}
     assert set(vesta_input) == {
         "operation",
         "fact",

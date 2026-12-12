@@ -1,0 +1,989 @@
+{
+  "experiment": "Nova V3.4 Facts → Properties sequential",
+  "recorded_before_live": true,
+  "case_count": 41,
+  "case_order": [
+    "N02",
+    "N05",
+    "H01",
+    "N01",
+    "N03",
+    "N04",
+    "N06",
+    "N07",
+    "N08",
+    "N09",
+    "N10",
+    "N11",
+    "N12",
+    "N13",
+    "N14",
+    "N15",
+    "N16",
+    "N18",
+    "N19",
+    "N20",
+    "N21",
+    "N22",
+    "N23",
+    "N24",
+    "N25",
+    "N27",
+    "N28",
+    "N29",
+    "N30",
+    "H02",
+    "H03",
+    "H04",
+    "H05",
+    "H06",
+    "H08",
+    "H09",
+    "H10",
+    "H11",
+    "H12",
+    "H14",
+    "H15"
+  ],
+  "configuration": {
+    "model": "gpt-5.6-luna",
+    "reasoning": "low",
+    "store": false,
+    "max_output_tokens": 1400,
+    "max_retries": 0,
+    "max_calls_per_process": 5
+  },
+  "frozen_v34": {
+    "runner_sha256": "d310919143d3a992635418c9e87f87fa6a6ac1f33f57b4a614a9c394048396e0",
+    "prompt_sha256": "9e6d961bf2879b3ced6be141fc960d9972cea3041b77219137cea2bbda026ed4",
+    "round1": {
+      "directory": "nova-v34-ambiguity-20261128",
+      "completed_cases": 41,
+      "parseable": 41,
+      "receipts": 41,
+      "payload_mismatches": 0
+    },
+    "round2": {
+      "directory": "nova-v34-ambiguity-repetition-20261128",
+      "completed_cases": 41,
+      "parseable": 41,
+      "receipts": 41,
+      "payload_mismatches": 0
+    }
+  },
+  "new_artifacts_sha256": {
+    "v34_runner": "d310919143d3a992635418c9e87f87fa6a6ac1f33f57b4a614a9c394048396e0",
+    "v34_prompt": "9e6d961bf2879b3ced6be141fc960d9972cea3041b77219137cea2bbda026ed4",
+    "runner": "200b112be3508735452170474ba968bd8869756f00e304093cae459211811837",
+    "facts_prompt": "fe0eb704b81f430458fbf37e9fb30c983f817c24e3b2e7f6b537fb3a536f0308",
+    "properties_prompt": "8be7b47ffda628daf9dec45992882613dd2a952c48537bea5eaaba949b5c0dc4",
+    "offline_test": "4fa85d21eac435fe88f57e50c10fbb54aa8155a3cb906ad50bc6a20455c5b327"
+  },
+  "cases": [
+    {
+      "case_id": "N02",
+      "v34_input_sha256": "9ede7f38ab66973d38aa6f93256f6c04bdaeec036a29f4effcb7ab67fa1d0ca9",
+      "facts_input_sha256": "9ede7f38ab66973d38aa6f93256f6c04bdaeec036a29f4effcb7ab67fa1d0ca9",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "7bc4814785f80a9de82cd2a98beedf1ce295536ce96925610cc1c6de72e0abd2",
+      "bindings": [
+        {
+          "mention": "Noa",
+          "name": "Noa",
+          "ref": "r0",
+          "state": "new",
+          "type": "person"
+        },
+        {
+          "mention": "el proyecto Nébula",
+          "name": "Nébula",
+          "ref": "r1",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "N05",
+      "v34_input_sha256": "a448e15214ab3e6ac8c3ddd39abb264c34ac2823abd360e6706097c36c93e230",
+      "facts_input_sha256": "a448e15214ab3e6ac8c3ddd39abb264c34ac2823abd360e6706097c36c93e230",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "59a917bd2fc89087e020db2fb64dcf879a84c8dafcae3671a577b7e8799be44c",
+      "bindings": [
+        {
+          "mention": "Nadia",
+          "name": "Nadia",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "el informe Bruma",
+          "name": "Bruma",
+          "ref": "r1",
+          "state": "new",
+          "type": "document"
+        },
+        {
+          "mention": "el proyecto Nébula",
+          "name": "Nébula",
+          "ref": "r2",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "H01",
+      "v34_input_sha256": "0fa9fb092d31e310753a6bd642344f72bfb7797204bf00d28dfd785ed8234d8e",
+      "facts_input_sha256": "0fa9fb092d31e310753a6bd642344f72bfb7797204bf00d28dfd785ed8234d8e",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "deecfb7c8cb48889d5c048f61da34f4bd03b7c35c17de6a6df712419430ef077",
+      "bindings": [
+        {
+          "mention": "Leire Solís",
+          "name": "Leire Solís",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "Mauro Vidal",
+          "name": "Mauro Vidal",
+          "ref": "r1",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "el libro Faro de Papel",
+          "name": "Faro de Papel",
+          "ref": "r2",
+          "state": "existing",
+          "type": "book"
+        }
+      ]
+    },
+    {
+      "case_id": "N01",
+      "v34_input_sha256": "95fe60c9c82a1c59f56f2513f6ad35ce092927f64d910daf686a22c2dd3c6c8f",
+      "facts_input_sha256": "95fe60c9c82a1c59f56f2513f6ad35ce092927f64d910daf686a22c2dd3c6c8f",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "b439d0c4be417671e3c045b9b34c21a0a622ba3332faf7fcc3906a5e5f3874fa",
+      "bindings": [
+        {
+          "mention": "Inés",
+          "name": "Inés",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "el patinete amarillo",
+          "name": "el patinete amarillo",
+          "ref": "r1",
+          "state": "new",
+          "type": "vehicle"
+        }
+      ]
+    },
+    {
+      "case_id": "N03",
+      "v34_input_sha256": "e91943b896def78c27d0d1f192babab3d333a6ca425c462299e2cd11788ccc24",
+      "facts_input_sha256": "e91943b896def78c27d0d1f192babab3d333a6ca425c462299e2cd11788ccc24",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "448b1a8fb2eb30d280527ca623a6075d87bbb7e2bc8104cf7d5f610c5cafb181",
+      "bindings": [
+        {
+          "mention": "El Cuaderno Ámbar",
+          "name": "Cuaderno Ámbar",
+          "ref": "r0",
+          "state": "existing",
+          "type": "book"
+        },
+        {
+          "mention": "la Biblioteca Oeste",
+          "name": "la Biblioteca Oeste",
+          "ref": "r1",
+          "state": "new",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "N04",
+      "v34_input_sha256": "e05d5475850d1f776cbe04b0520c50290faba9d9edad256c8de4df5e29ac5e52",
+      "facts_input_sha256": "e05d5475850d1f776cbe04b0520c50290faba9d9edad256c8de4df5e29ac5e52",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "3182831fb737daca53b464436dbdf35d744714c95508ff885fc421a91e3aed80",
+      "bindings": [
+        {
+          "mention": "El Acuerdo Lirio",
+          "name": "Acuerdo Lirio",
+          "ref": "r0",
+          "state": "existing",
+          "type": "document"
+        },
+        {
+          "mention": "Hugo",
+          "name": "Hugo",
+          "ref": "r1",
+          "state": "new",
+          "type": "person"
+        }
+      ]
+    },
+    {
+      "case_id": "N06",
+      "v34_input_sha256": "cfe1393d4d7396b0387d33f2430f1c5da84a9476a61b7cda822665a2325c9741",
+      "facts_input_sha256": "cfe1393d4d7396b0387d33f2430f1c5da84a9476a61b7cda822665a2325c9741",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "cf2f08356bd52a82cdd186b5b7a3e25656d642a248a0c46977f15fdd6e9491b0",
+      "bindings": [
+        {
+          "mention": "Iris",
+          "name": "Iris",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "el patinete amarillo",
+          "name": "patinete amarillo",
+          "ref": "r1",
+          "state": "existing",
+          "type": "vehicle"
+        }
+      ]
+    },
+    {
+      "case_id": "N07",
+      "v34_input_sha256": "fac87894914f5b6330e36980c9f2046fc68c7e85c23676302f0ea2fe9bac8bf5",
+      "facts_input_sha256": "fac87894914f5b6330e36980c9f2046fc68c7e85c23676302f0ea2fe9bac8bf5",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "91c6f9d643868b6fc6dc5e4d309da28c9016428051126999ce62dbb79eb601d7",
+      "bindings": [
+        {
+          "mention": "el patinete amarillo",
+          "name": "patinete amarillo",
+          "ref": "r0",
+          "state": "existing",
+          "type": "vehicle"
+        },
+        {
+          "mention": "Iris",
+          "name": "Iris",
+          "ref": "r1",
+          "state": "existing",
+          "type": "person"
+        }
+      ]
+    },
+    {
+      "case_id": "N08",
+      "v34_input_sha256": "b9e6c56e0ce7cea0a8cb9995fa2fd65eb53384e313b9740ca81ac39eca6f2b44",
+      "facts_input_sha256": "b9e6c56e0ce7cea0a8cb9995fa2fd65eb53384e313b9740ca81ac39eca6f2b44",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "0a82fbf047638d1f97e05936d1dee5bfb1603deaf9dfc604e030d953ba12459e",
+      "bindings": [
+        {
+          "mention": "la autora de Cuaderno Ámbar",
+          "name": "Nadia",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "Cuaderno Ámbar",
+          "name": "Cuaderno Ámbar",
+          "ref": "r1",
+          "state": "existing",
+          "type": "book"
+        },
+        {
+          "mention": "Nébula",
+          "name": "Nébula",
+          "ref": "r2",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "N09",
+      "v34_input_sha256": "96fca8adbcc9d0854fb514e351d2fd086b164d2c7e81a8f4e2865938c4badfa5",
+      "facts_input_sha256": "96fca8adbcc9d0854fb514e351d2fd086b164d2c7e81a8f4e2865938c4badfa5",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "18552e3b0e2b7822039848cceecfd8b0326f6b28cf2d4338e3fb71ce58262692",
+      "bindings": [
+        {
+          "mention": "la persona que utiliza el patinete amarillo",
+          "name": "Iris",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "el patinete amarillo",
+          "name": "patinete amarillo",
+          "ref": "r1",
+          "state": "existing",
+          "type": "vehicle"
+        },
+        {
+          "mention": "Nébula",
+          "name": "Nébula",
+          "ref": "r2",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "N10",
+      "v34_input_sha256": "275080d647076c67530d69fc6773fffeaf70f6d77dc9a6fe39fdeedd3a054035",
+      "facts_input_sha256": "275080d647076c67530d69fc6773fffeaf70f6d77dc9a6fe39fdeedd3a054035",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "dea7fd0453b67f95db7d474fb1a20e69863f7e50086519568bb4c0243dfa5dbe",
+      "bindings": [
+        {
+          "mention": "El patinete amarillo",
+          "name": "patinete amarillo",
+          "ref": "r0",
+          "state": "existing",
+          "type": "vehicle"
+        },
+        {
+          "mention": "mío",
+          "name": "Alex Test",
+          "ref": "r1",
+          "state": "self",
+          "type": "person"
+        }
+      ]
+    },
+    {
+      "case_id": "N11",
+      "v34_input_sha256": "66687520b4e79699974cf710839cc2103506f5aa5abfa3bd562e7d11a403f92e",
+      "facts_input_sha256": "66687520b4e79699974cf710839cc2103506f5aa5abfa3bd562e7d11a403f92e",
+      "facts_schema_sha256": "2c711f51730ec70e40686f5ba90d31c96ec88ef4bdd23e3dcec2775e1aef7f00",
+      "upstream_v1_sha256": "a31691c9bd9aa974b93974b5e7af0e3aea2c329505b0d3d0557b30973d5b840f",
+      "bindings": [
+        {
+          "mention": "yo",
+          "name": "Alex Test",
+          "ref": "r0",
+          "state": "self",
+          "type": "person"
+        },
+        {
+          "mention": "Acuerdo Lirio",
+          "name": "Acuerdo Lirio",
+          "ref": "r1",
+          "state": "existing",
+          "type": "document"
+        },
+        {
+          "mention": "Inés",
+          "name": "Inés",
+          "ref": "r2",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "Estación Azul",
+          "name": "Estación Azul",
+          "ref": "r3",
+          "state": "existing",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "N12",
+      "v34_input_sha256": "255213e17bd17fde59e6a7365c3eab8a537d66c06411fc29de74deda56f63c15",
+      "facts_input_sha256": "255213e17bd17fde59e6a7365c3eab8a537d66c06411fc29de74deda56f63c15",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "840ffc3822bb19d3f399918c0115d6f7e391bee8afa6d418b558428d7b528b31",
+      "bindings": [
+        {
+          "mention": "Nébula",
+          "name": "Nébula",
+          "ref": "r0",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "N13",
+      "v34_input_sha256": "4c0f0789ac5f73cdc7f74c7cdd8a184c02b4341f88b4c60caf90946504b6affd",
+      "facts_input_sha256": "4c0f0789ac5f73cdc7f74c7cdd8a184c02b4341f88b4c60caf90946504b6affd",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "2fd1937de212d86c589b3821bb04ce9ec3a238c79e7626e0025a66d055b8aad6",
+      "bindings": [
+        {
+          "mention": "Acuerdo Lirio",
+          "name": "Acuerdo Lirio",
+          "ref": "r0",
+          "state": "existing",
+          "type": "document"
+        },
+        {
+          "mention": "Biblioteca Oeste",
+          "name": "Biblioteca Oeste",
+          "ref": "r1",
+          "state": "existing",
+          "type": "place"
+        },
+        {
+          "mention": "Taller Sur",
+          "name": "Taller Sur",
+          "ref": "r2",
+          "state": "existing",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "N14",
+      "v34_input_sha256": "6a518e48f5efc491503f444ebd48d87c4d6808e5b027c17c9d5fd0b6ba114d56",
+      "facts_input_sha256": "6a518e48f5efc491503f444ebd48d87c4d6808e5b027c17c9d5fd0b6ba114d56",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "22082ce03ab668d39c76785d88c37ddc4bf6b687d1efb184060321ad91e1f566",
+      "bindings": [
+        {
+          "mention": "Iris",
+          "name": "Iris",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "el patinete amarillo",
+          "name": "patinete amarillo",
+          "ref": "r1",
+          "state": "existing",
+          "type": "vehicle"
+        }
+      ]
+    },
+    {
+      "case_id": "N15",
+      "v34_input_sha256": "dd3d5160f7f9dd851983c6ba56a2f3db9e6175b4947b9236a1564a6e99e555f5",
+      "facts_input_sha256": "dd3d5160f7f9dd851983c6ba56a2f3db9e6175b4947b9236a1564a6e99e555f5",
+      "facts_schema_sha256": "91b1ac64a9dc301e002f65bc69c31d508d4b252a0587c383b604a2d3c77c9e2e",
+      "upstream_v1_sha256": "3661de428577909dd41b7e59c367f3edf966d44c3727ca93583f8e42d5b75883",
+      "bindings": [
+        {
+          "mention": "el Acuerdo Lirio",
+          "name": "Acuerdo Lirio",
+          "ref": "r1",
+          "state": "existing",
+          "type": "document"
+        }
+      ]
+    },
+    {
+      "case_id": "N16",
+      "v34_input_sha256": "6a3a0981372e0496b572100a3c7598048da9f89f9d099ed1d0279c468f73f103",
+      "facts_input_sha256": "6a3a0981372e0496b572100a3c7598048da9f89f9d099ed1d0279c468f73f103",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "583d1d741a35c63ba108696b3cef1b3ca598bd14cf344b1d9d591f1836d2d217",
+      "bindings": [
+        {
+          "mention": "El informe Bruma",
+          "name": "informe Bruma",
+          "ref": "r0",
+          "state": "existing",
+          "type": "document"
+        }
+      ]
+    },
+    {
+      "case_id": "N18",
+      "v34_input_sha256": "1a1fe27c74894a0473a315d0457bcc68ff280353f7d5322c0e6c8f14f308c3bc",
+      "facts_input_sha256": "1a1fe27c74894a0473a315d0457bcc68ff280353f7d5322c0e6c8f14f308c3bc",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "6aa2afcc6be1e3074134b836f914233d0f3168f93f7f773291a9d5c323ef0a68",
+      "bindings": [
+        {
+          "mention": "Le Carnet ambre",
+          "name": "Cuaderno Ámbar",
+          "ref": "r0",
+          "state": "existing",
+          "type": "book"
+        },
+        {
+          "mention": "la Bibliothèque Ouest",
+          "name": "Biblioteca Oeste",
+          "ref": "r1",
+          "state": "existing",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "N19",
+      "v34_input_sha256": "7ec6fb1f41a718b208aed6a8a61d668cfaf26a7ae02e152f652eecc80d680a9e",
+      "facts_input_sha256": "7ec6fb1f41a718b208aed6a8a61d668cfaf26a7ae02e152f652eecc80d680a9e",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "9133f46dadf7bd0b05aef5dd33d806e450989e23af502f121163d66cfb0cfc7c",
+      "bindings": [
+        {
+          "mention": "Inés",
+          "name": "Inés",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "Nébula",
+          "name": "Nébula",
+          "ref": "r1",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "N20",
+      "v34_input_sha256": "803bb051eaadc905592d0f870484ffaac4f4141979716fd54f35acd51c73d823",
+      "facts_input_sha256": "803bb051eaadc905592d0f870484ffaac4f4141979716fd54f35acd51c73d823",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "c655f73ab3ced360b926d3db98b27aa0588d25ce38eec380189dad8675f73d0b",
+      "bindings": [
+        {
+          "mention": "la bicicleta Cometa",
+          "name": "Cometa",
+          "ref": "r0",
+          "state": "new",
+          "type": "vehicle"
+        }
+      ]
+    },
+    {
+      "case_id": "N21",
+      "v34_input_sha256": "26892562ec4a47498081597487f81119138e8df531525226c28095d014c22738",
+      "facts_input_sha256": "26892562ec4a47498081597487f81119138e8df531525226c28095d014c22738",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "a9a201097028c5bedd2d27e63a666c47a6a0d07215bfb18301a94990f2d8443f",
+      "bindings": [
+        {
+          "mention": "la persona que vive en Albi",
+          "name": "Inés",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "Albi",
+          "name": "Albi",
+          "ref": "r1",
+          "state": "new",
+          "type": "place"
+        },
+        {
+          "mention": "Nébula",
+          "name": "Nébula",
+          "ref": "r2",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "N22",
+      "v34_input_sha256": "7d75096988ce8d4ab203e12da377250ea7232b5268a887736c408fced881ae2c",
+      "facts_input_sha256": "7d75096988ce8d4ab203e12da377250ea7232b5268a887736c408fced881ae2c",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "10a8a794aa6059d0fe8e35c7288ccfdb9b13eb779634c92e4c0dfe639efd2826",
+      "bindings": [
+        {
+          "mention": "El libro de 325 páginas",
+          "name": "Cuaderno Ámbar",
+          "ref": "r0",
+          "state": "existing",
+          "type": "book"
+        },
+        {
+          "mention": "Biblioteca Oeste",
+          "name": "Biblioteca Oeste",
+          "ref": "r1",
+          "state": "existing",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "N23",
+      "v34_input_sha256": "3eb59318ea2c01d76e0a73a2f44be54f80720f3693b70354a32b336c486758e3",
+      "facts_input_sha256": "3eb59318ea2c01d76e0a73a2f44be54f80720f3693b70354a32b336c486758e3",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "5f8eb8817c4731c82d44b094f7f151a3e57f5364e36177b090dee79a7c5bc702",
+      "bindings": [
+        {
+          "mention": "El proyecto en fase piloto",
+          "name": "Nébula",
+          "ref": "r0",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "N24",
+      "v34_input_sha256": "53e5db37d3f9c4542a2d8c6e68044723e2ecaef473760ab72a4a0f0becedc8c1",
+      "facts_input_sha256": "53e5db37d3f9c4542a2d8c6e68044723e2ecaef473760ab72a4a0f0becedc8c1",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "e1c6b628f12fd8302a730897e0ad58759c786d2f46153d43e89f18aa7090a9a4",
+      "bindings": [
+        {
+          "mention": "El Acuerdo Lirio",
+          "name": "Acuerdo Lirio",
+          "ref": "r0",
+          "state": "existing",
+          "type": "document"
+        }
+      ]
+    },
+    {
+      "case_id": "N25",
+      "v34_input_sha256": "a7f91c3153b4d55bc7620b48f40e0f0661db7e2aed2095bea78c1f94196b46e2",
+      "facts_input_sha256": "a7f91c3153b4d55bc7620b48f40e0f0661db7e2aed2095bea78c1f94196b46e2",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "2e31a5ed820f8d2be489bf9bd378b452cd2fa3db048cae2acd55de11c1953ce4",
+      "bindings": [
+        {
+          "mention": "Aurora",
+          "name": "coche Aurora",
+          "ref": "r0",
+          "state": "existing",
+          "type": "vehicle"
+        }
+      ]
+    },
+    {
+      "case_id": "N27",
+      "v34_input_sha256": "727387b5e48895b28984c3cde17df858467e9f9755b9ca6989fa3522403a5d96",
+      "facts_input_sha256": "727387b5e48895b28984c3cde17df858467e9f9755b9ca6989fa3522403a5d96",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "137ad98acc95b1e59f39bb2fce3bf7b87ec6eadc42f07c4f4bdaf9a176de7d44",
+      "bindings": [
+        {
+          "mention": "El Cuaderno Ámbar",
+          "name": "Cuaderno Ámbar",
+          "ref": "r0",
+          "state": "existing",
+          "type": "book"
+        }
+      ]
+    },
+    {
+      "case_id": "N28",
+      "v34_input_sha256": "7ba35ce86619d1aaec40f841fe6e6fe3f49afc821d815eb1bcd0a4663e3cd5a2",
+      "facts_input_sha256": "7ba35ce86619d1aaec40f841fe6e6fe3f49afc821d815eb1bcd0a4663e3cd5a2",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "acca6ccd5e3876f37dc722c7573c1741b6a93ec042d7ef209c6cf49a4e55d178",
+      "bindings": [
+        {
+          "mention": "yo",
+          "name": "Alex Test",
+          "ref": "r0",
+          "state": "self",
+          "type": "person"
+        },
+        {
+          "mention": "la bicicleta Cometa",
+          "name": "bicicleta Cometa",
+          "ref": "r1",
+          "state": "existing",
+          "type": "vehicle"
+        }
+      ]
+    },
+    {
+      "case_id": "N29",
+      "v34_input_sha256": "1a81162d2ad7094db4939dfc49a8b740a1a9486bfe6254b717519c5f98f46de3",
+      "facts_input_sha256": "1a81162d2ad7094db4939dfc49a8b740a1a9486bfe6254b717519c5f98f46de3",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "f7c3051e156e1808fe4f00c708bccfc3916358d140d4caec88a583dc9b18ce8e",
+      "bindings": [
+        {
+          "mention": "yo",
+          "name": "Alex Test",
+          "ref": "r0",
+          "state": "self",
+          "type": "person"
+        },
+        {
+          "mention": "el Cuaderno Ámbar",
+          "name": "Cuaderno Ámbar",
+          "ref": "r1",
+          "state": "existing",
+          "type": "book"
+        },
+        {
+          "mention": "Biblioteca Oeste",
+          "name": "Biblioteca Oeste",
+          "ref": "r2",
+          "state": "existing",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "N30",
+      "v34_input_sha256": "2e0b0ad9e6f056ef67eb032fbe9542fda35a97e8c933044a425f7636f5a160e5",
+      "facts_input_sha256": "2e0b0ad9e6f056ef67eb032fbe9542fda35a97e8c933044a425f7636f5a160e5",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "f076ae8cc3514563e1896447bd5c277554bc8f0c3e9d6b0f551a8403b1ac67c3",
+      "bindings": [
+        {
+          "mention": "yo",
+          "name": "Alex Test",
+          "ref": "r0",
+          "state": "self",
+          "type": "person"
+        },
+        {
+          "mention": "el Acuerdo Lirio",
+          "name": "Acuerdo Lirio",
+          "ref": "r1",
+          "state": "existing",
+          "type": "document"
+        },
+        {
+          "mention": "Inés",
+          "name": "Inés",
+          "ref": "r2",
+          "state": "existing",
+          "type": "person"
+        }
+      ]
+    },
+    {
+      "case_id": "H02",
+      "v34_input_sha256": "0ca0651496d69389f7408ac6fdbaa165f9856ee74704146e1a6c4d0de5fff7cb",
+      "facts_input_sha256": "0ca0651496d69389f7408ac6fdbaa165f9856ee74704146e1a6c4d0de5fff7cb",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "645deedd832a61b5c1c085e23c0f0e392a2e6cc876a88f311b8a68c9aa3dd90d",
+      "bindings": [
+        {
+          "mention": "el libro de ISBN 9780000000002",
+          "name": "Atlas Escarlata",
+          "ref": "r0",
+          "state": "existing",
+          "type": "book"
+        }
+      ]
+    },
+    {
+      "case_id": "H03",
+      "v34_input_sha256": "c4a1ad643b6ef08817496520d3a731e69745123ce508e302e194a04ae5739f75",
+      "facts_input_sha256": "c4a1ad643b6ef08817496520d3a731e69745123ce508e302e194a04ae5739f75",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "8248757bab2e80fd2a90a6958648986ff1c0af5915abc44c73686a5b87df4374",
+      "bindings": [
+        {
+          "mention": "llevamos",
+          "name": "Alex Test",
+          "ref": "r0",
+          "state": "self",
+          "type": "person"
+        },
+        {
+          "mention": "El Atlas Celeste",
+          "name": "El Atlas Celeste",
+          "ref": "r1",
+          "state": "existing",
+          "type": "book"
+        },
+        {
+          "mention": "Archivo Sur",
+          "name": "Archivo Sur",
+          "ref": "r2",
+          "state": "existing",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "H04",
+      "v34_input_sha256": "db9622d990e74975484e23a6cb300996fd44b60585a3066dc08bf0f7dc851ac2",
+      "facts_input_sha256": "db9622d990e74975484e23a6cb300996fd44b60585a3066dc08bf0f7dc851ac2",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "509632782f450b1f61ac0c071e339e0299ecd4342291ef72b2016e0238d3108f",
+      "bindings": [
+        {
+          "mention": "Le Carnet d'hiver",
+          "name": "Recetario de Invierno",
+          "ref": "r0",
+          "state": "existing",
+          "type": "book"
+        }
+      ]
+    },
+    {
+      "case_id": "H05",
+      "v34_input_sha256": "1c537e6763f43da53d691a4fb799de1d42b775230f0573ee877c10c0240939b9",
+      "facts_input_sha256": "1c537e6763f43da53d691a4fb799de1d42b775230f0573ee877c10c0240939b9",
+      "facts_schema_sha256": "635e6e4be63fecfdd68685f0f202c7fd107867a83008f9615bddd60160a3c1fa",
+      "upstream_v1_sha256": "edeff1d2ae0a9845f6613cb6fc53e3d34be4f42555bdfbeea49c2aaede7e7952",
+      "bindings": [
+        {
+          "mention": "quien maquetó el Informe Coral",
+          "name": "Olga Serrano",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        },
+        {
+          "mention": "el Informe Coral",
+          "name": "Informe Coral",
+          "ref": "r1",
+          "state": "existing",
+          "type": "document"
+        },
+        {
+          "mention": "Lugo",
+          "name": "Lugo",
+          "ref": "r2",
+          "state": "new",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "H06",
+      "v34_input_sha256": "f76233e8ac9fec37d9d80da9f87c404f7cd2acb7bc00edb1dc381352d481ab0c",
+      "facts_input_sha256": "f76233e8ac9fec37d9d80da9f87c404f7cd2acb7bc00edb1dc381352d481ab0c",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "d69277e6fd4b179bc4bfff0be5f67055dd20e4ca04317191cd1865b2e2e8bc8e",
+      "bindings": [
+        {
+          "mention": "El Proyecto Trébol",
+          "name": "Proyecto Trébol",
+          "ref": "r0",
+          "state": "existing",
+          "type": "project"
+        }
+      ]
+    },
+    {
+      "case_id": "H08",
+      "v34_input_sha256": "b0c91ecc6aea7339ebd8fb3b69b69be595a70f4344d2da9eadd341f618356b97",
+      "facts_input_sha256": "b0c91ecc6aea7339ebd8fb3b69b69be595a70f4344d2da9eadd341f618356b97",
+      "facts_schema_sha256": "7c92d972716fe801e49c777bfefa58901b7e2b637656d9b89b1182d5a441bfe1",
+      "upstream_v1_sha256": "6098964d895aab4259c61ce8318ebc3253533e6929df7e8820248eb0e10524b8",
+      "bindings": [
+        {
+          "mention": "El Expediente Coral",
+          "name": "Expediente Coral",
+          "ref": "r0",
+          "state": "existing",
+          "type": "document"
+        },
+        {
+          "mention": "Eva",
+          "name": "Eva",
+          "ref": "r1",
+          "state": "existing",
+          "type": "person"
+        }
+      ]
+    },
+    {
+      "case_id": "H09",
+      "v34_input_sha256": "19dc79af863e4e8a1ec41107a8bd52062771fea1734a0328d3aa4fbbfd361127",
+      "facts_input_sha256": "19dc79af863e4e8a1ec41107a8bd52062771fea1734a0328d3aa4fbbfd361127",
+      "facts_schema_sha256": "4e3cddc9670c68417ed07273190f2e4bccb7358c509dce7d53121f5cab11a493",
+      "upstream_v1_sha256": "80b1b3374113a6a6b4bc2112e5bcb5ba35757ff8d559fcd231c97855a6259a6a",
+      "bindings": []
+    },
+    {
+      "case_id": "H10",
+      "v34_input_sha256": "f9e89cf361a1ee847d358369a74320e32996f98428fee3eff11956816e3d3500",
+      "facts_input_sha256": "f9e89cf361a1ee847d358369a74320e32996f98428fee3eff11956816e3d3500",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "75dddb82900b4346f89acf2cd41b01f9123e373a6f09d8a76f02abebf07e358a",
+      "bindings": [
+        {
+          "mention": "Bizcocho de mandarina",
+          "name": "Bizcocho de mandarina",
+          "ref": "r0",
+          "state": "new",
+          "type": "document"
+        }
+      ]
+    },
+    {
+      "case_id": "H11",
+      "v34_input_sha256": "35b9059776cdd7e7bcf2ef8f1a6660814282733c1482588353ff6bea82682f4e",
+      "facts_input_sha256": "35b9059776cdd7e7bcf2ef8f1a6660814282733c1482588353ff6bea82682f4e",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "4ea91244b0888fd6d61d02f46a828d74352e41303062befbf4e8b87b16131bcb",
+      "bindings": [
+        {
+          "mention": "el Acta Cedro",
+          "name": "Acta Cedro",
+          "ref": "r0",
+          "state": "existing",
+          "type": "document"
+        }
+      ]
+    },
+    {
+      "case_id": "H12",
+      "v34_input_sha256": "a0fab0c261bc4b91e86e051234196464975016e67dad029531eda8abebc6577b",
+      "facts_input_sha256": "a0fab0c261bc4b91e86e051234196464975016e67dad029531eda8abebc6577b",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "68f9064cf70afad7d0c8d3b0063b59124b523b463fb08fc119f1bf86204febde",
+      "bindings": [
+        {
+          "mention": "Museo Arce",
+          "name": "Museo Arce",
+          "ref": "r0",
+          "state": "existing",
+          "type": "place"
+        }
+      ]
+    },
+    {
+      "case_id": "H14",
+      "v34_input_sha256": "eaa336b9a1222a66f103e05b7f9404d73bf58bca16ec49af43e5d776f536ec99",
+      "facts_input_sha256": "eaa336b9a1222a66f103e05b7f9404d73bf58bca16ec49af43e5d776f536ec99",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "a8c8d44b604d42284b661a2115077b02ef423607ea71d522463b28f83449cad9",
+      "bindings": [
+        {
+          "mention": "Manual Búho",
+          "name": "Manual Búho",
+          "ref": "r0",
+          "state": "existing",
+          "type": "document"
+        }
+      ]
+    },
+    {
+      "case_id": "H15",
+      "v34_input_sha256": "77c6ed1c7bce94ada7967934371c33d587e06fbeb421f2884d4d50ed5611559d",
+      "facts_input_sha256": "77c6ed1c7bce94ada7967934371c33d587e06fbeb421f2884d4d50ed5611559d",
+      "facts_schema_sha256": "b0e0ba330416c84cda493d4f7f0053d8e6924b87e9cbb855b062efba65242ed5",
+      "upstream_v1_sha256": "9045bedb88a48cc03020a45d9bf8bef066cf65e4e3922c8f2616805195bdaf03",
+      "bindings": [
+        {
+          "mention": "Alba",
+          "name": "Alba",
+          "ref": "r0",
+          "state": "existing",
+          "type": "person"
+        }
+      ]
+    }
+  ],
+  "offline_tests": {
+    "command": "/home/ragdehl/.local/share/odyssey/venvs/provider-gates/bin/python -m pytest -q tests/experiments/test_nova_v34_sequential_properties.py",
+    "result": "5 passed"
+  },
+  "specialist_input_freeze": "After all 41 Facts responses, hash one Properties payload per eligible case before making any Properties calls; actual Facts response is part of that payload."
+}

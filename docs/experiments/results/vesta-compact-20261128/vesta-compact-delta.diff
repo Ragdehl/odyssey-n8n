@@ -1,0 +1,6 @@
+New isolated implementation files are:
+  experiments/semantic_reference_lab/vesta_compact.py
+  experiments/semantic_reference_lab/vesta_compact_properties_prompt.txt
+  tests/experiments/test_vesta_compact.py
+
+No previous Vesta/Facts artifact or shared product/runtime file was edited.

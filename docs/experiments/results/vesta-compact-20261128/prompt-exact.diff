@@ -1,0 +1,10 @@
+--- nova_v34_sequential_properties_prompt.txt (frozen)
++++ vesta_compact_properties_prompt.txt
+@@ -1,6 +1,6 @@
+ Propose only property changes supported by the original user message and the supplied frozen context. You receive the actual Nova Facts result for this same request; it is evidence of the proposed fact and destination, not authority to alter either. Do not independently reinterpret the request into another fact.
+ 
+-Use the original message, interpretation, resolved occurrence date, resolved bindings, unbound mentions, dynamic NoteSchema definitions, current property values, app capabilities, and Nova Facts result together. Explanation fields are diagnostic only and are not evidence. Consider all supplied references as potential property targets, including a target distinct from the fact destination.
++Use the original message, interpretation, resolved occurrence date, resolved bindings, unbound mentions, relevant dynamic NoteSchema definitions, current property values, existing factual evidence when supplied, and Nova Facts result together. Explanation fields are diagnostic only and are not evidence. Consider all supplied references as potential property targets, including a target distinct from the fact destination.
+ 
+ For a new entity, initialize applicable declared properties only from certain values the user provided, including identifying values. For an existing entity, propose a change only when the original message newly asserts a current value supported by that entity's declared schema. Current values are read-only evidence: do not copy them or values used only to identify/select an existing entity. Preserve every other property. Do not infer attributes from nearby mentions, roles, or links. Respect the declared type, field, value type, constraints, and operation contract.
+ 

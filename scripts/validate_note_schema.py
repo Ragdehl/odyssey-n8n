@@ -22,6 +22,63 @@ def _validate_optional_filterable(definition: dict[str, Any], location: str) -> 
         raise SchemaValidationError(f"{location} filterable must be boolean")
 
 
+def _validate_constraints(definition: dict[str, Any], location: str) -> None:
+    """Validate the generic canonical string enum constraint when declared."""
+    constraints = definition.get("constraints")
+    if constraints is None:
+        return
+    if not isinstance(constraints, dict):
+        raise SchemaValidationError(f"{location} constraints must be an object")
+    if "enum" not in constraints:
+        values = None
+    else:
+        values = constraints["enum"]
+    value_type = definition["value_type"]
+    if "enum" in constraints:
+        if value_type != "string":
+            raise SchemaValidationError(f"{location} enum requires value_type string")
+        if (
+            not isinstance(values, list)
+            or not values
+            or any(not isinstance(value, str) or not value.strip() for value in values)
+            or len(values) != len(set(values))
+        ):
+            raise SchemaValidationError(f"{location} enum must contain unique non-empty strings")
+    if "target_types" in constraints:
+        targets = constraints["target_types"]
+        if value_type not in {"note", "array[note]"}:
+            raise SchemaValidationError(f"{location} target_types requires a note value type")
+        if (
+            not isinstance(targets, list)
+            or not targets
+            or any(
+                not isinstance(target, str) or not ID_PATTERN.fullmatch(target)
+                for target in targets
+            )
+            or len(targets) != len(set(targets))
+        ):
+            raise SchemaValidationError(f"{location} target_types must contain unique type IDs")
+    if "minimum" in constraints or "maximum" in constraints:
+        if value_type != "integer":
+            raise SchemaValidationError(f"{location} numeric bounds require value_type integer")
+        for bound in ("minimum", "maximum"):
+            if bound in constraints and (
+                not isinstance(constraints[bound], int) or isinstance(constraints[bound], bool)
+            ):
+                raise SchemaValidationError(f"{location} {bound} must be an integer")
+        if (
+            "minimum" in constraints
+            and "maximum" in constraints
+            and constraints["minimum"] > constraints["maximum"]
+        ):
+            raise SchemaValidationError(f"{location} numeric bounds are reversed")
+    if "hierarchy" in constraints:
+        if value_type not in {"note", "array[note]"} or not isinstance(
+            constraints["hierarchy"], bool
+        ):
+            raise SchemaValidationError(f"{location} hierarchy requires a note field and boolean")
+
+
 class SchemaValidationError(ValueError):
     """Raised when the canonical note schema violates its contract."""
 
@@ -83,6 +140,7 @@ def _validate_properties(properties: Any, type_id: str) -> None:
             property_definition["description"], f"property {property_id!r} description"
         )
         _validate_optional_filterable(property_definition, location)
+        _validate_constraints(property_definition, location)
 
 
 def _validate_types(types: Any) -> None:
@@ -139,6 +197,7 @@ def _validate_metadata_fields(metadata_fields: Any) -> None:
             raise SchemaValidationError(f"metadata field {field_id!r} required must be boolean")
         _require_non_empty_string(field["description"], f"metadata field {field_id!r} description")
         _validate_optional_filterable(field, location)
+        _validate_constraints(field, location)
         definitions[field_id] = field
 
     _validate_architectural_metadata_invariants(definitions)
@@ -201,6 +260,15 @@ def validate_schema(schema: Any) -> None:
         raise SchemaValidationError("schema_version must be a positive integer")
     _validate_metadata_fields(schema["metadata_fields"])
     _validate_types(schema["types"])
+    type_ids = {row["id"] for row in schema["types"]}
+    for type_row in schema["types"]:
+        for field in type_row["properties"]:
+            targets = field.get("constraints", {}).get("target_types", ())
+            unknown_targets = set(targets) - type_ids
+            if unknown_targets:
+                raise SchemaValidationError(
+                    f"property {field['id']!r} declares unknown target types: {sorted(unknown_targets)}"
+                )
 
 
 def load_schema(path: Path) -> Any:

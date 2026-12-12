@@ -1,0 +1,1695 @@
+{
+  "protocol": "kronos-compact-20261129",
+  "case_count": 18,
+  "order": [
+    "N01",
+    "N11",
+    "N12",
+    "N24",
+    "N28",
+    "N29",
+    "N30",
+    "H03",
+    "H11",
+    "router-v2-unresolved",
+    "router-v2-planned-day",
+    "router-v2-multiple-expressions",
+    "router-v2-exact-datetime",
+    "router-v2-date-range",
+    "router-core-v1-relational-datetime",
+    "router-core-v1-multiple-scope",
+    "router-core-v1-day-event",
+    "router-core-v1-qualified-entity-date"
+  ],
+  "calls_per_case": 1,
+  "max_calls_per_batch": 5,
+  "max_retries": 0,
+  "prompt_sha256": "735aae8014f83e686b3f42ec199d0e8a0d735a0118a6a754943fab808cb4bb5d",
+  "schema_sha256": "ebfb19d752bb59bb84625cefd8f1aa9f819649ccf423cf8912ba314153b20363",
+  "inputs_frozen_sha256": "72a20c4c05801bf287aa2678f4516c9fc1503323171fccf89a8586b4ed72e06c",
+  "config": {
+    "model": "gpt-5.6-luna",
+    "reasoning_effort": "low",
+    "max_output_tokens": 2048,
+    "store": false
+  },
+  "payloads": [
+    {
+      "case_id": "N01",
+      "group": "current",
+      "input_sha256": "51bbbdfda9d3fcd9f6c2756ab94726aeeace175babe7a18722a23939263a6c3a",
+      "request_payload_sha256": "69b16bce1c7de50356c60a02fca9d247153d1a95f071b3309a9ac952d9971182",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Inés utiliza el patinete amarillo.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "N11",
+      "group": "current",
+      "input_sha256": "312323447b1043906b4f9ececf1bb6880fcefc7fcabcaf0845c1e74dce9c3da3",
+      "request_payload_sha256": "fc5a8afce8840aefeeeb3f82ed08de2adb6c6286c49ba6dea7ec70e3fbb98f9c",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Ayer entregué el Acuerdo Lirio a Inés en Estación Azul.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "N12",
+      "group": "current",
+      "input_sha256": "7c08d1f636c18af1c6b9c6375c98bd5677f042ea9423a5e6e7a2c45f160b00d9",
+      "request_payload_sha256": "f066ce180eeaa3a6e23ad4a3a92039c804bfc18ca387740822b1e99ca51d5044",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Nébula comenzó en 2023.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "N24",
+      "group": "current",
+      "input_sha256": "3986194f5808365ea8e50c1bc9173353046b40fbfe483de5cd2679de14d67227",
+      "request_payload_sha256": "65dc28b88418cda07b04838b2988ab452c80294db2cbf899c537dc15d84fe65c",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"El Acuerdo Lirio se firmó el 12 de junio de 2024.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "N28",
+      "group": "current",
+      "input_sha256": "143fcc9f1d848bf30e0ca5d3fe416be3ee48e7f939a5229e7e57eb1c37ce3a5b",
+      "request_payload_sha256": "f15da857a81c0e04be4af7bf655968de354a6c9f02f6dea37d446bef34740308",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Ayer reparé la bicicleta Cometa.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "N29",
+      "group": "current",
+      "input_sha256": "5bfc2c25ad0b619a92192540b0cfe04d51fb654bcd5795a934dcda52951e8eaa",
+      "request_payload_sha256": "b497925783f2ea389a07a329d2246ed8c3b6e02a203439e1a4e2a75eec6c4553",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Anteayer dejé el Cuaderno Ámbar en Biblioteca Oeste.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "N30",
+      "group": "current",
+      "input_sha256": "3e74a870b841b667a4e713620625fad3eee4ab506bf795dcf1fff16d18ba3d05",
+      "request_payload_sha256": "30343bf1355b4112616a829b199da0ff46e894235c7c0efcfb926ce9a2a6e892",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Hace tres días recibí el Acuerdo Lirio de Inés.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "H03",
+      "group": "current",
+      "input_sha256": "a11afd74351ddce8c90e66664f3ebc5ae1473ca9e50dd3d1c28122b3ae4ae618",
+      "request_payload_sha256": "1d445e3e5bebe2933fbbcb740033b0b284af962d3f517a6cddf3a57e223c59bf",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"El lunes pasado llevamos El Atlas Celeste al Archivo Sur.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "H11",
+      "group": "current",
+      "input_sha256": "f2bf54159ab78e66322ad8705b1c49421cd1aab4fecd5c550ebf050cc272d593",
+      "request_payload_sha256": "c17c4b54394164d39c78245108d48c5c8725fd4edfc1b82fbc0179aad5dc6bed",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"No fue el día 8: el Acta Cedro se firmó el 11 de enero de 2025.\",\"reference_time\":\"2026-11-14T12:00:00+01:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-v2-unresolved",
+      "group": "historical_unadjudicated",
+      "input_sha256": "803c001a5e19b72aeb0d3d74e85e28889ebe792461f5d500730e0efb63ee2320",
+      "request_payload_sha256": "6c5ed5eb70fbb3f9c18bda533571a1730c5e7f810d634258ea710031cd942821",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Algún día quiero volver a Lyon.\",\"reference_time\":\"2026-10-04T10:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-v2-planned-day",
+      "group": "historical_unadjudicated",
+      "input_sha256": "bbc4cc868c4a91441155026a7a97c8547366d5818e1bfd5a738cf5df0c2ca37d",
+      "request_payload_sha256": "d08313d95faf59e97660d7568077076905e1c7e3d2edd91387a565fbb1e4cda0",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Marta empieza mañana a vivir con Daniel.\",\"reference_time\":\"2026-10-04T10:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-v2-multiple-expressions",
+      "group": "historical_unadjudicated",
+      "input_sha256": "23ab9ca01231b02046108a2057eec91bebb6745135de9ca30697b5a5609a9bf9",
+      "request_payload_sha256": "7c5d796a1b0d060e7c091a751977c475cd707715cc48104a3e137bebe3792d81",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Ayer vi a Ana y hoy vi a Luis.\",\"reference_time\":\"2026-10-04T10:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-v2-exact-datetime",
+      "group": "historical_unadjudicated",
+      "input_sha256": "3e5119db2f8a301896b03685af7bc4841704976805c49353bb750a5e61c539b7",
+      "request_payload_sha256": "9ccf2a85a8443324362f624b2e89ce9dd5d7c540bab4b66dc7de3fc05ee92030",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Marta empieza mañana a las 15:00 en Airbus.\",\"reference_time\":\"2026-10-04T10:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-v2-date-range",
+      "group": "historical_unadjudicated",
+      "input_sha256": "f301a69efeda637d64778c0d2e9ef46e8d22af85afd1f97cacb386bcc79f0b1c",
+      "request_payload_sha256": "81176bb1f4904b48b901781466f302c7bc782b244f2f9ea5e6e05cc17c14bf10",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Marta vivió en Lyon de enero a marzo de 2025.\",\"reference_time\":\"2026-10-04T10:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-core-v1-relational-datetime",
+      "group": "historical_unadjudicated",
+      "input_sha256": "3b548e76ee3ed6eb8a3f7bb48b63a488617178ad279ab6e00b99cc6ad3e567fb",
+      "request_payload_sha256": "2b626aca89944bd69e4478624ea136ff687f8e6440b7ea14a7982c9c0fba78d3",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Mañana a las 15:35 voy a ver a mi amigo del barrio que tiene un barco.\",\"reference_time\":\"2026-10-04T13:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-core-v1-multiple-scope",
+      "group": "historical_unadjudicated",
+      "input_sha256": "cfd276dfd3c7ee8abb08b845b58f126005b8590bad882d72e5b979560b66c5d1",
+      "request_payload_sha256": "9d58c8858f9b340969f64c51f2e4fc0d016c7a24450fd7b49b88c2bde9c66f86",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Marta empieza mañana a vivir con Daniel. Ayer vi a Ana y hoy vi a Luis.\",\"reference_time\":\"2026-10-04T13:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-core-v1-day-event",
+      "group": "historical_unadjudicated",
+      "input_sha256": "ddf59080786f24cc41a98ee2f613fe89940d51d17423ea16cb58a4491b602d27",
+      "request_payload_sha256": "58692a84432def4803f9bbd6af005fd82f1935b3e8b85df4c6799f3373f43519",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Mañana a las 15:35 viene el fontanero.\",\"reference_time\":\"2026-10-04T13:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "case_id": "router-core-v1-qualified-entity-date",
+      "group": "historical_unadjudicated",
+      "input_sha256": "252271a6b9468477bb5098c2e0d7ff3e396de2db23c7e3be4c2e212599031856",
+      "request_payload_sha256": "2e7d06f515adc06826a297d771a70ed78b82931a112417603f7b536fc9d9f787",
+      "request_payload": {
+        "model": "gpt-5.6-luna",
+        "reasoning": {
+          "effort": "low"
+        },
+        "store": false,
+        "max_output_tokens": 2048,
+        "instructions": "OBJECTIVE\nInterpret the temporal meaning of the complete user message. Preserve what is expressed, including its scope, precision and uncertainty, without deciding what action Odyssey should execute.\n\nINPUT\nThe original message, a trusted reference timestamp and timezone, and relevant conversation context when supplied. Use the context only to interpret temporal meaning.\n\nOUTPUT FIELDS\n- expressions: zero or more relevant temporal expressions, each described by the following fields.\n  - meaning: a concise description in the user's language of what the expression means and which event, entity, query or other part of the message it concerns. Preserve negation, corrections, modality and relationships to other expressions where relevant.\n  - normalized: a supported ISO-style date, time or interval represented by start and end, or null when no reliable normalization is available. Preserve the supported precision: a year may remain a year, a month may remain a month, and a time need not have a date. For a single value use start and leave end null; for an interval provide the supported endpoints and preserve the boundary meaning in meaning. A genuinely unknown endpoint may be null. Preserve any relevant timezone in meaning; include an offset in a normalized date-time when supported. Durations and recurrences can remain semantic descriptions without executable normalization.\n  - precision: a short description of the temporal precision actually supported by the message and context.\n  - uncertainty: null if there is no material uncertainty; otherwise describe what remains uncertain.\n- explanation: a brief diagnostic explanation of the interpretation and relevant limits.\n\nCONSTRAINTS\nFollow the supplied JSON schema. Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. Use the trusted reference clock for relative expressions when supported. No exact quotation, source offsets, specific array order or fixed number of expressions is required. A missing normalized value does not erase valid temporal meaning. Do not choose identities, note types, fact owners, app destinations, properties, actions or persistence. Do not schedule or create Calendar resources.\n",
+        "input": "{\"message\":\"Hoy cené con Bea y mi hijo al que le gusta el fútbol.\",\"reference_time\":\"2026-10-04T13:00:00+02:00\",\"timezone\":\"Europe/Paris\",\"conversation_context\":[]}",
+        "text": {
+          "format": {
+            "type": "json_schema",
+            "name": "kronos_temporal_interpretation",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "expressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "meaning": {
+                        "type": "string"
+                      },
+                      "normalized": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "start": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "end": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "type": "string"
+                      },
+                      "uncertainty": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "meaning",
+                      "normalized",
+                      "precision",
+                      "uncertainty"
+                    ]
+                  }
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expressions",
+                "explanation"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "generality_review": "PASS, independent read-only reviewer"
+}

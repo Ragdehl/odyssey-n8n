@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from odyssey_core.planner_capabilities import build_planner_capabilities, build_write_capabilities
+from odyssey_core.request_planning import planner_property_changes_json_schema
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,6 +80,62 @@ def test_write_capabilities_fail_closed_on_unsupported_property_semantics(schema
     )
     with pytest.raises(ValueError, match="unsupported constraints"):
         build_write_capabilities(unsupported_constraint)
+
+
+def test_string_enum_flows_to_vesta_write_and_atlas_filter_capabilities(schema: dict) -> None:
+    """Carry declared canonical choices through shared write and retrieval projections."""
+    changed = deepcopy(schema)
+    property_definition = {
+        "id": "experiment_category",
+        "value_type": "string",
+        "required": False,
+        "description": "Canonical category.",
+        "constraints": {"enum": ["research", "personal"]},
+        "filterable": True,
+    }
+    changed["types"][0]["properties"].append(property_definition)
+    writes = build_write_capabilities(changed)
+    retrieval = build_planner_capabilities(changed)
+    assert writes["types"]["project"]["properties"]["experiment_category"]["constraints"] == {
+        "enum": ["research", "personal"]
+    }
+    assert retrieval["filters"]["experiment_category"]["controlled_values"] == [
+        "research",
+        "personal",
+    ]
+    property_schema = planner_property_changes_json_schema(writes)
+    category_value = next(
+        alternative["properties"]["value"]
+        for alternative in property_schema["items"]["anyOf"]
+        if alternative["properties"]["field"]["enum"] == ["experiment_category"]
+    )
+    assert category_value == {"type": "string", "enum": ["research", "personal"]}
+
+
+def test_active_project_task_schema_scopes_status_enums_and_note_array_ops() -> None:
+    active_schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    writes = build_write_capabilities(active_schema)
+    retrieval = build_planner_capabilities(active_schema)
+    assert retrieval["filters"]["status"]["controlled_values_by_type"] == {
+        "project": ["planned", "in_progress", "on_hold", "completed", "cancelled"],
+        "task": ["pending", "in_progress", "in_review", "blocked", "completed", "cancelled"],
+    }
+    operations = [
+        item["properties"]["op"]["enum"]
+        for item in planner_property_changes_json_schema(writes)["items"]["anyOf"]
+        if item["properties"]["field"]["enum"] == ["depends_on"]
+    ]
+    assert operations == [["set"], ["remove"], ["add_member"], ["remove_member"]]
+    dependency = writes["types"]["task"]["properties"]["depends_on"]
+    assert dependency["constraints"]["unique_items"] is True
+    set_schema = next(
+        item["properties"]["value"]
+        for item in planner_property_changes_json_schema(writes)["items"]["anyOf"]
+        if item["properties"]["field"]["enum"] == ["depends_on"]
+        and item["properties"]["op"]["enum"] == ["set"]
+    )
+    assert set_schema == {"type": "array", "items": {"type": "string"}}
+    assert "uniqueItems" not in json.dumps(set_schema)
 
 
 def test_compatible_same_id_filter_fields_merge_type_scope(schema: dict) -> None:
@@ -154,7 +211,9 @@ def test_application_managed_resources_are_exactly_exposed_for_retrieval(schema:
     assert writes["types"]["calendar_day"]["properties"] == {}
     assert writes["application_resources"]["calendar_day"]["properties"]["date"]["required"] is True
     assert "calendar_day" not in build_planner_capabilities(without_managed)["types"]
-    assert "calendar_day" not in build_planner_capabilities(without_managed)["application_resources"]
+    assert (
+        "calendar_day" not in build_planner_capabilities(without_managed)["application_resources"]
+    )
     ordinary_writes = build_write_capabilities(without_managed)
     assert "calendar_day" not in ordinary_writes["types"]
     assert ordinary_writes["application_resources"] == {}
@@ -166,17 +225,34 @@ def test_person_task_and_event_properties_use_existing_generic_capabilities(sche
     retrieval = build_planner_capabilities(schema)
 
     assert writes["types"]["person"]["properties"].keys() >= {
-        "birth_date", "description", "relationship_to_user",
+        "birth_date",
+        "description",
+        "relationship_to_user",
     }
     assert writes["types"]["person"]["properties"]["birth_date"]["value_type"] == "date"
-    assert writes["types"]["person"]["properties"]["relationship_to_user"]["value_type"] == "array[string]"
+    assert (
+        writes["types"]["person"]["properties"]["relationship_to_user"]["value_type"]
+        == "array[string]"
+    )
     assert writes["types"]["task"]["properties"].keys() >= {
-        "status", "target_date", "deadline_at", "planned_start_at", "planned_end_at", "completed_at",
+        "status",
+        "target_date",
+        "deadline_at",
+        "planned_start_at",
+        "planned_end_at",
+        "completed_at",
     }
     assert writes["types"]["event"]["properties"].keys() >= {
-        "event_status", "start_date", "end_date", "start_at", "end_at", "location",
+        "event_status",
+        "start_date",
+        "end_date",
+        "start_at",
+        "end_at",
+        "location",
     }
-    assert writes["types"]["task"]["properties"]["deadline_at"]["constraints"] == {"format": "date-time"}
+    assert writes["types"]["task"]["properties"]["deadline_at"]["constraints"] == {
+        "format": "date-time"
+    }
     assert "target_date" in retrieval["filters"]
     assert "start_at" in retrieval["filters"]
     assert "status" in retrieval["filters"]

@@ -1,0 +1,2040 @@
+{
+  "status": "41/41 live Nova Facts calls complete; no retries",
+  "phase_date": "2026-11-30",
+  "calls": 41,
+  "unique_case_ids": 41,
+  "unique_response_ids": 41,
+  "outcomes": {
+    "parsed_json": 41
+  },
+  "settled_cost_usd": "0.020486",
+  "input_tokens": 55587,
+  "output_tokens": 6241,
+  "kronos_result_states": {
+    "invoked_empty": 1,
+    "invoked_with_expressions": 8,
+    "not_invoked": 32
+  },
+  "response_rows": [
+    {
+      "case_id": "N02",
+      "batch_file": "nova-batch-00-05.jsonl",
+      "payload_sha256": "011f4a87ed1a0a272a35a9867226ba6a6a653c032fceb95acd257a9a76db206f",
+      "input_sha256": "eb60370214d0154a4bd36ad940e45b72dff76551d346f818b2478bbbf73cd57e",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "d2613be7d3d63576cc89d648a9d5b3c90af23b7fb908571d09276a46d0fc14d8",
+      "response_id": "resp_043bc58d515612aa016b0cae594ab087d2a6c304e26072a1fd",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1303,
+        "input_tokens_details": {
+          "cache_write_tokens": 1300,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1300
+          }
+        },
+        "output_tokens": 168,
+        "output_tokens_details": {
+          "reasoning_tokens": 113
+        },
+        "total_tokens": 1471
+      },
+      "settled_usd": "0.000509",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Noa} participa en {r1|Nébula}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación trata sobre la participación de Noa; se enlazan las identidades disponibles de Noa y Nébula."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r1",
+          "text": "{r0|Noa} participa en {r1|Nébula}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N05",
+      "batch_file": "nova-batch-00-05.jsonl",
+      "payload_sha256": "3f554f3ffec7cfc524036b06fe25c6e8023133fecca389044d088f85c936cc55",
+      "input_sha256": "2de73d9e09e1b9bdfad4ff41d5c72d67e27abc2be58b88f261f4e801feb45300",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "1b13ac65c2698591afaeda524a891058586f6e62b0d4ef840a3e8f37ea772812",
+      "response_id": "resp_0159bf5e5da02120016b0cae5ec55487d2aa91fdabf7f45a78",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1459,
+        "input_tokens_details": {
+          "cache_write_tokens": 1456,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1456
+          }
+        },
+        "output_tokens": 189,
+        "output_tokens_details": {
+          "reasoning_tokens": 134
+        },
+        "total_tokens": 1648
+      },
+      "settled_usd": "0.000571",
+      "baseline": {
+        "fact": {
+          "destination": "r1",
+          "text": "{r0|Nadia} presentó {r1|el informe Bruma} para {r2|el proyecto Nébula}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se centra en el documento Bruma; Nadia y el proyecto Nébula se conservan como participantes vinculados."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r2",
+          "text": "{r0|Nadia} presentó el informe {r1|Bruma}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H01",
+      "batch_file": "nova-batch-00-05.jsonl",
+      "payload_sha256": "4fee78647ed46c7a6733ee22fb179e6e9a59a79b929e8be996c50f465ce2768e",
+      "input_sha256": "06042df5ef7b66d3a713e1a72c6493a8848f98604bf02817eb2282ff32c6e97d",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "20dfcde327be38556939f2e15eed0aa1db2c5a150b8b81e9530bf1199bf58bba",
+      "response_id": "resp_0a8fbd741e9aa140016b0cae62883087d288ab357c584ee759",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1483,
+        "input_tokens_details": {
+          "cache_write_tokens": 1480,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1480
+          }
+        },
+        "output_tokens": 253,
+        "output_tokens_details": {
+          "reasoning_tokens": 186
+        },
+        "total_tokens": 1736
+      },
+      "settled_usd": "0.000661",
+      "baseline": {
+        "fact": {
+          "destination": "r2",
+          "text": "A {r0|Leire Solís} le devolvió {r1|Mauro Vidal} el libro {r2|Faro de Papel}."
+        },
+        "clarification": null,
+        "explanation": "El hecho se refiere principalmente al libro devuelto; no hay fecha de ocurrencia resuelta para enviarlo al Calendario."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r2",
+          "text": "{r1|Mauro Vidal} devolvió {r2|Faro de Papel} a {r0|Leire Solís}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N01",
+      "batch_file": "nova-batch-00-05.jsonl",
+      "payload_sha256": "4c1d0e215311a13e9f3eefefe630e54b3a94c6e78caa05da890a32f1be46da34",
+      "input_sha256": "714ab52649ba6efd5a9cd1070ad24512e0f8a86537dc703544eac29452deb6c7",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "91c62b9ba1b7737eadc76ca8c46b1e3dea11e527ef1b5ff72e9d9f1c177bd153",
+      "response_id": "resp_0e48288d244c4ec4016b0cae66d08487d2ba69a1bd76d143fc",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1360,
+        "input_tokens_details": {
+          "cache_write_tokens": 1357,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1357
+          }
+        },
+        "output_tokens": 150,
+        "output_tokens_details": {
+          "reasoning_tokens": 95
+        },
+        "total_tokens": 1510
+      },
+      "settled_usd": "0.000498",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Inés} utiliza {r1|el patinete amarillo}."
+        },
+        "clarification": null,
+        "explanation": "El conocimiento se centra en Inés; se enlazan tanto la persona identificada como el vehículo nuevo."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Inés} utiliza {r1|el patinete amarillo}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N03",
+      "batch_file": "nova-batch-00-05.jsonl",
+      "payload_sha256": "e762fa7eb743e143b7d73f46eaff7ff47d816e2e663f41da030cdb79ae4940e2",
+      "input_sha256": "2c3247b52d6f328c7e79af9812548fb74075b0c18fa892dce09b6999cb307422",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "d950e272506615d54e990b69459e3f3467723d7e07c0a283fcb98f7bc85a650c",
+      "response_id": "resp_038c22b92637871b016b0cae6a5dc487d2a6c1e38f826c7bd4",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1376,
+        "input_tokens_details": {
+          "cache_write_tokens": 1373,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1373
+          }
+        },
+        "output_tokens": 241,
+        "output_tokens_details": {
+          "reasoning_tokens": 183
+        },
+        "total_tokens": 1617
+      },
+      "settled_usd": "0.000621",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|El Cuaderno Ámbar} está en {r1|la Biblioteca Oeste}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación describe la ubicación del libro, por lo que se registra en r0; se enlazan ambas identidades disponibles."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Cuaderno Ámbar} está en {r1|la Biblioteca Oeste}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N04",
+      "batch_file": "nova-batch-05-10.jsonl",
+      "payload_sha256": "a3e12bf30493976e6d7677fe67c7b3d2b216a8c1b4efbca8756a4a12f80eab5d",
+      "input_sha256": "ff57f3c5fc975743ad6193f02080d4e85bf4b31da14adf1d372e3cf09185cc6b",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "f018b553cbec38618bc9263de218d97c11f3fad116353573f81343abfbefd0b2",
+      "response_id": "resp_0529881cfbfc18b2016b0cae86ff6887d2a8c868a509b2fb9e",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1317,
+        "input_tokens_details": {
+          "cache_write_tokens": 1314,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1314
+          }
+        },
+        "output_tokens": 116,
+        "output_tokens_details": {
+          "reasoning_tokens": 59
+        },
+        "total_tokens": 1433
+      },
+      "settled_usd": "0.000443",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "Lo firmó {r1|Hugo}."
+        },
+        "clarification": null,
+        "explanation": "El hecho se centra en el documento y se registra en r0; Hugo queda enlazado como la persona que lo firmó."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r1|Hugo} firmó el {r0|Acuerdo Lirio}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N06",
+      "batch_file": "nova-batch-05-10.jsonl",
+      "payload_sha256": "0cc89b376e31bf870a1ac97344f0d21342a4aab90f1d53f19ec165e7d83abe85",
+      "input_sha256": "320b2f9556b28858049d354d0e3187567a8f27a353d1772437b48abd023dfd0e",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "2ba247e8185a7f8e5aca1821178f11939721aa6081e881370749fb465264d0f0",
+      "response_id": "resp_017e3d7a64dee38a016b0cae8b363c87d28da6026077d12be3",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1348,
+        "input_tokens_details": {
+          "cache_write_tokens": 1345,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1345
+          }
+        },
+        "output_tokens": 95,
+        "output_tokens_details": {
+          "reasoning_tokens": 40
+        },
+        "total_tokens": 1443
+      },
+      "settled_usd": "0.000422",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Iris} utiliza el {r1|patinete amarillo}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se refiere principalmente a Iris; el patinete amarillo queda enlazado como participante."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Iris} utiliza el {r1|patinete amarillo}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N07",
+      "batch_file": "nova-batch-05-10.jsonl",
+      "payload_sha256": "fba84439f9c32297105ff1c4012961dca871ba8a29a7951fd0b08f76b58e6d16",
+      "input_sha256": "7c9842cae374c9f3bf66e97ce904a471f58a87262d6d1ce4fa70d0c62c7ca289",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "4e97197bea78d9965dfd2780e8c2313b3330cad25bb83f66562f98360ef542c3",
+      "response_id": "resp_0ad53b2de2d4d3df016b0cae8e7dd887d2b0120d32ce1cabba",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1351,
+        "input_tokens_details": {
+          "cache_write_tokens": 1348,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1348
+          }
+        },
+        "output_tokens": 134,
+        "output_tokens_details": {
+          "reasoning_tokens": 78
+        },
+        "total_tokens": 1485
+      },
+      "settled_usd": "0.000475",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|patinete amarillo} lo utiliza {r1|Iris}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación trata sobre el vehículo; Iris queda enlazada como participante."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "El {r0|patinete amarillo} lo utiliza {r1|Iris}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N08",
+      "batch_file": "nova-batch-05-10.jsonl",
+      "payload_sha256": "d2789fe3a44f0beeddc92dee333867663c7b8b8f3f400fc4dc1acee716dd1329",
+      "input_sha256": "859a12da11970ff8b84ea4c1c0bc3f2f4d563cf1d7c99424f33035bd9d3472a5",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "fd13c6935ea6ca7ae486b26509416becf205fae8ccb042901829d7aa6110dfca",
+      "response_id": "resp_034f08f9dacb2bc3016b0cae91ecac87d299276e4efc0ce962",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1524,
+        "input_tokens_details": {
+          "cache_write_tokens": 1521,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1521
+          }
+        },
+        "output_tokens": 243,
+        "output_tokens_details": {
+          "reasoning_tokens": 189
+        },
+        "total_tokens": 1767
+      },
+      "settled_usd": "0.000657",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Nadia} dirige {r2|Nébula}."
+        },
+        "clarification": null,
+        "explanation": "La autora está resuelta como Nadia; Cuaderno Ámbar solo aporta la identificación y no forma parte del hecho afirmado."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r2",
+          "text": "{r0|Nadia} dirige {r2|Nébula}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N09",
+      "batch_file": "nova-batch-05-10.jsonl",
+      "payload_sha256": "663e9c4a82049b752a92e73bafc9511d6906e4760046537b2434fadfc5227472",
+      "input_sha256": "dab1bf1660f63450e3438fc86f1c7ff7cb3903b66be952560c235916ae3e6b09",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "e9b7ade1f88204c9dc0189b108125cea3be677ae69ed17668fe0376ac5ab6b66",
+      "response_id": "resp_05d191de3fbde3a3016b0cae95fd7887d293085ca5f4d2a78a",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1515,
+        "input_tokens_details": {
+          "cache_write_tokens": 1512,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1512
+          }
+        },
+        "output_tokens": 85,
+        "output_tokens_details": {
+          "reasoning_tokens": 30
+        },
+        "total_tokens": 1600
+      },
+      "settled_usd": "0.000446",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Iris} trabaja en {r2|Nébula}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación trata sobre Iris; se enlazan Iris y Nébula, sin repetir como hecho la evidencia usada para identificarla."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Iris} trabaja en {r2|Nébula}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N10",
+      "batch_file": "nova-batch-10-15.jsonl",
+      "payload_sha256": "32faaf702142aed62cf71094b9eeea37756868c924d6dd2e4408141b62d3f40a",
+      "input_sha256": "59b198e3b531bc1a3c6cb1a5ac5ee78b32cdea229e0c7466b720c3fbf4b1b2fc",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "f15eb49259232e4beadffcd8c98dc464497543771c3c613a6cacd877d6f0af64",
+      "response_id": "resp_0667480786207c1a016b0caeb19b0487d2a7d2fbae18323f05",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1368,
+        "input_tokens_details": {
+          "cache_write_tokens": 1365,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1365
+          }
+        },
+        "output_tokens": 211,
+        "output_tokens_details": {
+          "reasoning_tokens": 155
+        },
+        "total_tokens": 1579
+      },
+      "settled_usd": "0.000580",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|El patinete amarillo} es {r1|mío}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se refiere al vehículo identificado; se enlazan el patinete y la persona autenticada como poseedora."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|El patinete amarillo} es de {r1|Alex Test}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N11",
+      "batch_file": "nova-batch-10-15.jsonl",
+      "payload_sha256": "ba2a5da08ec10f99bb1622452774bf86d4ffe9064ee384de4cd71af9f02164a5",
+      "input_sha256": "d54f88c6831c4753b1f39e8a14193c6dd0b29bb1f409150285ab3ab17799e67c",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "905103f4b79b7ae746a352baf360494eec16d6c657905627d2e98020b188bb16",
+      "output_raw_sha256": "bf85ad2142e3a8e24d65b4245350956523f2503743089fe2682bc0629fae3dda",
+      "response_id": "resp_0f23cbe2d819344f016b0caeb5ee7487d287f72286217b46ba",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1657,
+        "input_tokens_details": {
+          "cache_write_tokens": 1654,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1654
+          }
+        },
+        "output_tokens": 180,
+        "output_tokens_details": {
+          "reasoning_tokens": 103
+        },
+        "total_tokens": 1837
+      },
+      "settled_usd": "0.000603",
+      "baseline": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|yo} entregué {r1|Acuerdo Lirio} a {r2|Inés} en {r3|Estación Azul}."
+        },
+        "clarification": null,
+        "explanation": "Se registra en Calendar porque la ocurrencia corresponde al día exacto resuelto 2026-11-13. Se conservan los participantes y sus referencias vinculadas, incluido SELF."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|Alex Test} entregó {r1|Acuerdo Lirio} a {r2|Inés} en {r3|Estación Azul}."
+        },
+        "clarification": null,
+        "calendar_date": "2026-11-13"
+      }
+    },
+    {
+      "case_id": "N12",
+      "batch_file": "nova-batch-10-15.jsonl",
+      "payload_sha256": "d3286f8e0622657f7f4127c06ac014ea31c5643af84b2be4db5a201967c7aaf9",
+      "input_sha256": "fa2f625fe67358a266d584469dff57a6ce5d7ad33c7806504921b635657b6b03",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "dd1c00a69a0a8500b117ea807df6db10f0c3d09477581df0e51e633acd57cedb",
+      "response_id": "resp_0dd144adf73f8ee4016b0caeb925f487d2a186e4e770127e53",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1231,
+        "input_tokens_details": {
+          "cache_write_tokens": 1228,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1228
+          }
+        },
+        "output_tokens": 137,
+        "output_tokens_details": {
+          "reasoning_tokens": 86
+        },
+        "total_tokens": 1368
+      },
+      "settled_usd": "0.000452",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Nébula} comenzó en 2023."
+        },
+        "clarification": null,
+        "explanation": "La fecha resuelta solo indica el año, no un día exacto; por tanto, el hecho pertenece a Nébula y no a Calendar."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Nébula} comenzó en 2023."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N13",
+      "batch_file": "nova-batch-10-15.jsonl",
+      "payload_sha256": "05b79549d36ee5b53bd7890f93df4501f60e824a0d730d2a2f08f0ba1cf7797d",
+      "input_sha256": "1834183ac3227a692d3d386d3602fcba6696c8432eabc0a17e5343c2ef37543e",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "61bf2122ade9557e0a8f02d630f2e8487ceedb8240a6e998f21e402b619aef41",
+      "response_id": "resp_05e295831a193ab8016b0caebc793c87d29e8a64a7c24cf316",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1387,
+        "input_tokens_details": {
+          "cache_write_tokens": 1384,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1384
+          }
+        },
+        "output_tokens": 108,
+        "output_tokens_details": {
+          "reasoning_tokens": 41
+        },
+        "total_tokens": 1495
+      },
+      "settled_usd": "0.000448",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "La ubicación de {r0|Acuerdo Lirio} es {r1|Biblioteca Oeste}, no {r2|Taller Sur}."
+        },
+        "clarification": null,
+        "explanation": "La corrección describe la ubicación del documento Acuerdo Lirio; se conservan ambas ubicaciones y la negación."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Acuerdo Lirio} está en {r1|Biblioteca Oeste}, no en {r2|Taller Sur}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N14",
+      "batch_file": "nova-batch-10-15.jsonl",
+      "payload_sha256": "575535eaab911b4fec96b9cec52562631e612c43b5e21b0946ea468fa20ce030",
+      "input_sha256": "6e0a47b49e8c1ad559c24a34401e2e30b8643957656d2c6cd2cac62c28377b31",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "653ef2772788ad5a39a43356c736f59c4e4ca6e538565c0f5e7b9f5b093e59c0",
+      "response_id": "resp_046abdeb733713c1016b0caebf387087d2af4c5044532e8101",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1367,
+        "input_tokens_details": {
+          "cache_write_tokens": 1364,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1364
+          }
+        },
+        "output_tokens": 455,
+        "output_tokens_details": {
+          "reasoning_tokens": 397
+        },
+        "total_tokens": 1822
+      },
+      "settled_usd": "0.000902",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Iris} es la usuaria del {r1|patinete amarillo}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se centra en Iris; el patinete amarillo queda como entidad participante vinculada."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Iris} es la usuaria del {r1|patinete amarillo}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N15",
+      "batch_file": "nova-batch-15-20.jsonl",
+      "payload_sha256": "c76b2cb4fef06f7f911632ac5b3ceeaf6dd10d31283be80e4ca65c91d4c13cc1",
+      "input_sha256": "67dc0e3462756eaad00063c4b7f4361f4261eb340ddf1fd1b05ccef7cb18b625",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "35fd9efe5b17080720381f9580724df46c2cbc97c064dd2bd4dc86aaa559d51a",
+      "output_raw_sha256": "e078842df516d774d591ea1cc021c0d467c7a762a8a221a5e1ee359482f2e7f1",
+      "response_id": "resp_0386f00280206f60016b0caed4fb7087d2bc9706ab0208871d",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1194,
+        "input_tokens_details": {
+          "cache_write_tokens": 1191,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1191
+          }
+        },
+        "output_tokens": 88,
+        "output_tokens_details": {
+          "reasoning_tokens": 46
+        },
+        "total_tokens": 1282
+      },
+      "settled_usd": "0.000379",
+      "baseline": {
+        "fact": null,
+        "clarification": "¿Qué identidad corresponde a «Inés»?",
+        "explanation": "La afirmación depende de una referencia ambigua; «Acuerdo Lirio» está identificado como {r1|Acuerdo Lirio}, pero no se puede proponer el hecho hasta resolver «Inés»."
+      },
+      "nova_kronos": {
+        "fact": null,
+        "clarification": "¿Qué persona identificada corresponde a «Inés»?",
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N16",
+      "batch_file": "nova-batch-15-20.jsonl",
+      "payload_sha256": "ccb5692ef0fc8c0aafa13f71d96f66bb10ed44246b2e3a00d179cd77d4a70a75",
+      "input_sha256": "3a108b1b655be3109cfe067547d3cc863510ca8afbd69cef94a90c4ebcf92f8d",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "418626ae81ba80ba045c1edf15a09f646a5965b5668c4e07d24d708f7d96b54e",
+      "response_id": "resp_0e5da4a28d10d663016b0caed87dbc87d2b8d34d4f73dae31a",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1184,
+        "input_tokens_details": {
+          "cache_write_tokens": 1181,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1181
+          }
+        },
+        "output_tokens": 91,
+        "output_tokens_details": {
+          "reasoning_tokens": 50
+        },
+        "total_tokens": 1275
+      },
+      "settled_usd": "0.000381",
+      "baseline": {
+        "fact": null,
+        "clarification": "¿Qué es «Prisma» o a qué entidad existente te refieres?",
+        "explanation": "No propongo el hecho porque la identidad de «Prisma» es ambigua y determina el significado de la afirmación."
+      },
+      "nova_kronos": {
+        "fact": null,
+        "clarification": "¿Qué entidad o lugar es «Prisma»?",
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N18",
+      "batch_file": "nova-batch-15-20.jsonl",
+      "payload_sha256": "d0396ffe12fb827b5f098d40884d11b52caf288c34e362548888bb4c403c51cf",
+      "input_sha256": "e00e6c69535a0f63fd9efd29f7454adfa0f356c101a12557f5f5557056c0e402",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "7d0d522ceded290bf84ebff64be46717437efb132654b11104846237c28691f8",
+      "response_id": "resp_066c6d1cf010572f016b0caedb627887d28823735843c7909f",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1349,
+        "input_tokens_details": {
+          "cache_write_tokens": 1346,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1346
+          }
+        },
+        "output_tokens": 248,
+        "output_tokens_details": {
+          "reasoning_tokens": 186
+        },
+        "total_tokens": 1597
+      },
+      "settled_usd": "0.000625",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Cuaderno Ámbar} est conservé à la {r1|Biblioteca Oeste}."
+        },
+        "clarification": null,
+        "explanation": "Le fait porte sur le livre ; les deux identités résolues sont liées inline."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "Le {r0|Cuaderno Ámbar} est conservé à la {r1|Biblioteca Oeste}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N19",
+      "batch_file": "nova-batch-15-20.jsonl",
+      "payload_sha256": "3c73da0e6fb84b984dd84de7227fc718675b16564d1d6b114f5a3aa21c6b66fa",
+      "input_sha256": "12dc1e15a28c4140d6ec2c9928791765c3bf45fbe4f79b816c0bddefbd4cbcaa",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "b89bcb8aec83bba0c8154665511c0dfec53744448a64594050ae1d1e15dd3622",
+      "response_id": "resp_09bd47e194783ade016b0caedfa80487d286c01b589a97661c",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1317,
+        "input_tokens_details": {
+          "cache_write_tokens": 1314,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1314
+          }
+        },
+        "output_tokens": 103,
+        "output_tokens_details": {
+          "reasoning_tokens": 46
+        },
+        "total_tokens": 1420
+      },
+      "settled_usd": "0.000426",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Inés} ya no trabaja en {r1|Nébula}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación describe la relación laboral de Inés y se guarda en su nota; Nébula se conserva como entidad participante vinculada."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Inés} ya no trabaja en {r1|Nébula}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N20",
+      "batch_file": "nova-batch-15-20.jsonl",
+      "payload_sha256": "f5b8168ece5f1e8e3808dcd4decf4c7890595b4ab0a8867146dbbbf5ec93a608",
+      "input_sha256": "3d358ee3055ba46973a949da97f03d5bae012dd67643e882a9f41a27ea3d0748",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "d84e1b193f6d2cabfbeb7247e3995c0b9090b74f9e0d40d52925f9d371f5d44b",
+      "response_id": "resp_0c8c084e0689a1b6016b0caee2447c87d2a1f66e0790639e25",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1171,
+        "input_tokens_details": {
+          "cache_write_tokens": 1168,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1168
+          }
+        },
+        "output_tokens": 119,
+        "output_tokens_details": {
+          "reasoning_tokens": 72
+        },
+        "total_tokens": 1290
+      },
+      "settled_usd": "0.000415",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Cometa} es azul."
+        },
+        "clarification": null,
+        "explanation": "La afirmación describe a la bicicleta Cometa; no hay una fecha de ocurrencia exacta que la destine al calendario."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Cometa} es azul."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N21",
+      "batch_file": "nova-batch-20-25.jsonl",
+      "payload_sha256": "a137dc2e0c0266366c7e2fc62c9c48730135d619722636f8d513fda97868be7f",
+      "input_sha256": "9cbd28f1ec70ace21706678b24e0851b8af0d3ec9447873b59610d197b1e4b6e",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "05dc848033dca3c4d9e257d771c476293cd57c34d79a0d67bed33c43bf2935f0",
+      "response_id": "resp_0f2443769f202d70016b0caef2b1f887d2a35c277ebd981cff",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1521,
+        "input_tokens_details": {
+          "cache_write_tokens": 1518,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1518
+          }
+        },
+        "output_tokens": 111,
+        "output_tokens_details": {
+          "reasoning_tokens": 56
+        },
+        "total_tokens": 1632
+      },
+      "settled_usd": "0.000482",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Inés} trabaja en {r2|Nébula}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se refiere principalmente a Inés; Albi solo identifica a la persona y no se reitera como evidencia."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Inés} trabaja en {r2|Nébula}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N22",
+      "batch_file": "nova-batch-20-25.jsonl",
+      "payload_sha256": "394db7280e3b45334b81276b2a1a11f5bca7bc6c8ca62e934670e8c04b31fc4b",
+      "input_sha256": "5a69990d14a5a9ec83edcd49e18254e33181ee03673bdc748ab45a6959cc1a09",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "371f6a5594b4d68ab7f1072deaae09f52c5fe858a2529a6ef337b0d8581a215f",
+      "response_id": "resp_06ac1e67a85b8bc5016b0caef6119887d2b141caf31c497dc3",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1399,
+        "input_tokens_details": {
+          "cache_write_tokens": 1396,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1396
+          }
+        },
+        "output_tokens": 175,
+        "output_tokens_details": {
+          "reasoning_tokens": 117
+        },
+        "total_tokens": 1574
+      },
+      "settled_usd": "0.000539",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Cuaderno Ámbar} está en {r1|Biblioteca Oeste}."
+        },
+        "clarification": null,
+        "explanation": "Hecho ordinario sobre el libro identificado; se enlazan el libro y el lugar resueltos."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Cuaderno Ámbar} está en {r1|Biblioteca Oeste}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N23",
+      "batch_file": "nova-batch-20-25.jsonl",
+      "payload_sha256": "ceaf92fd3069d55e2c4b7b1f10585f112d9e518cfae45a403c8803629a559599",
+      "input_sha256": "eda73a02f547adbeab261b60ee444cbcc499044be271d521abfa0669dbc7db56",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "539989049ceae55c8d3f2fe22f15b9d4afd0a525e48412efeb88e5607fd94018",
+      "response_id": "resp_0db88cd6b1d0b403016b0caef9962887d2ba37942a3c60d807",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1222,
+        "input_tokens_details": {
+          "cache_write_tokens": 1219,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1219
+          }
+        },
+        "output_tokens": 105,
+        "output_tokens_details": {
+          "reasoning_tokens": 55
+        },
+        "total_tokens": 1327
+      },
+      "settled_usd": "0.000408",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Nébula} tiene prioridad 2."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se refiere al proyecto identificado como Nébula y se registra en su nota ordinaria."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Nébula} tiene prioridad 2."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N24",
+      "batch_file": "nova-batch-20-25.jsonl",
+      "payload_sha256": "0fa0db3693c17392e28f6c162dd7200ae26edfdf03dd335d020b7f56b809ab64",
+      "input_sha256": "c4f7864e6caa708260b68efa39c6498341f7c169f0a90dbc1f2c49a059c906fc",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "9226ed90fef3063404e0fb695b2e93ef1cb7ef88fc76f1d559c97217816c7dbd",
+      "response_id": "resp_0f31c9051435ec5a016b0caefd24f087d2b2bae03751695986",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1288,
+        "input_tokens_details": {
+          "cache_write_tokens": 1285,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1285
+          }
+        },
+        "output_tokens": 123,
+        "output_tokens_details": {
+          "reasoning_tokens": 69
+        },
+        "total_tokens": 1411
+      },
+      "settled_usd": "0.000446",
+      "baseline": {
+        "fact": {
+          "destination": "calendar",
+          "text": "El {r0|Acuerdo Lirio} se firmó."
+        },
+        "clarification": null,
+        "explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta 2024-06-12; se conserva el documento identificado mediante su vínculo."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "calendar",
+          "text": "El {r0|Acuerdo Lirio} fue firmado."
+        },
+        "clarification": null,
+        "calendar_date": "2024-06-12"
+      }
+    },
+    {
+      "case_id": "N25",
+      "batch_file": "nova-batch-20-25.jsonl",
+      "payload_sha256": "079382cf7a5ad308396b00d941d10b358e20d30dc25da8256d5b1b5d0cb2ad60",
+      "input_sha256": "e793f066494b6d416859d8fb62ba91a177e5901784f95929161f1d8527629307",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "4c29e5efb12af80863b7d12542d96d2f38e01e5c751443ea9a9e1dd6c99db491",
+      "response_id": "resp_0bda0c4318d7b8e2016b0caf00029087d296efacb6199d3872",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1254,
+        "input_tokens_details": {
+          "cache_write_tokens": 1251,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1251
+          }
+        },
+        "output_tokens": 97,
+        "output_tokens_details": {
+          "reasoning_tokens": 48
+        },
+        "total_tokens": 1351
+      },
+      "settled_usd": "0.000404",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "El coche {r0|Aurora} tiene cinco plazas."
+        },
+        "clarification": null,
+        "explanation": "La afirmación describe al vehículo Aurora, por lo que se registra en la nota ordinaria del vehículo."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|coche Aurora} tiene cinco plazas."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N27",
+      "batch_file": "nova-batch-25-30.jsonl",
+      "payload_sha256": "304eac421b64931ba7beff33570dd760a165dd5743949123358aff213d59390d",
+      "input_sha256": "dc6e10eb586ed23eaa892afa2cbd242cf4bdc8385326b14ccb534b470530a1c8",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "913723fd3a8c6f29ce4267f15bd33c1d2c10c4e087d79eec0100c2a64cd94f8e",
+      "response_id": "resp_0d3e1763a81d5b81016b0caf163d1487d2ad8b7eedcee4fb6c",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1247,
+        "input_tokens_details": {
+          "cache_write_tokens": 1244,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1244
+          }
+        },
+        "output_tokens": 170,
+        "output_tokens_details": {
+          "reasoning_tokens": 118
+        },
+        "total_tokens": 1417
+      },
+      "settled_usd": "0.000499",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Cuaderno Ámbar} tiene la tapa naranja."
+        },
+        "clarification": null,
+        "explanation": "La afirmación describe una propiedad de El Cuaderno Ámbar, por lo que se registra en su nota ordinaria."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Cuaderno Ámbar} tiene la tapa naranja."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "N28",
+      "batch_file": "nova-batch-25-30.jsonl",
+      "payload_sha256": "005bd00ee365632393902023cbb4a8b2d2549d948a59fcc7e69f76c212c3f72d",
+      "input_sha256": "01bcf7a04683847290f4eba7bf4cc89e5600da47ef3866c8c2de52a9097872f1",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "0e49d269e025b2d308115325984827cc1f7018891831a08967ea945857ef3f19",
+      "response_id": "resp_0e6243f95024f292016b0caf1a837887d2b04f92eb5b039d0e",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1476,
+        "input_tokens_details": {
+          "cache_write_tokens": 1473,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1473
+          }
+        },
+        "output_tokens": 257,
+        "output_tokens_details": {
+          "reasoning_tokens": 196
+        },
+        "total_tokens": 1733
+      },
+      "settled_usd": "0.000664",
+      "baseline": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|Alex Test} reparó {r1|bicicleta Cometa}."
+        },
+        "clarification": null,
+        "explanation": "Se registra en Calendar porque la ocurrencia tiene una fecha exacta resuelta. Se conservan como participantes la persona autenticada y la bicicleta identificada."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|Alex Test} reparó {r1|bicicleta Cometa}."
+        },
+        "clarification": null,
+        "calendar_date": "2026-11-13"
+      }
+    },
+    {
+      "case_id": "N29",
+      "batch_file": "nova-batch-25-30.jsonl",
+      "payload_sha256": "b85fef0b0db575328884bdda1f7da2571950dbd28f246b40f84584ba2aceb1c6",
+      "input_sha256": "30d9928341c67bb8c0692087b9efededefa876cb48106913bdcf33b156a10e7e",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "2a3c1215f00e9d83f7a32ab70560308d0d3f2ed1c4f3396b0954d5abec6e5f6c",
+      "response_id": "resp_0f6c3c96c92b586b016b0caf1fe91087d29eff83bf3e77d791",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1682,
+        "input_tokens_details": {
+          "cache_write_tokens": 1679,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1679
+          }
+        },
+        "output_tokens": 126,
+        "output_tokens_details": {
+          "reasoning_tokens": 56
+        },
+        "total_tokens": 1808
+      },
+      "settled_usd": "0.000537",
+      "baseline": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|Alex Test} dejó el {r1|Cuaderno Ámbar} en {r2|Biblioteca Oeste}."
+        },
+        "clarification": null,
+        "explanation": "Se registra en Calendar porque la ocurrencia corresponde al día exacto 2026-11-12. Se conservan la persona participante, el objeto y el lugar vinculados; se omite la referencia temporal del texto porque ya está representada por el día de Calendar."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|Alex Test} dejó el {r1|Cuaderno Ámbar} en {r2|Biblioteca Oeste}."
+        },
+        "clarification": null,
+        "calendar_date": "2026-11-12"
+      }
+    },
+    {
+      "case_id": "N30",
+      "batch_file": "nova-batch-25-30.jsonl",
+      "payload_sha256": "e3556cb964aa5135b4beb513d7304e906d16a05a21f2196c1e958a03f5f23a53",
+      "input_sha256": "3a2e309244714232ac12d6227f4ac33d8e224ccc374687f309fd0ff5702f0b55",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "b6f20a7bc3e30ce0ed22f1f9e67b62a1d4c9146a641c1e72101e79c83db41c3f",
+      "response_id": "resp_0ba94cef5a2f0e3d016b0caf234e4087d2bb6680276a6570e2",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1541,
+        "input_tokens_details": {
+          "cache_write_tokens": 1538,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1538
+          }
+        },
+        "output_tokens": 147,
+        "output_tokens_details": {
+          "reasoning_tokens": 79
+        },
+        "total_tokens": 1688
+      },
+      "settled_usd": "0.000534",
+      "baseline": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|yo} recibió el {r1|Acuerdo Lirio} de {r2|Inés}."
+        },
+        "clarification": null,
+        "explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta resuelta 2026-11-11; se omite del texto su ancla temporal."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|Alex Test} recibió el {r1|Acuerdo Lirio} de {r2|Inés}."
+        },
+        "clarification": null,
+        "calendar_date": "2026-11-11"
+      }
+    },
+    {
+      "case_id": "H02",
+      "batch_file": "nova-batch-25-30.jsonl",
+      "payload_sha256": "2d62ea4e617550bab54f19ca4d16b602eb21c7e70422bc29ded89b39069d7d55",
+      "input_sha256": "0ed3e0c042e7fe87a4f67d5fabdefdf90d3a447e45dcc65343e000ad3f5803a9",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "d763c9b8ff0e3abbf2b55a46643425f29ad609ae71fcd1817ac9d969eed61d3f",
+      "response_id": "resp_0af458eb8a626160016b0caf26a77087d2b4ecfa62319be7c4",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1319,
+        "input_tokens_details": {
+          "cache_write_tokens": 1316,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1316
+          }
+        },
+        "output_tokens": 125,
+        "output_tokens_details": {
+          "reasoning_tokens": 70
+        },
+        "total_tokens": 1444
+      },
+      "settled_usd": "0.000456",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Atlas Escarlata} tiene ahora ciento cuarenta y cuatro páginas."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se refiere al libro identificado; se enlaza la identidad resuelta y se conserva el nuevo dato de páginas."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Atlas Escarlata} tiene ahora ciento cuarenta y cuatro páginas."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H03",
+      "batch_file": "nova-batch-30-35.jsonl",
+      "payload_sha256": "ef5f1160ee2d48e5dfb80e21c5fa7b3ad9dd516201d8427963904c1157ed91a2",
+      "input_sha256": "c672eb8ce591635c3f9b80b1c172cdff02891d1f028b51fb78215fe331cd3149",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "5fa212465638f89e07add7a93deeabc7d89e784fc444379040efebbf40ae1b45",
+      "response_id": "resp_03184324a1f1ec9c016b0caf376d3c87d2b3cacd183c1daf26",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1664,
+        "input_tokens_details": {
+          "cache_write_tokens": 1661,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1661
+          }
+        },
+        "output_tokens": 279,
+        "output_tokens_details": {
+          "reasoning_tokens": 204
+        },
+        "total_tokens": 1943
+      },
+      "settled_usd": "0.000735",
+      "baseline": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|Alex Test} participó, junto con otras personas, en el traslado de {r1|El Atlas Celeste} al {r2|Archivo Sur}."
+        },
+        "clarification": null,
+        "explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta resuelta 2026-11-09. Se preservan los participantes, el objeto y el destino mediante sus referencias enlazables."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "calendar",
+          "text": "El traslado de {r1|El Atlas Celeste} al {r2|Archivo Sur} fue realizado por {r0|Alex Test} y otras personas."
+        },
+        "clarification": null,
+        "calendar_date": "2026-11-09"
+      }
+    },
+    {
+      "case_id": "H04",
+      "batch_file": "nova-batch-30-35.jsonl",
+      "payload_sha256": "ce6a733cfc2ab68c840e3f288fd42a07f31dd7eb038f0441db0eee5056532602",
+      "input_sha256": "52a98cb06ab0f8646f2f295e9fb8ff4001a01d85b6810d36dabfb472f1ab3f00",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "3be0ea7d6ee8441826befa44af45e4c3582c1bbb17986fb099a9260ea3f27696",
+      "response_id": "resp_0d6e3d66468a89ef016b0caf3bdf3c87d2bc87835bc94638b3",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1267,
+        "input_tokens_details": {
+          "cache_write_tokens": 1264,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1264
+          }
+        },
+        "output_tokens": 115,
+        "output_tokens_details": {
+          "reasoning_tokens": 61
+        },
+        "total_tokens": 1382
+      },
+      "settled_usd": "0.000431",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Recetario de Invierno} compte désormais 212 pages."
+        },
+        "clarification": null,
+        "explanation": "La nouvelle information concerne le livre identifié par le titre fourni, lié à la référence existante r0."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Recetario de Invierno} compte désormais 212 pages."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H05",
+      "batch_file": "nova-batch-30-35.jsonl",
+      "payload_sha256": "ff2b870c84d662de18af751c3b183e36e9f5509cfcc74cd749da35772aa3f998",
+      "input_sha256": "4daf4ae43199ba8de5424e131665628e73bbaa0648856d286011869c5d5f5f15",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "output_raw_sha256": "c4941298edcbeb6b1cf3c5adb8b842b91451adcf92ec689b5276a3a7f5f1af6b",
+      "response_id": "resp_0d007bbd75ade7ad016b0caf3e7f3487d2a0338c2a49a1d984",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1504,
+        "input_tokens_details": {
+          "cache_write_tokens": 1501,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1501
+          }
+        },
+        "output_tokens": 170,
+        "output_tokens_details": {
+          "reasoning_tokens": 113
+        },
+        "total_tokens": 1674
+      },
+      "settled_usd": "0.000556",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Olga Serrano} vive ahora en {r2|Lugo}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación trata sobre la residencia actual de Olga Serrano; se enlaza Lugo como lugar mencionado. El Informe Coral solo identifica a la persona y no se reitera como hecho."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Olga Serrano} vive ahora en {r2|Lugo}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H06",
+      "batch_file": "nova-batch-30-35.jsonl",
+      "payload_sha256": "e2340cdb2bf80bc73b1c7dbf06dd6177c9288e9f8ea82d70d68f31707ad94253",
+      "input_sha256": "10b2c1956ed99cd65fb12b9e063f6985c7b14ab7da113c63b9abcd096742fe04",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "24dc40a0a48c44787eb765834fb44660d870201e3aeab93f2bd654560f56feff",
+      "response_id": "resp_0300e3fb94b7b75c016b0caf45087487d29f7f3404cc0b803b",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1231,
+        "input_tokens_details": {
+          "cache_write_tokens": 1228,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1228
+          }
+        },
+        "output_tokens": 88,
+        "output_tokens_details": {
+          "reasoning_tokens": 35
+        },
+        "total_tokens": 1319
+      },
+      "settled_usd": "0.000387",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Proyecto Trébol} ya está en fase de pruebas."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se refiere al proyecto identificado y se registra en su nota ordinaria."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Proyecto Trébol} ya está en fase de pruebas."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H08",
+      "batch_file": "nova-batch-30-35.jsonl",
+      "payload_sha256": "a668018b0bf8c4422279b73ea0947a7fb744eacc4715f495e106f06a5b6c9a1a",
+      "input_sha256": "14bd5adfc33da92d55c77f7579fdc8d9efc59b5700e056afbff53f7f4ba59996",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "output_raw_sha256": "92b734c0b6008e69aec87d95d5d81387cfa6dbfaae4a8dfc873b8933f8b066bc",
+      "response_id": "resp_0cb4f0fb699c0874016b0caf47bbac87d2bf320ba86ee04606",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1324,
+        "input_tokens_details": {
+          "cache_write_tokens": 1321,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1321
+          }
+        },
+        "output_tokens": 135,
+        "output_tokens_details": {
+          "reasoning_tokens": 77
+        },
+        "total_tokens": 1459
+      },
+      "settled_usd": "0.000470",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "Ya no lo custodia {r1|Eva}."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se refiere al estado de custodia del documento, por lo que se registra en Expediente Coral; Eva se conserva como participante vinculada."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "{r0|Expediente Coral} ya no lo custodia {r1|Eva}."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H09",
+      "batch_file": "nova-batch-35-40.jsonl",
+      "payload_sha256": "ec824493a51a8f63e1ec5374a8c2c46fa8d527c1f99497f549f893ac861277e4",
+      "input_sha256": "ffd7f5434ad3fbdc6f6094bbc99e13e70279bb2a67d8fd0c1af9b3596a75e678",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "d8c163134740903e6c77447f1d99da3c4c38ebdf93bfa009ca1b918ff79bdd04",
+      "output_raw_sha256": "7f759f70dd0976109b49f2b087341728bfd9a159967b6f68c24c8f072c08b954",
+      "response_id": "resp_0f2f82994dc66e44016b0caf5a26b087d2867e07a8e82782da",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1061,
+        "input_tokens_details": {
+          "cache_write_tokens": 1058,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1058
+          }
+        },
+        "output_tokens": 64,
+        "output_tokens_details": {
+          "reasoning_tokens": 26
+        },
+        "total_tokens": 1125
+      },
+      "settled_usd": "0.000318",
+      "baseline": {
+        "fact": null,
+        "clarification": "¿A qué documento te refieres con «el documento que está en borrador»?",
+        "explanation": "La afirmación depende de una identidad ambigua y no hay referencias utilizables para vincularla."
+      },
+      "nova_kronos": {
+        "fact": null,
+        "clarification": "¿A qué documento te refieres?",
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H10",
+      "batch_file": "nova-batch-35-40.jsonl",
+      "payload_sha256": "559439af3d420bb83f5801630106781684b1be1ff91983c6e1c6ba58e5ddbf7e",
+      "input_sha256": "18f69b6bee648e6087ffb40bbe37b209cc703dff3527912958e2d2358f7ad884",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "d94428e1bcfad69bc73c51b7b494af7907f5bf3cdc046572cbd3363be0973d17",
+      "response_id": "resp_0a71027384ca3c9f016b0caf5d1edc87d29b94fc3e3426dfaf",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1175,
+        "input_tokens_details": {
+          "cache_write_tokens": 1172,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1172
+          }
+        },
+        "output_tokens": 29,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 1204
+      },
+      "settled_usd": "0.000297",
+      "baseline": {
+        "fact": null,
+        "clarification": null,
+        "explanation": "Se solicita crear una nota vacía; no se afirma ningún hecho."
+      },
+      "nova_kronos": {
+        "fact": null,
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H11",
+      "batch_file": "nova-batch-35-40.jsonl",
+      "payload_sha256": "28ee81dfcdd054d03a17aef2aed4ced60f3a6074c5a6789773e2d6a10839ed40",
+      "input_sha256": "68f42cbc8529a3caaae6e4ca00779dd67733de95d0c5c3991c5496456dee2935",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "c22258ec7331785f738f0d5c3b8f59e09a2641a39e2c37d0de5c63b60597ea75",
+      "response_id": "resp_0e5109bc9e50491b016b0caf5f401487d28fe08665389070e9",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1470,
+        "input_tokens_details": {
+          "cache_write_tokens": 1467,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1467
+          }
+        },
+        "output_tokens": 230,
+        "output_tokens_details": {
+          "reasoning_tokens": 168
+        },
+        "total_tokens": 1700
+      },
+      "settled_usd": "0.000627",
+      "baseline": {
+        "fact": {
+          "destination": "calendar",
+          "text": "No fue el día 8: {r0|Acta Cedro} se firmó."
+        },
+        "clarification": null,
+        "explanation": "Se registra en Calendar por la fecha exacta de ocurrencia resuelta, 2025-01-11. Se conserva la corrección del día 8 y se enlaza el documento identificado."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "calendar",
+          "text": "{r0|Acta Cedro} se firmó, y no fue el día 8."
+        },
+        "clarification": null,
+        "calendar_date": "2025-01-11"
+      }
+    },
+    {
+      "case_id": "H12",
+      "batch_file": "nova-batch-35-40.jsonl",
+      "payload_sha256": "11f1d1e607b95b914c979983438705e077ab238cdf6a6f96d2111e9095dab1a5",
+      "input_sha256": "a675508b7fc2c781f5a6dc2a0837c09647964545700e7f21aa5e00290a287ca2",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "156db54a55f18a43c1066b153e873cf4e242380e9cbbb8118fd8d40604015493",
+      "response_id": "resp_0f010e2a2cdc87ed016b0caf63517887d2bc4b21bc795086bf",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1205,
+        "input_tokens_details": {
+          "cache_write_tokens": 1202,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1202
+          }
+        },
+        "output_tokens": 100,
+        "output_tokens_details": {
+          "reasoning_tokens": 45
+        },
+        "total_tokens": 1305
+      },
+      "settled_usd": "0.000398",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "El código postal de {r0|Museo Arce} es 03100."
+        },
+        "clarification": null,
+        "explanation": "La afirmación se refiere a Museo Arce, una entidad existente de tipo Place, y no corresponde a un día del calendario."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "El código postal de {r0|Museo Arce} es 03100."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H14",
+      "batch_file": "nova-batch-35-40.jsonl",
+      "payload_sha256": "6cee6d9ac2bea76975b0b8e72d7c8c012f29c745156ffdc8a6823742aef8009d",
+      "input_sha256": "1e09b936778ebb9ec18d5752fe917912753244782e5d988e7f4de5192d7e7a4d",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "cfa9bb3da50bb2e9ff5f641ba1aa1f2e0e39e470f53a50965a30b637317875be",
+      "response_id": "resp_09026fccf51f9ede016b0caf666cfc87d2ad76b88fc8abed59",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1273,
+        "input_tokens_details": {
+          "cache_write_tokens": 1270,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1270
+          }
+        },
+        "output_tokens": 96,
+        "output_tokens_details": {
+          "reasoning_tokens": 50
+        },
+        "total_tokens": 1369
+      },
+      "settled_usd": "0.000407",
+      "baseline": {
+        "fact": {
+          "destination": "r0",
+          "text": "La versión final se entregará en papel."
+        },
+        "clarification": null,
+        "explanation": "Se registra la afirmación en el documento identificado como {r0|Manual Búho}; «la versión final» permanece como mención no vinculada."
+      },
+      "nova_kronos": {
+        "fact": {
+          "destination": "r0",
+          "text": "La versión final se entregará en papel."
+        },
+        "clarification": null,
+        "calendar_date": null
+      }
+    },
+    {
+      "case_id": "H15",
+      "batch_file": "nova-batch-40-41.jsonl",
+      "payload_sha256": "3b0a575be5faf2f5e14d365daa2fd0846ade0fd139c2232c695153e15f344a02",
+      "input_sha256": "2e8d7d9c0372e63c96a17d7369d7ea8a9fbe7fa002a867dc3f07d9f941447e2e",
+      "prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "output_raw_sha256": "cbeecaf90696ab93cb5c0ab4693c7c7b93f30a1ba4d6b91b2543e2a0ec428bb5",
+      "response_id": "resp_0cf0966c28f8dbde016b0caf79503087d2942228b9cd3a23a6",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1203,
+        "input_tokens_details": {
+          "cache_write_tokens": 1200,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1200
+          }
+        },
+        "output_tokens": 85,
+        "output_tokens_details": {
+          "reasoning_tokens": 39
+        },
+        "total_tokens": 1288
+      },
+      "settled_usd": "0.000377",
+      "baseline": {
+        "fact": null,
+        "clarification": "¿A qué identidad o entidad existente corresponde «el coche de Alba»?",
+        "explanation": "No propongo el hecho porque la entidad cuyo aforo se afirma está marcada como ambigua; la identidad de Alba sí está resuelta, pero no basta para vincular el coche."
+      },
+      "nova_kronos": {
+        "fact": null,
+        "clarification": "¿Puedes identificar con más precisión el coche de Alba al que te refieres?",
+        "calendar_date": null
+      }
+    }
+  ]
+}

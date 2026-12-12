@@ -22,8 +22,17 @@ LIMITATIONS = {
     "optional_property_not_applied": "An optional note property could not be applied; other valid requested changes were processed.",
 }
 _EXCLUDED_FIELDS: set[str] = set()
-_SUPPORTED_WRITE_VALUE_TYPES = {"string", "integer", "array[string]", "date"}
-_SUPPORTED_WRITE_CONSTRAINTS = {"non_empty", "minimum", "unique_items", "format"}
+_SUPPORTED_WRITE_VALUE_TYPES = {"string", "integer", "array[string]", "date", "note", "array[note]"}
+_SUPPORTED_WRITE_CONSTRAINTS = {
+    "non_empty",
+    "minimum",
+    "maximum",
+    "unique_items",
+    "format",
+    "enum",
+    "target_types",
+    "hierarchy",
+}
 _SUPPORTED_WRITE_FORMATS = {"date-time"}
 
 
@@ -205,7 +214,35 @@ def _merge_filter_capability(
     existing_semantics = {key: value for key, value in existing.items() if key != "applies_to"}
     candidate_semantics = {key: value for key, value in candidate.items() if key != "applies_to"}
     if existing_semantics != candidate_semantics:
-        raise ValueError(f"Schema declares conflicting filter field: {field_id!r}")
+        compatible_enum_domains = (
+            existing.get("value_type") == candidate.get("value_type") == "string"
+            and existing.get("operators") == candidate.get("operators")
+            and bool(existing.get("controlled_values"))
+            and bool(candidate.get("controlled_values"))
+        )
+        compatible_uncontrolled_fields = (
+            existing.get("value_type") == candidate.get("value_type")
+            and existing.get("operators") == candidate.get("operators")
+            and not existing.get("controlled_values")
+            and not candidate.get("controlled_values")
+        )
+        if not compatible_enum_domains and not compatible_uncontrolled_fields:
+            raise ValueError(f"Schema declares conflicting filter field: {field_id!r}")
+        descriptions = dict(existing.get("descriptions_by_type", {}))
+        for type_id in existing["applies_to"]:
+            descriptions.setdefault(type_id, existing.get("description", ""))
+        descriptions[note_type] = candidate.get("description", "")
+        if len(set(descriptions.values())) > 1:
+            existing["descriptions_by_type"] = descriptions
+        if compatible_enum_domains:
+            by_type = dict(existing.get("controlled_values_by_type", {}))
+            for type_id in existing["applies_to"]:
+                by_type.setdefault(type_id, list(existing["controlled_values"]))
+            by_type[note_type] = list(candidate["controlled_values"])
+            existing["controlled_values_by_type"] = by_type
+            existing["controlled_values"] = list(
+                dict.fromkeys([*existing["controlled_values"], *candidate["controlled_values"]])
+            )
     existing["applies_to"] = list(dict.fromkeys([*existing["applies_to"], note_type]))
 
 
@@ -215,7 +252,7 @@ def _filter_capability(field: Mapping[str, Any], applies_to: list[str]) -> dict[
     return {
         "value_type": value_type,
         "operators": list(supported_filter_operators(field)),
-        "controlled_values": [],
+        "controlled_values": list(field.get("constraints", {}).get("enum", [])),
         "applies_to": applies_to,
         "description": field["description"],
         "retrieval_guidance": field.get("retrieval_guidance", ""),
@@ -261,9 +298,37 @@ def _validate_write_constraint_compatibility(
             raise ValueError(
                 f"Writable property {field_id!r} declares unsupported format {value_format!r}"
             )
-    if "minimum" in constraints and value_type != "integer":
-        raise ValueError(f"Writable property {field_id!r} uses minimum on non-integer data")
+    if ("minimum" in constraints or "maximum" in constraints) and value_type != "integer":
+        raise ValueError(f"Writable property {field_id!r} uses numeric bounds on non-integer data")
+    for bound in ("minimum", "maximum"):
+        if bound in constraints and (
+            not isinstance(constraints[bound], int) or isinstance(constraints[bound], bool)
+        ):
+            raise ValueError(f"Writable property {field_id!r} has an invalid {bound}")
+    if (
+        "minimum" in constraints
+        and "maximum" in constraints
+        and constraints["minimum"] > constraints["maximum"]
+    ):
+        raise ValueError(f"Writable property {field_id!r} has reversed numeric bounds")
     if constraints.get("unique_items") is True and value_type != "array[string]":
-        raise ValueError(f"Writable property {field_id!r} uses unique_items on non-array data")
+        if value_type != "array[note]":
+            raise ValueError(f"Writable property {field_id!r} uses unique_items on non-array data")
     if constraints.get("non_empty") is True and value_type != "string":
         raise ValueError(f"Writable property {field_id!r} uses non_empty on non-string data")
+    if "enum" in constraints:
+        values = constraints["enum"]
+        if (
+            value_type != "string"
+            or not isinstance(values, list)
+            or not values
+            or any(not isinstance(value, str) or not value.strip() for value in values)
+            or len(values) != len(set(values))
+        ):
+            raise ValueError(f"Writable property {field_id!r} has an invalid string enum")
+    if "target_types" in constraints and value_type not in {"note", "array[note]"}:
+        raise ValueError(f"Writable property {field_id!r} uses target_types on a non-note field")
+    if "hierarchy" in constraints and (
+        value_type not in {"note", "array[note]"} or not isinstance(constraints["hierarchy"], bool)
+    ):
+        raise ValueError(f"Writable property {field_id!r} has an invalid hierarchy declaration")

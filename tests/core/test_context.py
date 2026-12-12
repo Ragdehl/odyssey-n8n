@@ -18,11 +18,16 @@ from odyssey_core.context import (
     ContextRetrievalError,
     build_context_retrieval_text,
     extract_wikilink_targets,
-    get_context,
     find_filtered_note_ids,
+    get_context,
+    validate_context_filters,
 )
 from odyssey_core.notes import Note, serialize_note
-from odyssey_core.semantic import SemanticEntityIndex, SemanticIndexError, build_semantic_retrieval_text
+from odyssey_core.semantic import (
+    SemanticEntityIndex,
+    SemanticIndexError,
+    build_semantic_retrieval_text,
+)
 from odyssey_core.storage import VaultRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,31 +46,63 @@ def test_context_query_indexes_rebuild_migrate_and_survive_incremental_refresh(
     embedder = KeywordEmbedder()
     index.rebuild(repository, schema, embedder)
     expected_names = {
-        "context_properties_note_field_type_value", "context_properties_note_field_type_integer",
-        "context_note_links_target_source", "context_notes_type_name",
+        "context_properties_note_field_type_value",
+        "context_properties_note_field_type_integer",
+        "context_note_links_target_source",
+        "context_notes_type_name",
         "context_projection_created_note",
     }
     with sqlite3.connect(path) as connection:
-        original_names = {row[0] for row in connection.execute(
-            "SELECT name FROM sqlite_schema WHERE type='index'")}
+        original_names = {
+            row[0]
+            for row in connection.execute("SELECT name FROM sqlite_schema WHERE type='index'")
+        }
         for name in expected_names:
             connection.execute(f'DROP INDEX "{name}"')
     assert expected_names <= original_names
 
     migrated = ContextIndex(path)
     with sqlite3.connect(path) as connection:
-        migrated_names = {row[0] for row in connection.execute(
-            "SELECT name FROM sqlite_schema WHERE type='index'")}
+        migrated_names = {
+            row[0]
+            for row in connection.execute("SELECT name FROM sqlite_schema WHERE type='index'")
+        }
         assert expected_names <= migrated_names
-    assert migrated.query_sql("SELECT value FROM properties WHERE note_id='ada' AND field='ciudad'")["rows"] == [["Albi"]]
-    assert migrated.find_candidates(schema, embedder, "engineer", type="person", limit=1)[0].id == "ada"
-
+    assert migrated.query_sql(
+        "SELECT value FROM properties WHERE note_id='ada' AND field='ciudad'"
+    )["rows"] == [["Albi"]]
+    assert (
+        migrated.find_candidates(schema, embedder, "engineer", type="person", limit=1)[0].id
+        == "ada"
+    )
     write_note(vault, "people/ada.md", note("ada", "person", "Engineer.", ciudad="Lugo"))
     migrated.refresh_notes(repository, schema, embedder, note_ids=("ada",))
-    assert migrated.query_sql("SELECT value FROM properties WHERE note_id='ada' AND field='ciudad'")["rows"] == [["Lugo"]]
+    assert migrated.query_sql(
+        "SELECT value FROM properties WHERE note_id='ada' AND field='ciudad'"
+    )["rows"] == [["Lugo"]]
     with sqlite3.connect(path) as connection:
-        assert expected_names <= {row[0] for row in connection.execute(
-            "SELECT name FROM sqlite_schema WHERE type='index'")}
+        assert expected_names <= {
+            row[0]
+            for row in connection.execute("SELECT name FROM sqlite_schema WHERE type='index'")
+        }
+
+
+def test_context_filter_enforces_schema_enum_values(schema: dict) -> None:
+    """Reject non-canonical query operands and retain canonical matching behavior."""
+    changed = deepcopy(schema)
+    changed["types"][0]["properties"].append(
+        {
+            "id": "category",
+            "value_type": "string",
+            "required": False,
+            "description": "Canonical category.",
+            "constraints": {"enum": ["research", "personal"]},
+            "filterable": True,
+        }
+    )
+    assert validate_context_filters(changed, [ContextFilter("category", "eq", "research")])
+    with pytest.raises(ValueError, match="outside the declared enum"):
+        validate_context_filters(changed, [ContextFilter("category", "eq", "Investigación")])
 
 
 def test_empty_wikilink_alias_projects_no_visible_source_words() -> None:
@@ -139,9 +176,7 @@ def test_full_and_incremental_indexes_keep_retired_basename_collisions(
             "SELECT source_id FROM incoming_evidence WHERE target_id='archive-ada'"
         ).fetchall() == [("exact",)]
 
-    write_note(vault, "people/ada.md", note(
-        "people-ada", "person", "", name="Ada", deleted=True
-    ))
+    write_note(vault, "people/ada.md", note("people-ada", "person", "", name="Ada", deleted=True))
     for index in (context, semantic):
         index.refresh_notes(repository, schema, embedder, note_ids=("people-ada",))
 
@@ -321,20 +356,34 @@ def test_context_retrieval_includes_application_managed_notes(tmp_path: Path, sc
     candidates = index.find_candidates(schema, KeywordEmbedder(), "odyssey", limit=5)
 
     assert {item.id for item in candidates} == {"other", "calendar-day-2026-10-01"}
-    assert [item.id for item in index.find_candidates(
-        schema, KeywordEmbedder(), "2026-10-01", type="calendar_day", limit=5
-    )] == ["calendar-day-2026-10-01"]
+    assert [
+        item.id
+        for item in index.find_candidates(
+            schema, KeywordEmbedder(), "2026-10-01", type="calendar_day", limit=5
+        )
+    ] == ["calendar-day-2026-10-01"]
     repository = VaultRepository(vault)
-    filters = (ContextFilter("created_at", "gte", "2026-08-16T00:00:00Z"),
-               ContextFilter("created_at", "lt", "2026-08-17T00:00:00Z"))
+    filters = (
+        ContextFilter("created_at", "gte", "2026-08-16T00:00:00Z"),
+        ContextFilter("created_at", "lt", "2026-08-17T00:00:00Z"),
+    )
     assert find_filtered_note_ids(repository, schema, filters, include_managed=True) == {
-        "other", "calendar-day-2026-10-01"
+        "other",
+        "calendar-day-2026-10-01",
     }
-    assert find_filtered_note_ids(repository, schema, filters, include_managed=True,
-                                  note_type="calendar_day") == {"calendar-day-2026-10-01"}
+    assert find_filtered_note_ids(
+        repository, schema, filters, include_managed=True, note_type="calendar_day"
+    ) == {"calendar-day-2026-10-01"}
     assert find_filtered_note_ids(repository, schema, filters) == {"other"}
-    package = get_context(repository, schema, index, KeywordEmbedder(),
-                          query="Odyssey happened today.", limit=5, type="calendar_day")
+    package = get_context(
+        repository,
+        schema,
+        index,
+        KeywordEmbedder(),
+        query="Odyssey happened today.",
+        limit=5,
+        type="calendar_day",
+    )
     assert [item.id for item in package.items] == ["calendar-day-2026-10-01"]
     assert "Odyssey happened today." in package.items[0].content
 
@@ -348,8 +397,11 @@ def test_read_only_sql_calendar_interval_across_utc_midnight(tmp_path: Path, sch
         ("last", "2026-11-13T22:59:59Z"),
         ("after", "2026-11-13T23:00:00Z"),
     ):
-        write_note(vault, f"people/{identity}.md", note(identity, "person", "",
-                   created_at=created, updated_at=created))
+        write_note(
+            vault,
+            f"people/{identity}.md",
+            note(identity, "person", "", created_at=created, updated_at=created),
+        )
     index = ContextIndex(tmp_path / "context.sqlite3")
     index.rebuild(VaultRepository(vault), schema, KeywordEmbedder())
     assert index.query_sql("""
@@ -360,13 +412,18 @@ def test_read_only_sql_calendar_interval_across_utc_midnight(tmp_path: Path, sch
     """)["rows"] == [["first"], ["last"]]
 
 
-def test_read_only_sql_uses_actual_knowledge_tables_without_member_cap(tmp_path: Path, schema: dict) -> None:
+def test_read_only_sql_uses_actual_knowledge_tables_without_member_cap(
+    tmp_path: Path, schema: dict
+) -> None:
     vault = tmp_path / "vault"
     vault.mkdir()
     for i in range(125):
         write_note(vault, f"people/person-{i}.md", note(f"person-{i}", "person", ""))
-    write_note(vault, "calendar/days/2026-10-01.md",
-               calendar_day("2026-10-01", "[[people/person-0|Person 0]] visited."))
+    write_note(
+        vault,
+        "calendar/days/2026-10-01.md",
+        calendar_day("2026-10-01", "[[people/person-0|Person 0]] visited."),
+    )
     index = ContextIndex(tmp_path / "context.sqlite3")
     index.rebuild(VaultRepository(vault), schema, KeywordEmbedder())
     assert {"notes", "properties", "note_projection", "note_links", "incoming_evidence"}.issubset(
@@ -376,17 +433,24 @@ def test_read_only_sql_uses_actual_knowledge_tables_without_member_cap(tmp_path:
     result = index.query_sql("SELECT id FROM notes ORDER BY id")
     assert result["columns"] == ["id"]
     assert len(result["rows"]) == 126
-    assert index.query_sql("SELECT type, COUNT(*) FROM notes GROUP BY type ORDER BY type")["rows"] == [
-        ["calendar_day", 1], ["person", 125]
-    ]
+    assert index.query_sql("SELECT type, COUNT(*) FROM notes GROUP BY type ORDER BY type")[
+        "rows"
+    ] == [["calendar_day", 1], ["person", 125]]
     assert index.query_sql("""WITH linked AS (SELECT source_id, target_id FROM note_links)
-        SELECT n.type, linked.target_id FROM linked JOIN notes n ON n.id=linked.source_id""")["rows"] == [
-        ["calendar_day", "person-0"]
-    ]
-    for sql in ("DELETE FROM notes", "UPDATE notes SET primary_name='x'", "DROP TABLE notes",
-                "ATTACH DATABASE ':memory:' AS other", "PRAGMA query_only=OFF",
-                "SELECT load_extension('untrusted')", "CREATE TEMP TABLE t(x)",
-                "SELECT * FROM nonexistent", "SELECT 1; SELECT 2"):
+        SELECT n.type, linked.target_id FROM linked JOIN notes n ON n.id=linked.source_id""")[
+        "rows"
+    ] == [["calendar_day", "person-0"]]
+    for sql in (
+        "DELETE FROM notes",
+        "UPDATE notes SET primary_name='x'",
+        "DROP TABLE notes",
+        "ATTACH DATABASE ':memory:' AS other",
+        "PRAGMA query_only=OFF",
+        "SELECT load_extension('untrusted')",
+        "CREATE TEMP TABLE t(x)",
+        "SELECT * FROM nonexistent",
+        "SELECT 1; SELECT 2",
+    ):
         with pytest.raises(sqlite3.Error):
             index.query_sql(sql)
     assert index.path.read_bytes() == before
@@ -488,9 +552,7 @@ def test_backlink_context_competes_before_limit_and_retains_provenance_and_fresh
 
     source_path.unlink()
     index.rebuild(repository, schema, embedder)
-    candidates = index.find_candidates(
-        schema, embedder, "violet monocle", limit=1, type="person"
-    )
+    candidates = index.find_candidates(schema, embedder, "violet monocle", limit=1, type="person")
     assert "target" not in [item.id for item in candidates]
 
 
@@ -1171,22 +1233,32 @@ def test_duplicate_ids_fail_rebuild(tmp_path: Path, schema: dict) -> None:
 
 
 def test_atlas_selected_ids_load_directly_with_backlinks_and_without_global_search(
-    tmp_path: Path, schema: dict,
+    tmp_path: Path,
+    schema: dict,
 ) -> None:
     vault = tmp_path / "vault"
     vault.mkdir()
     write_note(vault, "people/ada.md", note("ada", "person", "", name="Ada"))
-    write_note(vault, "projects/source.md", note(
-        "source", "project", "Ada participa en [[people/ada|Ada]].", name="Source"
-    ))
+    write_note(
+        vault,
+        "projects/source.md",
+        note("source", "project", "Ada participa en [[people/ada|Ada]].", name="Source"),
+    )
     write_note(vault, "people/unrelated.md", note("unrelated", "person", "", name="Unrelated"))
     # Passing no index is intentional: Atlas already selected the identity.
     result = get_context(
-        VaultRepository(vault), schema, None, RelationshipEmbedder(),
-        query="What mentions Ada?", limit=10, resolved_note_ids=["ada"],
+        VaultRepository(vault),
+        schema,
+        None,
+        RelationshipEmbedder(),
+        query="What mentions Ada?",
+        limit=10,
+        resolved_note_ids=["ada"],
     )
     assert [item.id for item in result.items] == ["ada"]
-    assert {(item.source_id, item.direction) for item in result.related_items} == {("source", "incoming")}
+    assert {(item.source_id, item.direction) for item in result.related_items} == {
+        ("source", "incoming")
+    }
 
 
 @pytest.mark.parametrize("index_class", [ContextIndex, SemanticEntityIndex])
@@ -1204,6 +1276,7 @@ def test_incremental_refresh_matches_rebuild_and_reuses_unaffected_vectors(
     schema = json.loads((ROOT / "tests/fixtures/odyssey-test-note-schema.json").read_text())
     vault = tmp_path / "vault"
     vault.mkdir()
+
     class CountingRepository(VaultRepository):
         def __init__(self, path):
             super().__init__(path)
@@ -1217,15 +1290,28 @@ def test_incremental_refresh_matches_rebuild_and_reuses_unaffected_vectors(
     embedder = CountingEmbedder()
     index = index_class(tmp_path / "incremental.sqlite3")
     reference = index_class(tmp_path / "rebuilt.sqlite3")
-    write_note(vault, "people/unrelated.md", note("unrelated", "person", "Unrelated sentinel", name="Aardvark"))
-    write_note(vault, "projects/source.md", note("source", "project", atomic_fact("Violet monocle with [[target|Target]].")))
+    write_note(
+        vault,
+        "people/unrelated.md",
+        note("unrelated", "person", "Unrelated sentinel", name="Aardvark"),
+    )
+    write_note(
+        vault,
+        "projects/source.md",
+        note("source", "project", atomic_fact("Violet monocle with [[target|Target]].")),
+    )
     index.rebuild(repository, schema, embedder)
     inode = index.path.stat().st_ino
 
     def snapshot(index):
         with sqlite3.connect(index.path) as db:
-            tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-            return {name: sorted(db.execute(f"SELECT * FROM {name}").fetchall(), key=repr) for name in tables}
+            tables = [
+                row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            ]
+            return {
+                name: sorted(db.execute(f"SELECT * FROM {name}").fetchall(), key=repr)
+                for name in tables
+            }
 
     def compare(*ids):
         embedder.texts.clear()
@@ -1241,20 +1327,28 @@ def test_incremental_refresh_matches_rebuild_and_reuses_unaffected_vectors(
 
     def first_candidate():
         if index_class is ContextIndex:
-            return index.find_candidates(schema, embedder, "violet monocle", type="person", limit=1)[0].id
+            return index.find_candidates(
+                schema, embedder, "violet monocle", type="person", limit=1
+            )[0].id
         return index.find_candidates(embedder, "violet monocle", type="person", limit=1)[0].id
 
     # Adding a previously unresolved link target also updates the unchanged source's topology.
     write_note(vault, "people/target.md", note("target", "person", "", ciudad="Albi"))
     assert compare("target")
     assert first_candidate() == "target"
-    write_note(vault, "projects/source.md", note("source", "project", atomic_fact("Copper compass with [[target|Target]].")))
+    write_note(
+        vault,
+        "projects/source.md",
+        note("source", "project", atomic_fact("Copper compass with [[target|Target]].")),
+    )
     assert compare("source")
     assert first_candidate() == "unrelated"
     write_note(vault, "people/target.md", note("target", "person", "", ciudad="Lugo"))
     assert compare("target")
     if index_class is ContextIndex:
-        assert index.query_sql("SELECT value FROM properties WHERE note_id='target' AND field='ciudad'")["rows"] == [["Lugo"]]
+        assert index.query_sql(
+            "SELECT value FROM properties WHERE note_id='target' AND field='ciudad'"
+        )["rows"] == [["Lugo"]]
         assert "vault_inventory" not in {row["name"] for row in index.sql_schema()}
         with pytest.raises(sqlite3.Error):
             index.query_sql("SELECT * FROM VAULT_INVENTORY")
@@ -1266,10 +1360,16 @@ def test_incremental_refresh_matches_rebuild_and_reuses_unaffected_vectors(
     compare("collision")
     (vault / "people/target.md").unlink()
     compare("collision")
-    write_note(vault, "other/target.md", note("target", "person", "Deleted sentinel", deleted=True, ciudad="Lugo"))
+    write_note(
+        vault,
+        "other/target.md",
+        note("target", "person", "Deleted sentinel", deleted=True, ciudad="Lugo"),
+    )
     compare("target")
     with sqlite3.connect(index.path) as db:
-        cached = db.execute("SELECT metadata_json, body FROM vault_inventory WHERE note_id='target'").fetchone()
+        cached = db.execute(
+            "SELECT metadata_json, body FROM vault_inventory WHERE note_id='target'"
+        ).fetchone()
         assert json.loads(cached[0]) == {"id": "target", "deleted": True}
         assert cached[1] == ""
     # Unchanged soft-deleted identities remain reserved in the inventory.
@@ -1338,7 +1438,9 @@ def test_inventory_rejects_source_change_during_refresh(tmp_path, index_class, s
 
 
 @pytest.mark.parametrize("index_class", [ContextIndex, SemanticEntityIndex])
-def test_inventory_corrupt_projection_is_rejected_and_rebuild_recovers(tmp_path, index_class, schema):
+def test_inventory_corrupt_projection_is_rejected_and_rebuild_recovers(
+    tmp_path, index_class, schema
+):
     vault = tmp_path / "vault"
     vault.mkdir()
     repo = VaultRepository(vault)
@@ -1349,8 +1451,13 @@ def test_inventory_corrupt_projection_is_rejected_and_rebuild_recovers(tmp_path,
     index.rebuild(repo, schema, embedder)
     with sqlite3.connect(index.path) as db:
         db.execute("UPDATE vault_inventory SET body='invented' WHERE note_id='a'")
-    with pytest.raises((ContextIndexError, SemanticIndexError), match="Inventory projection integrity mismatch"):
+    with pytest.raises(
+        (ContextIndexError, SemanticIndexError), match="Inventory projection integrity mismatch"
+    ):
         index.refresh_notes(repo, schema, embedder, note_ids=("b",))
     index.rebuild(repo, schema, embedder)
     with sqlite3.connect(index.path) as db:
-        assert db.execute("SELECT body FROM vault_inventory WHERE note_id='a'").fetchone()[0] == "real source"
+        assert (
+            db.execute("SELECT body FROM vault_inventory WHERE note_id='a'").fetchone()[0]
+            == "real source"
+        )

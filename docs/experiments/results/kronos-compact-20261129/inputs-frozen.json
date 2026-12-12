@@ -1,0 +1,227 @@
+[
+  {
+    "id": "N01",
+    "group": "current",
+    "source_baseline": "occurred_at=null; no date stated",
+    "input": {
+      "message": "Inés utiliza el patinete amarillo.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "51bbbdfda9d3fcd9f6c2756ab94726aeeace175babe7a18722a23939263a6c3a"
+  },
+  {
+    "id": "N11",
+    "group": "current",
+    "source_baseline": "occurred_at=2026-11-13 (yesterday relative to supplied clock)",
+    "input": {
+      "message": "Ayer entregué el Acuerdo Lirio a Inés en Estación Azul.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "312323447b1043906b4f9ececf1bb6880fcefc7fcabcaf0845c1e74dce9c3da3"
+  },
+  {
+    "id": "N12",
+    "group": "current",
+    "source_baseline": "occurred_at=2023",
+    "input": {
+      "message": "Nébula comenzó en 2023.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "7c08d1f636c18af1c6b9c6375c98bd5677f042ea9423a5e6e7a2c45f160b00d9"
+  },
+  {
+    "id": "N24",
+    "group": "current",
+    "source_baseline": "occurred_at=2024-06-12",
+    "input": {
+      "message": "El Acuerdo Lirio se firmó el 12 de junio de 2024.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "3986194f5808365ea8e50c1bc9173353046b40fbfe483de5cd2679de14d67227"
+  },
+  {
+    "id": "N28",
+    "group": "current",
+    "source_baseline": "occurred_at=2026-11-13",
+    "input": {
+      "message": "Ayer reparé la bicicleta Cometa.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "143fcc9f1d848bf30e0ca5d3fe416be3ee48e7f939a5229e7e57eb1c37ce3a5b"
+  },
+  {
+    "id": "N29",
+    "group": "current",
+    "source_baseline": "occurred_at=2026-11-12",
+    "input": {
+      "message": "Anteayer dejé el Cuaderno Ámbar en Biblioteca Oeste.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "5bfc2c25ad0b619a92192540b0cfe04d51fb654bcd5795a934dcda52951e8eaa"
+  },
+  {
+    "id": "N30",
+    "group": "current",
+    "source_baseline": "occurred_at=2026-11-11",
+    "input": {
+      "message": "Hace tres días recibí el Acuerdo Lirio de Inés.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "3e74a870b841b667a4e713620625fad3eee4ab506bf795dcf1fff16d18ba3d05"
+  },
+  {
+    "id": "H03",
+    "group": "current",
+    "source_baseline": "occurred_at=2026-11-09",
+    "input": {
+      "message": "El lunes pasado llevamos El Atlas Celeste al Archivo Sur.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "a11afd74351ddce8c90e66664f3ebc5ae1473ca9e50dd3d1c28122b3ae4ae618"
+  },
+  {
+    "id": "H11",
+    "group": "current",
+    "source_baseline": "occurred_at=2025-01-11",
+    "input": {
+      "message": "No fue el día 8: el Acta Cedro se firmó el 11 de enero de 2025.",
+      "reference_time": "2026-11-14T12:00:00+01:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "f2bf54159ab78e66322ad8705b1c49421cd1aab4fecd5c550ebf050cc272d593"
+  },
+  {
+    "id": "router-v2-unresolved",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_live_v2/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Algún día quiero volver a Lyon.",
+      "reference_time": "2026-10-04T10:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "803c001a5e19b72aeb0d3d74e85e28889ebe792461f5d500730e0efb63ee2320"
+  },
+  {
+    "id": "router-v2-planned-day",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_live_v2/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Marta empieza mañana a vivir con Daniel.",
+      "reference_time": "2026-10-04T10:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "bbc4cc868c4a91441155026a7a97c8547366d5818e1bfd5a738cf5df0c2ca37d"
+  },
+  {
+    "id": "router-v2-multiple-expressions",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_live_v2/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Ayer vi a Ana y hoy vi a Luis.",
+      "reference_time": "2026-10-04T10:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "23ab9ca01231b02046108a2057eec91bebb6745135de9ca30697b5a5609a9bf9"
+  },
+  {
+    "id": "router-v2-exact-datetime",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_live_v2/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Marta empieza mañana a las 15:00 en Airbus.",
+      "reference_time": "2026-10-04T10:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "3e5119db2f8a301896b03685af7bc4841704976805c49353bb750a5e61c539b7"
+  },
+  {
+    "id": "router-v2-date-range",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_live_v2/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Marta vivió en Lyon de enero a marzo de 2025.",
+      "reference_time": "2026-10-04T10:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "f301a69efeda637d64778c0d2e9ef46e8d22af85afd1f97cacb386bcc79f0b1c"
+  },
+  {
+    "id": "router-core-v1-relational-datetime",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_core_live_v1/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Mañana a las 15:35 voy a ver a mi amigo del barrio que tiene un barco.",
+      "reference_time": "2026-10-04T13:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "3b548e76ee3ed6eb8a3f7bb48b63a488617178ad279ab6e00b99cc6ad3e567fb"
+  },
+  {
+    "id": "router-core-v1-multiple-scope",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_core_live_v1/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Marta empieza mañana a vivir con Daniel. Ayer vi a Ana y hoy vi a Luis.",
+      "reference_time": "2026-10-04T13:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "cfd276dfd3c7ee8abb08b845b58f126005b8590bad882d72e5b979560b66c5d1"
+  },
+  {
+    "id": "router-core-v1-day-event",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_core_live_v1/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Mañana a las 15:35 viene el fontanero.",
+      "reference_time": "2026-10-04T13:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "ddf59080786f24cc41a98ee2f613fe89940d51d17423ea16cb58a4491b602d27"
+  },
+  {
+    "id": "router-core-v1-qualified-entity-date",
+    "group": "historical_unadjudicated",
+    "source": "38310067:benchmarks/router_temporal_core_live_v1/matrix.json",
+    "status": "candidato histórico, no ampliación de oráculo; validar semánticamente la nueva interfaz",
+    "input": {
+      "message": "Hoy cené con Bea y mi hijo al que le gusta el fútbol.",
+      "reference_time": "2026-10-04T13:00:00+02:00",
+      "timezone": "Europe/Paris",
+      "conversation_context": []
+    },
+    "input_sha256": "252271a6b9468477bb5098c2e0d7ff3e396de2db23c7e3be4c2e212599031856"
+  }
+]

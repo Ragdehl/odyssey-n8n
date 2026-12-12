@@ -624,9 +624,30 @@ export function mountNotes(root, {
     }
     const properties = document.createElement("dl");
     properties.className = "note-properties";
-    for (const [key, raw] of Object.entries(value.note.properties).slice(0, 6)) {
-      const definition = metadataForm && (value.editable_properties ?? []).find((field) => field.id === key);
-      property(properties, uiPropertyLabel(key), definition ? createMetadataField({...definition, value: raw}) : raw);
+    const editableDefinitions = metadataForm ? (value.editable_properties ?? []) : [];
+    const propertyKeys = metadataForm
+      ? [...new Set([...Object.keys(value.note.properties), ...editableDefinitions.map((field) => field.id)])]
+      : Object.keys(value.note.properties);
+    for (const key of propertyKeys) {
+      const definition = (value.editable_properties ?? []).find((field) => field.id === key);
+      const raw = value.note.properties[key];
+      if (metadataForm && definition) {
+        property(properties, uiPropertyLabel(key), createMetadataField({
+          ...definition, value: raw, present: key === "name" || Object.hasOwn(value.note.properties, key),
+        }));
+      } else if (definition && ["note", "array[note]"].includes(definition.value_type)) {
+        const values = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+        const rendered = document.createElement("span");
+        rendered.dataset.propertyValue = "true";
+        for (const id of values) {
+          const option = definition.reference_options?.find((item) => item.id === id);
+          const target = {id, name: option?.name ?? t("notes.unavailableTitle"), type: option?.type};
+          rendered.append(createReferenceChip(target, () => { if (!option?.unavailable) void open(id); }, {className: "note-property-reference reference-chip", ariaLabel: target.name}));
+        }
+        property(properties, uiPropertyLabel(key), rendered);
+      } else {
+        property(properties, uiPropertyLabel(key), raw);
+      }
     }
     property(properties, t("notes.createdAt"), readableDate(value.note.created_at));
     property(properties, t("notes.updatedAt"), readableDate(value.note.updated_at));
@@ -747,35 +768,62 @@ export function mountNotes(root, {
 
   async function saveMetadata(value, form) {
     const changes = {};
+    const memberChanges = [];
     try {
       for (const field of form.querySelectorAll("[data-metadata-field]")) {
         const key = field.dataset.metadataField;
         const valueType = field.dataset.valueType;
+        const present = field.dataset.metadataPresent === "true";
+        const prior = key === "name" ? value.note.name : value.note.properties?.[key];
+        const currentControlValue = field.type === "checkbox"
+          ? field.checked
+          : field.multiple
+            ? Array.from(field.selectedOptions ?? field.children).filter(option => option.selected).map(option => option.value)
+            : field.value;
+        if (!present && JSON.stringify(currentControlValue) === field.dataset.metadataInitial) continue;
         let next;
         if (field.type === "checkbox") next = field.checked;
-        else if (valueType === "array[string]" || valueType === "object") next = JSON.parse(field.value);
-        else if (valueType === "integer") next = Number(field.value);
+        else if (valueType === "note") next = field.value || (present ? null : undefined);
+        else if (valueType === "array[note]") {
+          const priorValue = value.note.properties?.[key];
+          const priorMembers = Array.isArray(priorValue) ? priorValue : priorValue == null ? [] : [priorValue];
+          const selectedMembers = Array.from(field.selectedOptions ?? field.children).filter(option => option.selected).map(option => option.value);
+          for (const id of selectedMembers.filter(id => !priorMembers.includes(id))) memberChanges.push({field: key, op: "add_member", value: id});
+          for (const id of priorMembers.filter(id => !selectedMembers.includes(id))) memberChanges.push({field: key, op: "remove_member", value: id});
+          continue;
+        }
+        else if (valueType === "array[string]" || valueType === "object") {
+          if (!present && field.value === "") continue;
+          next = JSON.parse(field.value);
+        }
+        else if (valueType === "integer") {
+          if (!present && field.value === "") continue;
+          next = Number(field.value);
+        }
+        else if (field.dataset.enumField === "true") next = field.value || (present ? null : undefined);
         else next = field.value;
-        const prior = key === "name" ? value.note.name : value.note.properties?.[key];
+        if (next === undefined) continue;
         if (JSON.stringify(next) !== JSON.stringify(prior)) changes[key] = next;
       }
     } catch {
       status.textContent = t("notes.metadataValueInvalid");
       return;
     }
-    if (!Object.keys(changes).length) {
+    if (!Object.keys(changes).length && !memberChanges.length) {
       state.editing = false;
       state.metadataEditing = false;
       renderDetail();
       return;
     }
     try {
-      await requestNotes({endpoint, operation: "edit_metadata", payload: {
+      const payload = {
         note_id: value.note.id, changes,
         expected_revision: value.mutation.revision,
         expected_source_hash: value.mutation.source_hash,
         request_id: mutationRequestId(),
-      }});
+      };
+      if (memberChanges.length) payload.member_changes = memberChanges;
+      await requestNotes({endpoint, operation: "edit_metadata", payload});
       invalidateNoteData();
       if (Object.hasOwn(changes, "name")) document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "notes", operation: "rename"}}));
       state.metadataEditing = false;
@@ -788,14 +836,47 @@ export function mountNotes(root, {
 
   function createMetadataField(field) {
     let input;
-    if (field.value_type === "boolean") {
+    if (field.value_type === "note" || field.value_type === "array[note]") {
+      input = document.createElement("select");
+      input.multiple = field.value_type === "array[note]";
+      if (field.value_type === "note" && !field.required) {
+        const unset = document.createElement("option");
+        unset.value = "";
+        unset.textContent = "";
+        input.append(unset);
+      }
+      const selected = new Set(Array.isArray(field.value) ? field.value : field.value ? [field.value] : []);
+      for (const optionData of field.reference_options ?? []) {
+        const option = document.createElement("option");
+        option.value = optionData.id;
+        option.textContent = optionData.name;
+        option.selected = selected.has(optionData.id);
+        input.append(option);
+      }
+    } else if (Array.isArray(field.enum) && field.enum.length) {
+      input = document.createElement("select");
+      if (!field.required) {
+        const unset = document.createElement("option");
+        unset.value = "";
+        unset.textContent = "";
+        input.append(unset);
+      }
+      for (const value of field.enum) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        input.append(option);
+      }
+      input.value = field.value ?? "";
+      input.dataset.enumField = "true";
+    } else if (field.value_type === "boolean") {
       input = document.createElement("input");
       input.type = "checkbox";
       input.checked = field.value;
     } else if (field.value_type === "array[string]" || field.value_type === "object") {
       input = document.createElement("textarea");
       input.rows = 1;
-      input.value = JSON.stringify(field.value);
+      input.value = field.value === undefined ? "" : JSON.stringify(field.value);
     } else {
       input = document.createElement("input");
       input.type = field.value_type === "date" ? "date" : field.value_type === "integer" ? "number" : "text";
@@ -803,6 +884,12 @@ export function mountNotes(root, {
     }
     input.dataset.metadataField = field.id;
     input.dataset.valueType = field.value_type ?? "string";
+    input.dataset.metadataPresent = String(field.present === true);
+    input.dataset.metadataInitial = JSON.stringify(input.type === "checkbox"
+      ? input.checked
+      : input.multiple
+        ? Array.from(input.selectedOptions ?? input.children).filter(option => option.selected).map(option => option.value)
+        : input.value);
     input.setAttribute("aria-label", field.id === "name" ? t("notes.metadataName") : uiPropertyLabel(field.id));
     return input;
   }
@@ -823,6 +910,20 @@ export function mountNotes(root, {
       }
       if (generation !== state.backlinkGeneration || state.current?.note?.id !== id) return;
       for (const item of value.items) {
+        for (const field of item.property_links ?? []) {
+          const entry = document.createElement("li");
+          entry.className = `note-property-incoming type-${item.source.type}${item.source.identity_role === "self" ? " is-self" : ""}`;
+          const content = document.createElement("span");
+          content.className = "note-fact-content";
+          content.textContent = `${uiPropertyLabel(field)} · ${state.current.note.name}`;
+          const origin = createReferenceChip(
+            {...item.source, name: t("notes.origin", {name: incomingSourceLabel(item.source)})},
+            () => void open(item.source.id),
+            {className: "note-fact-origin reference-chip", ariaLabel: t("notes.openOrigin", {name: item.source.name})},
+          );
+          entry.append(content, origin);
+          timeline.ensure(null).list.append(entry);
+        }
         for (const snippet of item.snippets) {
           const entry = document.createElement("li");
           entry.className = `note-fact-incoming type-${item.source.type}${item.source.identity_role === "self" ? " is-self" : ""}`;
@@ -901,8 +1002,14 @@ export function mountNotes(root, {
         container.append(numberRangeField(`filter-${field.id}`, filterLabel(field.id), field.id));
       } else if (field.value_type === "array[string]" && field.operators.includes("contains")) {
         container.append(textField(`filter-${field.id}`, filterLabel(field.id), t("notes.valuesHint"), field.id));
+      } else if (field.value_type === "note" && field.operators.includes("eq")) {
+        container.append(selectField(`filter-${field.id}`, filterLabel(field.id), field.reference_options ?? []));
+      } else if (field.value_type === "array[note]" && field.operators.includes("contains")) {
+        container.append(selectField(`filter-${field.id}`, filterLabel(field.id), field.reference_options ?? [], {multiple: true}));
       } else if (field.value_type === "string" && field.operators.includes("eq")) {
-        container.append(textField(`filter-${field.id}`, filterLabel(field.id), t("notes.exactHint"), field.id));
+        container.append(field.enum?.length
+          ? selectField(`filter-${field.id}`, filterLabel(field.id), (field.enum_by_type?.[noteType] ?? field.enum).map(value => ({id: value, name: value})))
+          : textField(`filter-${field.id}`, filterLabel(field.id), t("notes.exactHint"), field.id));
       } else continue;
       rendered.push(field);
     }
@@ -925,6 +1032,12 @@ export function mountNotes(root, {
         setFormValue(`${prefix}-to`, filters.find(f => f.field === field.id && f.op === "lte")?.value ?? "", root);
       } else if (field.value_type === "array[string]") {
         setFormValue(prefix, filters.filter(f => f.field === field.id && f.op === "contains").map(f => f.value).join(", "), root);
+      } else if (field.value_type === "array[note]") {
+        const selected = new Set(filters.filter(f => f.field === field.id && f.op === "contains").map(f => f.value));
+        for (const option of root.querySelector(`#${prefix}`)?.children ?? []) option.selected = selected.has(option.value);
+      } else if (field.value_type === "note") {
+        const value = filters.find(f => f.field === field.id && f.op === "eq")?.value;
+        setFormValue(prefix, value === undefined ? "" : String(value), root);
       } else {
         const value = filters.find(f => f.field === field.id && f.op === "eq")?.value;
         setFormValue(prefix, value === undefined ? "" : String(value), root);
@@ -942,6 +1055,10 @@ export function mountNotes(root, {
         appendNumberRange(next, field.id, prefix, root);
       } else if (field.value_type === "array[string]") {
         for (const value of splitValues(formValue(prefix, root))) next.push({field: field.id, op: "contains", value});
+      } else if (field.value_type === "array[note]") {
+        for (const option of root.querySelector(`#${prefix}`)?.children ?? []) {
+          if (option.selected) next.push({field: field.id, op: "contains", value: option.value});
+        }
       } else {
         const value = formValue(prefix, root);
         if (value) next.push({field: field.id, op: "eq", value});
@@ -1697,7 +1814,7 @@ function property(parent, key, value) {
   const term = document.createElement("dt");
   term.textContent = key.replaceAll("_", " ");
   const description = document.createElement("dd");
-  if (value && typeof value === "object" && value.dataset?.metadataField) description.append(value);
+  if (value && typeof value === "object" && (value.dataset?.metadataField || value.dataset?.propertyValue)) description.append(value);
   else description.textContent = Array.isArray(value) ? value.join(", ") : String(value);
   parent.append(term, description);
 }
@@ -1718,17 +1835,20 @@ function iconButton(iconName, label, action) {
   value.addEventListener("click", action);
   return value;
 }
-function selectField(id, label, options) {
+function selectField(id, label, options, {multiple = false} = {}) {
   const wrapper = document.createElement("label");
   wrapper.className = "filter-field";
   wrapper.textContent = label;
   const select = document.createElement("select");
   select.id = id;
   select.name = id;
-  const blank = document.createElement("option");
-  blank.value = "";
-  blank.textContent = t("notes.allTypes");
-  select.append(blank);
+  select.multiple = multiple;
+  if (!multiple) {
+    const blank = document.createElement("option");
+    blank.value = "";
+    blank.textContent = t("notes.allTypes");
+    select.append(blank);
+  }
   for (const option of options) {
     const item = document.createElement("option");
     item.value = option.id;

@@ -16,6 +16,7 @@ from odyssey_core import (
     EntityRevisionMismatchError,
     MaterializationError,
     PersistenceOperation,
+    UnitTargetPreflight,
     WriterOutputError,
     WriterProviderError,
     WriterRequest,
@@ -23,6 +24,7 @@ from odyssey_core import (
     WriteTargetOutcome,
     build_openai_writer_payload,
     create_entity,
+    materialize_create,
     materialize_update,
     update_entity,
 )
@@ -353,9 +355,7 @@ def test_remove_legacy_fact_ignores_atomic_facts_created_earlier_in_same_request
         NOW,
     )
     repository.replace_text("people/bea.md", serialize_note(note))
-    writer = FakeWriter(
-        {"operations": [{"op": "REMOVE", "old": "- Bea lives in Toulouse.\n"}]}
-    )
+    writer = FakeWriter({"operations": [{"op": "REMOVE", "old": "- Bea lives in Toulouse.\n"}]})
 
     result = materialize_update(
         unit(intent="remove", facts=("Bea no longer lives in Toulouse.",)),
@@ -396,9 +396,7 @@ def test_remove_writer_cannot_delete_a_fact_created_by_the_same_request(
         "- Bea lives in Paris.\n"
         "  <!-- odyssey:fact request=correction-request ordinal=1 -->"
     )
-    writer = FakeWriter(
-        {"operations": [{"op": "REMOVE", "old": marked_fact}]}
-    )
+    writer = FakeWriter({"operations": [{"op": "REMOVE", "old": marked_fact}]})
 
     with pytest.raises(MaterializationError, match="changed a fact from the current request"):
         materialize_update(
@@ -544,17 +542,214 @@ def test_property_only_and_tag_only_updates_skip_writer(
     assert 'origin: "friend"' in raw and 'tags: ["review"]' in raw
 
 
+def test_note_array_member_mutations_preserve_other_ids(
+    tmp_path: Path, repository: VaultRepository
+) -> None:
+    schema = deepcopy(SCHEMA)
+    next(item for item in schema["types"] if item["id"] == "person")["properties"] = [
+        {
+            "id": "related",
+            "value_type": "array[note]",
+            "required": False,
+            "description": "Related notes",
+            "constraints": {"target_types": ["person"], "unique_items": True},
+        }
+    ]
+    for identifier, name in (
+        ("person-ada", "Ada"),
+        ("person-grace", "Grace"),
+        ("person-noa", "Noa"),
+    ):
+        create_entity(
+            repository,
+            schema,
+            path=f"people/{name.lower()}.md",
+            entity_id=identifier,
+            metadata={"name": name, "type": "person"},
+            content="",
+            actor="test",
+            now=NOW,
+        )
+    update_entity(
+        repository,
+        schema,
+        path="people/bea.md",
+        expected_id="person-bea",
+        set_metadata={"related": ["person-ada"]},
+        actor="test",
+        now=NOW,
+    )
+
+    materialize(
+        repository,
+        unit(
+            properties=(
+                PropertyChange("related", "add_member", "person-grace"),
+                PropertyChange("related", "add_member", "person-noa"),
+            )
+        ),
+        schema=schema,
+    )
+    assert parse_note(repository.read_text("people/bea.md")).metadata["related"] == [
+        "person-ada",
+        "person-grace",
+        "person-noa",
+    ]
+    materialize(
+        repository,
+        unit(
+            properties=(
+                PropertyChange("related", "remove_member", "person-ada"),
+                PropertyChange("related", "remove_member", "person-grace"),
+                PropertyChange("related", "remove_member", "person-noa"),
+            )
+        ),
+        schema=schema,
+    )
+    assert parse_note(repository.read_text("people/bea.md")).metadata["related"] == []
+
+
+def test_note_array_member_changes_conflict_with_replacement_atomically(
+    repository: VaultRepository,
+) -> None:
+    schema = deepcopy(SCHEMA)
+    next(item for item in schema["types"] if item["id"] == "person")["properties"] = [
+        {
+            "id": "related",
+            "value_type": "array[note]",
+            "required": False,
+            "description": "Related people",
+            "constraints": {"target_types": ["person"], "unique_items": True},
+        }
+    ]
+    original = repository.read_text("people/bea.md")
+    with pytest.raises(MaterializationError, match="Conflicting UPDATE property mutations"):
+        materialize(
+            repository,
+            unit(
+                properties=(
+                    PropertyChange("related", "set", ["person-bea"]),
+                    PropertyChange("related", "add_member", "person-bea"),
+                )
+            ),
+            schema=schema,
+        )
+    assert repository.read_text("people/bea.md") == original
+
+
+def test_create_note_array_member_sequence_preserves_explicit_empty_and_rejects_replacement_mix(
+    repository: VaultRepository,
+) -> None:
+    schema = deepcopy(SCHEMA)
+    next(item for item in schema["types"] if item["id"] == "person")["properties"] = [
+        {
+            "id": "related",
+            "value_type": "array[note]",
+            "required": False,
+            "description": "Related people",
+            "constraints": {"target_types": ["person"], "unique_items": True},
+        }
+    ]
+    create_entity(
+        repository,
+        schema,
+        path="people/ada.md",
+        entity_id="person-ada",
+        metadata={"name": "Ada", "type": "person"},
+        content="",
+        actor="test",
+        now=NOW,
+    )
+    target = UnitTargetPreflight(
+        unit_index=0,
+        outcome=WriteTargetOutcome.CREATE,
+        stable_id="person-cora",
+        canonical_name="Cora",
+        path="people/cora.md",
+    )
+    knowledge = KnowledgeUnit(
+        SelectionCriteria("Cora", "Cora", "person", (), None),
+        "record",
+        (
+            PropertyChange("related", "add_member", "person-bea"),
+            PropertyChange("related", "add_member", "person-ada"),
+            PropertyChange("related", "remove_member", "person-bea"),
+            PropertyChange("related", "remove_member", "person-ada"),
+        ),
+        (),
+        (),
+        (),
+    )
+    created = materialize_create(
+        knowledge,
+        target,
+        unit_index=0,
+        repository=repository,
+        schema=schema,
+        actor="test",
+        now=NOW,
+    )
+    created_note = parse_note(repository.read_text("people/cora.md"))
+    assert created.operation is PersistenceOperation.CREATED
+    assert created_note.metadata["related"] == []
+
+    rejected = KnowledgeUnit(
+        SelectionCriteria("Dora", "Dora", "person", (), None),
+        "record",
+        (
+            PropertyChange("related", "set", ["person-ada"]),
+            PropertyChange("related", "add_member", "person-ada"),
+        ),
+        (),
+        (),
+        (),
+    )
+    rejected_target = UnitTargetPreflight(
+        unit_index=0,
+        outcome=WriteTargetOutcome.CREATE,
+        stable_id="person-dora",
+        canonical_name="Dora",
+        path="people/dora.md",
+    )
+    with pytest.raises(MaterializationError, match="Conflicting CREATE property mutations"):
+        materialize_create(
+            rejected,
+            rejected_target,
+            unit_index=0,
+            repository=repository,
+            schema=schema,
+            actor="test",
+            now=NOW,
+        )
+    assert "people/dora.md" not in repository.list_markdown_paths()
+
+
 def test_fact_and_property_share_one_update_and_preserve_unrelated_metadata(
     repository: VaultRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    update_entity(repository, TEST_SCHEMA, path="people/bea.md", expected_id="person-bea",
-                  expected_revision=1, set_metadata={"ciudad": "Toulouse", "profesion": "Designer"},
-                  actor="test", now=NOW)
+    update_entity(
+        repository,
+        TEST_SCHEMA,
+        path="people/bea.md",
+        expected_id="person-bea",
+        expected_revision=1,
+        set_metadata={"ciudad": "Toulouse", "profesion": "Designer"},
+        actor="test",
+        now=NOW,
+    )
     calls = count_persistence(monkeypatch, repository)
     assertion = "Bea now lives in Nantes."
     writer = FakeWriter({"operations": [{"op": "APPEND", "text": "- " + assertion}]})
-    materialize(repository, unit(intent="record", properties=(PropertyChange("ciudad", "set", "Nantes"),),
-                                 facts=(assertion,)), writer, schema=TEST_SCHEMA)
+    materialize(
+        repository,
+        unit(
+            intent="record",
+            properties=(PropertyChange("ciudad", "set", "Nantes"),),
+            facts=(assertion,),
+        ),
+        writer,
+        schema=TEST_SCHEMA,
+    )
     note = parse_note(repository.read_text("people/bea.md"))
     assert calls == [1]
     assert note.metadata["ciudad"] == "Nantes"
@@ -665,9 +860,7 @@ def test_writer_operations_must_match_mutation_intent(
 def test_writer_payload_keeps_record_and_amend_instructions_consistent() -> None:
     """The model sees the same per-intent operation boundary enforced by Core."""
     payload = build_openai_writer_payload(
-        WriterRequest(
-            "person-bea", "person", "amend", ("Corrected fact.",), "Old fact.", "Bea"
-        )
+        WriterRequest("person-bea", "person", "amend", ("Corrected fact.",), "Old fact.", "Bea")
     )
     instructions = payload["input"][0]["content"]
     user_context = json.loads(payload["input"][1]["content"])
@@ -676,7 +869,9 @@ def test_writer_payload_keeps_record_and_amend_instructions_consistent() -> None
     assert "For amend intent, use APPEND for a new assertion" in instructions
     assert "REMOVE only when the supplied correction explicitly negates" in instructions
     assert "for remove, the supplied content is absent" in instructions
-    assert "When remove intent supplies content that is present, REMOVE its exact span" in instructions
+    assert (
+        "When remove intent supplies content that is present, REMOVE its exact span" in instructions
+    )
     assert "For remove intent, use only NO_CHANGE or REMOVE" in instructions
     assert "canonical subject" in instructions
     assert user_context["canonical_note_name"] == "Bea"

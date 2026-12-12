@@ -1,0 +1,1760 @@
+{
+  "status": "37/37 live Vesta Properties calls complete; no retries",
+  "phase_date": "2026-11-30",
+  "calls": 37,
+  "unique_case_ids": 37,
+  "unique_response_ids": 37,
+  "outcomes": {
+    "parsed_json": 37
+  },
+  "settled_cost_usd": "0.012563",
+  "input_tokens": 42549,
+  "output_tokens": 2411,
+  "response_rows": [
+    {
+      "case_id": "N02",
+      "batch_file": "vesta-batch-00-05.jsonl",
+      "payload_sha256": "7368a9e44aacd8745b7175eedd0150ea3882fa1fd64ca5faba1e87d02abff9a1",
+      "input_sha256": "53fc67fbf0b167032d260e4b87b555291d075265ce021103701a13f521ce81ff",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "69259a2d0c9e1f623a37204cf675e336a6a9e6cb84c512c04bf236ba09535e24",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0cf62b6c4b8081a7016b0cb1b393e087d2a2cd8014335bce60",
+      "facts_response_id": "resp_043bc58d515612aa016b0cae594ab087d2a6c304e26072a1fd",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1096,
+        "input_tokens_details": {
+          "cache_write_tokens": 1093,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1093
+          }
+        },
+        "output_tokens": 17,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 1113
+      },
+      "settled_usd": "0.000264",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "La participación de Noa en el proyecto Nébula no establece ningún valor para las propiedades declaradas. No se modifican propiedades."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N05",
+      "batch_file": "vesta-batch-00-05.jsonl",
+      "payload_sha256": "6772bc36bd184685af3f81de879441e05af1ec2c0d81cb7c413ce2c9364f953b",
+      "input_sha256": "e19033d26fed143a6962d9a4f84f48d1195b18cf65af39f1d55a135cf09aed32",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "95662b8b354ecdbc193913fb5963826c8843553236c7aef3232264e803eb7c11",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_01c7413bcd1e325b016b0cb1b9f88487d2a3643b0e4592cf21",
+      "facts_response_id": "resp_0159bf5e5da02120016b0cae5ec55487d2aa91fdabf7f45a78",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1268,
+        "input_tokens_details": {
+          "cache_write_tokens": 1265,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1265
+          }
+        },
+        "output_tokens": 57,
+        "output_tokens_details": {
+          "reasoning_tokens": 38
+        },
+        "total_tokens": 1325
+      },
+      "settled_usd": "0.000355",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "El mensaje solo afirma que Nadia presentó el informe Bruma para el proyecto Nébula; no proporciona valores para ninguna propiedad declarada."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "H01",
+      "batch_file": "vesta-batch-00-05.jsonl",
+      "payload_sha256": "230815417ceb41e0ec48b5cb18d947ec941e31899d6ad24bee014e2f95d2de91",
+      "input_sha256": "4df9766dff5e06c747f345161e37025a3affe4293f0930f030747df0ae3b8ea9",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "6e6796283f4c36278dddaa662a8357dcac3ef490626c9b6ae95bec8997d65904",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_075856e6c0f07589016b0cb1bc529487d2962dad3f7e077bb0",
+      "facts_response_id": "resp_0a8fbd741e9aa140016b0cae62883087d288ab357c584ee759",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1301,
+        "input_tokens_details": {
+          "cache_write_tokens": 1298,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1298
+          }
+        },
+        "output_tokens": 52,
+        "output_tokens_details": {
+          "reasoning_tokens": 33
+        },
+        "total_tokens": 1353
+      },
+      "settled_usd": "0.000355",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "El mensaje solo afirma la devolución del libro y no establece nuevos valores actuales para ninguna propiedad declarada."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N01",
+      "batch_file": "vesta-batch-00-05.jsonl",
+      "payload_sha256": "8b9cbeabb50afe246d3e02d8c5f0a03ef8f9008f77fb7875b15fa0ce80bcf93f",
+      "input_sha256": "84c89273e69a8f1deaeecccac2bf7489409440c4ff11a2d7bb1810bbd6e68275",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "800dce903f6d3dc9f174987a96f86ea29bd88073ad65f04f1e8d63db620c21ad",
+      "output_raw_sha256": "de1e83b8732ea91b06882f16af14912fc558eed65a0de2cc4d1cbadb6ceb8340",
+      "response_id": "resp_007f09938c1dda72016b0cb1bea36087d2916d7060dcb6d22c",
+      "facts_response_id": "resp_0e48288d244c4ec4016b0cae66d08487d2ba69a1bd76d143fc",
+      "kronos_response_id": "resp_0e1a616dfcdfbf17016b0c79fdbb3c87d2a727082229f37b76",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1150,
+        "input_tokens_details": {
+          "cache_write_tokens": 1147,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1147
+          }
+        },
+        "output_tokens": 95,
+        "output_tokens_details": {
+          "reasoning_tokens": 56
+        },
+        "total_tokens": 1245
+      },
+      "settled_usd": "0.000379",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r1",
+            "field": "color",
+            "op": "set",
+            "value": "amarillo"
+          }
+        ],
+        "explanation": "Se inicializa el color declarado del vehículo nuevo a partir de la identificación explícita «patinete amarillo»."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r1",
+            "field": "color",
+            "op": "set",
+            "value": "amarillo"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "N03",
+      "batch_file": "vesta-batch-00-05.jsonl",
+      "payload_sha256": "260acb895d7c41a65522e298f2611ec3cde0bb7eb6c64c4387e199e49a2589b1",
+      "input_sha256": "8ea96273037504bff937b20383bc33a343d785d843d5614405aff6b9cdcd1cbf",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "c0a1a6267c252d005b12d3e5cc8ed446c9226bd6b8dba13a724e9a766e1b5f42",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0966999f2b128695016b0cb1c255a087d28407ad966a482455",
+      "facts_response_id": "resp_038c22b92637871b016b0cae6a5dc487d2a6c1e38f826c7bd4",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1148,
+        "input_tokens_details": {
+          "cache_write_tokens": 1145,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1145
+          }
+        },
+        "output_tokens": 59,
+        "output_tokens_details": {
+          "reasoning_tokens": 40
+        },
+        "total_tokens": 1207
+      },
+      "settled_usd": "0.000331",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se proponen cambios: el mensaje solo afirma una ubicación y no proporciona valores para ninguna propiedad declarada."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N04",
+      "batch_file": "vesta-batch-05-10.jsonl",
+      "payload_sha256": "a97f3b9580174009cc461e66236e32c5ff8350adca4cd139dcab462f7523183c",
+      "input_sha256": "8108d259bb2193f228bf2475fcc71cdd4cb76696e4069716447e485a533c2786",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "7ef8d211b66a11c0ef979272cd7325cfbcaa39400f143e9f07986391f2550a4d",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_02389ce4a87fbee0016b0cb1d36d8c87d2b539f8419182db0e",
+      "facts_response_id": "resp_0529881cfbfc18b2016b0cae86ff6887d2a8c868a509b2fb9e",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1068,
+        "input_tokens_details": {
+          "cache_write_tokens": 1065,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1065
+          }
+        },
+        "output_tokens": 59,
+        "output_tokens_details": {
+          "reasoning_tokens": 40
+        },
+        "total_tokens": 1127
+      },
+      "settled_usd": "0.000313",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: la firma por Hugo no establece la ciudad ni la profesión actuales de Hugo, ni un estado o fecha de firma declarados para el acuerdo."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N06",
+      "batch_file": "vesta-batch-05-10.jsonl",
+      "payload_sha256": "5abf3da9c5e639c29c8588439609e699352c82c799f210cdf90a829dc6bd073d",
+      "input_sha256": "c5017434617a1e481ba0ae1a13112ca59b65896fee7bc213ad4505567d2315df",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "800dce903f6d3dc9f174987a96f86ea29bd88073ad65f04f1e8d63db620c21ad",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_00deb8f7f541d553016b0cb1d6089487d29934b47795104aa4",
+      "facts_response_id": "resp_017e3d7a64dee38a016b0cae8b363c87d28da6026077d12be3",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1123,
+        "input_tokens_details": {
+          "cache_write_tokens": 1120,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1120
+          }
+        },
+        "output_tokens": 78,
+        "output_tokens_details": {
+          "reasoning_tokens": 59
+        },
+        "total_tokens": 1201
+      },
+      "settled_usd": "0.000351",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: «amarillo» se usa para identificar el patinete existente y coincide con su valor actual, pero no constituye una nueva afirmación de propiedad."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N07",
+      "batch_file": "vesta-batch-05-10.jsonl",
+      "payload_sha256": "c87e82b64a33628166c3f20830b3af556cff4a8193779ee5b74b665f031a71b4",
+      "input_sha256": "7719cf9681a42bd2629524b8c68e86de9c9ded71a2b38ddb8c810165a326aa7f",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "7912dd0509152dfabb5157a89aa9c79365fdea4355ed655dbb7a4e2db750c0b0",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_094f6e5eec7719e5016b0cb1db2be487d285b3ff32fac1f6c6",
+      "facts_response_id": "resp_0ad53b2de2d4d3df016b0cae8e7dd887d2b0120d32ce1cabba",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1127,
+        "input_tokens_details": {
+          "cache_write_tokens": 1124,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1124
+          }
+        },
+        "output_tokens": 73,
+        "output_tokens_details": {
+          "reasoning_tokens": 54
+        },
+        "total_tokens": 1200
+      },
+      "settled_usd": "0.000345",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: «amarillo» identifica al patinete existente y la oración no afirma un nuevo valor para ninguna propiedad declarada."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N08",
+      "batch_file": "vesta-batch-05-10.jsonl",
+      "payload_sha256": "7de24fef4dba91e2ed7fd90235fce386a92b058a27606bc481f6edbba4f78adf",
+      "input_sha256": "ed133299124ff7b4fb72b01d668c615cb1aeb4fd2e9d77663287f5a7afbbe45d",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "4b888038754572e39adae35a83221bd5ed606f01f697893b96b987100016c307",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_02ce71e1df6bdeea016b0cb1de192c87d29f9f9ab2ace337ea",
+      "facts_response_id": "resp_034f08f9dacb2bc3016b0cae91ecac87d299276e4efc0ce962",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1370,
+        "input_tokens_details": {
+          "cache_write_tokens": 1367,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1367
+          }
+        },
+        "output_tokens": 42,
+        "output_tokens_details": {
+          "reasoning_tokens": 23
+        },
+        "total_tokens": 1412
+      },
+      "settled_usd": "0.000357",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: el mensaje afirma una relación de dirección, pero no establece valores para propiedades declaradas de Nadia, Cuaderno Ámbar o Nébula."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N09",
+      "batch_file": "vesta-batch-05-10.jsonl",
+      "payload_sha256": "ebe860ced77f1740bc7a67ef2cca03dc1a895a41fb44845b1c33323b1d2e8f54",
+      "input_sha256": "323720ac784e5283582d7d202a73216c29238a1823d4a4ef0202712b2d0e7fbc",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "c75cc33d7a0f2f0460a0f8a3aed0d3ba5a8b2999227b5671ab6cbb6d27a3f4c8",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_043f1b619d2c2bbe016b0cb1e17ac887d2afff9d5b126ad751",
+      "facts_response_id": "resp_05d191de3fbde3a3016b0cae95fd7887d293085ca5f4d2a78a",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1350,
+        "input_tokens_details": {
+          "cache_write_tokens": 1347,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1347
+          }
+        },
+        "output_tokens": 140,
+        "output_tokens_details": {
+          "reasoning_tokens": 121
+        },
+        "total_tokens": 1490
+      },
+      "settled_usd": "0.000482",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: el mensaje afirma el lugar donde trabaja Iris, pero el esquema de persona no declara una propiedad de lugar de trabajo. El color del patinete solo identifica la entidad y no debe modificarse."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N10",
+      "batch_file": "vesta-batch-10-15.jsonl",
+      "payload_sha256": "fce56656220fdf79141913b8784ed5ddacf8a07f39399ed98cc6a68a6939d35c",
+      "input_sha256": "6f4d52886d550cc1d03644038ef4a5b3012cf36350256c8bd934052488cc5f87",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "7912dd0509152dfabb5157a89aa9c79365fdea4355ed655dbb7a4e2db750c0b0",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_09b06b73e446d64f016b0cb1f148f887d29e2d2d4e7d7606a9",
+      "facts_response_id": "resp_0667480786207c1a016b0caeb19b0487d2a7d2fbae18323f05",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1144,
+        "input_tokens_details": {
+          "cache_write_tokens": 1141,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1141
+          }
+        },
+        "output_tokens": 61,
+        "output_tokens_details": {
+          "reasoning_tokens": 42
+        },
+        "total_tokens": 1205
+      },
+      "settled_usd": "0.000333",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: el mensaje afirma una relación de posesión, pero la entidad existente solo declara las propiedades color, plazas y anio. Además, color ya tiene el valor «amarillo»."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N11",
+      "batch_file": "vesta-batch-10-15.jsonl",
+      "payload_sha256": "851a24671d4b87ab7b50788edee7237535309ccc4d0e3a3f2e40510fc9a9f6f9",
+      "input_sha256": "10de4ce4e0b31163f26ad7bc337293a0c77a1ae0cd9247b7c1597d3a8504596c",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "9a75a1798f6493c83281cd9a7e0ab38c92b4fa6f5c3befbd7c704d420404eae4",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0403c4c093e6fd99016b0cb1f4479c87d2be5caa1e5a248f87",
+      "facts_response_id": "resp_0f23cbe2d819344f016b0caeb5ee7487d287f72286217b46ba",
+      "kronos_response_id": "resp_01107ba736ebf60c016b0c7a075c8c87d2a0ab648cb3a55510",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1493,
+        "input_tokens_details": {
+          "cache_write_tokens": 1490,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1490
+          }
+        },
+        "output_tokens": 59,
+        "output_tokens_details": {
+          "reasoning_tokens": 40
+        },
+        "total_tokens": 1552
+      },
+      "settled_usd": "0.000407",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "El mensaje solo afirma una entrega ocurrida ayer; no establece valores actuales para las propiedades declaradas de ninguna referencia."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N12",
+      "batch_file": "vesta-batch-10-15.jsonl",
+      "payload_sha256": "bc9e198aec6eb7612091b4753a59859159b5df7db4919d1986c20481826428a1",
+      "input_sha256": "8c9b593a3407da1995e1d889070c15fac0869c3f9b5bf77dda744dd363225a62",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "930bcb5ade9cdda3361af20450348e2bbde544556791dbbcccb6c52fd83bc621",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_06ad2610f6db51eb016b0cb1f67db887d29beb3093a0551578",
+      "facts_response_id": "resp_0dd144adf73f8ee4016b0caeb925f487d2a186e4e770127e53",
+      "kronos_response_id": "resp_052f79f27df9002a016b0c7a0c4c2487d2a14e84cb21468e7f",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1008,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 62,
+        "output_tokens_details": {
+          "reasoning_tokens": 43
+        },
+        "total_tokens": 1070
+      },
+      "settled_usd": "0.000304",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: «comenzó en 2023» expresa un inicio temporal histórico y no establece un valor actual para las propiedades declaradas «fase» o «prioridad»."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N13",
+      "batch_file": "vesta-batch-10-15.jsonl",
+      "payload_sha256": "c5a7e29a6e13031f86323d822eb46a886de745dc80a3de37d83f0bc4a78aab60",
+      "input_sha256": "e0a6d4db698976fc3370d4072e4bfa49822f5144e6cd7707e9ed00bc7e60978f",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "f1679377404ea95f63f7039c2d5ccc700670bc6ada19e8079792199a934e26e0",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_02d7aa4daab065a7016b0cb1f8c99c87d2bc08898ca8053a71",
+      "facts_response_id": "resp_05e295831a193ab8016b0caebc793c87d29e8a64a7c24cf316",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1200,
+        "input_tokens_details": {
+          "cache_write_tokens": 1197,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1197
+          }
+        },
+        "output_tokens": 47,
+        "output_tokens_details": {
+          "reasoning_tokens": 28
+        },
+        "total_tokens": 1247
+      },
+      "settled_usd": "0.000327",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: la ubicación no está declarada como propiedad modificable del documento ni de los lugares según el esquema suministrado."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N14",
+      "batch_file": "vesta-batch-10-15.jsonl",
+      "payload_sha256": "435dbbdfa2df1cd8d3815f953fe1858c0bec936c53ed4904beb71569e9fc8e3b",
+      "input_sha256": "33ce41244efc7c77d7a8a4f518ee08dda592327cbd82e97c688937f8a0454183",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "800dce903f6d3dc9f174987a96f86ea29bd88073ad65f04f1e8d63db620c21ad",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_02eccfbd75106f6d016b0cb1fb28cc87d2a967b6a72bac13d4",
+      "facts_response_id": "resp_046abdeb733713c1016b0caebf387087d2af4c5044532e8101",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1145,
+        "input_tokens_details": {
+          "cache_write_tokens": 1142,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1142
+          }
+        },
+        "output_tokens": 51,
+        "output_tokens_details": {
+          "reasoning_tokens": 32
+        },
+        "total_tokens": 1196
+      },
+      "settled_usd": "0.000320",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: el color amarillo se usa para identificar el patinete y ya consta como valor actual; la afirmación no establece nuevos valores para las propiedades declaradas de Iris ni del vehículo."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N18",
+      "batch_file": "vesta-batch-15-20.jsonl",
+      "payload_sha256": "6a210f8b58b55af6a86c1c248df8a4658ed72a7c887fa87ef51a7e623bf0362e",
+      "input_sha256": "afd1f301085a0cdb135960f7b305933aeb20e0e0793be5375e86e548178417b8",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "c0a1a6267c252d005b12d3e5cc8ed446c9226bd6b8dba13a724e9a766e1b5f42",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0a7a6cd0c4cf901d016b0cb20cc97487d28cfc2fb9ef5f71bf",
+      "facts_response_id": "resp_066c6d1cf010572f016b0caedb627887d28823735843c7909f",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1145,
+        "input_tokens_details": {
+          "cache_write_tokens": 1142,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1142
+          }
+        },
+        "output_tokens": 49,
+        "output_tokens_details": {
+          "reasoning_tokens": 30
+        },
+        "total_tokens": 1194
+      },
+      "settled_usd": "0.000317",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "La afirmación solo establece una relación de conservación entre dos entidades existentes; no proporciona ningún valor nuevo para las propiedades declaradas del libro ni del lugar."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N19",
+      "batch_file": "vesta-batch-15-20.jsonl",
+      "payload_sha256": "519dada69f0582eb992eaa662b58733240b690f3cc57b5eb5482abf55bbdec5a",
+      "input_sha256": "bffaeedd38f6c158672c577edd8879e06ea79a1a8a2cef248927bee9bd426627",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "69259a2d0c9e1f623a37204cf675e336a6a9e6cb84c512c04bf236ba09535e24",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0bf7066528c1a079016b0cb20f099487d28a668d6b2e190a7c",
+      "facts_response_id": "resp_09bd47e194783ade016b0caedfa80487d286c01b589a97661c",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1112,
+        "input_tokens_details": {
+          "cache_write_tokens": 1109,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1109
+          }
+        },
+        "output_tokens": 81,
+        "output_tokens_details": {
+          "reasoning_tokens": 62
+        },
+        "total_tokens": 1193
+      },
+      "settled_usd": "0.000352",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: el mensaje afirma que Inés ya no trabaja en Nébula, pero no establece un valor actual para ninguna propiedad declarada de la persona ni del proyecto."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N20",
+      "batch_file": "vesta-batch-15-20.jsonl",
+      "payload_sha256": "1b6b545bbffbe0f5fe83c046e08246f069529816cfef6b65e2f0028259525446",
+      "input_sha256": "e16768d138aedda531bfdb818732132ac980c7ade698977ebd8ef4458e6c9966",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "08e10abb0e094a164ffb45c16592b9f315d42208b0e293add0d6559d7fca87a1",
+      "output_raw_sha256": "655b05eb197fbcbaae9a80ba237ed4ae4f87d1677590d19e7f3385f69f6be72e",
+      "response_id": "resp_07a78614fd78656c016b0cb2134b9087d2a162cddc21113af2",
+      "facts_response_id": "resp_0c8c084e0689a1b6016b0caee2447c87d2a1f66e0790639e25",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 940,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 37,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 977
+      },
+      "settled_usd": "0.000256",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "color",
+            "op": "set",
+            "value": "azul"
+          }
+        ],
+        "explanation": "Se inicializa el color declarado de la nueva bicicleta a partir de la afirmación del usuario."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "color",
+            "op": "set",
+            "value": "azul"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "N21",
+      "batch_file": "vesta-batch-15-20.jsonl",
+      "payload_sha256": "7d7adc1b93971a35231e70fdb6794a74a80684282bcddda887ec1639d5380215",
+      "input_sha256": "4efe6aa41fa0a12ff8f05cb1b35b205a95453537769663ffc7d164082e441ee2",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "ba5ada8d79da84764936171c8a8571eca357c2c315695b19ab03a71d6a1719a0",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0ef8da1f31b1c0d7016b0cb215b48487d296c75da1426dcf2f",
+      "facts_response_id": "resp_0f2443769f202d70016b0caef2b1f887d2a35c277ebd981cff",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1288,
+        "input_tokens_details": {
+          "cache_write_tokens": 1285,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1285
+          }
+        },
+        "output_tokens": 113,
+        "output_tokens_details": {
+          "reasoning_tokens": 94
+        },
+        "total_tokens": 1401
+      },
+      "settled_usd": "0.000433",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: el mensaje afirma una relación laboral, pero no establece un nuevo valor para las propiedades declaradas de Inés, Albi ni Nébula."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N22",
+      "batch_file": "vesta-batch-15-20.jsonl",
+      "payload_sha256": "87fafde317f50a14fd9edf2751d95c8163f39d132fdc6ace3de5661772ff1f59",
+      "input_sha256": "52774af3622c2636531fb146a2a90a13b2a9b6501fbb28ac0d794e43bf9ae472",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "c0a1a6267c252d005b12d3e5cc8ed446c9226bd6b8dba13a724e9a766e1b5f42",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0495b0bdc5d29a87016b0cb218410487d28e21330a23eb7579",
+      "facts_response_id": "resp_06ac1e67a85b8bc5016b0caef6119887d2b141caf31c497dc3",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1161,
+        "input_tokens_details": {
+          "cache_write_tokens": 1158,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1158
+          }
+        },
+        "output_tokens": 84,
+        "output_tokens_details": {
+          "reasoning_tokens": 65
+        },
+        "total_tokens": 1245
+      },
+      "settled_usd": "0.000367",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: las 325 páginas identifican al libro existente, pero el mensaje no afirma un nuevo valor actual para ninguna propiedad declarada."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N23",
+      "batch_file": "vesta-batch-20-25.jsonl",
+      "payload_sha256": "a813a305aea14b816b8ceb14879c4fb4daf1b2974ed8a7cd1167cf847a6729c3",
+      "input_sha256": "721de6d0cbb768131f121139d4cddfab5037587751be9bb23603151de4dd5f07",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "930bcb5ade9cdda3361af20450348e2bbde544556791dbbcccb6c52fd83bc621",
+      "output_raw_sha256": "433c9973a9224950fd4c1f73f8986ec96fffe3dd7a699149cea5caa524b484f0",
+      "response_id": "resp_049bde7b95193f3d016b0cb229678487d28a38e4f22f671470",
+      "facts_response_id": "resp_0db88cd6b1d0b403016b0caef9962887d2ba37942a3c60d807",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 963,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 70,
+        "output_tokens_details": {
+          "reasoning_tokens": 31
+        },
+        "total_tokens": 1033
+      },
+      "settled_usd": "0.000305",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "prioridad",
+            "op": "set",
+            "value": 2
+          }
+        ],
+        "explanation": "El mensaje afirma que el proyecto existente tiene prioridad 2; el campo está declarado como entero y su valor actual es 4."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "prioridad",
+            "op": "set",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "N24",
+      "batch_file": "vesta-batch-20-25.jsonl",
+      "payload_sha256": "6d8307bf9e663c0abf974651c7a384632a9be5c33c6122fd7314e8a8ae9ef3dc",
+      "input_sha256": "521396fb59e80eebb9575f0cd4a501d22e4d893a1420456aa664158deacccd82",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "dcf6901a3be4d1f30fd02b63eb205d319335edb6a287748e0ab4a643edbff9a6",
+      "output_raw_sha256": "6d886fc8fc9557f73e8772aadacf052f91ce17bb03999b699165abc6802c5cbe",
+      "response_id": "resp_0fd26601cafabc77016b0cb22d20c887d298e4c12694e4223c",
+      "facts_response_id": "resp_0f31c9051435ec5a016b0caefd24f087d2b2bae03751695986",
+      "kronos_response_id": "resp_0db6fcadd2b3035b016b0c7a0fff2887d2866f7625ab1dd13f",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1009,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 87,
+        "output_tokens_details": {
+          "reasoning_tokens": 42
+        },
+        "total_tokens": 1096
+      },
+      "settled_usd": "0.000337",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "fecha_firma",
+            "op": "set",
+            "value": "2024-06-12"
+          }
+        ],
+        "explanation": "Se establece la fecha de firma declarada para el Acuerdo Lirio. No se modifica el estado existente, ya que el mensaje no afirma un nuevo estado actual."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "fecha_firma",
+            "op": "set",
+            "value": "2024-06-12"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "N25",
+      "batch_file": "vesta-batch-20-25.jsonl",
+      "payload_sha256": "f183593be5cf06bb564be07b5d0a3b961eb368a447df4f01c82732952e289b2b",
+      "input_sha256": "7ff0f7434c358198d95ddf4f428947abc57c80a89c290e70157f81c28f6ee1ad",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "08e10abb0e094a164ffb45c16592b9f315d42208b0e293add0d6559d7fca87a1",
+      "output_raw_sha256": "73d6002dc1d2804f41912b1aea0d42803788f1880897c8ada29793a61990f9dc",
+      "response_id": "resp_07c2d9b106500fd4016b0cb230274087d2b5bf54b87e1982db",
+      "facts_response_id": "resp_0bda0c4318d7b8e2016b0caf00029087d296efacb6199d3872",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 980,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 37,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 1017
+      },
+      "settled_usd": "0.000265",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "plazas",
+            "op": "set",
+            "value": 5
+          }
+        ],
+        "explanation": "El mensaje afirma que el coche Aurora tiene cinco plazas; se actualiza la propiedad declarada «plazas»."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "plazas",
+            "op": "set",
+            "value": 5
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "N27",
+      "batch_file": "vesta-batch-20-25.jsonl",
+      "payload_sha256": "7f4a6e5f4c658583ba2f378d95fb7f8f4e060b15c9f4e2c4694aee716f3261b4",
+      "input_sha256": "fddc26581794b27db864bf855bedeeb72295103e7e3ad1ed7e892a592294f043",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "deafafd05b1f2b1619fbc945f323d1d8070a4b0e5879d866ec7b3c677c10050a",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_09d960f1cc8c4bdd016b0cb235fde087d2be7d10219c3b8947",
+      "facts_response_id": "resp_0d3e1763a81d5b81016b0caf163d1487d2ad8b7eedcee4fb6c",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1018,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 47,
+        "output_tokens_details": {
+          "reasoning_tokens": 28
+        },
+        "total_tokens": 1065
+      },
+      "settled_usd": "0.000286",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: la afirmación sobre el color de la tapa no corresponde a ninguna propiedad declarada del libro y «la tapa» no es un destino de propiedad enlazado."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N28",
+      "batch_file": "vesta-batch-20-25.jsonl",
+      "payload_sha256": "710214ebb07b3aca6fc17676a4eb16e852948a54a03c046cb8d3a9e9ad71e84a",
+      "input_sha256": "2f63e0700580bec4c9d059e202002bf5db2c1e84191ac969e74b78706e5654f3",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "800dce903f6d3dc9f174987a96f86ea29bd88073ad65f04f1e8d63db620c21ad",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0b4dd29c7c203293016b0cb239053c87d28db3a0a441f44119",
+      "facts_response_id": "resp_0e6243f95024f292016b0caf1a837887d2b04f92eb5b039d0e",
+      "kronos_response_id": "resp_0483654663a90e4e016b0c7a1437cc87d2af75f0cafc113147",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1273,
+        "input_tokens_details": {
+          "cache_write_tokens": 1270,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1270
+          }
+        },
+        "output_tokens": 44,
+        "output_tokens_details": {
+          "reasoning_tokens": 25
+        },
+        "total_tokens": 1317
+      },
+      "settled_usd": "0.000339",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "El mensaje solo afirma que Alex Test reparó la bicicleta Cometa en una fecha pasada; no establece ningún valor actual para las propiedades declaradas."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N29",
+      "batch_file": "vesta-batch-25-30.jsonl",
+      "payload_sha256": "f2872dc3012f18f3bb7742fffd9cd67a0e92e08410a851da9f76c3eaf941c4ee",
+      "input_sha256": "4d5b281cfa32bc3ac516207ccbd1304269183e1a2399695deabfe11a831ff6ac",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "bd429b1f74d4840c573b94ef94376f41e454d7d803fdc495366ae9c7f1489560",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_09d777a50f00e6ca016b0cb24809b487d29b0140bd1a893ba1",
+      "facts_response_id": "resp_0f6c3c96c92b586b016b0caf1fe91087d29eff83bf3e77d791",
+      "kronos_response_id": "resp_081b4e83d04c850c016b0c7a292d3887d28c6aa45fda8db91c",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1500,
+        "input_tokens_details": {
+          "cache_write_tokens": 1497,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1497
+          }
+        },
+        "output_tokens": 50,
+        "output_tokens_details": {
+          "reasoning_tokens": 31
+        },
+        "total_tokens": 1550
+      },
+      "settled_usd": "0.000396",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "El mensaje solo afirma que Alex Test dejó el Cuaderno Ámbar en Biblioteca Oeste en una fecha histórica; no establece ningún valor actual para las propiedades declaradas de la persona, el libro o el lugar."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "N30",
+      "batch_file": "vesta-batch-25-30.jsonl",
+      "payload_sha256": "1b8bbcea3ff160661e2b59e9a3089bab437a4911c762c132d1288246b5b6ed70",
+      "input_sha256": "879c2a308a8680c6c46f474ea9827e6f433de2ee33080b7cc8aafe2aa80525d4",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "5e20b0bc90230b6c8b5b38c8b882cb2640dde5772d2d55c9126fca51316ea47c",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0e14baae618398bc016b0cb24a92e487d299d5d57504fab089",
+      "facts_response_id": "resp_0ba94cef5a2f0e3d016b0caf234e4087d2bb6680276a6570e2",
+      "kronos_response_id": "resp_09f1522bb96b6c82016b0c7a2dc24c87d29f851fa75188ec25",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1353,
+        "input_tokens_details": {
+          "cache_write_tokens": 1350,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1350
+          }
+        },
+        "output_tokens": 79,
+        "output_tokens_details": {
+          "reasoning_tokens": 60
+        },
+        "total_tokens": 1432
+      },
+      "settled_usd": "0.000402",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "El mensaje solo afirma una recepción ocurrida el 11 de noviembre de 2026 y la procedencia del documento; no establece ningún valor actual para ciudad, profesión, estado o fecha de firma."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "H02",
+      "batch_file": "vesta-batch-25-30.jsonl",
+      "payload_sha256": "4e84be7dfb69c66459e576f3a072792f2fefae01b6959f3e85effe2ce4c4d7b4",
+      "input_sha256": "533dad664bcef52c5ecaa030905af9bff290593c7ba7499ee92b9f409384d25e",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "deafafd05b1f2b1619fbc945f323d1d8070a4b0e5879d866ec7b3c677c10050a",
+      "output_raw_sha256": "7e2b1fc13c657b1247ce5e0019c8bae0805273d7895dceff59e5c3962be47c1b",
+      "response_id": "resp_0f542e1dfa6e7c35016b0cb24d740087d28fccc981de8ded7e",
+      "facts_response_id": "resp_0af458eb8a626160016b0caf26a77087d2b4ecfa62319be7c4",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1043,
+        "input_tokens_details": {
+          "cache_write_tokens": 1040,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1040
+          }
+        },
+        "output_tokens": 37,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 1080
+      },
+      "settled_usd": "0.000279",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "paginas",
+            "op": "set",
+            "value": 144
+          }
+        ],
+        "explanation": "El mensaje afirma que el libro existente tiene ahora 144 páginas, y «paginas» es una propiedad declarada de tipo entero."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "paginas",
+            "op": "set",
+            "value": 144
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "H03",
+      "batch_file": "vesta-batch-25-30.jsonl",
+      "payload_sha256": "41d68b48058f7c4b58195717b0a57514714ff28999823b60523182100173af82",
+      "input_sha256": "0225f51a4ef241f56fa89d97ed5e489d337c6b4e77dd543fc6dcdfe711529d00",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "bd429b1f74d4840c573b94ef94376f41e454d7d803fdc495366ae9c7f1489560",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_065f20a5ad352d55016b0cb24ffa5887d28d534363fc6c37de",
+      "facts_response_id": "resp_03184324a1f1ec9c016b0caf376d3c87d2b3cacd183c1daf26",
+      "kronos_response_id": "resp_0e4c70e691eac804016b0c7a313b1487d28d0c5cafbba7a9fb",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1487,
+        "input_tokens_details": {
+          "cache_write_tokens": 1484,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1484
+          }
+        },
+        "output_tokens": 57,
+        "output_tokens_details": {
+          "reasoning_tokens": 38
+        },
+        "total_tokens": 1544
+      },
+      "settled_usd": "0.000403",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "El mensaje solo afirma un traslado ocurrido el 2026-11-09; no establece ningún valor actual para las propiedades declaradas de Alex Test, El Atlas Celeste o Archivo Sur."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "H04",
+      "batch_file": "vesta-batch-25-30.jsonl",
+      "payload_sha256": "c8ea4bbdd160aa2aa494694ef9015b10361471431c508247da5f5cf7f29bdc14",
+      "input_sha256": "b3bc776a480cb7717a26ae3863495ca55d72475530234bdf2a026ac3af47622a",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "deafafd05b1f2b1619fbc945f323d1d8070a4b0e5879d866ec7b3c677c10050a",
+      "output_raw_sha256": "54c5b8f41e5c56b2e1555f2d060658c595e9ce72262ec17ece4a223229e4fc05",
+      "response_id": "resp_07038d16aa52f833016b0cb2523edc87d2b0503d3aec545790",
+      "facts_response_id": "resp_0d6e3d66468a89ef016b0caf3bdf3c87d2bc87835bc94638b3",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1010,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 37,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 1047
+      },
+      "settled_usd": "0.000272",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "paginas",
+            "op": "set",
+            "value": 212
+          }
+        ],
+        "explanation": "El mensaje afirma que el libro tiene ahora 212 páginas; se actualiza la propiedad declarada «paginas» de r0."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "paginas",
+            "op": "set",
+            "value": 212
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "H05",
+      "batch_file": "vesta-batch-30-35.jsonl",
+      "payload_sha256": "9eb64d66f7721e21e3b9a6acd85195e468a68b968a4a9afc41e75f8290c1f783",
+      "input_sha256": "6e7ec928589606426d4dd3d4e512e7f91deaa9fc175f90d5e9bfb55b1a770cdd",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "352228d4c7e960cef733b08d4e4ef059add2821a6bb8911fc83a00b262dcf8f6",
+      "output_raw_sha256": "cc4767631de42a1c4faaf6ceac953c007764ac6b302a3570037f9fdfa1c1a0ba",
+      "response_id": "resp_0e0b3c7391f63b28016b0cb264c0a087d292caa1986f637583",
+      "facts_response_id": "resp_0d007bbd75ade7ad016b0caf3e7f3487d2a0338c2a49a1d984",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1244,
+        "input_tokens_details": {
+          "cache_write_tokens": 1241,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1241
+          }
+        },
+        "output_tokens": 103,
+        "output_tokens_details": {
+          "reasoning_tokens": 63
+        },
+        "total_tokens": 1347
+      },
+      "settled_usd": "0.000410",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "ciudad",
+            "op": "set",
+            "value": "Lugo"
+          }
+        ],
+        "explanation": "La afirmación explícita de que Olga Serrano vive ahora en Lugo establece un nuevo valor para su ciudad de residencia actual. No se modifica ninguna propiedad de Lugo porque el mensaje no afirma que sea su municipio."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "ciudad",
+            "op": "set",
+            "value": "Lugo"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "H06",
+      "batch_file": "vesta-batch-30-35.jsonl",
+      "payload_sha256": "b1f9e42e5ef06d0c0363cd0c0541eb419aef338587a3e3fb0cefcd8ccd7a5ca5",
+      "input_sha256": "db07835ff24d9b13c87aeeda492e4d6a847292e38d61db77a15e26ecaf5ebe75",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "930bcb5ade9cdda3361af20450348e2bbde544556791dbbcccb6c52fd83bc621",
+      "output_raw_sha256": "e84575ed110bd2e9f2ba2aec26c42a8899371b1e06a19536f4663c4d7c8ef9d5",
+      "response_id": "resp_04afd2b2a6ad2abc016b0cb268082887d2af7d009b081117da",
+      "facts_response_id": "resp_0300e3fb94b7b75c016b0caf45087487d29f7f3404cc0b803b",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 975,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 66,
+        "output_tokens_details": {
+          "reasoning_tokens": 26
+        },
+        "total_tokens": 1041
+      },
+      "settled_usd": "0.000302",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "fase",
+            "op": "set",
+            "value": "pruebas"
+          }
+        ],
+        "explanation": "El mensaje afirma explícitamente que el proyecto está actualmente en fase de pruebas; se actualiza únicamente esa propiedad declarada y se conserva la prioridad existente."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "fase",
+            "op": "set",
+            "value": "pruebas"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "H08",
+      "batch_file": "vesta-batch-30-35.jsonl",
+      "payload_sha256": "77b086f2534bc49eb1014d65024e483c6e411e54b295b5b2c3c486c25b8820a4",
+      "input_sha256": "46724e436dc4a3d6520bee817c33d6a201466049204ca6deec1265a4203228d0",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "7ef8d211b66a11c0ef979272cd7325cfbcaa39400f143e9f07986391f2550a4d",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0307f0b5d29a67c8016b0cb26a93e887d2acf289ca318da57f",
+      "facts_response_id": "resp_0cb4f0fb699c0874016b0caf47bbac87d2bf320ba86ee04606",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1076,
+        "input_tokens_details": {
+          "cache_write_tokens": 1073,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1073
+          }
+        },
+        "output_tokens": 68,
+        "output_tokens_details": {
+          "reasoning_tokens": 49
+        },
+        "total_tokens": 1144
+      },
+      "settled_usd": "0.000327",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio: la afirmación trata sobre la custodia del expediente, pero ninguna propiedad declarada de r0 (estado o fecha_firma) ni de r1 (ciudad o profesión) representa esa relación."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "H10",
+      "batch_file": "vesta-batch-30-35.jsonl",
+      "payload_sha256": "f14d62e765d9db00d633a35122bed1320cc15f88b1ec99108af5e7816180e8bc",
+      "input_sha256": "69d03c9d86a508fc28326b845648e9d59834864fbee2b2b321c65cfa0e312c70",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "dcf6901a3be4d1f30fd02b63eb205d319335edb6a287748e0ab4a643edbff9a6",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_0cfab2676ddea669016b0cb26d60dc87d29fc818d8f01355d7",
+      "facts_response_id": "resp_0a71027384ca3c9f016b0caf5d1edc87d29b94fc3e3426dfaf",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 886,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 60,
+        "output_tokens_details": {
+          "reasoning_tokens": 41
+        },
+        "total_tokens": 946
+      },
+      "settled_usd": "0.000275",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "La nota nueva se identifica por su nombre, pero el mensaje no proporciona valores para ninguna propiedad declarada (estado o fecha_firma)."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    },
+    {
+      "case_id": "H11",
+      "batch_file": "vesta-batch-30-35.jsonl",
+      "payload_sha256": "57f057c9c0904822169a8dbd5898b5310cc03e68948a20ebaba7139cfe94f519",
+      "input_sha256": "b7d962166952d466793a77fc1c4ddc9d982ea03c937c158cb02e4f2a43dcb488",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "dcf6901a3be4d1f30fd02b63eb205d319335edb6a287748e0ab4a643edbff9a6",
+      "output_raw_sha256": "3c4a7cdcc8c4744c1b2d07bc537c1e4fd9439d46633381f2581e891d08306402",
+      "response_id": "resp_02105834c04e953c016b0cb26febd887d2a5b8adb8a8929e3f",
+      "facts_response_id": "resp_0e5109bc9e50491b016b0caf5f401487d28fe08665389070e9",
+      "kronos_response_id": "resp_09035a822e434747016b0c7a35389887d2b94321b4005373ad",
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 1184,
+        "input_tokens_details": {
+          "cache_write_tokens": 1181,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1181
+          }
+        },
+        "output_tokens": 102,
+        "output_tokens_details": {
+          "reasoning_tokens": 57
+        },
+        "total_tokens": 1286
+      },
+      "settled_usd": "0.000396",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "fecha_firma",
+            "op": "set",
+            "value": "2025-01-11"
+          }
+        ],
+        "explanation": "Se corrige la fecha de firma del Acta Cedro del 8 al 11 de enero de 2025. No se modifica el estado, ya que el mensaje no afirma un cambio en él."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "fecha_firma",
+            "op": "set",
+            "value": "2025-01-11"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "H12",
+      "batch_file": "vesta-batch-35-37.jsonl",
+      "payload_sha256": "44aaa736a42a009bacf10efd82e3a9201cce158fcac6dad4be34019f60646707",
+      "input_sha256": "9cf22d390c6ce82afa03bb129f93bcdb37e8655c2190e9b5dcb26fd75c884a4b",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "49dbec77911405119afff63da970a5c541f5932066e4a6de1b5c107ae2dd9a91",
+      "output_raw_sha256": "17cea45ce77d47ba0727036b55d801701cd84b63a57de216823e5efd5b11fa5f",
+      "response_id": "resp_09569ccb73fae3c8016b0cb280f21087d295e1c4681a0f4e38",
+      "facts_response_id": "resp_0f010e2a2cdc87ed016b0caf63517887d2bc4b21bc795086bf",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 926,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 75,
+        "output_tokens_details": {
+          "reasoning_tokens": 34
+        },
+        "total_tokens": 1001
+      },
+      "settled_usd": "0.000303",
+      "baseline_properties": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "codigo_postal",
+            "op": "set",
+            "value": "03100"
+          }
+        ],
+        "explanation": "Se propone actualizar el código postal de Museo Arce, ya que el mensaje afirma explícitamente ese valor y la propiedad está declarada para la entidad existente."
+      },
+      "vesta_kronos": {
+        "properties": [
+          {
+            "target_ref": "r0",
+            "field": "codigo_postal",
+            "op": "set",
+            "value": "03100"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "H14",
+      "batch_file": "vesta-batch-35-37.jsonl",
+      "payload_sha256": "9f490082ee8c6c916f8be787bb6e7839508aab864ea8511dd4d1507cb5a378f6",
+      "input_sha256": "eebe6e942e056f2caa4a5afaf75d3fd88dc57f8c06a3990032cd531b87abab41",
+      "prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+      "schema_sha256": "dcf6901a3be4d1f30fd02b63eb205d319335edb6a287748e0ab4a643edbff9a6",
+      "output_raw_sha256": "f215cc35695185cd4b81257e61093130718dcaf8f12728c05f7d0a5e1dec16e7",
+      "response_id": "resp_05261332f13f0ab2016b0cb283af8487d297b299d7d3ce0e05",
+      "facts_response_id": "resp_09026fccf51f9ede016b0caf666cfc87d2ad76b88fc8abed59",
+      "kronos_response_id": null,
+      "outcome": "parsed_json",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false,
+      "usage": {
+        "input_tokens": 985,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 76,
+        "output_tokens_details": {
+          "reasoning_tokens": 57
+        },
+        "total_tokens": 1061
+      },
+      "settled_usd": "0.000318",
+      "baseline_properties": {
+        "properties": [],
+        "explanation": "No se propone ningún cambio de propiedad: el mensaje solicita anotar una afirmación sobre la entrega de la versión final, pero no establece un nuevo valor actual para las propiedades declaradas del documento."
+      },
+      "vesta_kronos": {
+        "properties": []
+      }
+    }
+  ]
+}

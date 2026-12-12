@@ -36,6 +36,73 @@ class NoteModelTests(unittest.TestCase):
         self.assertFalse(hasattr(note, "path"))
         self.assertEqual(note.metadata["id"], "stable-id")
 
+    def test_generic_note_reference_values_keep_stable_ids_and_unique_array_members(self) -> None:
+        schema = json.loads(CANONICAL_SCHEMA.read_text(encoding="utf-8"))
+        project = next(row for row in schema["types"] if row["id"] == "project")
+        project["properties"] = [
+            {
+                "id": "related",
+                "value_type": "array[note]",
+                "required": False,
+                "description": "Related notes",
+                "constraints": {"target_types": ["person"], "unique_items": True},
+            }
+        ]
+        valid = Note(
+            {
+                "id": "project-1",
+                "type": "project",
+                "name": "Project",
+                "created_at": "2026-09-26T10:00:00Z",
+                "updated_at": "2026-09-26T10:00:00Z",
+                "created_by": {"human": None, "app": "test"},
+                "updated_by": {"human": None, "app": "test"},
+                "revision": 1,
+                "schema_version": 3,
+                "aliases": [],
+                "tags": [],
+                "related": ["person-1", "person-2"],
+            },
+            "",
+        )
+
+        validate_note(valid, schema)
+        self.assertEqual(
+            parse_note(serialize_note(valid)).metadata["related"], ["person-1", "person-2"]
+        )
+
+        invalid = Note(dict(valid.metadata) | {"related": ["person-1", "person-1"]}, "")
+        with self.assertRaisesRegex(NoteValidationError, "unique note IDs"):
+            validate_note(invalid, schema)
+
+    def test_reference_integrity_rejects_wrong_type_and_declared_hierarchy_cycles(self) -> None:
+        from odyssey_core.notes import validate_note_references
+
+        schema = json.loads(CANONICAL_SCHEMA.read_text(encoding="utf-8"))
+        next(row for row in schema["types"] if row["id"] == "task")["properties"] = [
+            {
+                "id": "parent_task",
+                "value_type": "note",
+                "required": False,
+                "description": "Parent",
+                "constraints": {"target_types": ["task"], "hierarchy": True},
+            }
+        ]
+        candidate = Note({"id": "task-a", "type": "task", "parent_task": "task-b"}, "")
+        with self.assertRaisesRegex(NoteValidationError, "disallowed note type"):
+            validate_note_references(
+                candidate, schema, [Note({"id": "task-b", "type": "project"}, "")]
+            )
+        with self.assertRaisesRegex(NoteValidationError, "cycle"):
+            validate_note_references(
+                candidate,
+                schema,
+                [
+                    Note({"id": "task-b", "type": "task", "parent_task": "task-c"}, ""),
+                    Note({"id": "task-c", "type": "task", "parent_task": "task-a"}, ""),
+                ],
+            )
+
 
 class MarkdownCodecTests(unittest.TestCase):
     """Verify deterministic supported frontmatter and unchanged Markdown bodies."""
@@ -338,6 +405,25 @@ class NoteValidationTests(unittest.TestCase):
             metadata[field_id] = "   "
             with self.subTest(field_id=field_id):
                 self.assert_invalid(metadata, "must not be empty")
+
+    def test_generic_string_enum_is_preserved_and_enforced(self) -> None:
+        """Allow only canonical enum values without translating stored strings."""
+        schema = json.loads(json.dumps(self.schema))
+        definition = {
+            "id": "category",
+            "value_type": "string",
+            "required": False,
+            "description": "Synthetic category.",
+        }
+        schema["types"][0]["properties"].append(definition)
+        definition["constraints"] = {"enum": ["research", "personal"]}
+        valid = self.valid_metadata()
+        valid[definition["id"]] = "research"
+        validate_note(Note(metadata=valid, content=""), schema)  # type: ignore[arg-type]
+        invalid = self.valid_metadata()
+        invalid[definition["id"]] = "Investigación"
+        with self.assertRaisesRegex(NoteValidationError, "outside its allowed values"):
+            validate_note(Note(metadata=invalid, content=""), schema)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

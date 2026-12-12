@@ -2,7 +2,7 @@
 
 from .codec import NoteFormatError, parse_note, serialize_note
 from .model import Note
-from .validation import NoteValidationError, validate_note
+from .validation import NoteValidationError, validate_note, validate_note_references
 
 __all__ = [
     "Note",
@@ -11,4 +11,5 @@ __all__ = [
     "parse_note",
     "serialize_note",
     "validate_note",
+    "validate_note_references",
 ]

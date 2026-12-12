@@ -37,6 +37,25 @@ class NoteSchemaValidationTests(unittest.TestCase):
     def test_valid_canonical_schema_passes(self) -> None:
         validate_schema(copy.deepcopy(self.schema))
 
+    def test_generic_string_enum_definition_requires_canonical_unique_values(self) -> None:
+        schema = copy.deepcopy(self.schema)
+        prop = {
+            "id": "category",
+            "value_type": "string",
+            "required": False,
+            "description": "Synthetic category.",
+        }
+        schema["types"][0]["properties"].append(prop)
+        prop["constraints"] = {"enum": ["research", "personal"]}
+        validate_schema(schema)
+        for values in ([], ["research", "research"], ["research", " "], ["research", 2]):
+            invalid = copy.deepcopy(schema)
+            invalid["types"][0]["properties"][-1]["constraints"]["enum"] = values
+            self.assert_invalid(invalid, "enum must contain unique non-empty strings")
+        wrong_type = copy.deepcopy(schema)
+        wrong_type["types"][0]["properties"][-1]["value_type"] = "date"
+        self.assert_invalid(wrong_type, "enum requires value_type string")
+
     def test_schema_version_is_phase17e_v3(self) -> None:
         self.assertEqual(self.schema["schema_version"], 3)
 

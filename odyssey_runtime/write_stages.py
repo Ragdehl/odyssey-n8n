@@ -16,7 +16,6 @@ from experiments.semantic_reference_lab import (
     diagnostic_variants,
     first_luna_live,
     luna_v5_log,
-    nova_v34_ambiguity,
     nova_v34_sequential_properties,
     vesta_compact,
 )
@@ -1365,6 +1364,7 @@ class GuardedWriteStageAdapters:
             if search_fields_by_ref[ref]
         ]
         property_value_schemas: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
+        property_value_types: dict[str, dict[str, set[str]]] = {}
         for reference in property_targets:
             ref = reference["ref"]
             eligible_types = set(reference["candidate_types"])
@@ -1377,9 +1377,24 @@ class GuardedWriteStageAdapters:
                 for prop in type_row.get("properties", ()):
                     if not isinstance(prop, Mapping) or not isinstance(prop.get("id"), str):
                         continue
-                    value_schema = _vesta_property_value_schema(prop.get("value_type"))
+                    target_types = prop.get("constraints", {}).get("target_types")
+                    reference_ids = [
+                        str(candidate["ref"])
+                        for candidate in property_targets
+                        if not target_types
+                        or bool(set(target_types) & set(candidate.get("candidate_types", ())))
+                    ]
+                    if prop.get("value_type") in {"note", "array[note]"} and not reference_ids:
+                        property_value_types.setdefault(ref, {}).setdefault(prop["id"], set()).add(
+                            str(prop.get("value_type"))
+                        )
+                        continue
+                    value_schema = _vesta_property_value_schema(prop, reference_ids)
                     key = json.dumps(value_schema, sort_keys=True, separators=(",", ":"))
                     properties_by_field.setdefault(prop["id"], {})[key] = value_schema
+                    property_value_types.setdefault(ref, {}).setdefault(prop["id"], set()).add(
+                        str(prop.get("value_type"))
+                    )
             property_value_schemas[ref] = properties_by_field
         property_items = []
         for ref, fields in fields_by_ref.items():
@@ -1387,6 +1402,12 @@ class GuardedWriteStageAdapters:
                 schemas = property_value_schemas.get(ref, {}).get(field, {})
                 value_alternatives = [schemas[key] for key in sorted(schemas)]
                 value_alternatives.append({"type": "null"})
+                reference_field = bool(
+                    property_value_types.get(ref, {}).get(field, set()) & {"note", "array[note]"}
+                )
+                base_operations = (
+                    ["set", "remove"] if schemas or not reference_field else ["remove"]
+                )
                 property_items.append(
                     {
                         "type": "object",
@@ -1394,12 +1415,34 @@ class GuardedWriteStageAdapters:
                         "properties": {
                             "target_ref": {"type": "string", "enum": [ref]},
                             "field": {"type": "string", "enum": [field]},
-                            "op": {"type": "string", "enum": ["set", "remove"]},
+                            "op": {"type": "string", "enum": base_operations},
                             "value": {"anyOf": value_alternatives},
                         },
                         "required": ["target_ref", "field", "op", "value"],
                     }
                 )
+                if "array[note]" in property_value_types.get(ref, {}).get(field, set()) and schemas:
+                    member_value_schema = next(
+                        (schema for schema in value_alternatives if schema.get("type") == "array"),
+                        None,
+                    )
+                    if member_value_schema is not None:
+                        property_items.append(
+                            {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "properties": {
+                                    "target_ref": {"type": "string", "enum": [ref]},
+                                    "field": {"type": "string", "enum": [field]},
+                                    "op": {
+                                        "type": "string",
+                                        "enum": ["add_member", "remove_member"],
+                                    },
+                                    "value": member_value_schema["items"],
+                                },
+                                "required": ["target_ref", "field", "op", "value"],
+                            }
+                        )
         output_schema = {
             "type": "object",
             "additionalProperties": False,
@@ -3275,16 +3318,13 @@ def _vesta_payload(
     repository: VaultRepository,
 ) -> dict[str, Any]:
     definitions = _type_definitions(schema, bindings)
-    properties_schema = nova_v34_ambiguity._property_schema(list(bindings), definitions)
+    properties_schema = _vesta_property_schema(bindings, definitions)
     output_schema = {
         "type": "object",
         "additionalProperties": False,
         "properties": {"properties": properties_schema, "explanation": {"type": "string"}},
         "required": ["properties", "explanation"],
     }
-    output_schema = nova_v34_sequential_properties._apply_dynamic_constraints(
-        output_schema, list(bindings), definitions
-    )
     full_output_schema = vesta_compact.compact_schema(output_schema)
     visible_bindings = _semantic_bindings(bindings)
     input_value = {
@@ -3334,7 +3374,7 @@ def _vesta_kronos_payload(
     temporal_interpretation: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     definitions = _type_definitions(schema, bindings)
-    properties_schema = nova_v34_ambiguity._property_schema(list(bindings), definitions)
+    properties_schema = _vesta_property_schema(bindings, definitions)
     output_schema = {
         "type": "object",
         "additionalProperties": False,
@@ -3470,8 +3510,15 @@ def _safe_filter_operators(definition: Mapping[str, Any]) -> tuple[str, ...]:
         return ()
 
 
-def _vesta_property_value_schema(value_type: Any) -> dict[str, Any]:
+def _vesta_property_value_schema(
+    definition: Any, reference_ids: Sequence[str] = ()
+) -> dict[str, Any]:
     """Project a NoteSchema property value type into its strict Vesta JSON shape."""
+    value_type = definition.get("value_type") if isinstance(definition, Mapping) else definition
+    if value_type == "note":
+        return {"type": "string", "enum": list(reference_ids)}
+    if value_type == "array[note]":
+        return {"type": "array", "items": {"type": "string", "enum": list(reference_ids)}}
     scalar_types = {
         "string": {"type": "string"},
         "date": {"type": "string"},
@@ -3481,13 +3528,88 @@ def _vesta_property_value_schema(value_type: Any) -> dict[str, Any]:
     }
     if isinstance(value_type, str):
         if value_type in scalar_types:
-            return scalar_types[value_type]
+            value_schema = dict(scalar_types[value_type])
+            constraints = (
+                definition.get("constraints", {}) if isinstance(definition, Mapping) else {}
+            )
+            enum = constraints.get("allowed_values", constraints.get("enum"))
+            if value_type == "string" and isinstance(enum, list) and enum:
+                value_schema["enum"] = list(enum)
+            return value_schema
         if value_type.startswith("array[") and value_type.endswith("]"):
             item_schema = scalar_types.get(value_type[6:-1])
             if item_schema is not None:
                 return {"type": "array", "items": item_schema}
     # Keep the prior scalar contract for schema types that this stage does not yet model.
     return {"type": ["string", "number", "boolean"]}
+
+
+def _vesta_property_schema(
+    bindings: Sequence[Mapping[str, Any]], definitions: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Describe Vesta changes using only fields and reference IDs available in this call."""
+    by_type = {
+        str(row.get("id")): row for row in definitions.get("types", ()) if isinstance(row, Mapping)
+    }
+    usable_bindings = [
+        row
+        for row in bindings
+        if row.get("state") in {"existing", "new", "self"}
+        and isinstance(row.get("ref"), str)
+        and isinstance(row.get("type"), str)
+    ]
+    variants: list[dict[str, Any]] = []
+    for binding in usable_bindings:
+        target_ref = str(binding["ref"])
+        type_definition = by_type.get(str(binding["type"]), {})
+        for prop in type_definition.get("properties", ()):
+            if not isinstance(prop, Mapping) or not isinstance(prop.get("id"), str):
+                continue
+            value_type = prop.get("value_type")
+            target_types = prop.get("constraints", {}).get("target_types")
+            reference_ids = [
+                str(candidate["ref"])
+                for candidate in usable_bindings
+                if target_types is None or candidate.get("type") in target_types
+            ]
+            if value_type in {"note", "array[note]"} and not reference_ids:
+                continue
+            value_schema = _vesta_property_value_schema(prop, reference_ids)
+
+            def variant(
+                op: str,
+                op_value_schema: Mapping[str, Any],
+                target_ref: str = target_ref,
+                prop_id: str = str(prop["id"]),
+            ) -> dict[str, Any]:
+                return {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "target_ref": {"type": "string", "enum": [target_ref]},
+                        "field": {"type": "string", "enum": [prop_id]},
+                        "op": {"type": "string", "enum": [op]},
+                        "value": dict(op_value_schema),
+                    },
+                    "required": ["target_ref", "field", "op", "value"],
+                }
+
+            if prop.get("required") is not True:
+                variants.append(variant("remove", {"type": "null"}))
+            if value_type == "array[note]":
+                variants.append(variant("set", value_schema))
+                member_schema = {"type": "string", "enum": reference_ids}
+                variants.extend(
+                    (variant("add_member", member_schema), variant("remove_member", member_schema))
+                )
+            else:
+                variants.append(variant("set", value_schema))
+    item_schema = (
+        {"anyOf": variants}
+        if variants
+        else {"type": "object", "additionalProperties": False, "properties": {}, "required": []}
+    )
+    return {"type": "array", "items": item_schema, **({} if variants else {"maxItems": 0})}
 
 
 def _parse_response(response: Any) -> dict[str, Any]:

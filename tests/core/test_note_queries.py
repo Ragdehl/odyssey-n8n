@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from odyssey_core.context import ContextFilter, ContextIndex
+from odyssey_core.context import ContextFilter, ContextIndex, _normalize_filters
 from odyssey_core.note_queries import NotesQueryError, NotesQueryService, StaleCursorError
-from odyssey_core.notes import Note, serialize_note
+from odyssey_core.notes import Note, parse_note, serialize_note
+from odyssey_core.persistence import soft_delete_entity, update_entity
 from odyssey_core.storage import VaultRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -178,6 +180,238 @@ def test_synthetic_reference_reproduction_local_misses_contextual_mention_but_em
         ).items
     ][0] == "ada"
     assert [item.id for item in notes.query(mode="local", query="Ada Lovelace").items] == ["ada"]
+
+
+def test_enum_property_persists_reloads_filters_and_reaches_editor(
+    tmp_path: Path, schema: dict
+) -> None:
+    """Exercise the shared enum contract across Markdown reload, Hades, and Notes UI data."""
+    schema["types"][0]["properties"].append(
+        {
+            "id": "experiment_category",
+            "value_type": "string",
+            "required": False,
+            "description": "Canonical category.",
+            "constraints": {"enum": ["research", "personal"]},
+            "filterable": True,
+        }
+    )
+    notes = service(tmp_path, schema)
+    write(
+        tmp_path / "vault",
+        "projects/research.md",
+        "research",
+        "Research",
+        "Synthetic note.",
+        updated="2026-09-20T00:00:00Z",
+        properties={"experiment_category": "research"},
+    )
+    repository = VaultRepository(tmp_path / "vault")
+    notes.context_index.rebuild(repository, schema, Embedder())
+    reloaded = NotesQueryService(repository, schema, notes.context_index)
+
+    capabilities = {item["id"]: item for item in reloaded.capabilities().fields}
+    assert capabilities["experiment_category"]["enum"] == ["research", "personal"]
+    assert [
+        item.id
+        for item in reloaded.query(
+            mode="feed", filters=[ContextFilter("experiment_category", "eq", "research")]
+        ).items
+    ] == ["research"]
+    assert next(
+        item
+        for item in reloaded.detail("research").editable_properties
+        if item["id"] == "experiment_category"
+    )["enum"] == ["research", "personal"]
+
+
+def test_note_relation_filters_and_per_type_enum_domains_are_schema_grounded(
+    tmp_path: Path, schema: dict
+) -> None:
+    project = next(row for row in schema["types"] if row["id"] == "project")
+    task = next(row for row in schema["types"] if row["id"] == "task")
+    project_status = next(prop for prop in project["properties"] if prop["id"] == "status")
+    task_status = next(prop for prop in task["properties"] if prop["id"] == "status")
+    assert project_status["constraints"]["enum"] != task_status["constraints"]["enum"]
+    notes = service(tmp_path, schema)
+    write(
+        tmp_path / "vault",
+        "tasks/source.md",
+        "source",
+        "Source",
+        "",
+        updated="2026-09-20T00:00:00Z",
+        note_type="task",
+        properties={
+            "status": "pending",
+            "parent_task": "task-a",
+            "depends_on": ["task-a", "task-b"],
+        },
+    )
+    write(
+        tmp_path / "vault",
+        "tasks/a.md",
+        "task-a",
+        "Task A",
+        "",
+        updated="2026-09-20T00:00:00Z",
+        note_type="task",
+        properties={"status": "in_progress"},
+    )
+    write(
+        tmp_path / "vault",
+        "tasks/b.md",
+        "task-b",
+        "Task B",
+        "",
+        updated="2026-09-20T00:00:00Z",
+        note_type="task",
+        properties={"status": "completed"},
+    )
+    notes.context_index.rebuild(notes.repository, schema, Embedder())
+    reloaded = NotesQueryService(notes.repository, schema, notes.context_index)
+
+    capabilities = {item["id"]: item for item in reloaded.capabilities().fields}
+    assert capabilities["status"]["enum_by_type"] == {
+        "project": project_status["constraints"]["enum"],
+        "task": task_status["constraints"]["enum"],
+    }
+    assert {item["id"] for item in capabilities["parent_task"]["reference_options"]} == {
+        "source",
+        "task-a",
+        "task-b",
+    }
+    assert [
+        item.id
+        for item in reloaded.query(
+            mode="feed",
+            filters=[
+                ContextFilter("type", "eq", "task"),
+                ContextFilter("parent_task", "eq", "task-a"),
+            ],
+        ).items
+    ] == ["source"]
+    assert [
+        item.id
+        for item in reloaded.query(
+            mode="feed",
+            filters=[
+                ContextFilter("type", "eq", "task"),
+                ContextFilter("depends_on", "contains", "task-b"),
+            ],
+        ).items
+    ] == ["source"]
+    with pytest.raises(ValueError, match="enum"):
+        _normalize_filters(
+            schema,
+            [ContextFilter("type", "eq", "task"), ContextFilter("status", "eq", "planned")],
+            None,
+            (),
+        )
+
+
+def test_note_property_index_filters_and_backlinks_keep_relation_provenance(
+    tmp_path: Path, schema: dict
+) -> None:
+    schema["types"][0]["properties"].append(
+        {
+            "id": "related",
+            "value_type": "array[note]",
+            "required": False,
+            "description": "Related project notes",
+            "constraints": {"target_types": ["project"], "unique_items": True},
+            "filterable": True,
+        }
+    )
+    notes = service(tmp_path, schema)
+    write(
+        tmp_path / "vault",
+        "projects/source.md",
+        "source",
+        "Source",
+        "See [[projects/odyssey|Odyssey]].",
+        updated="2026-09-20T00:00:00Z",
+        properties={"related": ["odyssey"]},
+    )
+    notes.context_index.rebuild(notes.repository, schema, Embedder())
+    refreshed = NotesQueryService(notes.repository, schema, notes.context_index)
+
+    assert [
+        item.id
+        for item in refreshed.query(
+            mode="feed", filters=[ContextFilter("related", "contains", "odyssey")]
+        ).items
+    ] == ["source"]
+    backlink = next(
+        item for item in refreshed.backlinks("odyssey").items if item.source.id == "source"
+    )
+    assert backlink.snippets and backlink.property_links == ("related",)
+    options = next(
+        item for item in refreshed.detail("source").editable_properties if item["id"] == "related"
+    )["reference_options"]
+    assert next(item for item in options if item["id"] == "odyssey")["name"] == "Odyssey"
+    target_raw = notes.repository.read_text("projects/odyssey.md")
+    target_note = parse_note(target_raw)
+    update_entity(
+        notes.repository,
+        schema,
+        path="projects/odyssey.md",
+        expected_id="odyssey",
+        expected_revision=target_note.metadata["revision"],
+        set_metadata={"name": "Odyssey Renamed"},
+        actor="test",
+        now="2026-09-21T00:00:00Z",
+    )
+    refreshed.context_index.refresh_notes(
+        notes.repository, schema, Embedder(), note_ids=("odyssey",)
+    )
+    renamed = NotesQueryService(notes.repository, schema, refreshed.context_index)
+    options = next(
+        item for item in renamed.detail("source").editable_properties if item["id"] == "related"
+    )["reference_options"]
+    assert next(item for item in options if item["id"] == "odyssey")["name"] == "Odyssey Renamed"
+    soft_delete_entity(
+        notes.repository,
+        schema,
+        path="projects/odyssey.md",
+        expected_id="odyssey",
+        expected_revision=2,
+        actor="test",
+        now="2026-09-22T00:00:00Z",
+    )
+    renamed.context_index.refresh_notes(notes.repository, schema, Embedder(), note_ids=("odyssey",))
+    unavailable = NotesQueryService(notes.repository, schema, renamed.context_index)
+    options = next(
+        item for item in unavailable.detail("source").editable_properties if item["id"] == "related"
+    )["reference_options"]
+    assert next(item for item in options if item["id"] == "odyssey")["unavailable"] is True
+    deleted_raw = notes.repository.read_text("projects/odyssey.md")
+    # The disposable fixture restores its original bytes; product exposes no restore mutation.
+    notes.repository.replace_text_if_unchanged("projects/odyssey.md", deleted_raw, target_raw)
+    unavailable.context_index.refresh_notes(
+        notes.repository, schema, Embedder(), note_ids=("odyssey",)
+    )
+    restored = NotesQueryService(notes.repository, schema, unavailable.context_index)
+    options = next(
+        item for item in restored.detail("source").editable_properties if item["id"] == "related"
+    )["reference_options"]
+    assert next(item for item in options if item["id"] == "odyssey")["name"] == "Odyssey"
+    with sqlite3.connect(notes.context_index.path) as connection:
+        connection.execute("DELETE FROM properties WHERE note_id = 'source'")
+        connection.execute("DELETE FROM note_links WHERE source_id = 'source'")
+    grounded_backlink = next(
+        item for item in restored.backlinks("odyssey").items if item.source.id == "source"
+    )
+    assert grounded_backlink.snippets and grounded_backlink.property_links == ("related",)
+
+
+def test_active_schema_status_filters_keep_type_scoped_enum_domains() -> None:
+    active_schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    assert _normalize_filters(
+        active_schema, [ContextFilter("status", "eq", "planned")], "project", ()
+    )
+    with pytest.raises(ValueError, match="enum"):
+        _normalize_filters(active_schema, [ContextFilter("status", "eq", "planned")], "task", ())
 
 
 def test_local_notes_search_uses_shared_incoming_fact_projection(

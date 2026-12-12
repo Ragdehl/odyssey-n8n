@@ -1,0 +1,1275 @@
+{
+  "status": "offline exact-payload rehearsal; no provider calls",
+  "nova_v34_sequential_source_prompt_sha256": "fe0eb704b81f430458fbf37e9fb30c983f817c24e3b2e7f6b537fb3a536f0308",
+  "vesta_compact_source_prompt_sha256": "320b2302ed2b4a61596194ff8de9d725aa4b881753b6f74d0c9ff7f652a606f0",
+  "nova_kronos_successor_prompt_sha256": "55f33d400f549b1ced2e5bf4ff46329b9e959825bce2ef1e202325ca33686a36",
+  "vesta_kronos_successor_prompt_sha256": "5e677dad1350213c59169e302852c41b950ca4e694db75b0162379ee6b520d6f",
+  "nova_case_count": 41,
+  "vesta_eligible_preview_count": 37,
+  "kronos_uninvoked_cases_in_nova_matrix": [
+    "H01",
+    "H02",
+    "H04",
+    "H05",
+    "H06",
+    "H08",
+    "H09",
+    "H10",
+    "H12",
+    "H14",
+    "H15",
+    "N02",
+    "N03",
+    "N04",
+    "N05",
+    "N06",
+    "N07",
+    "N08",
+    "N09",
+    "N10",
+    "N13",
+    "N14",
+    "N15",
+    "N16",
+    "N18",
+    "N19",
+    "N20",
+    "N21",
+    "N22",
+    "N23",
+    "N25",
+    "N27"
+  ],
+  "nova_facts_payloads": [
+    {
+      "case_id": "N02",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "eb60370214d0154a4bd36ad940e45b72dff76551d346f818b2478bbbf73cd57e",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "011f4a87ed1a0a272a35a9867226ba6a6a653c032fceb95acd257a9a76db206f",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N05",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "2de73d9e09e1b9bdfad4ff41d5c72d67e27abc2be58b88f261f4e801feb45300",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "3f554f3ffec7cfc524036b06fe25c6e8023133fecca389044d088f85c936cc55",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H01",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "06042df5ef7b66d3a713e1a72c6493a8848f98604bf02817eb2282ff32c6e97d",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "4fee78647ed46c7a6733ee22fb179e6e9a59a79b929e8be996c50f465ce2768e",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N01",
+      "kronos_state": "invoked_empty",
+      "kronos_response_id": "resp_0e1a616dfcdfbf17016b0c79fdbb3c87d2a727082229f37b76",
+      "kronos_output_sha256": "a954514e63e47c7aedcb49863b60e8870172c53cd47517dec983c9a9a94ceba6",
+      "input_sha256": "714ab52649ba6efd5a9cd1070ad24512e0f8a86537dc703544eac29452deb6c7",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "4c1d0e215311a13e9f3eefefe630e54b3a94c6e78caa05da890a32f1be46da34",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N03",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "2c3247b52d6f328c7e79af9812548fb74075b0c18fa892dce09b6999cb307422",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "e762fa7eb743e143b7d73f46eaff7ff47d816e2e663f41da030cdb79ae4940e2",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N04",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "ff57f3c5fc975743ad6193f02080d4e85bf4b31da14adf1d372e3cf09185cc6b",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "a3e12bf30493976e6d7677fe67c7b3d2b216a8c1b4efbca8756a4a12f80eab5d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N06",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "320b2f9556b28858049d354d0e3187567a8f27a353d1772437b48abd023dfd0e",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "0cc89b376e31bf870a1ac97344f0d21342a4aab90f1d53f19ec165e7d83abe85",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N07",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "7c9842cae374c9f3bf66e97ce904a471f58a87262d6d1ce4fa70d0c62c7ca289",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "fba84439f9c32297105ff1c4012961dca871ba8a29a7951fd0b08f76b58e6d16",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N08",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "859a12da11970ff8b84ea4c1c0bc3f2f4d563cf1d7c99424f33035bd9d3472a5",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "d2789fe3a44f0beeddc92dee333867663c7b8b8f3f400fc4dc1acee716dd1329",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N09",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "dab1bf1660f63450e3438fc86f1c7ff7cb3903b66be952560c235916ae3e6b09",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "663e9c4a82049b752a92e73bafc9511d6906e4760046537b2434fadfc5227472",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N10",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "59b198e3b531bc1a3c6cb1a5ac5ee78b32cdea229e0c7466b720c3fbf4b1b2fc",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "32faaf702142aed62cf71094b9eeea37756868c924d6dd2e4408141b62d3f40a",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N11",
+      "kronos_state": "invoked_with_expressions",
+      "kronos_response_id": "resp_01107ba736ebf60c016b0c7a075c8c87d2a0ab648cb3a55510",
+      "kronos_output_sha256": "0e9c0c3d18cbafd449051fa8ff638062d9d39ea0711553edf05a1fa29e064215",
+      "input_sha256": "d54f88c6831c4753b1f39e8a14193c6dd0b29bb1f409150285ab3ab17799e67c",
+      "schema_sha256": "905103f4b79b7ae746a352baf360494eec16d6c657905627d2e98020b188bb16",
+      "payload_sha256": "ba2a5da08ec10f99bb1622452774bf86d4ffe9064ee384de4cd71af9f02164a5",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N12",
+      "kronos_state": "invoked_with_expressions",
+      "kronos_response_id": "resp_052f79f27df9002a016b0c7a0c4c2487d2a14e84cb21468e7f",
+      "kronos_output_sha256": "edd92f863e215a5d45371fef188aa27d6c678405b32df7fa568a614a0dba9dcf",
+      "input_sha256": "fa2f625fe67358a266d584469dff57a6ce5d7ad33c7806504921b635657b6b03",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "d3286f8e0622657f7f4127c06ac014ea31c5643af84b2be4db5a201967c7aaf9",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N13",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "1834183ac3227a692d3d386d3602fcba6696c8432eabc0a17e5343c2ef37543e",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "05b79549d36ee5b53bd7890f93df4501f60e824a0d730d2a2f08f0ba1cf7797d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N14",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "6e0a47b49e8c1ad559c24a34401e2e30b8643957656d2c6cd2cac62c28377b31",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "575535eaab911b4fec96b9cec52562631e612c43b5e21b0946ea468fa20ce030",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N15",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "67dc0e3462756eaad00063c4b7f4361f4261eb340ddf1fd1b05ccef7cb18b625",
+      "schema_sha256": "35fd9efe5b17080720381f9580724df46c2cbc97c064dd2bd4dc86aaa559d51a",
+      "payload_sha256": "c76b2cb4fef06f7f911632ac5b3ceeaf6dd10d31283be80e4ca65c91d4c13cc1",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N16",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "3a108b1b655be3109cfe067547d3cc863510ca8afbd69cef94a90c4ebcf92f8d",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "ccb5692ef0fc8c0aafa13f71d96f66bb10ed44246b2e3a00d179cd77d4a70a75",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N18",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "e00e6c69535a0f63fd9efd29f7454adfa0f356c101a12557f5f5557056c0e402",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "d0396ffe12fb827b5f098d40884d11b52caf288c34e362548888bb4c403c51cf",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N19",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "12dc1e15a28c4140d6ec2c9928791765c3bf45fbe4f79b816c0bddefbd4cbcaa",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "3c73da0e6fb84b984dd84de7227fc718675b16564d1d6b114f5a3aa21c6b66fa",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N20",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "3d358ee3055ba46973a949da97f03d5bae012dd67643e882a9f41a27ea3d0748",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "f5b8168ece5f1e8e3808dcd4decf4c7890595b4ab0a8867146dbbbf5ec93a608",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N21",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "9cbd28f1ec70ace21706678b24e0851b8af0d3ec9447873b59610d197b1e4b6e",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "a137dc2e0c0266366c7e2fc62c9c48730135d619722636f8d513fda97868be7f",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N22",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "5a69990d14a5a9ec83edcd49e18254e33181ee03673bdc748ab45a6959cc1a09",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "394db7280e3b45334b81276b2a1a11f5bca7bc6c8ca62e934670e8c04b31fc4b",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N23",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "eda73a02f547adbeab261b60ee444cbcc499044be271d521abfa0669dbc7db56",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "ceaf92fd3069d55e2c4b7b1f10585f112d9e518cfae45a403c8803629a559599",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N24",
+      "kronos_state": "invoked_with_expressions",
+      "kronos_response_id": "resp_0db6fcadd2b3035b016b0c7a0fff2887d2866f7625ab1dd13f",
+      "kronos_output_sha256": "6f08cb736ab6e9f800e1ba465ee620893dadebb0290cf99170eb9bc843da260b",
+      "input_sha256": "c4f7864e6caa708260b68efa39c6498341f7c169f0a90dbc1f2c49a059c906fc",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "0fa0db3693c17392e28f6c162dd7200ae26edfdf03dd335d020b7f56b809ab64",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N25",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "e793f066494b6d416859d8fb62ba91a177e5901784f95929161f1d8527629307",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "079382cf7a5ad308396b00d941d10b358e20d30dc25da8256d5b1b5d0cb2ad60",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N27",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "dc6e10eb586ed23eaa892afa2cbd242cf4bdc8385326b14ccb534b470530a1c8",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "304eac421b64931ba7beff33570dd760a165dd5743949123358aff213d59390d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N28",
+      "kronos_state": "invoked_with_expressions",
+      "kronos_response_id": "resp_0483654663a90e4e016b0c7a1437cc87d2af75f0cafc113147",
+      "kronos_output_sha256": "6cc7dd8d26ba5a79c2d6f10380e974d711f072f8499b2c6eda157ce1150629fd",
+      "input_sha256": "01bcf7a04683847290f4eba7bf4cc89e5600da47ef3866c8c2de52a9097872f1",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "005bd00ee365632393902023cbb4a8b2d2549d948a59fcc7e69f76c212c3f72d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N29",
+      "kronos_state": "invoked_with_expressions",
+      "kronos_response_id": "resp_081b4e83d04c850c016b0c7a292d3887d28c6aa45fda8db91c",
+      "kronos_output_sha256": "fbbd0309322936c7595f87866e47b93e3c41c9e1917e04421ed327741b6e159e",
+      "input_sha256": "30d9928341c67bb8c0692087b9efededefa876cb48106913bdcf33b156a10e7e",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "b85fef0b0db575328884bdda1f7da2571950dbd28f246b40f84584ba2aceb1c6",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N30",
+      "kronos_state": "invoked_with_expressions",
+      "kronos_response_id": "resp_09f1522bb96b6c82016b0c7a2dc24c87d29f851fa75188ec25",
+      "kronos_output_sha256": "ea56bf2ecba4666d88f1289188336de34ab51f89e44c531b7684d22d22b35510",
+      "input_sha256": "3a2e309244714232ac12d6227f4ac33d8e224ccc374687f309fd0ff5702f0b55",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "e3556cb964aa5135b4beb513d7304e906d16a05a21f2196c1e958a03f5f23a53",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H02",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "0ed3e0c042e7fe87a4f67d5fabdefdf90d3a447e45dcc65343e000ad3f5803a9",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "2d62ea4e617550bab54f19ca4d16b602eb21c7e70422bc29ded89b39069d7d55",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H03",
+      "kronos_state": "invoked_with_expressions",
+      "kronos_response_id": "resp_0e4c70e691eac804016b0c7a313b1487d28d0c5cafbba7a9fb",
+      "kronos_output_sha256": "651aa8e1a5f710594021a28e5b3c8c28ea58930995179a82a51c255987592bc8",
+      "input_sha256": "c672eb8ce591635c3f9b80b1c172cdff02891d1f028b51fb78215fe331cd3149",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "ef5f1160ee2d48e5dfb80e21c5fa7b3ad9dd516201d8427963904c1157ed91a2",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H04",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "52a98cb06ab0f8646f2f295e9fb8ff4001a01d85b6810d36dabfb472f1ab3f00",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "ce6a733cfc2ab68c840e3f288fd42a07f31dd7eb038f0441db0eee5056532602",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H05",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "4daf4ae43199ba8de5424e131665628e73bbaa0648856d286011869c5d5f5f15",
+      "schema_sha256": "2b9dcf37334a69f56ea1a8e7b7e7963dbbb9232afa0a5d94cb3435643ae46633",
+      "payload_sha256": "ff2b870c84d662de18af751c3b183e36e9f5509cfcc74cd749da35772aa3f998",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H06",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "10b2c1956ed99cd65fb12b9e063f6985c7b14ab7da113c63b9abcd096742fe04",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "e2340cdb2bf80bc73b1c7dbf06dd6177c9288e9f8ea82d70d68f31707ad94253",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H08",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "14bd5adfc33da92d55c77f7579fdc8d9efc59b5700e056afbff53f7f4ba59996",
+      "schema_sha256": "db4e4b67a6bce7171d409210edcbcadc649b28b530f3195b324bb2f128c382d0",
+      "payload_sha256": "a668018b0bf8c4422279b73ea0947a7fb744eacc4715f495e106f06a5b6c9a1a",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H09",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "ffd7f5434ad3fbdc6f6094bbc99e13e70279bb2a67d8fd0c1af9b3596a75e678",
+      "schema_sha256": "d8c163134740903e6c77447f1d99da3c4c38ebdf93bfa009ca1b918ff79bdd04",
+      "payload_sha256": "ec824493a51a8f63e1ec5374a8c2c46fa8d527c1f99497f549f893ac861277e4",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H10",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "18f69b6bee648e6087ffb40bbe37b209cc703dff3527912958e2d2358f7ad884",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "559439af3d420bb83f5801630106781684b1be1ff91983c6e1c6ba58e5ddbf7e",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H11",
+      "kronos_state": "invoked_with_expressions",
+      "kronos_response_id": "resp_09035a822e434747016b0c7a35389887d2b94321b4005373ad",
+      "kronos_output_sha256": "b94e8ce4ef5c38e7c0f6482c58a831d5d47fd2b1f00abec396334d62fe3112ad",
+      "input_sha256": "68f42cbc8529a3caaae6e4ca00779dd67733de95d0c5c3991c5496456dee2935",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "28ee81dfcdd054d03a17aef2aed4ced60f3a6074c5a6789773e2d6a10839ed40",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H12",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "a675508b7fc2c781f5a6dc2a0837c09647964545700e7f21aa5e00290a287ca2",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "11f1d1e607b95b914c979983438705e077ab238cdf6a6f96d2111e9095dab1a5",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H14",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "1e09b936778ebb9ec18d5752fe917912753244782e5d988e7f4de5192d7e7a4d",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "6cee6d9ac2bea76975b0b8e72d7c8c012f29c745156ffdc8a6823742aef8009d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H15",
+      "kronos_state": "not_invoked",
+      "kronos_response_id": null,
+      "kronos_output_sha256": null,
+      "input_sha256": "2e8d7d9c0372e63c96a17d7369d7ea8a9fbe7fa002a867dc3f07d9f941447e2e",
+      "schema_sha256": "37001a471c3092e79f723b5e5d5a796085c2037c6ced8da3a0f39d2c7166b924",
+      "payload_sha256": "3b0a575be5faf2f5e14d365daa2fd0846ade0fd139c2232c695153e15f344a02",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    }
+  ],
+  "vesta_properties_payloads_preview": [
+    {
+      "case_id": "N02",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0f7309950e9cd414016b0afa06cfc087d2a3cfe0fd4e8c967f",
+      "kronos_response_id": null,
+      "input_sha256": "2ac21dbd480081fae4cd560ffaac3d26b9216bcb88af6ece5a1c2c5cf35bab3e",
+      "schema_sha256": "69259a2d0c9e1f623a37204cf675e336a6a9e6cb84c512c04bf236ba09535e24",
+      "payload_sha256": "fe3fe59db98f30f334d49bb6e3832167987e0c5f9af591ca4ad46b1166f6630d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N05",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_09e83e2dc68c0350016b0afa0bdc5c87d2a45d40145b6f24ad",
+      "kronos_response_id": null,
+      "input_sha256": "57d9df8bf0023cead4c9e0c6f08829e081a349ce38c6d3d622658c09914b3a77",
+      "schema_sha256": "95662b8b354ecdbc193913fb5963826c8843553236c7aef3232264e803eb7c11",
+      "payload_sha256": "74146cfde2fa7af7a129e1815acfdbe901d6da5af21958c77f3889cfff86f231",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H01",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0de83a592bdb0508016b0afa10932887d28c10f8ee77544c1c",
+      "kronos_response_id": null,
+      "input_sha256": "3fe1592cbbe171a152c412d0f8633da9dee976217114a87adbedaf139956abba",
+      "schema_sha256": "6e6796283f4c36278dddaa662a8357dcac3ef490626c9b6ae95bec8997d65904",
+      "payload_sha256": "905d9959fa9b28813797f0effae0a93fa38bb90a67ec3da399977544ca5446c0",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N01",
+      "kronos_state": "invoked_empty",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0ec7a650fb7ef71b016b0afa13771887d29931bb8339a3f488",
+      "kronos_response_id": "resp_0e1a616dfcdfbf17016b0c79fdbb3c87d2a727082229f37b76",
+      "input_sha256": "e41fbf4f0f995fe70d3cb62972ecd678068e3ca05345b31db9c1bdecec19430a",
+      "schema_sha256": "800dce903f6d3dc9f174987a96f86ea29bd88073ad65f04f1e8d63db620c21ad",
+      "payload_sha256": "d5e7e5ebf47253af2bf62e8b7ab72bb6d8c0947afb8d9e502cc8f3460f2679ad",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N03",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_030848aa79633580016b0afa172d1087d2af713a5bcb07d37f",
+      "kronos_response_id": null,
+      "input_sha256": "5256f90eaf4e2870907c8c248adb68af3667f809fc55d7b5ed4b84cdd033f2a1",
+      "schema_sha256": "c0a1a6267c252d005b12d3e5cc8ed446c9226bd6b8dba13a724e9a766e1b5f42",
+      "payload_sha256": "5be3e480c894861b86e1ecfd208117aecbe75d80004c7f04e5dfab46ad94da98",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N04",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_05450eb2cb5108ab016b0afa3595d887d29fc97b0a589b3b73",
+      "kronos_response_id": null,
+      "input_sha256": "5d9746869eac5ab74e6fa3057872236afc34fc5a6fcddbc706d3afa9f24bffb3",
+      "schema_sha256": "7ef8d211b66a11c0ef979272cd7325cfbcaa39400f143e9f07986391f2550a4d",
+      "payload_sha256": "f1aba57c88c7c962a398e8fe8da4f5fd95a7d19a746ca4447efb0410e631884d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N06",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0df7ac139116d285016b0afa3a6ed887d2921439921f903fa1",
+      "kronos_response_id": null,
+      "input_sha256": "7c814e05d6a0cc40799fa59d9f5916ed8d8f2143d38248cab36de1d00e3fad3e",
+      "schema_sha256": "800dce903f6d3dc9f174987a96f86ea29bd88073ad65f04f1e8d63db620c21ad",
+      "payload_sha256": "b8a722bd547ce1ec06fa7f376bb2b63fe7e042786792b121e3e6d06d6c39de30",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N07",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_09cdf64416cf42b4016b0afa3dba3087d2bab116350d504b21",
+      "kronos_response_id": null,
+      "input_sha256": "e8b2bb8887c7ed270e864333efa54a58cb645c81f35ebf9f6b2826210910d2eb",
+      "schema_sha256": "7912dd0509152dfabb5157a89aa9c79365fdea4355ed655dbb7a4e2db750c0b0",
+      "payload_sha256": "8162c688107e65aa6001c9b7ac6c6bd6bc0672ce283f762580cf102f9cf0237a",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N08",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_09484400f299f680016b0afa4193f887d28a8a48dfe3b2ebee",
+      "kronos_response_id": null,
+      "input_sha256": "0b621a1efbb67d5984c7e1c51d6cf0772cb673babd3a1fe91722e43eafbb7840",
+      "schema_sha256": "4b888038754572e39adae35a83221bd5ed606f01f697893b96b987100016c307",
+      "payload_sha256": "bced2f39c467d4430fdc9c75526d8c8f4942ac4adfaeb17bb945cd601e04addc",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N09",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0e4f46dd47c62ffe016b0afa448e6c87d2bb6e6beae9b9e6d1",
+      "kronos_response_id": null,
+      "input_sha256": "1678354d5453bdfb7835143d64a43a91f63f98f72e301e7f8e7d30609faaeba4",
+      "schema_sha256": "c75cc33d7a0f2f0460a0f8a3aed0d3ba5a8b2999227b5671ab6cbb6d27a3f4c8",
+      "payload_sha256": "fcbbe1cfe314e5d5927b6ad32ecdc23522e24810c2f105f99bec91c0de38705d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N10",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_092646bbbc719fd2016b0afa4ebfd087d2a648b812486ce30c",
+      "kronos_response_id": null,
+      "input_sha256": "603a19c26f26e74a35cb02c849a212c7da3436d01312b4627ad91268036e0632",
+      "schema_sha256": "7912dd0509152dfabb5157a89aa9c79365fdea4355ed655dbb7a4e2db750c0b0",
+      "payload_sha256": "b125d4980094f393d4677dab0bef0c5abe21220fe289d0bc52466c684059b3e4",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N11",
+      "kronos_state": "invoked_with_expressions",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0d87fe21f7146c1c016b0afa53a24087d2b4b8e9ccd9c711cf",
+      "kronos_response_id": "resp_01107ba736ebf60c016b0c7a075c8c87d2a0ab648cb3a55510",
+      "input_sha256": "a9c3b241f246a91d775d11cd4c0b3c62de1fff4a08ce5550b12e38f65e177ae5",
+      "schema_sha256": "9a75a1798f6493c83281cd9a7e0ab38c92b4fa6f5c3befbd7c704d420404eae4",
+      "payload_sha256": "3f6e3e2ef5fe8d5206a1ab0ed686e0baf8acc2f18822ae753e1ef895fa02a69b",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N12",
+      "kronos_state": "invoked_with_expressions",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_03461c27003a4105016b0afa5807a887d29e9755272d97e18c",
+      "kronos_response_id": "resp_052f79f27df9002a016b0c7a0c4c2487d2a14e84cb21468e7f",
+      "input_sha256": "dd28a892b91d5ab70e31d6a148f13c236a256b122da828dd40440e708aadd499",
+      "schema_sha256": "930bcb5ade9cdda3361af20450348e2bbde544556791dbbcccb6c52fd83bc621",
+      "payload_sha256": "85ac89b9fd53fe2f0f21bc898e174e77e19b73dce9dcc50d0f5203e0b535d000",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N13",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_029836ba9ffe5e28016b0afa5ab49887d2a132b6f75e9786dc",
+      "kronos_response_id": null,
+      "input_sha256": "5d2598e1b5ae0242a6f3e8401b06b8ad39981290467fd99f62076d929ffccdda",
+      "schema_sha256": "f1679377404ea95f63f7039c2d5ccc700670bc6ada19e8079792199a934e26e0",
+      "payload_sha256": "872c0e7318bee7c2340481cbb20041592b482799aaf5fae1d8288c65e99b0731",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N14",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0ab9fdf5ab58c5a1016b0afa5d731c87d2a900653bb9e32e23",
+      "kronos_response_id": null,
+      "input_sha256": "299c9401dda3f8abc3873604db16cbba146c8d25a123b172197ddb61a86bedf9",
+      "schema_sha256": "800dce903f6d3dc9f174987a96f86ea29bd88073ad65f04f1e8d63db620c21ad",
+      "payload_sha256": "3654dcb4375fc4789864b2953a89727e47b11a11920ee33fbb0d65c7f7167fb8",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N18",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_065d3b7495bf90b6016b0afa85de3487d28b6367b64676fe26",
+      "kronos_response_id": null,
+      "input_sha256": "cf00c5c75cd8a1098a85d300c9cf928aff53a90e31f1a5c745d482d1ad14505c",
+      "schema_sha256": "c0a1a6267c252d005b12d3e5cc8ed446c9226bd6b8dba13a724e9a766e1b5f42",
+      "payload_sha256": "d819a64f6a53915db4473a6ce465a26bbc3e4ad4bcef1a3dbebe63ae210faeeb",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N19",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0467f166cfb0a497016b0afa89e57487d2bc3a3ea5e1d911de",
+      "kronos_response_id": null,
+      "input_sha256": "764c48b73b2f8c4cbb11e82c870f19697ac9ed5b4bf086a401f5d1b19108e8df",
+      "schema_sha256": "69259a2d0c9e1f623a37204cf675e336a6a9e6cb84c512c04bf236ba09535e24",
+      "payload_sha256": "e1d0363470f576113f15ef1b7ac03677561358c49fee54f954b381a7251016b5",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N20",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_018d1b77a73e858c016b0afa8d2ba087d292bfab120cdcd8aa",
+      "kronos_response_id": null,
+      "input_sha256": "1f66d99e381075c3ef916a950232a85a590f90784adf0ce89a7edf591ac5c79a",
+      "schema_sha256": "08e10abb0e094a164ffb45c16592b9f315d42208b0e293add0d6559d7fca87a1",
+      "payload_sha256": "75d53e697cbbfa8aabbf43e31240af94555e264af418156c185ab7665ad68641",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N21",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0c5ede87446af950016b0afa9419e887d2bae513646c71534e",
+      "kronos_response_id": null,
+      "input_sha256": "5d054266fd436c013433800a791614eb9cac0e979176d627be88ca4b018eb4d4",
+      "schema_sha256": "ba5ada8d79da84764936171c8a8571eca357c2c315695b19ab03a71d6a1719a0",
+      "payload_sha256": "2e7f761c680993d7ac461298b080a9d2f47fc84649df9721e374b48ecd1b363d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N22",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_093d93d1d7a59c6a016b0afa97fa5c87d2b6d0ed578fe216ef",
+      "kronos_response_id": null,
+      "input_sha256": "9bbdaf676e10c2aaccbe2488a51a4736b4f3762281183c8e35aa0cdd9bff23ad",
+      "schema_sha256": "c0a1a6267c252d005b12d3e5cc8ed446c9226bd6b8dba13a724e9a766e1b5f42",
+      "payload_sha256": "708cb51c215a936db1036f17076070d7b98d607f856639a946409f16aea95f0a",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N23",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0efbf027278bf6e9016b0afa9c855887d28618dfa0adfe4238",
+      "kronos_response_id": null,
+      "input_sha256": "15ad667d87d91f002b57057d129be32e2833d95b017abe82e543d8b594762e61",
+      "schema_sha256": "930bcb5ade9cdda3361af20450348e2bbde544556791dbbcccb6c52fd83bc621",
+      "payload_sha256": "8b4800cc7be9ccbe8f42bb15155e1b338c9e9d2948fd62f52bcda29932259873",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N24",
+      "kronos_state": "invoked_with_expressions",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_01d0af747d7f2c97016b0afa9f586487d298cbfef8c6ff0417",
+      "kronos_response_id": "resp_0db6fcadd2b3035b016b0c7a0fff2887d2866f7625ab1dd13f",
+      "input_sha256": "cfe4f2b4345a37149621944a39028025b86566a11c0afd72a58e6761881b8a7e",
+      "schema_sha256": "dcf6901a3be4d1f30fd02b63eb205d319335edb6a287748e0ab4a643edbff9a6",
+      "payload_sha256": "07a2d5bfec406c0fc2bae230b5e778d7ce18e28f552577b52d777397c6fa646e",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N25",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_087e5078856a6f53016b0afaa2c77887d2aff144231fa17149",
+      "kronos_response_id": null,
+      "input_sha256": "177ced5b7de556c6b75164544daaed5b6ecb7d73b5765215226c3bc1ca5b7517",
+      "schema_sha256": "08e10abb0e094a164ffb45c16592b9f315d42208b0e293add0d6559d7fca87a1",
+      "payload_sha256": "e46f9bf52cbe5996936f6af528a3c44003baca5a53ea6eddfcf8ea57bd66b7f1",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N27",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_02650e8e74f243eb016b0afaaa9af887d2acdb3e44ade46612",
+      "kronos_response_id": null,
+      "input_sha256": "17b7849273a8c68ea1a4cbb4e6050b026bc425c0b1aeec9944219e6a61f1cba0",
+      "schema_sha256": "deafafd05b1f2b1619fbc945f323d1d8070a4b0e5879d866ec7b3c677c10050a",
+      "payload_sha256": "15f2f28c1a797ff9f5a901f1d34a8706215eb9225bb44da11607762d82261e0c",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N28",
+      "kronos_state": "invoked_with_expressions",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0122e08fe2003358016b0afaaddeb487d2801c60b620ffc94e",
+      "kronos_response_id": "resp_0483654663a90e4e016b0c7a1437cc87d2af75f0cafc113147",
+      "input_sha256": "361960a56d00cf2d0de19143298ea25e5a02ca3b67957478436e35f568a85ef3",
+      "schema_sha256": "800dce903f6d3dc9f174987a96f86ea29bd88073ad65f04f1e8d63db620c21ad",
+      "payload_sha256": "c03ecf2cbcf82dd28038350ab2c20fa675994f53fa7495b80881a1248f99e8b9",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N29",
+      "kronos_state": "invoked_with_expressions",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0ea77af4c42b216a016b0afab19d6c87d288bfe2ab4596e18a",
+      "kronos_response_id": "resp_081b4e83d04c850c016b0c7a292d3887d28c6aa45fda8db91c",
+      "input_sha256": "abad7752614ef9ba5d397d0107c7399fbf1d79b4fabd706b8955aa9e6f4faeb4",
+      "schema_sha256": "bd429b1f74d4840c573b94ef94376f41e454d7d803fdc495366ae9c7f1489560",
+      "payload_sha256": "b00210eaf5a4d2b9c2e69b7ece55645f5285cecfbbf9fea2823609e143e16f70",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "N30",
+      "kronos_state": "invoked_with_expressions",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_01a42032fb70402e016b0afab4a51c87d28c6a35bf5d6aeec5",
+      "kronos_response_id": "resp_09f1522bb96b6c82016b0c7a2dc24c87d29f851fa75188ec25",
+      "input_sha256": "efc4765c8081c738bc8555c8db2b41230eb3c2136f270036ce5eaf0a562ede69",
+      "schema_sha256": "5e20b0bc90230b6c8b5b38c8b882cb2640dde5772d2d55c9126fca51316ea47c",
+      "payload_sha256": "c0ce78ecc2af0006e80735348244c2f385afadac4bc0e7edb895f11bc4d60f29",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H02",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_07dc6b12198bbd4b016b0afab8999c87d2b71917da8b160145",
+      "kronos_response_id": null,
+      "input_sha256": "af4432b6398f7a755df11a984f2dc532504b545554dec2a892c41203510ce236",
+      "schema_sha256": "deafafd05b1f2b1619fbc945f323d1d8070a4b0e5879d866ec7b3c677c10050a",
+      "payload_sha256": "b005ff1247c4823fcf415ecb64f59a3404ec62c43f573db9ade705b14e483369",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H03",
+      "kronos_state": "invoked_with_expressions",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0eaa056d5cfdf4f8016b0afadd298487d2b4faee5878b2131f",
+      "kronos_response_id": "resp_0e4c70e691eac804016b0c7a313b1487d28d0c5cafbba7a9fb",
+      "input_sha256": "c609bc1da9deac233c8a6825eecc2d4a3e244f80947e395ce32e0443cd5d22c2",
+      "schema_sha256": "bd429b1f74d4840c573b94ef94376f41e454d7d803fdc495366ae9c7f1489560",
+      "payload_sha256": "9ead5513673ac693918a82bbf3c8ac6ab9bfd2675e0c4aaa804c93a4958faaa7",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H04",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_01b88a2446d4353f016b0afae20e1487d2bf4c49f0bf921801",
+      "kronos_response_id": null,
+      "input_sha256": "2422f52cb171b38bd62cd6d8aef06c2804f7976198c17abd2f0e63b912202bea",
+      "schema_sha256": "deafafd05b1f2b1619fbc945f323d1d8070a4b0e5879d866ec7b3c677c10050a",
+      "payload_sha256": "fd30a4d17f8ae304b2e002e81e0acd4d0f85e17d3fd5e016277736d5a1afc7e3",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H05",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_01edb879d29df821016b0afae52dc487d288bd29409847accb",
+      "kronos_response_id": null,
+      "input_sha256": "4bddc179e1a8373550c4bd15b1a6abeec58e0654cc84672c0543e5804de2f5d5",
+      "schema_sha256": "352228d4c7e960cef733b08d4e4ef059add2821a6bb8911fc83a00b262dcf8f6",
+      "payload_sha256": "f1d7b1f50876a51e811c7d52e451dca85e4050020906f6dbe03e3904020832df",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H06",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_02dbf73734bfd60b016b0afae81f3487d290084fb6d3aafe98",
+      "kronos_response_id": null,
+      "input_sha256": "61086ba7c71171316e8c905119769d0ca766b39f41e655243f69de155835ae8d",
+      "schema_sha256": "930bcb5ade9cdda3361af20450348e2bbde544556791dbbcccb6c52fd83bc621",
+      "payload_sha256": "acb07ce7e3051ba2e74d0a5a2af46e430e2802e9ff8d44066368ebf46dc00dee",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H08",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0805768102649914016b0afaeb5e0487d29c2d84649c01ffe3",
+      "kronos_response_id": null,
+      "input_sha256": "c57dba15576dd97a085219f07d711606468585705922e283e49f6b298af57d60",
+      "schema_sha256": "7ef8d211b66a11c0ef979272cd7325cfbcaa39400f143e9f07986391f2550a4d",
+      "payload_sha256": "e7a98e49cdf7da01f81b25633cc6670753bc8136326bcbce749cdc6a8f0b936d",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H10",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_00c16b20fda6b988016b0afaf6168087d281d6306b4a7a3ecc",
+      "kronos_response_id": null,
+      "input_sha256": "b94de976945b925ea533b29ce50ffb4a70ef1aef79f35f919790b284ec90e815",
+      "schema_sha256": "dcf6901a3be4d1f30fd02b63eb205d319335edb6a287748e0ab4a643edbff9a6",
+      "payload_sha256": "19e06de295e699e750677c65976bdfcc325a13ca3a483db058baf4494e0898f5",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H11",
+      "kronos_state": "invoked_with_expressions",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_01b2749ebe33ed83016b0afaf83d7887d28d28c21264604961",
+      "kronos_response_id": "resp_09035a822e434747016b0c7a35389887d2b94321b4005373ad",
+      "input_sha256": "3325aa167a4ab06a9a5db1b37355b66e62f3e5e267ee3f68e0202e395c042a38",
+      "schema_sha256": "dcf6901a3be4d1f30fd02b63eb205d319335edb6a287748e0ab4a643edbff9a6",
+      "payload_sha256": "7b963125d6eaa93b19a2e0fadb67a3b0a8e00eba19dd74150f0eefb0e29db69a",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H12",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0a493beee9d96b46016b0afafb494087d29ae2971633d1789a",
+      "kronos_response_id": null,
+      "input_sha256": "267aaedd21a7c15b958cd074b67b2b870251706b9670553e42800915ecc75b01",
+      "schema_sha256": "49dbec77911405119afff63da970a5c541f5932066e4a6de1b5c107ae2dd9a91",
+      "payload_sha256": "859738074f146b873ce821404a3b283e2609b98889dc12ce223eb32841def673",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    },
+    {
+      "case_id": "H14",
+      "kronos_state": "not_invoked",
+      "facts_source": "existing Nova V3.4 Facts replay; not the new Facts response",
+      "facts_response_id": "resp_0f9e7f65cab38721016b0afafe6a4087d2b341aed37023cb5e",
+      "kronos_response_id": null,
+      "input_sha256": "2b66cdbc6e3dc996466086e7e4f5841e3a24e93e79836e53f634c1ad545c2196",
+      "schema_sha256": "dcf6901a3be4d1f30fd02b63eb205d319335edb6a287748e0ab4a643edbff9a6",
+      "payload_sha256": "89752a5173b7e533feedb39468c98175c0bf2cd08bf66c0cd69c679356e2b031",
+      "model": "gpt-5.6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "max_output_tokens": 1400,
+      "store": false
+    }
+  ],
+  "vesta_preview_limitation": "These payloads use the previous actual V3.4 Facts responses because no successor Nova calls have been made. They are not a final Vesta live preflight; regenerate only from the actual successor Facts outputs if live evaluation is later authorized.",
+  "kronos_actual_outputs_available": [
+    "H03",
+    "H11",
+    "N01",
+    "N11",
+    "N12",
+    "N24",
+    "N28",
+    "N29",
+    "N30",
+    "router-core-v1-day-event",
+    "router-core-v1-multiple-scope",
+    "router-core-v1-qualified-entity-date",
+    "router-core-v1-relational-datetime",
+    "router-v2-date-range",
+    "router-v2-exact-datetime",
+    "router-v2-multiple-expressions",
+    "router-v2-planned-day",
+    "router-v2-unresolved"
+  ]
+}

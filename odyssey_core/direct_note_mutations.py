@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -24,8 +25,14 @@ from odyssey_core.materialization import (
     materialize_delete,
     materialize_update,
 )
-from odyssey_core.note_queries import NotesQueryService
-from odyssey_core.notes import Note, NoteFormatError, parse_note, serialize_note, validate_note
+from odyssey_core.note_queries import NotesQueryError, NotesQueryService
+from odyssey_core.notes import (
+    Note,
+    NoteFormatError,
+    serialize_note,
+    validate_note,
+    validate_note_references,
+)
 from odyssey_core.notes.validation import NoteValidationError, validate_field_value
 from odyssey_core.persistence import (
     ActorInput,
@@ -96,6 +103,7 @@ class DirectNoteMutationService:
         *,
         note_id: str,
         changes: dict[str, Any],
+        member_changes: Sequence[Mapping[str, Any]] = (),
         expected_revision: int,
         expected_source_hash: str,
         request_id: str,
@@ -111,32 +119,133 @@ class DirectNoteMutationService:
         path, note, source_hash = self._load_current(
             note_id, expected_revision, expected_source_hash
         )
-        if not isinstance(changes, dict) or not changes:
+        if (
+            not isinstance(changes, dict)
+            or not isinstance(member_changes, Sequence)
+            or isinstance(member_changes, (str, bytes))
+            or not changes
+            and not member_changes
+        ):
             raise DirectNoteMutationError("INVALID_METADATA_CHANGES")
         try:
             metadata_definitions = {item["id"]: item for item in self.schema["metadata_fields"]}
             type_definitions = {item["id"]: item for item in self.schema["types"]}
             type_definition = type_definitions[note.metadata["type"]]
             property_definitions = {item["id"]: item for item in type_definition["properties"]}
-            if type_definition.get("managed_by") and any(
-                field_id != "name" for field_id in changes
+            if (
+                type_definition.get("managed_by")
+                and any(field_id != "name" for field_id in changes)
+                or type_definition.get("managed_by")
+                and member_changes
             ):
                 raise DirectNoteMutationError("APP_MANAGED_PROPERTY")
+            effective_changes = dict(changes)
+            seen_member_changes: set[tuple[str, str, str]] = set()
+            proposed_metadata = dict(note.metadata)
+            for operation in member_changes:
+                if not isinstance(operation, Mapping) or set(operation) != {"field", "op", "value"}:
+                    raise DirectNoteMutationError("INVALID_METADATA_CHANGES")
+                field_id, op, value = operation["field"], operation["op"], operation["value"]
+                definition = (
+                    property_definitions.get(field_id) if isinstance(field_id, str) else None
+                )
+                if (
+                    definition is None
+                    or definition.get("value_type") != "array[note]"
+                    or op not in {"add_member", "remove_member"}
+                    or not isinstance(value, str)
+                    or not value.strip()
+                ):
+                    raise DirectNoteMutationError("INVALID_METADATA_VALUE")
+                # Only a caller-supplied replacement conflicts with member edits. The
+                # accumulated list is expected to be updated more than once here.
+                if field_id in changes:
+                    raise DirectNoteMutationError("INVALID_METADATA_CHANGES")
+                key = (field_id, op, value)
+                if key in seen_member_changes:
+                    raise DirectNoteMutationError("INVALID_METADATA_CHANGES")
+                seen_member_changes.add(key)
+                was_present = field_id in proposed_metadata
+                current = list(proposed_metadata.get(field_id, []))
+                if op == "add_member" and value not in current:
+                    current.append(value)
+                    was_present = True
+                elif op == "remove_member":
+                    current = [item for item in current if item != value]
+                if was_present:
+                    proposed_metadata[field_id] = current
+                    effective_changes[field_id] = current
+            if not effective_changes:
+                return DirectNoteMutationResult(
+                    "metadata_unchanged", note_id, GitHistoryResult.disabled()
+                )
             allowed = {"name": metadata_definitions["name"]}
             allowed.update(
-                {
-                    field_id: definition
-                    for field_id, definition in property_definitions.items()
-                    if field_id in note.metadata
-                }
+                {field_id: definition for field_id, definition in property_definitions.items()}
             )
             if any(
                 not isinstance(field_id, str) or field_id not in allowed for field_id in changes
             ):
                 raise DirectNoteMutationError("FIELD_NOT_EDITABLE")
+            remove_fields = tuple(
+                field_id
+                for field_id, value in changes.items()
+                if value is None
+                and field_id != "name"
+                and allowed[field_id].get("required") is not True
+                and (
+                    allowed[field_id].get("constraints", {}).get("enum") is not None
+                    or allowed[field_id].get("value_type") == "note"
+                )
+            )
+            if any(
+                value is None and field_id not in remove_fields
+                for field_id, value in changes.items()
+            ):
+                raise DirectNoteMutationError("INVALID_METADATA_VALUE")
             for field_id, value in changes.items():
-                validate_field_value(field_id, value, allowed[field_id])
-            if all(note.metadata.get(field_id) == value for field_id, value in changes.items()):
+                if field_id not in remove_fields:
+                    validate_field_value(field_id, value, allowed[field_id])
+            proposed_metadata.update(
+                {
+                    field_id: value
+                    for field_id, value in effective_changes.items()
+                    if field_id not in remove_fields
+                }
+            )
+            for field_id in remove_fields:
+                proposed_metadata.pop(field_id, None)
+            proposed = Note(proposed_metadata, note.content)
+            validate_note(proposed, self.schema)
+            changed_reference_ids = {
+                target_id
+                for field_id in property_definitions
+                if property_definitions[field_id].get("value_type") in {"note", "array[note]"}
+                and proposed_metadata.get(field_id) != note.metadata.get(field_id)
+                for target_id in (
+                    proposed_metadata.get(field_id)
+                    if isinstance(proposed_metadata.get(field_id), list)
+                    else [proposed_metadata[field_id]]
+                    if field_id in proposed_metadata
+                    else []
+                )
+            }
+            if changed_reference_ids:
+                targets = [
+                    target
+                    for _, target, _ in self.notes._grounded_notes_by_id(
+                        changed_reference_ids - {note_id}
+                    )
+                ]
+                validate_note_references(proposed, self.schema, targets, previous=note)
+            if all(
+                (
+                    field_id not in note.metadata
+                    if field_id in remove_fields
+                    else note.metadata.get(field_id) == value
+                )
+                for field_id, value in effective_changes.items()
+            ):
                 return DirectNoteMutationResult(
                     "metadata_unchanged", note_id, GitHistoryResult.disabled()
                 )
@@ -154,7 +263,12 @@ class DirectNoteMutationService:
                 expected_id=note_id,
                 expected_revision=expected_revision,
                 expected_source_hash=source_hash,
-                set_metadata=changes,
+                set_metadata={
+                    field_id: value
+                    for field_id, value in effective_changes.items()
+                    if field_id not in remove_fields
+                },
+                remove_metadata=remove_fields,
                 actor=actor,
                 now=now,
             )
@@ -618,16 +732,10 @@ class DirectNoteMutationService:
 
     def _read_current(self, note_id: str) -> tuple[str, Any, str]:
         """Ground a selected identity in one unique active canonical note."""
-        matches: list[tuple[str, Any, str]] = []
-        for path in self.repository.list_markdown_paths():
-            try:
-                raw = self.repository.read_text(path)
-                note = parse_note(raw)
-                validate_note(note, self.schema)
-            except (NoteUnavailableError, NoteFormatError, ValueError) as error:
-                raise DirectNoteMutationError("NOTE_UNAVAILABLE") from error
-            if note.metadata.get("id") == note_id:
-                matches.append((path, note, hashlib.sha256(raw.encode()).hexdigest()))
+        try:
+            matches = self.notes._grounded_notes_by_id((note_id,))
+        except NotesQueryError as error:
+            raise DirectNoteMutationError("NOTE_UNAVAILABLE") from error
         if len(matches) != 1:
             raise DirectNoteMutationError("NOTE_UNAVAILABLE")
         path, note, source_hash = matches[0]

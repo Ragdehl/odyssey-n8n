@@ -1,0 +1,3 @@
+{"timestamp":"2026-11-28T18:22:08+01:00","phase":"autorizada","message":"Vesta compacta: reducir contexto y schema de salida sin cambiar semántica; 37 casos reutilizando Facts."}
+{"timestamp":"2026-11-28T20:02:04+01:00","phase":"reanudacion_autorizada","message":"Usuario autoriza reabrir auditoría, tests offline y 37 llamadas Vesta compacta; sin nuevos cambios semánticos."}
+{"timestamp":"2026-11-28T20:06:19+01:00","phase":"autonomia_tecnica_autorizada","message":"Usuario permite ciclos autónomos de reparación técnica, tests y auditoría; completar 37 casos con límites originales, sin cambios semánticos."}

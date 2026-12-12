@@ -289,8 +289,51 @@ def _filter_definitions(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
                     existing.get("value_type") != definition.get("value_type")
                     or existing.get("constraints", {}) != definition.get("constraints", {})
                 ):
-                    raise ValueError(f"Schema declares conflicting filter field: {field_id!r}")
-                definitions[field_id] = definition
+                    existing_enum = existing.get("constraints", {}).get("enum")
+                    incoming_enum = definition.get("constraints", {}).get("enum")
+                    if (
+                        existing.get("value_type") != "string"
+                        or definition.get("value_type") != "string"
+                        or not existing_enum
+                        or not incoming_enum
+                    ):
+                        raise ValueError(f"Schema declares conflicting filter field: {field_id!r}")
+                    merged = dict(existing)
+                    merged["constraints"] = dict(existing["constraints"])
+                    merged["constraints"]["enum"] = list(
+                        dict.fromkeys([*existing_enum, *incoming_enum])
+                    )
+                    by_type = dict(existing.get("enum_by_type", {}))
+                    prior_types = [
+                        item["id"]
+                        for item in types
+                        if any(prop["id"] == field_id for prop in item["properties"])
+                        and item["id"] in by_type
+                    ]
+                    if not by_type:
+                        prior_types = [
+                            item["id"]
+                            for item in types
+                            if any(
+                                prop["id"] == field_id and prop is existing
+                                for prop in item["properties"]
+                            )
+                        ]
+                        by_type.update({type_id: list(existing_enum) for type_id in prior_types})
+                    by_type.update(
+                        {
+                            item["id"]: list(incoming_enum)
+                            for item in types
+                            if any(
+                                prop["id"] == field_id and prop is definition
+                                for prop in item["properties"]
+                            )
+                        }
+                    )
+                    merged["enum_by_type"] = by_type
+                    definitions[field_id] = merged
+                else:
+                    definitions[field_id] = definition
     if not definitions:
         raise ValueError("Schema declares no filterable fields")
     return definitions
@@ -350,12 +393,16 @@ def _normalize_property_value(
     if value_type == "integer":
         if not isinstance(value, int) or isinstance(value, bool):
             raise ValueError("Filter value must be an integer")
+        if constraints.get("minimum") is not None and value < constraints["minimum"]:
+            raise ValueError("Filter value is below the declared minimum")
+        if constraints.get("maximum") is not None and value > constraints["maximum"]:
+            raise ValueError("Filter value is above the declared maximum")
         return value
     if value_type == "date":
         if not _is_date(value):
             raise ValueError("Filter date value must be YYYY-MM-DD")
         return value
-    if value_type in {"string", "array[string]"}:
+    if value_type in {"string", "array[string]", "note", "array[note]"}:
         if not isinstance(value, str):
             raise ValueError("Filter value must be text")
         if constraints.get("format") != "date-time":
@@ -377,24 +424,31 @@ def _validate_filter_value(
 ) -> tuple[str | int, ...]:
     """Validate one filter value and return its canonical SQLite text values."""
     value_type = definition["value_type"]
+    constraints = definition.get("constraints", {})
     values = value if op == "in" else (value,)
     if op == "in" and (
         isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or not value
     ):
         raise ValueError("Filter 'in' requires a non-empty sequence")
-    if op == "contains" and value_type != "array[string]":
-        raise ValueError("Filter 'contains' requires an array[string] field")
-    if op != "contains" and value_type == "array[string]":
+    if op == "contains" and value_type not in {"array[string]", "array[note]"}:
+        raise ValueError("Filter 'contains' requires an array field")
+    if op != "contains" and value_type in {"array[string]", "array[note]"}:
         raise ValueError("Array fields support only the 'contains' operator")
     result: list[str | int] = []
     for item in values:
-        if value_type == "array[string]" and (not isinstance(item, str) or not item.strip()):
+        if value_type in {"array[string]", "array[note]"} and (
+            not isinstance(item, str) or not item.strip()
+        ):
             raise ValueError("Array membership values must be non-empty strings")
-        result.append(
-            _normalize_property_value(
-                definition, item, allow_date_boundary=op in {"gt", "gte", "lt", "lte"}
-            )
+        normalized = _normalize_property_value(
+            definition, item, allow_date_boundary=op in {"gt", "gte", "lt", "lte"}
         )
+        allowed = constraints.get("enum")
+        if allowed is not None and normalized not in allowed:
+            raise ValueError(
+                f"Filter value is outside the declared enum for {definition.get('id', 'field')!r}"
+            )
+        result.append(normalized)
     return tuple(result)
 
 
@@ -419,6 +473,17 @@ def _normalize_filters(
     if len(set(required_tag_values)) != len(required_tag_values):
         raise ValueError("Required tags must not contain duplicates")
     raw_filters.extend(ContextFilter("tags", "contains", tag) for tag in required_tag_values)
+    requested_types: set[str] = set()
+    for raw in raw_filters:
+        if isinstance(raw, ContextFilter):
+            field, op, value = raw.field, raw.op, raw.value
+        elif isinstance(raw, Mapping):
+            field, op, value = raw.get("field"), raw.get("op"), raw.get("value")
+        else:
+            continue
+        if field == "type" and op == "eq" and isinstance(value, str):
+            requested_types.add(value)
+    scoped_type = note_type or (next(iter(requested_types)) if len(requested_types) == 1 else None)
     canonical_types = set(_canonical_values(schema, "types"))
     canonical_subtypes = _canonical_subtypes(schema)
     normalized: list[tuple[str, str, tuple[str | int, ...]]] = []
@@ -432,6 +497,10 @@ def _normalize_filters(
         if not isinstance(field, str) or field not in definitions:
             raise ValueError(f"Unknown or unsupported context filter field: {field!r}")
         definition = definitions[field]
+        if scoped_type is not None and scoped_type in definition.get("enum_by_type", {}):
+            definition = dict(definition)
+            definition["constraints"] = dict(definition.get("constraints", {}))
+            definition["constraints"]["enum"] = definition["enum_by_type"][scoped_type]
         valid_operators = set(supported_filter_operators(definition))
         if not isinstance(op, str) or op not in valid_operators:
             raise ValueError(f"Unsupported operator {op!r} for context field {field!r}")
@@ -811,6 +880,9 @@ class ContextIndex:
                 )
             )
             bodies[note_id] = note.content
+            note_type_definition = next(
+                row for row in schema["types"] if row["id"] == note.metadata["type"]
+            )
             for field, definition in filter_definitions.items():
                 value = note.metadata.get(
                     field, note.metadata.get("tags") if field == "tags" else None
@@ -826,6 +898,20 @@ class ContextIndex:
                         definition["value_type"],
                     )
                     for item in values
+                )
+            for definition in note_type_definition["properties"]:
+                field = definition["id"]
+                if (
+                    definition.get("value_type") not in {"note", "array[note]"}
+                    or field in filter_definitions
+                ):
+                    continue
+                value = note.metadata.get(field)
+                if value is None:
+                    continue
+                values = value if isinstance(value, list) else [value]
+                properties.extend(
+                    (note_id, field, str(item), definition["value_type"]) for item in values
                 )
         links: list[tuple[str, str, str, str, int, str]] = []
         for source_id, body in bodies.items():

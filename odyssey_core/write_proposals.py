@@ -366,6 +366,8 @@ def lower_write_proposal(
             return PlannerClarification("CALENDAR_DATE_UNAVAILABLE")
 
     property_rows: dict[str, list[PropertyChange]] = {}
+    property_operation_kinds: dict[tuple[str, str], str] = {}
+    conflicted_property_fields: set[tuple[str, str]] = set()
     seen_property_fields: set[tuple[str, str]] = set()
     for row in property_changes:
         if not isinstance(row, Mapping) or set(row) != {"target_ref", "field", "op", "value"}:
@@ -401,13 +403,26 @@ def lower_write_proposal(
         if ref in plain_refs:
             continue
         binding = binding_by_ref.get(ref) if isinstance(ref, str) else None
-        if binding is None or not isinstance(field, str) or op not in {"set", "remove"}:
+        if (
+            binding is None
+            or not isinstance(field, str)
+            or op not in {"set", "remove", "add_member", "remove_member"}
+        ):
             property_not_applied = True
             continue
-        if (ref, field) in seen_property_fields:
+        operation_kind = "member" if op in {"add_member", "remove_member"} else "whole"
+        property_key = (ref, field)
+        prior_kind = property_operation_kinds.get(property_key)
+        if prior_kind is not None and prior_kind != operation_kind:
+            property_not_applied = True
+            conflicted_property_fields.add(property_key)
+            continue
+        property_operation_kinds[property_key] = operation_kind
+        if (ref, field) in seen_property_fields and op not in {"add_member", "remove_member"}:
             property_not_applied = True
             continue
-        seen_property_fields.add((ref, field))
+        if op not in {"add_member", "remove_member"}:
+            seen_property_fields.add((ref, field))
         note_type = definitions[binding["type"]]
         prop = next(
             (
@@ -420,17 +435,61 @@ def lower_write_proposal(
         if prop is None:
             property_not_applied = True
             continue
+        value_type = prop.get("value_type")
+        if value_type in {"note", "array[note]"} and op != "remove":
+            if op in {"add_member", "remove_member"} and value_type != "array[note]":
+                property_not_applied = True
+                continue
+            requested_refs = value if op == "set" and value_type == "array[note]" else [value]
+            if op == "set" and value_type == "note":
+                requested_refs = [value]
+            if not isinstance(requested_refs, Sequence) or isinstance(requested_refs, (str, bytes)):
+                property_not_applied = True
+                continue
+            resolved_ids: list[str] = []
+            allowed_target_types = prop.get("constraints", {}).get("target_types")
+            unresolved_value = False
+            for target_ref in requested_refs:
+                target_binding = (
+                    binding_by_ref.get(target_ref) if isinstance(target_ref, str) else None
+                )
+                if (
+                    target_binding is None
+                    or target_binding.get("state") not in {"existing", "self"}
+                    or not isinstance(target_binding.get("stable_id"), str)
+                    or allowed_target_types is not None
+                    and target_binding.get("type") not in allowed_target_types
+                ):
+                    unresolved_value = True
+                    break
+                resolved_ids.append(target_binding["stable_id"])
+            if unresolved_value:
+                property_not_applied = True
+                continue
+            value = resolved_ids if op == "set" and value_type == "array[note]" else resolved_ids[0]
+        elif op in {"add_member", "remove_member"}:
+            property_not_applied = True
+            continue
         if op == "remove":
             if value is not None:
                 property_not_applied = True
                 continue
         else:
             try:
-                validate_field_value(field, value, dict(prop))
+                validation_definition = dict(prop)
+                if op in {"add_member", "remove_member"}:
+                    validation_definition["value_type"] = "note"
+                validate_field_value(field, value, validation_definition)
             except NoteValidationError:
                 property_not_applied = True
                 continue
         property_rows.setdefault(ref, []).append(PropertyChange(field, op, value))
+
+    if conflicted_property_fields:
+        for ref, field in conflicted_property_fields:
+            property_rows[ref] = [
+                change for change in property_rows.get(ref, ()) if change.field != field
+            ]
 
     refs = list(binding_by_ref)
     unit_index = {ref: index for index, ref in enumerate(refs)}

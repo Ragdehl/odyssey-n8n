@@ -1683,16 +1683,34 @@ class RuntimeComposition:
             with self._execute_lock:
                 try:
                     if operation == "edit_metadata":
-                        if set(payload) != {
-                            "note_id",
-                            "changes",
-                            "expected_revision",
-                            "expected_source_hash",
-                            "request_id",
-                        } or not isinstance(payload.get("changes"), dict):
+                        if (
+                            set(payload)
+                            not in (
+                                {
+                                    "note_id",
+                                    "changes",
+                                    "expected_revision",
+                                    "expected_source_hash",
+                                    "request_id",
+                                },
+                                {
+                                    "note_id",
+                                    "changes",
+                                    "member_changes",
+                                    "expected_revision",
+                                    "expected_source_hash",
+                                    "request_id",
+                                },
+                            )
+                            or not isinstance(payload.get("changes"), dict)
+                            or "member_changes" in payload
+                            and not isinstance(payload.get("member_changes"), list)
+                        ):
                             raise ValueError("Notes metadata edit payload is invalid")
                         result = self.direct_notes_mutations.edit_metadata(
-                            **common, changes=payload["changes"]
+                            **common,
+                            changes=payload["changes"],
+                            member_changes=payload.get("member_changes", ()),
                         )
                     elif operation == "delete_fact":
                         if set(payload) != {
@@ -1737,7 +1755,7 @@ class RuntimeComposition:
                             target_ids=payload.get("target_ids"),
                             group_only=True,
                         )
-                    else:
+                    elif operation == "delete_note":
                         if set(payload) != {
                             "note_id",
                             "expected_revision",
@@ -3263,6 +3281,7 @@ def _notes_to_response(
                         for occurrence in item.snippets
                     ],
                     "snippets_truncated": item.snippets_truncated,
+                    "property_links": list(item.property_links),
                 }
                 for item in value.items
             ],

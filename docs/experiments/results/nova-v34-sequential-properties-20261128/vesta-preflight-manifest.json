@@ -1,0 +1,90 @@
+{
+  "experiment": "Vesta Properties continuation",
+  "runner_sha256": "422ae293488a89e99f5ab8f11dc404f037dd97a5db756cd1f9107dbfc13b96e3",
+  "facts_prompt_sha256": "fe0eb704b81f430458fbf37e9fb30c983f817c24e3b2e7f6b537fb3a536f0308",
+  "properties_prompt_sha256": "8be7b47ffda628daf9dec45992882613dd2a952c48537bea5eaaba949b5c0dc4",
+  "tests_sha256": "fefa2ca8612a3449f76bb3deab325061ee7c0b0f86ed23aa8cfacf6612212044",
+  "payload_file": "vesta-properties-preflight.jsonl",
+  "payload_file_sha256": "b7dc3ed0e6c4be72f0cb58d2a2c0e077c6446d5880e757187f931600f645b01a",
+  "eligible_count": 37,
+  "eligible_case_ids": [
+    "N02",
+    "N05",
+    "H01",
+    "N01",
+    "N03",
+    "N04",
+    "N06",
+    "N07",
+    "N08",
+    "N09",
+    "N10",
+    "N11",
+    "N12",
+    "N13",
+    "N14",
+    "N18",
+    "N19",
+    "N20",
+    "N21",
+    "N22",
+    "N23",
+    "N24",
+    "N25",
+    "N27",
+    "N28",
+    "N29",
+    "N30",
+    "H02",
+    "H03",
+    "H04",
+    "H05",
+    "H06",
+    "H08",
+    "H10",
+    "H11",
+    "H12",
+    "H14"
+  ],
+  "skips": [
+    {
+      "case_id": "N15",
+      "reason": "facts_clarification_or_error",
+      "facts_response_id": "resp_0b7b688631bb4249016b0afa8080fc87d28a62f327f9bcbe34"
+    },
+    {
+      "case_id": "N16",
+      "reason": "facts_clarification_or_error",
+      "facts_response_id": "resp_08320622397192cd016b0afa8339cc87d286f2cdfc13079879"
+    },
+    {
+      "case_id": "H09",
+      "reason": "facts_clarification_or_error",
+      "facts_response_id": "resp_0235639ba7ce8b2d016b0afaf383d487d28ace3708b3b3fd5b"
+    },
+    {
+      "case_id": "H15",
+      "reason": "facts_clarification_or_error",
+      "facts_response_id": "resp_095ebe3fb4827432016b0afb0a159087d2a6ec192aa12a6b30"
+    }
+  ],
+  "facts_responses": 41,
+  "properties_calls_planned": 37,
+  "retries": 0,
+  "max_calls_per_process": 5,
+  "model": "gpt-5.6-luna",
+  "reasoning": "low",
+  "store": false,
+  "max_output_tokens": 1400,
+  "official_guard_snapshot": {
+    "cap_usd": 12.0,
+    "settled_usd": 6.440619,
+    "pending_reserved_usd": 2.25,
+    "available_usd": 3.309381,
+    "pending_attempts": 9,
+    "ledger_sequence": 10073,
+    "checked_local": "2026-11-28"
+  },
+  "previous_runner_sha256": "200b112be3508735452170474ba968bd8869756f00e304093cae459211811837",
+  "previous_test_sha256": "4fa85d21eac435fe88f57e50c10fbb54aa8155a3cb906ad50bc6a20455c5b327"
+}

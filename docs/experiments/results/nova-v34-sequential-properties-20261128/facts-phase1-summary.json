@@ -1,0 +1,39 @@
+{
+  "facts_cases": 41,
+  "parsed": 41,
+  "unique_response_ids": 41,
+  "clarification_cases": [
+    "N15",
+    "N16",
+    "H09",
+    "H15"
+  ],
+  "null_fact_cases": [
+    "N15",
+    "N16",
+    "H09",
+    "H10",
+    "H15"
+  ],
+  "facts_count": 36,
+  "destination_matches_round1": 41,
+  "destination_matches_round2": 39,
+  "clarification_presence_matches_both": 41,
+  "input_tokens": 40194,
+  "output_tokens": 7424,
+  "total_tokens": 47618,
+  "mean_latency_seconds": 3.633,
+  "settled_cost_usd": 0.018663,
+  "official_receipts_matched": 41,
+  "properties_calls": 0,
+  "upstream_calls": 0,
+  "product_writes": 0,
+  "retries": 0,
+  "non_null_facts": 36,
+  "non_null_fact_destination_matches_round1": 36,
+  "non_null_fact_destination_matches_round2": 34,
+  "round2_destination_differences": [
+    "N05",
+    "H01"
+  ]
+}

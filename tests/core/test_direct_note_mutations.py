@@ -99,6 +99,204 @@ def mutation_tokens(repository: VaultRepository, path: str) -> tuple[int, str]:
     return parse_note(raw).metadata["revision"], hashlib.sha256(raw.encode()).hexdigest()
 
 
+def test_optional_enum_property_can_be_explicitly_unset(tmp_path: Path) -> None:
+    repository, _notes, service, schema = build(tmp_path)
+    definition = {
+        "id": "category",
+        "value_type": "string",
+        "required": False,
+        "description": "Synthetic category",
+        "constraints": {"enum": ["research", "personal"]},
+    }
+    next(item for item in schema["types"] if item["id"] == "person")["properties"].append(
+        definition
+    )
+    path = "people/ada.md"
+    original = repository.read_text(path)
+    note = parse_note(original)
+    note.metadata["category"] = "research"
+    repository.replace_text_if_unchanged(path, original, serialize_note(note))
+    revision, source_hash = mutation_tokens(repository, path)
+
+    result = service.edit_metadata(
+        note_id="ada",
+        changes={"category": None},
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="unset-enum",
+        actor="test",
+        now=NOW,
+    )
+
+    assert result.operation == "metadata_updated"
+    assert "category" not in parse_note(repository.read_text(path)).metadata
+
+
+def test_optional_note_property_can_be_explicitly_unset(tmp_path: Path) -> None:
+    repository, notes, service, schema = build(tmp_path)
+    definition = {
+        "id": "related_to",
+        "value_type": "note",
+        "required": False,
+        "description": "Related person",
+        "constraints": {"target_types": ["person"]},
+    }
+    next(item for item in schema["types"] if item["id"] == "person")["properties"].append(
+        definition
+    )
+    write(repository.root, "people/grace.md", "grace", "Grace", "")
+    path = "people/ada.md"
+    original = repository.read_text(path)
+    note = parse_note(original)
+    note.metadata["related_to"] = "grace"
+    repository.replace_text_if_unchanged(path, original, serialize_note(note))
+    notes.context_index.rebuild(repository, schema, Embedder())
+    revision, source_hash = mutation_tokens(repository, path)
+
+    result = service.edit_metadata(
+        note_id="ada",
+        changes={"related_to": None},
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="unset-note",
+        actor="test",
+        now=NOW,
+    )
+
+    assert result.operation == "metadata_updated"
+    assert "related_to" not in parse_note(repository.read_text(path)).metadata
+
+
+def test_direct_notes_editor_accumulates_note_array_member_changes_in_order(tmp_path: Path) -> None:
+    repository, _notes, service, schema = build(tmp_path)
+    next(item for item in schema["types"] if item["id"] == "person")["properties"].append(
+        {
+            "id": "related",
+            "value_type": "array[note]",
+            "required": False,
+            "description": "Related notes",
+            "constraints": {"target_types": ["person"], "unique_items": True},
+        }
+    )
+    write(repository.root, "people/grace.md", "grace", "Grace", "")
+    write(repository.root, "people/bea.md", "bea", "Bea", "")
+    write(repository.root, "people/noa.md", "noa", "Noa", "")
+    write(repository.root, "people/cora.md", "cora", "Cora", "")
+    path = "people/ada.md"
+    original = repository.read_text(path)
+    note = parse_note(original)
+    note.metadata["related"] = ["grace"]
+    repository.replace_text_if_unchanged(path, original, serialize_note(note))
+    _notes.context_index.rebuild(repository, schema, Embedder())
+    revision, source_hash = mutation_tokens(repository, path)
+
+    result = service.edit_metadata(
+        note_id="ada",
+        changes={},
+        member_changes=[
+            {"field": "related", "op": "add_member", "value": "bea"},
+            {"field": "related", "op": "add_member", "value": "noa"},
+        ],
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="add-related",
+        actor="test",
+        now=NOW,
+    )
+
+    assert result.operation == "metadata_updated"
+    assert parse_note(repository.read_text(path)).metadata["related"] == ["grace", "bea", "noa"]
+
+    _notes.context_index.rebuild(repository, schema, Embedder())
+    revision, source_hash = mutation_tokens(repository, path)
+    result = service.edit_metadata(
+        note_id="ada",
+        changes={},
+        member_changes=[
+            {"field": "related", "op": "add_member", "value": "cora"},
+            {"field": "related", "op": "remove_member", "value": "grace"},
+        ],
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="add-remove-related",
+        actor="test",
+        now=NOW,
+    )
+    assert result.operation == "metadata_updated"
+    assert parse_note(repository.read_text(path)).metadata["related"] == ["bea", "noa", "cora"]
+
+
+def test_direct_notes_editor_rejects_mixed_replacement_and_rolls_back_invalid_destination(
+    tmp_path: Path,
+) -> None:
+    repository, notes, service, schema = build(tmp_path)
+    next(item for item in schema["types"] if item["id"] == "person")["properties"].append(
+        {
+            "id": "related",
+            "value_type": "array[note]",
+            "required": False,
+            "description": "Related notes",
+            "constraints": {"target_types": ["person"], "unique_items": True},
+        }
+    )
+    write(repository.root, "people/bea.md", "bea", "Bea", "")
+    path = "people/ada.md"
+    original = repository.read_text(path)
+    note = parse_note(original)
+    note.metadata["related"] = ["ada"]
+    repository.replace_text_if_unchanged(path, original, serialize_note(note))
+    notes.context_index.rebuild(repository, schema, Embedder())
+    revision, source_hash = mutation_tokens(repository, path)
+
+    with pytest.raises(DirectNoteMutationError, match="INVALID_METADATA_CHANGES"):
+        service.edit_metadata(
+            note_id="ada",
+            changes={"related": ["bea"]},
+            member_changes=[
+                {"field": "related", "op": "add_member", "value": "bea"},
+            ],
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id="mixed-related",
+            actor="test",
+            now=NOW,
+        )
+    with pytest.raises(DirectNoteMutationError):
+        service.edit_metadata(
+            note_id="ada",
+            changes={},
+            member_changes=[
+                {"field": "related", "op": "add_member", "value": "missing-id"},
+            ],
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id="invalid-related-target",
+            actor="test",
+            now=NOW,
+        )
+    assert parse_note(repository.read_text(path)).metadata["related"] == ["ada"]
+    assert parse_note(repository.read_text(path)).metadata["revision"] == revision
+
+
+def test_nonrelational_metadata_edit_does_not_scan_unrelated_corrupt_note(tmp_path: Path) -> None:
+    repository, _notes, service, _schema = build(tmp_path)
+    (repository.root / "unrelated.md").write_text("not a canonical note", encoding="utf-8")
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+
+    result = service.edit_metadata(
+        note_id="ada",
+        changes={"name": "Ada Lovelace"},
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="name-with-unrelated-corruption",
+        actor="test",
+        now=NOW,
+    )
+
+    assert result.operation == "metadata_updated"
+    assert parse_note(repository.read_text("people/ada.md")).metadata["name"] == "Ada Lovelace"
+
+
 def test_direct_fact_move_preserves_exact_fact_and_both_unrelated_bodies(tmp_path: Path) -> None:
     repository, _notes, service, _schema = build(tmp_path)
     destination_body = append_atomic_facts(

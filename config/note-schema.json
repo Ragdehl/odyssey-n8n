@@ -137,7 +137,59 @@
         "Odyssey",
         "Kitchen renovation"
       ],
-      "properties": []
+      "properties": [
+        {
+          "id": "status",
+          "value_type": "string",
+          "required": false,
+          "description": "Project status. Stored values are descriptive metadata; no state transition or workflow is implied.",
+          "constraints": {
+            "enum": [
+              "planned",
+              "in_progress",
+              "on_hold",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "filterable": true
+        },
+        {
+          "id": "priority",
+          "value_type": "integer",
+          "required": false,
+          "description": "User-assigned priority: 1 critical, 2 high, 3 medium, 4 low, 5 someday.",
+          "constraints": {
+            "minimum": 1,
+            "maximum": 5
+          },
+          "filterable": true
+        },
+        {
+          "id": "start_date",
+          "value_type": "date",
+          "required": false,
+          "description": "Project start calendar date, when explicitly known.",
+          "filterable": true
+        },
+        {
+          "id": "target_date",
+          "value_type": "date",
+          "required": false,
+          "description": "Project target calendar date, when explicitly known.",
+          "filterable": true
+        },
+        {
+          "id": "completed_at",
+          "value_type": "string",
+          "required": false,
+          "description": "Project completion time as ISO 8601 date-time with explicit timezone offset.",
+          "constraints": {
+            "format": "date-time"
+          },
+          "filterable": true
+        }
+      ]
     },
     {
       "id": "document",
@@ -197,8 +249,18 @@
           "id": "status",
           "value_type": "string",
           "required": false,
-          "description": "Current task status. Intended values are pending, in_progress, completed, or cancelled; the generic Core writer currently treats this as free text.",
-          "filterable": true
+          "description": "Task status. Stored values are descriptive metadata; no state transition or workflow is implied.",
+          "filterable": true,
+          "constraints": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "in_review",
+              "blocked",
+              "completed",
+              "cancelled"
+            ]
+          }
         },
         {
           "id": "target_date",
@@ -244,6 +306,93 @@
           "description": "Time the task was completed as an ISO 8601 date-time with an explicit timezone offset.",
           "constraints": {
             "format": "date-time"
+          },
+          "filterable": true
+        },
+        {
+          "id": "priority",
+          "value_type": "integer",
+          "required": false,
+          "description": "User-assigned priority: 1 critical, 2 high, 3 medium, 4 low, 5 someday.",
+          "constraints": {
+            "minimum": 1,
+            "maximum": 5
+          },
+          "filterable": true
+        },
+        {
+          "id": "category",
+          "value_type": "string",
+          "required": false,
+          "description": "Task category.",
+          "constraints": {
+            "enum": [
+              "bug",
+              "feature",
+              "improvement",
+              "research",
+              "maintenance"
+            ]
+          },
+          "filterable": true
+        },
+        {
+          "id": "project",
+          "value_type": "note",
+          "required": false,
+          "description": "Project this task belongs to.",
+          "constraints": {
+            "target_types": [
+              "project"
+            ]
+          },
+          "filterable": true
+        },
+        {
+          "id": "parent_task",
+          "value_type": "note",
+          "required": false,
+          "description": "Parent task in an explicitly declared task hierarchy.",
+          "constraints": {
+            "target_types": [
+              "task"
+            ],
+            "hierarchy": true
+          },
+          "filterable": true
+        },
+        {
+          "id": "depends_on",
+          "value_type": "array[note]",
+          "required": false,
+          "description": "Tasks this task depends on. Member order has no execution meaning.",
+          "constraints": {
+            "target_types": [
+              "task"
+            ],
+            "unique_items": true
+          },
+          "filterable": true
+        },
+        {
+          "id": "assignee",
+          "value_type": "note",
+          "required": false,
+          "description": "Person assigned to this task.",
+          "constraints": {
+            "target_types": [
+              "person"
+            ]
+          },
+          "filterable": true
+        },
+        {
+          "id": "estimated_duration_minutes",
+          "value_type": "integer",
+          "required": false,
+          "description": "User-provided estimated duration in minutes.",
+          "constraints": {
+            "minimum": 0
           },
           "filterable": true
         }

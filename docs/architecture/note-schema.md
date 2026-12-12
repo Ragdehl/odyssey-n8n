@@ -66,11 +66,13 @@ Do not duplicate the active type list here. The JSON is the single catalog. The 
 - a property exists for deterministic filtering, sorting, comparison, calculation, reminder, automation, or application behavior—not merely because a fact can be structured;
 - roles/relationships should not become extra simultaneous types when a property/link can express them more directly.
 
-The active schema currently retains `journal_entry.entry_date` as a required domain date for journal entries. It is distinct from `created_at`: `entry_date` is the date the entry describes, while `created_at` is when Odyssey created/stored the note.
+The active schema retains `task.target_date` as an optional calendar date for a task target. It is distinct from `created_at`: `target_date` is the date the task is targeted for, while `created_at` is when Odyssey created/stored the note. The retired `journal_entry` type is not part of the active schema.
+
+For any schema-declared `string` field, `constraints.enum` may restrict values to a canonical list of unique, non-empty strings. The stored value remains exactly one of those strings; Core does not translate labels or invent a default. WRITE capabilities, deterministic READ filters, storage validation, and schema-driven editors consume the same declaration. A UI may render it as a select/Enum control without changing the persisted value type from `string`. The active schema uses this mechanism for Project and Task status values and Task category; the declared values are the sole authority.
 
 ## Relationships
 
-Ordinary Obsidian `[[wikilinks]]` remain the default relationship representation. The schema has no required generic relation registry or typed-edge graph. Add a structured relation/property only when a demonstrated deterministic behavior requires its role.
+Ordinary Obsidian `[[wikilinks]]` remain the default relationship representation. A declared `note` property stores one stable note ID; `array[note]` stores unique stable note IDs. Optional `target_types` constrains allowed targets. These properties use the existing Markdown metadata and SQLite property projection, including filters and backlinks; they do not add a separate graph or relationship registry.
 
 ## Tags
 

@@ -41,7 +41,7 @@ PLANNER_CLARIFICATION_CODES = (
     "UNREPRESENTABLE_REQUEST",
 )
 WRITE_INTENTS = ("record", "amend", "remove", "delete")
-_PROPERTY_OPS = ("set", "remove")
+_PROPERTY_OPS = ("set", "remove", "add_member", "remove_member")
 _TAG_CHANGE_OPS = ("add", "remove")
 _LINK_DIRECTIONS = ("incoming", "outgoing", "both")
 PRESENTATION_INTENTS = ("answer", "note_set", "answer_and_note_set")
@@ -1660,28 +1660,30 @@ def _property_changes_json_schema(write_capabilities: Mapping[str, Any]) -> dict
             "enum": [field],
             "description": "Writable for target type(s): " + ", ".join(applies_to) + ".",
         }
+        field_operations = [("set", scalar), ("remove", {"type": "null"})]
+        if definition.get("value_type") == "array[note]":
+            member_schema = {"type": "string"}
+            target_types = definition.get("constraints", {}).get("target_types")
+            if target_types:
+                member_schema["description"] = (
+                    "Stable note reference of target type(s): " + ", ".join(target_types)
+                )
+            field_operations.extend(
+                (("add_member", member_schema), ("remove_member", member_schema))
+            )
         alternatives.extend(
             [
                 {
                     "type": "object",
                     "properties": {
                         "field": field_schema,
-                        "op": {"type": "string", "enum": ["set"]},
-                        "value": scalar,
+                        "op": {"type": "string", "enum": [op]},
+                        "value": value_schema,
                     },
                     "required": ["field", "op", "value"],
                     "additionalProperties": False,
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "field": field_schema,
-                        "op": {"type": "string", "enum": ["remove"]},
-                        "value": {"type": "null"},
-                    },
-                    "required": ["field", "op", "value"],
-                    "additionalProperties": False,
-                },
+                }
+                for op, value_schema in field_operations
             ]
         )
     if alternatives:
@@ -1714,12 +1716,25 @@ def _property_value_json_schema(definition: Mapping[str, Any]) -> dict[str, Any]
     """
     value_type = definition["value_type"]
     if value_type == "integer":
-        return {"type": "integer"}
+        schema = {"type": "integer"}
+        constraints = definition.get("constraints", {})
+        for bound in ("minimum", "maximum"):
+            if bound in constraints:
+                schema[bound] = constraints[bound]
+        return schema
     if value_type == "array[string]":
         return {"type": "array", "items": {"type": "string"}}
-    if value_type in {"string", "date"}:
+    if value_type == "array[note]":
+        return {"type": "array", "items": {"type": "string"}}
+    if value_type == "note":
         return {"type": "string"}
-    raise RequestPlanningError(f"Unsupported writable property value type: {value_type!r}")
+    if value_type not in {"string", "date"}:
+        raise RequestPlanningError(f"Unsupported writable property value type: {value_type!r}")
+    value_schema = {"type": "string"}
+    constraints = definition.get("constraints", {})
+    if value_type == "string" and constraints.get("enum"):
+        value_schema["enum"] = list(constraints["enum"])
+    return value_schema
 
 
 def _validate_current_context(current_context: Mapping[str, str]) -> None:
@@ -2797,8 +2812,8 @@ def _validate_property_changes(
     if intent == "delete" and raw_properties:
         raise RequestPlanningError("KnowledgeUnit delete intent cannot mutate properties")
     allowed_ops = {
-        "record": {"set"},
-        "amend": {"set"},
+        "record": {"set", "add_member", "remove_member"},
+        "amend": {"set", "add_member", "remove_member"},
         "remove": {"remove"},
         "delete": set(),
     }[intent]
@@ -2815,16 +2830,26 @@ def _validate_property_changes(
             raise RequestPlanningError(
                 "KnowledgeUnit property field is invalid for its target type"
             )
-        if field in seen:
+        member_op = op in {"add_member", "remove_member"}
+        if field in seen and not member_op:
             raise RequestPlanningError("KnowledgeUnit property fields must be unique")
-        seen.add(field)
-        if op not in _PROPERTY_OPS or op not in allowed_ops:
+        if not member_op:
+            seen.add(field)
+        property_ops = (
+            _PROPERTY_OPS
+            if type_properties[field]["value_type"] == "array[note]"
+            else _PROPERTY_OPS[:2]
+        )
+        if op not in property_ops or op not in allowed_ops:
             raise RequestPlanningError(
                 "KnowledgeUnit property operation is incompatible with intent"
             )
         if op == "remove":
             if value is not None:
                 raise RequestPlanningError("Property remove operation requires null value")
+        elif op in {"add_member", "remove_member"}:
+            if not isinstance(value, str) or not value.strip():
+                raise RequestPlanningError("Note array member operation requires one reference ID")
         else:
             if value is None:
                 raise RequestPlanningError("Property set operation requires a non-null value")

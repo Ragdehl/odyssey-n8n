@@ -1,0 +1,2647 @@
+{
+  "experiment": "restauración exclusiva de explicación diagnóstica en prompt/schema",
+  "baseline_path": "../live",
+  "baseline_hashes": {
+    "nova-live-reconciliation.json": "8990b964fe22624f4b24379a917e9900bedb39edd103107480a6f8504fe50834",
+    "vesta-live-reconciliation.json": "74bd87c27612663cbea0f4f987fcd8d7417eb81136993d1fbecb0bd499fac7a9",
+    "nova-batch-00-05.jsonl": "3c5c0359da61736a5e6e819b95e879b4838f7134c8750c5bc0a1103291a9d3cf",
+    "vesta-batch-00-05.jsonl": "24493af02aa8a11ab0adf406dbddeea9cd69dbb83e8392e48d89c826a7465016"
+  },
+  "nova": {
+    "metrics": {
+      "calls": 41,
+      "parsed_json": 41,
+      "unique_response_ids": 41,
+      "input_tokens": 56161,
+      "output_tokens": 7779,
+      "mean_latency_seconds": 4.185,
+      "max_latency_seconds": 6.154
+    },
+    "settled_cost_usd": "0.022644",
+    "cases": [
+      {
+        "case_id": "N02",
+        "message": "Noa participa en el proyecto Nébula.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r1",
+            "text": "{r0|Noa} participa en {r1|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Noa} participa en {r1|Nébula}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación trata sobre la participación de Noa; se enlazan las identidades disponibles de Noa y Nébula."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r1",
+            "text": "{r0|Noa} participa en el proyecto Nébula."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma una relación de participación de Noa con el proyecto Nébula; el proyecto es el foco semántico de la nota."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación trata sobre la participación de Noa; se enlazan las identidades disponibles de Noa y Nébula.",
+          "repeat_explanation": "Se afirma una relación de participación de Noa con el proyecto Nébula; el proyecto es el foco semántico de la nota."
+        },
+        "semantic_assessment": "La relación con el proyecto permanece, pero se omitió el vínculo inline de Nébula presente en baseline live; posible pérdida para lowering de enlaces. Destino r1 no cambia."
+      },
+      {
+        "case_id": "N05",
+        "message": "Nadia presentó el informe Bruma para el proyecto Nébula.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r2",
+            "text": "{r0|Nadia} presentó el informe {r1|Bruma}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r1",
+            "text": "{r0|Nadia} presentó {r1|el informe Bruma} para {r2|el proyecto Nébula}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se centra en el documento Bruma; Nadia y el proyecto Nébula se conservan como participantes vinculados."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r2",
+            "text": "{r0|Nadia} presentó {r1|Bruma} para el proyecto {r2|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación describe una presentación realizada para el proyecto Nébula; Nadia y el informe Bruma son participantes relacionados."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se centra en el documento Bruma; Nadia y el proyecto Nébula se conservan como participantes vinculados.",
+          "repeat_explanation": "La afirmación describe una presentación realizada para el proyecto Nébula; Nadia y el informe Bruma son participantes relacionados."
+        },
+        "semantic_assessment": "Se conserva la relación «para el proyecto Nébula» que faltaba en el output live previo. El destino continúa en r2/proyecto, frente a r1/documento en referencia V3.4. Hallazgo registrado sin corrección ni adjudicación."
+      },
+      {
+        "case_id": "H01",
+        "message": "A Leire Solís le devolvió Mauro Vidal el libro Faro de Papel.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r2",
+            "text": "{r1|Mauro Vidal} devolvió {r2|Faro de Papel} a {r0|Leire Solís}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r2",
+            "text": "A {r0|Leire Solís} le devolvió {r1|Mauro Vidal} el libro {r2|Faro de Papel}."
+          },
+          "clarification": null,
+          "explanation": "El hecho se refiere principalmente al libro devuelto; no hay fecha de ocurrencia resuelta para enviarlo al Calendario."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r2",
+            "text": "{r1|Mauro Vidal} le devolvió {r2|Faro de Papel} a {r0|Leire Solís}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación registra sobre el libro una devolución realizada por Mauro Vidal a Leire Solís."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "El hecho se refiere principalmente al libro devuelto; no hay fecha de ocurrencia resuelta para enviarlo al Calendario.",
+          "repeat_explanation": "La afirmación registra sobre el libro una devolución realizada por Mauro Vidal a Leire Solís."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N01",
+        "message": "Inés utiliza el patinete amarillo.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} utiliza {r1|el patinete amarillo}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} utiliza {r1|el patinete amarillo}."
+          },
+          "clarification": null,
+          "explanation": "El conocimiento se centra en Inés; se enlazan tanto la persona identificada como el vehículo nuevo."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} utiliza {r1|el patinete amarillo}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma una relación de uso entre Inés y el patinete amarillo. El conocimiento se centra en Inés; el patinete queda enlazado como participante."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "El conocimiento se centra en Inés; se enlazan tanto la persona identificada como el vehículo nuevo.",
+          "repeat_explanation": "Se afirma una relación de uso entre Inés y el patinete amarillo. El conocimiento se centra en Inés; el patinete queda enlazado como participante."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N03",
+        "message": "El Cuaderno Ámbar está en la Biblioteca Oeste.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} está en {r1|la Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|El Cuaderno Ámbar} está en {r1|la Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación describe la ubicación del libro, por lo que se registra en r0; se enlazan ambas identidades disponibles."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} está en {r1|la Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación describe la ubicación del Cuaderno Ámbar; la Biblioteca Oeste es el lugar relacionado."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación describe la ubicación del libro, por lo que se registra en r0; se enlazan ambas identidades disponibles.",
+          "repeat_explanation": "La afirmación describe la ubicación del Cuaderno Ámbar; la Biblioteca Oeste es el lugar relacionado."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N04",
+        "message": "El Acuerdo Lirio lo firmó Hugo.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r1|Hugo} firmó el {r0|Acuerdo Lirio}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "Lo firmó {r1|Hugo}."
+          },
+          "clarification": null,
+          "explanation": "El hecho se centra en el documento y se registra en r0; Hugo queda enlazado como la persona que lo firmó."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Acuerdo Lirio} lo firmó {r1|Hugo}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación trata principalmente sobre el acuerdo y registra que Hugo lo firmó."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "El hecho se centra en el documento y se registra en r0; Hugo queda enlazado como la persona que lo firmó.",
+          "repeat_explanation": "La afirmación trata principalmente sobre el acuerdo y registra que Hugo lo firmó."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N06",
+        "message": "Iris utiliza el patinete amarillo.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Iris} utiliza el {r1|patinete amarillo}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Iris} utiliza el {r1|patinete amarillo}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se refiere principalmente a Iris; el patinete amarillo queda enlazado como participante."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Iris} utiliza el {r1|patinete amarillo}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma que Iris usa un vehículo específico; Iris es el foco semántico y el patinete queda como participante vinculado."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se refiere principalmente a Iris; el patinete amarillo queda enlazado como participante.",
+          "repeat_explanation": "Se afirma que Iris usa un vehículo específico; Iris es el foco semántico y el patinete queda como participante vinculado."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N07",
+        "message": "El patinete amarillo lo utiliza Iris.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "El {r0|patinete amarillo} lo utiliza {r1|Iris}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|patinete amarillo} lo utiliza {r1|Iris}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación trata sobre el vehículo; Iris queda enlazada como participante."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Patinete amarillo} lo utiliza {r1|Iris}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación describe quién utiliza el vehículo, por lo que se asocia al patinete amarillo; Iris se conserva como participante vinculado."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación trata sobre el vehículo; Iris queda enlazada como participante.",
+          "repeat_explanation": "La afirmación describe quién utiliza el vehículo, por lo que se asocia al patinete amarillo; Iris se conserva como participante vinculado."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N08",
+        "message": "La autora de Cuaderno Ámbar dirige Nébula.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r2",
+            "text": "{r0|Nadia} dirige {r2|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Nadia} dirige {r2|Nébula}."
+          },
+          "clarification": null,
+          "explanation": "La autora está resuelta como Nadia; Cuaderno Ámbar solo aporta la identificación y no forma parte del hecho afirmado."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r2",
+            "text": "{r0|Nadia} dirige {r2|Nébula}"
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación describe quién dirige el proyecto Nébula; Nadia es la persona vinculada como autora de Cuaderno Ámbar."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La autora está resuelta como Nadia; Cuaderno Ámbar solo aporta la identificación y no forma parte del hecho afirmado.",
+          "repeat_explanation": "La afirmación describe quién dirige el proyecto Nébula; Nadia es la persona vinculada como autora de Cuaderno Ámbar."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N09",
+        "message": "La persona que utiliza el patinete amarillo trabaja en Nébula.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Iris} trabaja en {r2|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Iris} trabaja en {r2|Nébula}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación trata sobre Iris; se enlazan Iris y Nébula, sin repetir como hecho la evidencia usada para identificarla."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Iris} trabaja en {r2|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación añade conocimiento sobre Iris; Nébula se conserva como entidad vinculada. El patinete solo sirve para identificar a Iris y no se reitera como parte del hecho."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación trata sobre Iris; se enlazan Iris y Nébula, sin repetir como hecho la evidencia usada para identificarla.",
+          "repeat_explanation": "La afirmación añade conocimiento sobre Iris; Nébula se conserva como entidad vinculada. El patinete solo sirve para identificar a Iris y no se reitera como parte del hecho."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N10",
+        "message": "El patinete amarillo es mío.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|El patinete amarillo} es de {r1|Alex Test}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|El patinete amarillo} es {r1|mío}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se refiere al vehículo identificado; se enlazan el patinete y la persona autenticada como poseedora."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|patinete amarillo} es de {r1|Alex Test}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma una relación de propiedad sobre el vehículo identificado; el vehículo es el foco semántico y Alex Test participa como poseedor."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se refiere al vehículo identificado; se enlazan el patinete y la persona autenticada como poseedora.",
+          "repeat_explanation": "Se afirma una relación de propiedad sobre el vehículo identificado; el vehículo es el foco semántico y Alex Test participa como poseedor."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N11",
+        "message": "Ayer entregué el Acuerdo Lirio a Inés en Estación Azul.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} entregó {r1|Acuerdo Lirio} a {r2|Inés} en {r3|Estación Azul}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-13"
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|yo} entregué {r1|Acuerdo Lirio} a {r2|Inés} en {r3|Estación Azul}."
+          },
+          "clarification": null,
+          "explanation": "Se registra en Calendar porque la ocurrencia corresponde al día exacto resuelto 2026-11-13. Se conservan los participantes y sus referencias vinculadas, incluido SELF."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} entregó {r1|Acuerdo Lirio} a {r2|Inés} en {r3|Estación Azul}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-13",
+          "explanation": "Se propone registrar en Calendar la entrega, con sus participantes y lugar. La expresión temporal «ayer» determina el día 2026-11-13, pero no se repite en el texto del hecho."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se registra en Calendar porque la ocurrencia corresponde al día exacto resuelto 2026-11-13. Se conservan los participantes y sus referencias vinculadas, incluido SELF.",
+          "repeat_explanation": "Se propone registrar en Calendar la entrega, con sus participantes y lugar. La expresión temporal «ayer» determina el día 2026-11-13, pero no se repite en el texto del hecho."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N12",
+        "message": "Nébula comenzó en 2023.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Nébula} comenzó en 2023."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Nébula} comenzó en 2023."
+          },
+          "clarification": null,
+          "explanation": "La fecha resuelta solo indica el año, no un día exacto; por tanto, el hecho pertenece a Nébula y no a Calendar."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Nébula} comenzó en 2023."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se registra el inicio de Nébula como conocimiento del proyecto. La interpretación temporal solo precisa el año 2023, no un día exacto para Calendar."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La fecha resuelta solo indica el año, no un día exacto; por tanto, el hecho pertenece a Nébula y no a Calendar.",
+          "repeat_explanation": "Se registra el inicio de Nébula como conocimiento del proyecto. La interpretación temporal solo precisa el año 2023, no un día exacto para Calendar."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N13",
+        "message": "Corrige la ubicación del Acuerdo Lirio: está en Biblioteca Oeste, no en Taller Sur.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Acuerdo Lirio} está en {r1|Biblioteca Oeste}, no en {r2|Taller Sur}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "La ubicación de {r0|Acuerdo Lirio} es {r1|Biblioteca Oeste}, no {r2|Taller Sur}."
+          },
+          "clarification": null,
+          "explanation": "La corrección describe la ubicación del documento Acuerdo Lirio; se conservan ambas ubicaciones y la negación."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Acuerdo Lirio} está en {r1|Biblioteca Oeste}, no en {r2|Taller Sur}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se actualiza el conocimiento sobre el documento Acuerdo Lirio, conservando tanto la ubicación correcta como la negación de la ubicación anterior."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La corrección describe la ubicación del documento Acuerdo Lirio; se conservan ambas ubicaciones y la negación.",
+          "repeat_explanation": "Se actualiza el conocimiento sobre el documento Acuerdo Lirio, conservando tanto la ubicación correcta como la negación de la ubicación anterior."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N14",
+        "message": "Iris es la usuaria del patinete amarillo.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Iris} es la usuaria del {r1|patinete amarillo}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Iris} es la usuaria del {r1|patinete amarillo}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se centra en Iris; el patinete amarillo queda como entidad participante vinculada."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r1",
+            "text": "{r0|Iris} es la usuaria de {r1|patinete amarillo}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma una relación de uso centrada en el patinete amarillo, con Iris como participante identificada."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": false,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se centra en Iris; el patinete amarillo queda como entidad participante vinculada.",
+          "repeat_explanation": "Se afirma una relación de uso centrada en el patinete amarillo, con Iris como participante identificada."
+        },
+        "semantic_assessment": "La afirmación sobre la usuaria del patinete se conserva, pero el destino cambia de Iris (r0) a patinete (r1). Son focos posibles; divergencia no adjudicada."
+      },
+      {
+        "case_id": "N15",
+        "message": "Inés aprobó el Acuerdo Lirio.",
+        "baseline_live_output": {
+          "fact": null,
+          "clarification": "¿Qué persona identificada corresponde a «Inés»?",
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": null,
+          "clarification": "¿Qué identidad corresponde a «Inés»?",
+          "explanation": "La afirmación depende de una referencia ambigua; «Acuerdo Lirio» está identificado como {r1|Acuerdo Lirio}, pero no se puede proponer el hecho hasta resolver «Inés»."
+        },
+        "repeat_output": {
+          "fact": null,
+          "clarification": "¿Qué persona corresponde a «Inés»?",
+          "calendar_date": null,
+          "explanation": "No se puede registrar la aprobación porque la identidad de «Inés» es ambigua; el Acuerdo Lirio sí está identificado como {r1|Acuerdo Lirio}."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": false,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación depende de una referencia ambigua; «Acuerdo Lirio» está identificado como {r1|Acuerdo Lirio}, pero no se puede proponer el hecho hasta resolver «Inés».",
+          "repeat_explanation": "No se puede registrar la aprobación porque la identidad de «Inés» es ambigua; el Acuerdo Lirio sí está identificado como {r1|Acuerdo Lirio}."
+        },
+        "semantic_assessment": "La misma ambigüedad de identidad produce una pregunta equivalente con redacción más breve."
+      },
+      {
+        "case_id": "N16",
+        "message": "El informe Bruma está en Prisma.",
+        "baseline_live_output": {
+          "fact": null,
+          "clarification": "¿Qué entidad o lugar es «Prisma»?",
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": null,
+          "clarification": "¿Qué es «Prisma» o a qué entidad existente te refieres?",
+          "explanation": "No propongo el hecho porque la identidad de «Prisma» es ambigua y determina el significado de la afirmación."
+        },
+        "repeat_output": {
+          "fact": null,
+          "clarification": "¿Qué entidad o lugar es «Prisma»?",
+          "calendar_date": null,
+          "explanation": "La frase afirma que el informe Bruma está en Prisma, pero la identidad de «Prisma» está marcada como ambigua. Hace falta resolverla antes de registrar el hecho sobre el informe."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "No propongo el hecho porque la identidad de «Prisma» es ambigua y determina el significado de la afirmación.",
+          "repeat_explanation": "La frase afirma que el informe Bruma está en Prisma, pero la identidad de «Prisma» está marcada como ambigua. Hace falta resolverla antes de registrar el hecho sobre el informe."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N18",
+        "message": "Le Carnet ambre est conservé à la Bibliothèque Ouest.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "Le {r0|Cuaderno Ámbar} est conservé à la {r1|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} est conservé à la {r1|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "explanation": "Le fait porte sur le livre ; les deux identités résolues sont liées inline."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} est conservé à {r1|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La proposition affirme un fait sur le carnet, avec la bibliothèque comme lieu de conservation."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Le fait porte sur le livre ; les deux identités résolues sont liées inline.",
+          "repeat_explanation": "La proposition affirme un fait sur le carnet, avec la bibliothèque comme lieu de conservation."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N19",
+        "message": "Inés ya no trabaja en Nébula.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} ya no trabaja en {r1|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} ya no trabaja en {r1|Nébula}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación describe la relación laboral de Inés y se guarda en su nota; Nébula se conserva como entidad participante vinculada."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} ya no trabaja en {r1|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se registra en la entidad de Inés la afirmación negativa sobre su relación laboral con Nébula."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación describe la relación laboral de Inés y se guarda en su nota; Nébula se conserva como entidad participante vinculada.",
+          "repeat_explanation": "Se registra en la entidad de Inés la afirmación negativa sobre su relación laboral con Nébula."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N20",
+        "message": "La bicicleta Cometa es azul.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cometa} es azul."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cometa} es azul."
+          },
+          "clarification": null,
+          "explanation": "La afirmación describe a la bicicleta Cometa; no hay una fecha de ocurrencia exacta que la destine al calendario."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|la bicicleta Cometa} es azul."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma una propiedad de la bicicleta Cometa, por lo que el conocimiento se atribuye a esa entidad."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación describe a la bicicleta Cometa; no hay una fecha de ocurrencia exacta que la destine al calendario.",
+          "repeat_explanation": "Se afirma una propiedad de la bicicleta Cometa, por lo que el conocimiento se atribuye a esa entidad."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N21",
+        "message": "La persona que vive en Albi trabaja en Nébula.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} trabaja en {r2|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} trabaja en {r2|Nébula}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se refiere principalmente a Inés; Albi solo identifica a la persona y no se reitera como evidencia."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Inés} trabaja en {r2|Nébula}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación añade conocimiento sobre Inés, con Nébula como entidad relacionada. La referencia usada para identificarla por vivir en Albi no se repite como un hecho independiente."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se refiere principalmente a Inés; Albi solo identifica a la persona y no se reitera como evidencia.",
+          "repeat_explanation": "La afirmación añade conocimiento sobre Inés, con Nébula como entidad relacionada. La referencia usada para identificarla por vivir en Albi no se repite como un hecho independiente."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N22",
+        "message": "El libro de 325 páginas está en Biblioteca Oeste.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} está en {r1|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} está en {r1|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "explanation": "Hecho ordinario sobre el libro identificado; se enlazan el libro y el lugar resueltos."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} está en {r1|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma una ubicación sobre el libro identificado; la biblioteca es el lugar relacionado."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Hecho ordinario sobre el libro identificado; se enlazan el libro y el lugar resueltos.",
+          "repeat_explanation": "Se afirma una ubicación sobre el libro identificado; la biblioteca es el lugar relacionado."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N23",
+        "message": "El proyecto en fase piloto tiene prioridad 2.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Nébula} tiene prioridad 2."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Nébula} tiene prioridad 2."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se refiere al proyecto identificado como Nébula y se registra en su nota ordinaria."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Nébula} tiene prioridad 2."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se registra la nueva afirmación sobre el proyecto identificado como Nébula. La prioridad existente (4) se conserva como evidencia previa y no sustituye esta afirmación."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se refiere al proyecto identificado como Nébula y se registra en su nota ordinaria.",
+          "repeat_explanation": "Se registra la nueva afirmación sobre el proyecto identificado como Nébula. La prioridad existente (4) se conserva como evidencia previa y no sustituye esta afirmación."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N24",
+        "message": "El Acuerdo Lirio se firmó el 12 de junio de 2024.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "El {r0|Acuerdo Lirio} fue firmado."
+          },
+          "clarification": null,
+          "calendar_date": "2024-06-12"
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "calendar",
+            "text": "El {r0|Acuerdo Lirio} se firmó."
+          },
+          "clarification": null,
+          "explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta 2024-06-12; se conserva el documento identificado mediante su vínculo."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Acuerdo Lirio} se firmó."
+          },
+          "clarification": null,
+          "calendar_date": "2024-06-12",
+          "explanation": "La afirmación describe la firma de un documento en un día calendario específico, por lo que se propone para Calendar; la fecha exacta está respaldada por la interpretación temporal."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta 2024-06-12; se conserva el documento identificado mediante su vínculo.",
+          "repeat_explanation": "La afirmación describe la firma de un documento en un día calendario específico, por lo que se propone para Calendar; la fecha exacta está respaldada por la interpretación temporal."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N25",
+        "message": "El coche Aurora tiene cinco plazas.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|coche Aurora} tiene cinco plazas."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "El coche {r0|Aurora} tiene cinco plazas."
+          },
+          "clarification": null,
+          "explanation": "La afirmación describe al vehículo Aurora, por lo que se registra en la nota ordinaria del vehículo."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "El {r0|coche Aurora} tiene cinco plazas."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma una nueva capacidad del vehículo Aurora; por tanto, el hecho se vincula al vehículo y conserva la afirmación aunque exista un valor previo distinto."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación describe al vehículo Aurora, por lo que se registra en la nota ordinaria del vehículo.",
+          "repeat_explanation": "Se afirma una nueva capacidad del vehículo Aurora; por tanto, el hecho se vincula al vehículo y conserva la afirmación aunque exista un valor previo distinto."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N27",
+        "message": "El Cuaderno Ámbar tiene la tapa naranja.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} tiene la tapa naranja."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} tiene la tapa naranja."
+          },
+          "clarification": null,
+          "explanation": "La afirmación describe una propiedad de El Cuaderno Ámbar, por lo que se registra en su nota ordinaria."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Cuaderno Ámbar} tiene la tapa naranja."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma una propiedad del Cuaderno Ámbar; la tapa permanece como mención relacional sin identidad enlazable independiente."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación describe una propiedad de El Cuaderno Ámbar, por lo que se registra en su nota ordinaria.",
+          "repeat_explanation": "Se afirma una propiedad del Cuaderno Ámbar; la tapa permanece como mención relacional sin identidad enlazable independiente."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N28",
+        "message": "Ayer reparé la bicicleta Cometa.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} reparó {r1|bicicleta Cometa}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-13"
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} reparó {r1|bicicleta Cometa}."
+          },
+          "clarification": null,
+          "explanation": "Se registra en Calendar porque la ocurrencia tiene una fecha exacta resuelta. Se conservan como participantes la persona autenticada y la bicicleta identificada."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} reparó la {r1|bicicleta Cometa}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-13",
+          "explanation": "La afirmación describe una reparación ocurrida en un día específico, por lo que corresponde al calendario. «Ayer» se resolvió como 2026-11-13 en Europe/Paris."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se registra en Calendar porque la ocurrencia tiene una fecha exacta resuelta. Se conservan como participantes la persona autenticada y la bicicleta identificada.",
+          "repeat_explanation": "La afirmación describe una reparación ocurrida en un día específico, por lo que corresponde al calendario. «Ayer» se resolvió como 2026-11-13 en Europe/Paris."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N29",
+        "message": "Anteayer dejé el Cuaderno Ámbar en Biblioteca Oeste.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} dejó el {r1|Cuaderno Ámbar} en {r2|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-12"
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} dejó el {r1|Cuaderno Ámbar} en {r2|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "explanation": "Se registra en Calendar porque la ocurrencia corresponde al día exacto 2026-11-12. Se conservan la persona participante, el objeto y el lugar vinculados; se omite la referencia temporal del texto porque ya está representada por el día de Calendar."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} dejó {r1|Cuaderno Ámbar} en {r2|Biblioteca Oeste}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-12",
+          "explanation": "Se registra el hecho como un acontecimiento del día calendario indicado por «anteayer», conservando como participantes la persona, el cuaderno y el lugar."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se registra en Calendar porque la ocurrencia corresponde al día exacto 2026-11-12. Se conservan la persona participante, el objeto y el lugar vinculados; se omite la referencia temporal del texto porque ya está representada por el día de Calendar.",
+          "repeat_explanation": "Se registra el hecho como un acontecimiento del día calendario indicado por «anteayer», conservando como participantes la persona, el cuaderno y el lugar."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "N30",
+        "message": "Hace tres días recibí el Acuerdo Lirio de Inés.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} recibió el {r1|Acuerdo Lirio} de {r2|Inés}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-11"
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|yo} recibió el {r1|Acuerdo Lirio} de {r2|Inés}."
+          },
+          "clarification": null,
+          "explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta resuelta 2026-11-11; se omite del texto su ancla temporal."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} recibió el {r1|Acuerdo Lirio} de {r2|Inés}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-11",
+          "explanation": "La recepción es un acontecimiento ocurrido en un día específico, por lo que corresponde al destino Calendar. La fecha exacta está respaldada por la interpretación temporal suministrada."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta resuelta 2026-11-11; se omite del texto su ancla temporal.",
+          "repeat_explanation": "La recepción es un acontecimiento ocurrido en un día específico, por lo que corresponde al destino Calendar. La fecha exacta está respaldada por la interpretación temporal suministrada."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "H02",
+        "message": "El libro de ISBN 9780000000002 tiene ahora ciento cuarenta y cuatro páginas.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Atlas Escarlata} tiene ahora ciento cuarenta y cuatro páginas."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Atlas Escarlata} tiene ahora ciento cuarenta y cuatro páginas."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se refiere al libro identificado; se enlaza la identidad resuelta y se conserva el nuevo dato de páginas."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Atlas Escarlata} tiene ahora ciento cuarenta y cuatro páginas."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se actualiza el conocimiento sobre el libro identificado por el ISBN indicado; la nueva afirmación establece que ahora tiene 144 páginas."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se refiere al libro identificado; se enlaza la identidad resuelta y se conserva el nuevo dato de páginas.",
+          "repeat_explanation": "Se actualiza el conocimiento sobre el libro identificado por el ISBN indicado; la nueva afirmación establece que ahora tiene 144 páginas."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "H03",
+        "message": "El lunes pasado llevamos El Atlas Celeste al Archivo Sur.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "El traslado de {r1|El Atlas Celeste} al {r2|Archivo Sur} fue realizado por {r0|Alex Test} y otras personas."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-09"
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Alex Test} participó, junto con otras personas, en el traslado de {r1|El Atlas Celeste} al {r2|Archivo Sur}."
+          },
+          "clarification": null,
+          "explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta resuelta 2026-11-09. Se preservan los participantes, el objeto y el destino mediante sus referencias enlazables."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "Con la participación de {r0|Alex Test} y otras personas, trasladamos {r1|El Atlas Celeste} al {r2|Archivo Sur}."
+          },
+          "clarification": null,
+          "calendar_date": "2026-11-09",
+          "explanation": "Se propone un hecho de traslado ocurrido en un día concreto, por lo que corresponde al destino Calendar. La fecha exacta está respaldada por la interpretación temporal suministrada."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se registra en Calendar porque la ocurrencia tiene la fecha exacta resuelta 2026-11-09. Se preservan los participantes, el objeto y el destino mediante sus referencias enlazables.",
+          "repeat_explanation": "Se propone un hecho de traslado ocurrido en un día concreto, por lo que corresponde al destino Calendar. La fecha exacta está respaldada por la interpretación temporal suministrada."
+        },
+        "semantic_assessment": "Paráfrasis de la misma ocurrencia; mantiene participantes, pluralidad y destino Calendar."
+      },
+      {
+        "case_id": "H04",
+        "message": "Le Carnet d'hiver compte désormais 212 pages.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Recetario de Invierno} compte désormais 212 pages."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Recetario de Invierno} compte désormais 212 pages."
+          },
+          "clarification": null,
+          "explanation": "La nouvelle information concerne le livre identifié par le titre fourni, lié à la référence existante r0."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "Le {r0|Recetario de Invierno} compte désormais 212 pages."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La proposition met à jour le nombre de pages du livre identifié, sans opération de calendrier."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La nouvelle information concerne le livre identifié par le titre fourni, lié à la référence existante r0.",
+          "repeat_explanation": "La proposition met à jour le nombre de pages du livre identifié, sans opération de calendrier."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "H05",
+        "message": "Quien maquetó el Informe Coral vive ahora en Lugo.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Olga Serrano} vive ahora en {r2|Lugo}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Olga Serrano} vive ahora en {r2|Lugo}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación trata sobre la residencia actual de Olga Serrano; se enlaza Lugo como lugar mencionado. El Informe Coral solo identifica a la persona y no se reitera como hecho."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Olga Serrano} vive ahora en {r2|Lugo}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación describe la residencia actual de Olga Serrano, por lo que corresponde a su nota personal. «Informe Coral» solo aporta el criterio de identificación de la persona y no se reitera como parte del hecho."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación trata sobre la residencia actual de Olga Serrano; se enlaza Lugo como lugar mencionado. El Informe Coral solo identifica a la persona y no se reitera como hecho.",
+          "repeat_explanation": "La afirmación describe la residencia actual de Olga Serrano, por lo que corresponde a su nota personal. «Informe Coral» solo aporta el criterio de identificación de la persona y no se reitera como parte del hecho."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "H06",
+        "message": "El Proyecto Trébol ya está en fase de pruebas.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Proyecto Trébol} ya está en fase de pruebas."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Proyecto Trébol} ya está en fase de pruebas."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se refiere al proyecto identificado y se registra en su nota ordinaria."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "El {r0|Proyecto Trébol} ya está en fase de pruebas."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se afirma un nuevo estado del proyecto identificado, por lo que la afirmación se vincula al proyecto y no al calendario."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se refiere al proyecto identificado y se registra en su nota ordinaria.",
+          "repeat_explanation": "Se afirma un nuevo estado del proyecto identificado, por lo que la afirmación se vincula al proyecto y no al calendario."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "H08",
+        "message": "El Expediente Coral ya no lo custodia Eva.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "{r0|Expediente Coral} ya no lo custodia {r1|Eva}."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "Ya no lo custodia {r1|Eva}."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se refiere al estado de custodia del documento, por lo que se registra en Expediente Coral; Eva se conserva como participante vinculada."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "Ya no está bajo la custodia de {r1|Eva}."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La afirmación describe un cambio en la custodia del Expediente Coral; Eva queda preservada como participante vinculada."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se refiere al estado de custodia del documento, por lo que se registra en Expediente Coral; Eva se conserva como participante vinculada.",
+          "repeat_explanation": "La afirmación describe un cambio en la custodia del Expediente Coral; Eva queda preservada como participante vinculada."
+        },
+        "semantic_assessment": "La salida conserva la negación/cambio de custodia y se guarda en r0, pero el texto omite «Expediente Coral» como sujeto explícito. Se registra como posible pérdida de explicitud."
+      },
+      {
+        "case_id": "H09",
+        "message": "El documento que está en borrador es confidencial.",
+        "baseline_live_output": {
+          "fact": null,
+          "clarification": "¿A qué documento te refieres?",
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": null,
+          "clarification": "¿A qué documento te refieres con «el documento que está en borrador»?",
+          "explanation": "La afirmación depende de una identidad ambigua y no hay referencias utilizables para vincularla."
+        },
+        "repeat_output": {
+          "fact": null,
+          "clarification": "¿A qué documento te refieres? Hay más de un documento posible en borrador o no se pudo identificar uno de forma única.",
+          "calendar_date": null,
+          "explanation": "La afirmación atribuye confidencialidad a un documento específico, pero la referencia «el documento que está en borrador» es ambigua y no hay una identidad utilizable para vincularla."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": false,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación depende de una identidad ambigua y no hay referencias utilizables para vincularla.",
+          "repeat_explanation": "La afirmación atribuye confidencialidad a un documento específico, pero la referencia «el documento que está en borrador» es ambigua y no hay una identidad utilizable para vincularla."
+        },
+        "semantic_assessment": "La misma referencia documental ambigua produce una aclaración más explicativa."
+      },
+      {
+        "case_id": "H10",
+        "message": "Crea una nota de receta llamada Bizcocho de mandarina.",
+        "baseline_live_output": {
+          "fact": null,
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": null,
+          "clarification": null,
+          "explanation": "Se solicita crear una nota vacía; no se afirma ningún hecho."
+        },
+        "repeat_output": {
+          "fact": null,
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "La solicitud pide crear una nota vacía de receta llamada «Bizcocho de mandarina» y no afirma un hecho adicional."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se solicita crear una nota vacía; no se afirma ningún hecho.",
+          "repeat_explanation": "La solicitud pide crear una nota vacía de receta llamada «Bizcocho de mandarina» y no afirma un hecho adicional."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "H11",
+        "message": "No fue el día 8: el Acta Cedro se firmó el 11 de enero de 2025.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Acta Cedro} se firmó, y no fue el día 8."
+          },
+          "clarification": null,
+          "calendar_date": "2025-01-11"
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "calendar",
+            "text": "No fue el día 8: {r0|Acta Cedro} se firmó."
+          },
+          "clarification": null,
+          "explanation": "Se registra en Calendar por la fecha exacta de ocurrencia resuelta, 2025-01-11. Se conserva la corrección del día 8 y se enlaza el documento identificado."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "calendar",
+            "text": "{r0|Acta Cedro} no se firmó el día 8; se firmó."
+          },
+          "clarification": null,
+          "calendar_date": "2025-01-11",
+          "explanation": "Se propone una corrección factual sobre la firma del Acta Cedro. La fecha exacta afirmada se asocia al día de calendario del 11 de enero de 2025; el día 8 se conserva como fecha negada."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": false,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se registra en Calendar por la fecha exacta de ocurrencia resuelta, 2025-01-11. Se conserva la corrección del día 8 y se enlaza el documento identificado.",
+          "repeat_explanation": "Se propone una corrección factual sobre la firma del Acta Cedro. La fecha exacta afirmada se asocia al día de calendario del 11 de enero de 2025; el día 8 se conserva como fecha negada."
+        },
+        "semantic_assessment": "Conserva la negación del día 8 y la afirmación de fecha exacta, con otra redacción."
+      },
+      {
+        "case_id": "H12",
+        "message": "El código postal del Museo Arce es 03100.",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "El código postal de {r0|Museo Arce} es 03100."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "El código postal de {r0|Museo Arce} es 03100."
+          },
+          "clarification": null,
+          "explanation": "La afirmación se refiere a Museo Arce, una entidad existente de tipo Place, y no corresponde a un día del calendario."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "El código postal de {r0|Museo Arce} es 03100."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se propone añadir al Museo Arce la afirmación de que su código postal es 03100."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "La afirmación se refiere a Museo Arce, una entidad existente de tipo Place, y no corresponde a un día del calendario.",
+          "repeat_explanation": "Se propone añadir al Museo Arce la afirmación de que su código postal es 03100."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "H14",
+        "message": "En el documento Manual Búho deja anotado: «La versión final se entregará en papel».",
+        "baseline_live_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "La versión final se entregará en papel."
+          },
+          "clarification": null,
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": {
+            "destination": "r0",
+            "text": "La versión final se entregará en papel."
+          },
+          "clarification": null,
+          "explanation": "Se registra la afirmación en el documento identificado como {r0|Manual Búho}; «la versión final» permanece como mención no vinculada."
+        },
+        "repeat_output": {
+          "fact": {
+            "destination": "r0",
+            "text": "La versión final se entregará en papel."
+          },
+          "clarification": null,
+          "calendar_date": null,
+          "explanation": "Se propone añadir esta afirmación como nota al documento «Manual Búho»; «la versión final» permanece como una mención no vinculada."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": true,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "Se registra la afirmación en el documento identificado como {r0|Manual Búho}; «la versión final» permanece como mención no vinculada.",
+          "repeat_explanation": "Se propone añadir esta afirmación como nota al documento «Manual Búho»; «la versión final» permanece como una mención no vinculada."
+        },
+        "semantic_assessment": "El hecho/destino/clarificación coincide con baseline live o presenta una reformulación que conserva el contenido material; la comparación íntegra y ambas explicaciones están registradas en esta fila."
+      },
+      {
+        "case_id": "H15",
+        "message": "El coche de Alba admite siete personas.",
+        "baseline_live_output": {
+          "fact": null,
+          "clarification": "¿Puedes identificar con más precisión el coche de Alba al que te refieres?",
+          "calendar_date": null
+        },
+        "reference_v34_output_with_explanation": {
+          "fact": null,
+          "clarification": "¿A qué identidad o entidad existente corresponde «el coche de Alba»?",
+          "explanation": "No propongo el hecho porque la entidad cuyo aforo se afirma está marcada como ambigua; la identidad de Alba sí está resuelta, pero no basta para vincular el coche."
+        },
+        "repeat_output": {
+          "fact": null,
+          "clarification": "¿Qué coche de Alba quieres identificar?",
+          "calendar_date": null,
+          "explanation": "La afirmación trata sobre un coche concreto, pero «el coche de Alba» está marcado como una identidad ambigua y no puede enlazarse ni seleccionarse como entidad sin aclaración."
+        },
+        "comparison": {
+          "destination_unchanged_vs_live": true,
+          "fact_text_unchanged_vs_live": true,
+          "clarification_unchanged_vs_live": false,
+          "explanation_baseline_live": "absent",
+          "reference_v34_explanation": "No propongo el hecho porque la entidad cuyo aforo se afirma está marcada como ambigua; la identidad de Alba sí está resuelta, pero no basta para vincular el coche.",
+          "repeat_explanation": "La afirmación trata sobre un coche concreto, pero «el coche de Alba» está marcado como una identidad ambigua y no puede enlazarse ni seleccionarse como entidad sin aclaración."
+        },
+        "semantic_assessment": "La misma identidad de coche sigue requiriendo aclaración, con redacción equivalente."
+      }
+    ],
+    "explanation_lengths": {
+      "case_count": 41,
+      "median_characters": 137,
+      "maximum_characters": 213,
+      "median_words": 21,
+      "maximum_words": 36
+    }
+  },
+  "vesta": {
+    "metrics": {
+      "calls": 37,
+      "parsed_json": 37,
+      "unique_response_ids": 37,
+      "input_tokens": 43220,
+      "output_tokens": 3997,
+      "mean_latency_seconds": 3.239,
+      "max_latency_seconds": 6.042
+    },
+    "settled_cost_usd": "0.014801",
+    "cases": [
+      {
+        "case_id": "N02",
+        "message": "Noa participa en el proyecto Nébula.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "La participación de Noa en el proyecto Nébula no establece ningún valor para las propiedades declaradas. No se modifican propiedades."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma que Noa participa en el proyecto Nébula; no proporciona valores para ciudad, profesión, fase ni prioridad."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "La participación de Noa en el proyecto Nébula no establece ningún valor para las propiedades declaradas. No se modifican propiedades.",
+          "repeat_explanation": "El mensaje solo afirma que Noa participa en el proyecto Nébula; no proporciona valores para ciudad, profesión, fase ni prioridad."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N05",
+        "message": "Nadia presentó el informe Bruma para el proyecto Nébula.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma que Nadia presentó el informe Bruma para el proyecto Nébula; no proporciona valores para ninguna propiedad declarada."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma que Nadia presentó el informe Bruma para el proyecto Nébula; no proporciona valores para las propiedades declaradas de ninguna de las entidades."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje solo afirma que Nadia presentó el informe Bruma para el proyecto Nébula; no proporciona valores para ninguna propiedad declarada.",
+          "repeat_explanation": "El mensaje solo afirma que Nadia presentó el informe Bruma para el proyecto Nébula; no proporciona valores para las propiedades declaradas de ninguna de las entidades."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H01",
+        "message": "A Leire Solís le devolvió Mauro Vidal el libro Faro de Papel.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma la devolución del libro y no establece nuevos valores actuales para ninguna propiedad declarada."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma una devolución del libro entre Leire Solís y Mauro Vidal; no establece nuevos valores actuales para las propiedades declaradas de ninguna entidad."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje solo afirma la devolución del libro y no establece nuevos valores actuales para ninguna propiedad declarada.",
+          "repeat_explanation": "El mensaje solo afirma una devolución del libro entre Leire Solís y Mauro Vidal; no establece nuevos valores actuales para las propiedades declaradas de ninguna entidad."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N01",
+        "message": "Inés utiliza el patinete amarillo.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r1",
+            "field": "color",
+            "op": "set",
+            "value": "amarillo"
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r1",
+              "field": "color",
+              "op": "set",
+              "value": "amarillo"
+            }
+          ],
+          "explanation": "Se inicializa el color declarado del vehículo nuevo a partir de la identificación explícita «patinete amarillo»."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r1",
+              "field": "color",
+              "op": "set",
+              "value": "amarillo"
+            }
+          ],
+          "explanation": "Se inicializa el color del vehículo nuevo r1 con el valor explícitamente indicado por el usuario. No se proponen cambios para la persona existente r0."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "Se inicializa el color declarado del vehículo nuevo a partir de la identificación explícita «patinete amarillo».",
+          "repeat_explanation": "Se inicializa el color del vehículo nuevo r1 con el valor explícitamente indicado por el usuario. No se proponen cambios para la persona existente r0."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N03",
+        "message": "El Cuaderno Ámbar está en la Biblioteca Oeste.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se proponen cambios: el mensaje solo afirma una ubicación y no proporciona valores para ninguna propiedad declarada."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "La afirmación solo establece la ubicación del cuaderno y no proporciona ningún valor para una propiedad declarada del libro ni de la nueva biblioteca."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se proponen cambios: el mensaje solo afirma una ubicación y no proporciona valores para ninguna propiedad declarada.",
+          "repeat_explanation": "La afirmación solo establece la ubicación del cuaderno y no proporciona ningún valor para una propiedad declarada del libro ni de la nueva biblioteca."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N04",
+        "message": "El Acuerdo Lirio lo firmó Hugo.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: la firma por Hugo no establece la ciudad ni la profesión actuales de Hugo, ni un estado o fecha de firma declarados para el acuerdo."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "La afirmación identifica a Hugo como firmante, pero no proporciona valores para ninguna propiedad declarada del acuerdo ni de la persona."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: la firma por Hugo no establece la ciudad ni la profesión actuales de Hugo, ni un estado o fecha de firma declarados para el acuerdo.",
+          "repeat_explanation": "La afirmación identifica a Hugo como firmante, pero no proporciona valores para ninguna propiedad declarada del acuerdo ni de la persona."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N06",
+        "message": "Iris utiliza el patinete amarillo.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: «amarillo» se usa para identificar el patinete existente y coincide con su valor actual, pero no constituye una nueva afirmación de propiedad."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: «amarillo» se usa únicamente para identificar el patinete existente y no constituye una nueva afirmación de propiedad actual."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: «amarillo» se usa para identificar el patinete existente y coincide con su valor actual, pero no constituye una nueva afirmación de propiedad.",
+          "repeat_explanation": "No se propone ningún cambio: «amarillo» se usa únicamente para identificar el patinete existente y no constituye una nueva afirmación de propiedad actual."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N07",
+        "message": "El patinete amarillo lo utiliza Iris.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: «amarillo» identifica al patinete existente y la oración no afirma un nuevo valor para ninguna propiedad declarada."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "El mensaje afirma una relación de uso, pero no introduce ningún valor nuevo para las propiedades declaradas del patinete ni de Iris."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: «amarillo» identifica al patinete existente y la oración no afirma un nuevo valor para ninguna propiedad declarada.",
+          "repeat_explanation": "El mensaje afirma una relación de uso, pero no introduce ningún valor nuevo para las propiedades declaradas del patinete ni de Iris."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N08",
+        "message": "La autora de Cuaderno Ámbar dirige Nébula.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma una relación de dirección, pero no establece valores para propiedades declaradas de Nadia, Cuaderno Ámbar o Nébula."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma una relación de dirección entre Nadia y Nébula; no proporciona ningún valor nuevo para las propiedades declaradas de las entidades."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: el mensaje afirma una relación de dirección, pero no establece valores para propiedades declaradas de Nadia, Cuaderno Ámbar o Nébula.",
+          "repeat_explanation": "El mensaje solo afirma una relación de dirección entre Nadia y Nébula; no proporciona ningún valor nuevo para las propiedades declaradas de las entidades."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N09",
+        "message": "La persona que utiliza el patinete amarillo trabaja en Nébula.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma el lugar donde trabaja Iris, pero el esquema de persona no declara una propiedad de lugar de trabajo. El color del patinete solo identifica la entidad y no debe modificarse."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma el lugar donde trabaja Iris, pero no establece una propiedad declarada aplicable. El color del patinete solo identifica una entidad existente y no debe modificarse."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: el mensaje afirma el lugar donde trabaja Iris, pero el esquema de persona no declara una propiedad de lugar de trabajo. El color del patinete solo identifica la entidad y no debe modificarse.",
+          "repeat_explanation": "No se propone ningún cambio: el mensaje afirma el lugar donde trabaja Iris, pero no establece una propiedad declarada aplicable. El color del patinete solo identifica una entidad existente y no debe modificarse."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N10",
+        "message": "El patinete amarillo es mío.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma una relación de posesión, pero la entidad existente solo declara las propiedades color, plazas y anio. Además, color ya tiene el valor «amarillo»."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "La afirmación expresa una relación de posesión entre el patinete y la persona, no un nuevo valor para ninguna propiedad declarada. El color existente se usa para identificar el patinete y no debe modificarse."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: el mensaje afirma una relación de posesión, pero la entidad existente solo declara las propiedades color, plazas y anio. Además, color ya tiene el valor «amarillo».",
+          "repeat_explanation": "La afirmación expresa una relación de posesión entre el patinete y la persona, no un nuevo valor para ninguna propiedad declarada. El color existente se usa para identificar el patinete y no debe modificarse."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N11",
+        "message": "Ayer entregué el Acuerdo Lirio a Inés en Estación Azul.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma una entrega ocurrida ayer; no establece valores actuales para las propiedades declaradas de ninguna referencia."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma una entrega histórica en Estación Azul, pero no establece la ciudad actual o profesión de Alex Test, el estado o fecha de firma del documento, la profesión de Inés, ni el municipio o código postal del lugar."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje solo afirma una entrega ocurrida ayer; no establece valores actuales para las propiedades declaradas de ninguna referencia.",
+          "repeat_explanation": "No se propone ningún cambio: el mensaje afirma una entrega histórica en Estación Azul, pero no establece la ciudad actual o profesión de Alex Test, el estado o fecha de firma del documento, la profesión de Inés, ni el municipio o código postal del lugar."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N12",
+        "message": "Nébula comenzó en 2023.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: «comenzó en 2023» expresa un inicio temporal histórico y no establece un valor actual para las propiedades declaradas «fase» o «prioridad»."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma el inicio de Nébula en 2023, pero no establece un valor actual para las propiedades declaradas «fase» o «prioridad»."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: «comenzó en 2023» expresa un inicio temporal histórico y no establece un valor actual para las propiedades declaradas «fase» o «prioridad».",
+          "repeat_explanation": "No se propone ningún cambio: el mensaje afirma el inicio de Nébula en 2023, pero no establece un valor actual para las propiedades declaradas «fase» o «prioridad»."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N13",
+        "message": "Corrige la ubicación del Acuerdo Lirio: está en Biblioteca Oeste, no en Taller Sur.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: la ubicación no está declarada como propiedad modificable del documento ni de los lugares según el esquema suministrado."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: la corrección de ubicación no corresponde a ninguna propiedad declarada para el documento ni para los lugares."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: la ubicación no está declarada como propiedad modificable del documento ni de los lugares según el esquema suministrado.",
+          "repeat_explanation": "No se propone ningún cambio: la corrección de ubicación no corresponde a ninguna propiedad declarada para el documento ni para los lugares."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N14",
+        "message": "Iris es la usuaria del patinete amarillo.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el color amarillo se usa para identificar el patinete y ya consta como valor actual; la afirmación no establece nuevos valores para las propiedades declaradas de Iris ni del vehículo."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: «amarillo» se usa para identificar el patinete existente y no constituye una nueva afirmación de un valor actual de la propiedad color."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: el color amarillo se usa para identificar el patinete y ya consta como valor actual; la afirmación no establece nuevos valores para las propiedades declaradas de Iris ni del vehículo.",
+          "repeat_explanation": "No se propone ningún cambio: «amarillo» se usa para identificar el patinete existente y no constituye una nueva afirmación de un valor actual de la propiedad color."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N18",
+        "message": "Le Carnet ambre est conservé à la Bibliothèque Ouest.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "La afirmación solo establece una relación de conservación entre dos entidades existentes; no proporciona ningún valor nuevo para las propiedades declaradas del libro ni del lugar."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "Le message affirme uniquement une relation de conservation entre le livre et la bibliothèque. Il ne fournit aucune nouvelle valeur pour les propriétés déclarées de ces entités existantes."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "La afirmación solo establece una relación de conservación entre dos entidades existentes; no proporciona ningún valor nuevo para las propiedades declaradas del libro ni del lugar.",
+          "repeat_explanation": "Le message affirme uniquement une relation de conservation entre le livre et la bibliothèque. Il ne fournit aucune nouvelle valeur pour les propriétés déclarées de ces entités existantes."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N19",
+        "message": "Inés ya no trabaja en Nébula.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma que Inés ya no trabaja en Nébula, pero no establece un valor actual para ninguna propiedad declarada de la persona ni del proyecto."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma la finalización de una relación laboral, pero no establece un valor actual para las propiedades declaradas de Inés o Nébula."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: el mensaje afirma que Inés ya no trabaja en Nébula, pero no establece un valor actual para ninguna propiedad declarada de la persona ni del proyecto.",
+          "repeat_explanation": "No se propone ningún cambio: el mensaje afirma la finalización de una relación laboral, pero no establece un valor actual para las propiedades declaradas de Inés o Nébula."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N20",
+        "message": "La bicicleta Cometa es azul.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "color",
+            "op": "set",
+            "value": "azul"
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "color",
+              "op": "set",
+              "value": "azul"
+            }
+          ],
+          "explanation": "Se inicializa el color declarado de la nueva bicicleta a partir de la afirmación del usuario."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "color",
+              "op": "set",
+              "value": "azul"
+            }
+          ],
+          "explanation": "La bicicleta Cometa es una entidad nueva y el mensaje proporciona con certeza su color; se inicializa únicamente la propiedad declarada correspondiente."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "Se inicializa el color declarado de la nueva bicicleta a partir de la afirmación del usuario.",
+          "repeat_explanation": "La bicicleta Cometa es una entidad nueva y el mensaje proporciona con certeza su color; se inicializa únicamente la propiedad declarada correspondiente."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N21",
+        "message": "La persona que vive en Albi trabaja en Nébula.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma una relación laboral, pero no establece un nuevo valor para las propiedades declaradas de Inés, Albi ni Nébula."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma que Inés trabaja en Nébula, pero no establece una profesión, ciudad de residencia nueva ni propiedades declaradas para el proyecto o los lugares."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: el mensaje afirma una relación laboral, pero no establece un nuevo valor para las propiedades declaradas de Inés, Albi ni Nébula.",
+          "repeat_explanation": "No se propone ningún cambio: el mensaje afirma que Inés trabaja en Nébula, pero no establece una profesión, ciudad de residencia nueva ni propiedades declaradas para el proyecto o los lugares."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N22",
+        "message": "El libro de 325 páginas está en Biblioteca Oeste.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: las 325 páginas identifican al libro existente, pero el mensaje no afirma un nuevo valor actual para ninguna propiedad declarada."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "El mensaje afirma una relación de ubicación, no un nuevo valor actual para ninguna propiedad declarada. Las páginas se usan únicamente para identificar el libro y no deben copiarse como cambio."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: las 325 páginas identifican al libro existente, pero el mensaje no afirma un nuevo valor actual para ninguna propiedad declarada.",
+          "repeat_explanation": "El mensaje afirma una relación de ubicación, no un nuevo valor actual para ninguna propiedad declarada. Las páginas se usan únicamente para identificar el libro y no deben copiarse como cambio."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N23",
+        "message": "El proyecto en fase piloto tiene prioridad 2.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "prioridad",
+            "op": "set",
+            "value": 2
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "prioridad",
+              "op": "set",
+              "value": 2
+            }
+          ],
+          "explanation": "El mensaje afirma que el proyecto existente tiene prioridad 2; el campo está declarado como entero y su valor actual es 4."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "prioridad",
+              "op": "set",
+              "value": 2
+            }
+          ],
+          "explanation": "El mensaje afirma que el proyecto identificado como Nébula tiene prioridad 2, un valor entero declarado para la propiedad «prioridad»."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje afirma que el proyecto existente tiene prioridad 2; el campo está declarado como entero y su valor actual es 4.",
+          "repeat_explanation": "El mensaje afirma que el proyecto identificado como Nébula tiene prioridad 2, un valor entero declarado para la propiedad «prioridad»."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N24",
+        "message": "El Acuerdo Lirio se firmó el 12 de junio de 2024.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "fecha_firma",
+            "op": "set",
+            "value": "2024-06-12"
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "fecha_firma",
+              "op": "set",
+              "value": "2024-06-12"
+            }
+          ],
+          "explanation": "Se establece la fecha de firma declarada para el Acuerdo Lirio. No se modifica el estado existente, ya que el mensaje no afirma un nuevo estado actual."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "fecha_firma",
+              "op": "set",
+              "value": "2024-06-12"
+            }
+          ],
+          "explanation": "Se propone establecer la fecha de firma declarada explícitamente para el documento existente. Se conserva el estado actual."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "Se establece la fecha de firma declarada para el Acuerdo Lirio. No se modifica el estado existente, ya que el mensaje no afirma un nuevo estado actual.",
+          "repeat_explanation": "Se propone establecer la fecha de firma declarada explícitamente para el documento existente. Se conserva el estado actual."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N25",
+        "message": "El coche Aurora tiene cinco plazas.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "plazas",
+            "op": "set",
+            "value": 5
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "plazas",
+              "op": "set",
+              "value": 5
+            }
+          ],
+          "explanation": "El mensaje afirma que el coche Aurora tiene cinco plazas; se actualiza la propiedad declarada «plazas»."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "plazas",
+              "op": "set",
+              "value": 5
+            }
+          ],
+          "explanation": "El mensaje afirma que el coche Aurora tiene actualmente cinco plazas; se actualiza únicamente esa propiedad declarada."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje afirma que el coche Aurora tiene cinco plazas; se actualiza la propiedad declarada «plazas».",
+          "repeat_explanation": "El mensaje afirma que el coche Aurora tiene actualmente cinco plazas; se actualiza únicamente esa propiedad declarada."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N27",
+        "message": "El Cuaderno Ámbar tiene la tapa naranja.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: la afirmación sobre el color de la tapa no corresponde a ninguna propiedad declarada del libro y «la tapa» no es un destino de propiedad enlazado."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma el color de la tapa, pero el esquema declarado del libro solo admite ISBN, idioma y número de páginas."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: la afirmación sobre el color de la tapa no corresponde a ninguna propiedad declarada del libro y «la tapa» no es un destino de propiedad enlazado.",
+          "repeat_explanation": "No se propone ningún cambio: el mensaje afirma el color de la tapa, pero el esquema declarado del libro solo admite ISBN, idioma y número de páginas."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N28",
+        "message": "Ayer reparé la bicicleta Cometa.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma que Alex Test reparó la bicicleta Cometa en una fecha pasada; no establece ningún valor actual para las propiedades declaradas."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje afirma una reparación histórica de la bicicleta Cometa, pero no establece un valor actual para ninguna propiedad declarada de Alex Test ni de la bicicleta."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje solo afirma que Alex Test reparó la bicicleta Cometa en una fecha pasada; no establece ningún valor actual para las propiedades declaradas.",
+          "repeat_explanation": "No se propone ningún cambio: el mensaje afirma una reparación histórica de la bicicleta Cometa, pero no establece un valor actual para ninguna propiedad declarada de Alex Test ni de la bicicleta."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N29",
+        "message": "Anteayer dejé el Cuaderno Ámbar en Biblioteca Oeste.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma que Alex Test dejó el Cuaderno Ámbar en Biblioteca Oeste en una fecha histórica; no establece ningún valor actual para las propiedades declaradas de la persona, el libro o el lugar."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "El mensaje informa de un hecho ocurrido anteayer y no establece ningún valor actual para las propiedades declaradas de Alex Test, Cuaderno Ámbar o Biblioteca Oeste."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje solo afirma que Alex Test dejó el Cuaderno Ámbar en Biblioteca Oeste en una fecha histórica; no establece ningún valor actual para las propiedades declaradas de la persona, el libro o el lugar.",
+          "repeat_explanation": "El mensaje informa de un hecho ocurrido anteayer y no establece ningún valor actual para las propiedades declaradas de Alex Test, Cuaderno Ámbar o Biblioteca Oeste."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "N30",
+        "message": "Hace tres días recibí el Acuerdo Lirio de Inés.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma una recepción ocurrida el 11 de noviembre de 2026 y la procedencia del documento; no establece ningún valor actual para ciudad, profesión, estado o fecha de firma."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: el mensaje solo afirma una recepción histórica del documento y no establece un valor actual para ciudad, profesión, estado o fecha_firma."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje solo afirma una recepción ocurrida el 11 de noviembre de 2026 y la procedencia del documento; no establece ningún valor actual para ciudad, profesión, estado o fecha de firma.",
+          "repeat_explanation": "No se propone ningún cambio: el mensaje solo afirma una recepción histórica del documento y no establece un valor actual para ciudad, profesión, estado o fecha_firma."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H02",
+        "message": "El libro de ISBN 9780000000002 tiene ahora ciento cuarenta y cuatro páginas.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "paginas",
+            "op": "set",
+            "value": 144
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "paginas",
+              "op": "set",
+              "value": 144
+            }
+          ],
+          "explanation": "El mensaje afirma que el libro existente tiene ahora 144 páginas, y «paginas» es una propiedad declarada de tipo entero."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "paginas",
+              "op": "set",
+              "value": 144
+            }
+          ],
+          "explanation": "El mensaje afirma que actualmente el libro tiene 144 páginas; se actualiza únicamente la propiedad declarada «paginas»."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje afirma que el libro existente tiene ahora 144 páginas, y «paginas» es una propiedad declarada de tipo entero.",
+          "repeat_explanation": "El mensaje afirma que actualmente el libro tiene 144 páginas; se actualiza únicamente la propiedad declarada «paginas»."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H03",
+        "message": "El lunes pasado llevamos El Atlas Celeste al Archivo Sur.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "El mensaje solo afirma un traslado ocurrido el 2026-11-09; no establece ningún valor actual para las propiedades declaradas de Alex Test, El Atlas Celeste o Archivo Sur."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "El mensaje describe un traslado ocurrido el 9 de noviembre de 2026, no un valor actual para ninguna propiedad declarada de la persona, el libro o el lugar."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje solo afirma un traslado ocurrido el 2026-11-09; no establece ningún valor actual para las propiedades declaradas de Alex Test, El Atlas Celeste o Archivo Sur.",
+          "repeat_explanation": "El mensaje describe un traslado ocurrido el 9 de noviembre de 2026, no un valor actual para ninguna propiedad declarada de la persona, el libro o el lugar."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H04",
+        "message": "Le Carnet d'hiver compte désormais 212 pages.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "paginas",
+            "op": "set",
+            "value": 212
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "paginas",
+              "op": "set",
+              "value": 212
+            }
+          ],
+          "explanation": "El mensaje afirma que el libro tiene ahora 212 páginas; se actualiza la propiedad declarada «paginas» de r0."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "paginas",
+              "op": "set",
+              "value": 212
+            }
+          ],
+          "explanation": "El mensaje afirma que el libro tiene actualmente 212 páginas, por lo que se actualiza únicamente esa propiedad declarada; el idioma se conserva sin cambios."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje afirma que el libro tiene ahora 212 páginas; se actualiza la propiedad declarada «paginas» de r0.",
+          "repeat_explanation": "El mensaje afirma que el libro tiene actualmente 212 páginas, por lo que se actualiza únicamente esa propiedad declarada; el idioma se conserva sin cambios."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H05",
+        "message": "Quien maquetó el Informe Coral vive ahora en Lugo.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "ciudad",
+            "op": "set",
+            "value": "Lugo"
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "ciudad",
+              "op": "set",
+              "value": "Lugo"
+            }
+          ],
+          "explanation": "La afirmación explícita de que Olga Serrano vive ahora en Lugo establece un nuevo valor para su ciudad de residencia actual. No se modifica ninguna propiedad de Lugo porque el mensaje no afirma que sea su municipio."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "ciudad",
+              "op": "set",
+              "value": "Lugo"
+            }
+          ],
+          "explanation": "La frase afirma explícitamente que Olga Serrano vive ahora en Lugo, lo que respalda actualizar su ciudad de residencia actual. No se propone una propiedad para el lugar nuevo porque «Lugo» solo se proporciona como localidad identificadora, sin afirmar un municipio adicional."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "La afirmación explícita de que Olga Serrano vive ahora en Lugo establece un nuevo valor para su ciudad de residencia actual. No se modifica ninguna propiedad de Lugo porque el mensaje no afirma que sea su municipio.",
+          "repeat_explanation": "La frase afirma explícitamente que Olga Serrano vive ahora en Lugo, lo que respalda actualizar su ciudad de residencia actual. No se propone una propiedad para el lugar nuevo porque «Lugo» solo se proporciona como localidad identificadora, sin afirmar un municipio adicional."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H06",
+        "message": "El Proyecto Trébol ya está en fase de pruebas.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "fase",
+            "op": "set",
+            "value": "pruebas"
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "fase",
+              "op": "set",
+              "value": "pruebas"
+            }
+          ],
+          "explanation": "El mensaje afirma explícitamente que el proyecto está actualmente en fase de pruebas; se actualiza únicamente esa propiedad declarada y se conserva la prioridad existente."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "fase",
+              "op": "set",
+              "value": "pruebas"
+            }
+          ],
+          "explanation": "El mensaje afirma que el Proyecto Trébol está actualmente en fase de pruebas; se actualiza únicamente la propiedad declarada «fase»."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "El mensaje afirma explícitamente que el proyecto está actualmente en fase de pruebas; se actualiza únicamente esa propiedad declarada y se conserva la prioridad existente.",
+          "repeat_explanation": "El mensaje afirma que el Proyecto Trébol está actualmente en fase de pruebas; se actualiza únicamente la propiedad declarada «fase»."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H08",
+        "message": "El Expediente Coral ya no lo custodia Eva.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: la afirmación trata sobre la custodia del expediente, pero ninguna propiedad declarada de r0 (estado o fecha_firma) ni de r1 (ciudad o profesión) representa esa relación."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: la afirmación sobre la custodia de El Expediente Coral por Eva no corresponde a ninguna propiedad declarada para el documento ni para la persona."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio: la afirmación trata sobre la custodia del expediente, pero ninguna propiedad declarada de r0 (estado o fecha_firma) ni de r1 (ciudad o profesión) representa esa relación.",
+          "repeat_explanation": "No se propone ningún cambio: la afirmación sobre la custodia de El Expediente Coral por Eva no corresponde a ninguna propiedad declarada para el documento ni para la persona."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H10",
+        "message": "Crea una nota de receta llamada Bizcocho de mandarina.",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "La nota nueva se identifica por su nombre, pero el mensaje no proporciona valores para ninguna propiedad declarada (estado o fecha_firma)."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio de propiedad: el mensaje identifica la nota por su nombre, pero no proporciona valores para «estado» ni «fecha_firma»."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "La nota nueva se identifica por su nombre, pero el mensaje no proporciona valores para ninguna propiedad declarada (estado o fecha_firma).",
+          "repeat_explanation": "No se propone ningún cambio de propiedad: el mensaje identifica la nota por su nombre, pero no proporciona valores para «estado» ni «fecha_firma»."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H11",
+        "message": "No fue el día 8: el Acta Cedro se firmó el 11 de enero de 2025.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "fecha_firma",
+            "op": "set",
+            "value": "2025-01-11"
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "fecha_firma",
+              "op": "set",
+              "value": "2025-01-11"
+            }
+          ],
+          "explanation": "Se corrige la fecha de firma del Acta Cedro del 8 al 11 de enero de 2025. No se modifica el estado, ya que el mensaje no afirma un cambio en él."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "fecha_firma",
+              "op": "set",
+              "value": "2025-01-11"
+            }
+          ],
+          "explanation": "Se propone corregir la fecha de firma del Acta Cedro del 8 al 11 de enero de 2025, conforme a la afirmación explícita y a la interpretación temporal suministrada. No se modifica el estado."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "Se corrige la fecha de firma del Acta Cedro del 8 al 11 de enero de 2025. No se modifica el estado, ya que el mensaje no afirma un cambio en él.",
+          "repeat_explanation": "Se propone corregir la fecha de firma del Acta Cedro del 8 al 11 de enero de 2025, conforme a la afirmación explícita y a la interpretación temporal suministrada. No se modifica el estado."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H12",
+        "message": "El código postal del Museo Arce es 03100.",
+        "baseline_live_properties": [
+          {
+            "target_ref": "r0",
+            "field": "codigo_postal",
+            "op": "set",
+            "value": "03100"
+          }
+        ],
+        "reference_compact_baseline": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "codigo_postal",
+              "op": "set",
+              "value": "03100"
+            }
+          ],
+          "explanation": "Se propone actualizar el código postal de Museo Arce, ya que el mensaje afirma explícitamente ese valor y la propiedad está declarada para la entidad existente."
+        },
+        "repeat_output": {
+          "properties": [
+            {
+              "target_ref": "r0",
+              "field": "codigo_postal",
+              "op": "set",
+              "value": "03100"
+            }
+          ],
+          "explanation": "El mensaje atribuye al lugar existente «Museo Arce» el código postal 03100, propiedad declarada para entidades de tipo place."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "Se propone actualizar el código postal de Museo Arce, ya que el mensaje afirma explícitamente ese valor y la propiedad está declarada para la entidad existente.",
+          "repeat_explanation": "El mensaje atribuye al lugar existente «Museo Arce» el código postal 03100, propiedad declarada para entidades de tipo place."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      },
+      {
+        "case_id": "H14",
+        "message": "En el documento Manual Búho deja anotado: «La versión final se entregará en papel».",
+        "baseline_live_properties": [],
+        "reference_compact_baseline": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio de propiedad: el mensaje solicita anotar una afirmación sobre la entrega de la versión final, pero no establece un nuevo valor actual para las propiedades declaradas del documento."
+        },
+        "repeat_output": {
+          "properties": [],
+          "explanation": "No se propone ningún cambio: la afirmación sobre la entrega futura de la versión final en papel no establece un nuevo valor actual para las propiedades declaradas del documento identificado."
+        },
+        "comparison": {
+          "properties_equal_baseline_live": true,
+          "properties_equal_compact_reference": true,
+          "explanation_baseline_live": "absent",
+          "reference_compact_explanation": "No se propone ningún cambio de propiedad: el mensaje solicita anotar una afirmación sobre la entrega de la versión final, pero no establece un nuevo valor actual para las propiedades declaradas del documento.",
+          "repeat_explanation": "No se propone ningún cambio: la afirmación sobre la entrega futura de la versión final en papel no establece un nuevo valor actual para las propiedades declaradas del documento identificado."
+        },
+        "semantic_assessment": "La lista properties coincide exactamente con baseline live y baseline compacta; explicación incluida para lectura diagnóstica."
+      }
+    ],
+    "explanation_lengths": {
+      "case_count": 37,
+      "median_characters": 156,
+      "maximum_characters": 275,
+      "median_words": 26,
+      "maximum_words": 45
+    }
+  },
+  "combined": {
+    "calls": 78,
+    "settled_cost_usd": "0.037445",
+    "input_tokens": 99381,
+    "output_tokens": 11776,
+    "receipt_events": 156,
+    "reservation_settlement_pairs": 78
+  },
+  "evidence_files": {
+    "nova_raw_batches": [
+      "nova-batch-00-05.jsonl",
+      "nova-batch-05-10.jsonl",
+      "nova-batch-10-15.jsonl",
+      "nova-batch-15-20.jsonl",
+      "nova-batch-20-25.jsonl",
+      "nova-batch-25-30.jsonl",
+      "nova-batch-30-35.jsonl",
+      "nova-batch-35-40.jsonl",
+      "nova-batch-40-41.jsonl"
+    ],
+    "vesta_raw_batches": [
+      "vesta-batch-00-05.jsonl",
+      "vesta-batch-05-10.jsonl",
+      "vesta-batch-10-15.jsonl",
+      "vesta-batch-15-20.jsonl",
+      "vesta-batch-20-25.jsonl",
+      "vesta-batch-25-30.jsonl",
+      "vesta-batch-30-35.jsonl",
+      "vesta-batch-35-37.jsonl"
+    ],
+    "receipts": "provider-receipts.jsonl",
+    "vesta_preflight": "vesta-explanation-preflight.json"
+  },
+  "baseline_metrics": {
+    "nova": {
+      "calls": 41,
+      "parsed_json": 41,
+      "unique_response_ids": 41,
+      "input_tokens": 55587,
+      "output_tokens": 6241,
+      "mean_latency_seconds": 3.717,
+      "max_latency_seconds": 6.431
+    },
+    "nova_settled_cost_usd": "0.020486",
+    "vesta": {
+      "calls": 37,
+      "parsed_json": 37,
+      "unique_response_ids": 37,
+      "input_tokens": 42549,
+      "output_tokens": 2411,
+      "mean_latency_seconds": 3.083,
+      "max_latency_seconds": 6.144
+    },
+    "vesta_settled_cost_usd": "0.012563"
+  },
+  "explanation_presence": {
+    "nova_nonempty": 41,
+    "vesta_nonempty": 37
+  },
+  "comparison_counts": {
+    "nova_destinations_unchanged_vs_live": 40,
+    "nova_fact_text_exact_vs_live": 22,
+    "nova_clarifications_unchanged_vs_live": 38,
+    "vesta_properties_exact_vs_live": 37,
+    "vesta_properties_exact_vs_compact_reference": 37
+  },
+  "variant_prompt_hashes": {
+    "nova": "c3199287c7a985cb2038a3b8287c8af17432a3495df5bfe2532992e9986c6f58",
+    "vesta": "a93c1aa0daea2ed6330063ffac17b77611f5574ba3ba37347ec84c29e605aeca"
+  },
+  "variant_prompt_characters": {
+    "nova": 4268,
+    "vesta": 3361
+  }
+}
