@@ -448,6 +448,79 @@ def test_detail_marks_only_a_root_heading_known_as_current_or_historical_note_ti
     assert "Vive en Lyon." in detail.body
 
 
+def test_detail_projects_historical_canonical_link_labels_to_current_identity_name(
+    tmp_path: Path, schema: dict
+) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    source_body = "- [[people/axel|Axel Maxime Bonis]] vino conmigo; mi padre vive aquí y lo llamo [[people/axel|mi padre]]."
+    write(
+        vault,
+        "people/axel.md",
+        "axel-id",
+        "Axel Maxime Bonis",
+        "",
+        updated="2026-12-10T00:00:00Z",
+        note_type="person",
+    )
+    write(
+        vault, "projects/source.md", "source", "Source", source_body, updated="2026-12-10T00:00:00Z"
+    )
+    subprocess.run(["git", "init", "-q", str(vault)], check=True)
+    subprocess.run(["git", "-C", str(vault), "config", "user.name", "Fixture"], check=True)
+    subprocess.run(
+        ["git", "-C", str(vault), "config", "user.email", "fixture@example.invalid"], check=True
+    )
+    subprocess.run(["git", "-C", str(vault), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(vault), "commit", "-qm", "Initial identity"], check=True)
+    write(
+        vault,
+        "people/axel.md",
+        "axel-id",
+        "Axel",
+        "",
+        updated="2026-12-11T00:00:00Z",
+        note_type="person",
+    )
+    subprocess.run(["git", "-C", str(vault), "add", "people/axel.md"], check=True)
+    subprocess.run(["git", "-C", str(vault), "commit", "-qm", "Rename identity"], check=True)
+    write(
+        vault,
+        "people/axel.md",
+        "axel-id",
+        "Axel Bonis",
+        "",
+        updated="2026-12-12T00:00:00Z",
+        note_type="person",
+    )
+    subprocess.run(["git", "-C", str(vault), "add", "people/axel.md"], check=True)
+    subprocess.run(["git", "-C", str(vault), "commit", "-qm", "Rename identity again"], check=True)
+    index = ContextIndex(tmp_path / "runtime" / "context.sqlite3")
+    repository = VaultRepository(vault)
+    index.rebuild(repository, schema, Embedder())
+    detail = NotesQueryService(repository, schema, index).detail("source")
+    segments = detail.body_blocks[0].segments
+    linked = next(segment for segment in segments if segment.target_id == "axel-id")
+    assert linked.text == "Axel Bonis"
+    assert linked.source_text == "Axel Maxime Bonis"
+    assert detail.body == "Axel Bonis vino conmigo; mi padre vive aquí y lo llamo mi padre."
+    assert (vault / "people/axel.md").exists()
+    from odyssey_runtime.composition import _notes_to_response
+
+    serialized = _notes_to_response(detail)
+    projected_link = next(
+        segment
+        for segment in serialized["body_blocks"][0]["segments"]
+        if segment.get("target_id") == "axel-id"
+    )
+    assert projected_link == {
+        "text": "Axel Bonis",
+        "source_text": "Axel Maxime Bonis",
+        "target_id": "axel-id",
+        "target_type": "person",
+    }
+
+
 def test_detail_associates_only_rendered_atomic_facts_with_stable_locators(
     tmp_path: Path, schema: dict
 ) -> None:

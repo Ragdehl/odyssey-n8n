@@ -110,6 +110,7 @@ class NoteBodySegment:
     text: str
     target_id: str | None = None
     target_type: str | None = None
+    source_text: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,6 +263,7 @@ def _presentation_blocks(
     *,
     source_id: str | None = None,
     notes_by_id: Mapping[str, _GroundedNote] | None = None,
+    historical_name: Callable[[_GroundedNote, str], bool] | None = None,
 ) -> tuple[NoteBodyBlock, ...]:
     """Project the Markdown subset Odyssey writes into safe, readable body blocks.
 
@@ -279,7 +281,9 @@ def _presentation_blocks(
         if not paragraph:
             return
         blocks.append(
-            NoteBodyBlock("paragraph", _presentation_segments(" ".join(paragraph), resolve))
+            NoteBodyBlock(
+                "paragraph", _presentation_segments(" ".join(paragraph), resolve, historical_name)
+            )
         )
         paragraph.clear()
 
@@ -290,13 +294,15 @@ def _presentation_blocks(
             continue
         if heading := _heading_content(line):
             flush_paragraph()
-            blocks.append(NoteBodyBlock("heading", _presentation_segments(heading, resolve)))
+            blocks.append(
+                NoteBodyBlock("heading", _presentation_segments(heading, resolve, historical_name))
+            )
             continue
         if item := _list_item_content(line):
             flush_paragraph()
             locator = locators.get(list_item_index)
             list_item_index += 1
-            segments = _presentation_segments(item, resolve)
+            segments = _presentation_segments(item, resolve, historical_name)
             inline_target_ids = {
                 segment.target_id for segment in segments if segment.target_id is not None
             }
@@ -383,7 +389,9 @@ def _atomic_fact_locators_by_list_item(
 
 
 def _presentation_segments(
-    text: str, resolve: Callable[[str], _GroundedNote | None]
+    text: str,
+    resolve: Callable[[str], _GroundedNote | None],
+    historical_name: Callable[[_GroundedNote, str], bool] | None = None,
 ) -> tuple[NoteBodySegment, ...]:
     """Replace literal wikilinks with visible labels and only Core-resolved stable targets."""
     segments: list[NoteBodySegment] = []
@@ -404,10 +412,23 @@ def _presentation_segments(
             if label:
                 segments.append(NoteBodySegment(label))
         else:
-            display = label or resolved.summary.name
+            display = (
+                resolved.summary.name
+                if not separator
+                or not label
+                or (historical_name is not None and historical_name(resolved, label))
+                else label
+            )
             if not label and segments and segments[-1].text and not segments[-1].text[-1].isspace():
                 segments.append(NoteBodySegment(" "))
-            segments.append(NoteBodySegment(display, resolved.summary.id, resolved.summary.type))
+            segments.append(
+                NoteBodySegment(
+                    display,
+                    resolved.summary.id,
+                    resolved.summary.type,
+                    label if label and label != display else None,
+                )
+            )
         offset = end + 2
     if offset < len(text):
         segments.append(NoteBodySegment(text[offset:]))
@@ -536,6 +557,7 @@ def _backlink_occurrences(
     source_path: str = "",
     notes_by_id: Mapping[str, _GroundedNote] | None = None,
     source_id: str | None = None,
+    historical_name: Callable[[_GroundedNote, str], bool] | None = None,
 ) -> tuple[int, tuple[BacklinkOccurrence, ...], bool]:
     """Project only current visible blocks that literally resolve to one backlink target.
 
@@ -554,7 +576,12 @@ def _backlink_occurrences(
     facts_by_locator = {fact.locator: fact for fact in atomic_facts}
     heading_text = ""
     for block in _presentation_blocks(
-        body, resolve, atomic_facts, source_id=source_id, notes_by_id=notes_by_id
+        body,
+        resolve,
+        atomic_facts,
+        source_id=source_id,
+        notes_by_id=notes_by_id,
+        historical_name=historical_name,
     ):
         occurrences = sum(segment.target_id == target_id for segment in block.segments)
         occurrences += sum(chip.get("target_id") == target_id for chip in block.reference_chips)
@@ -906,6 +933,20 @@ class NotesQueryService:
             raise NotesQueryError("Note is unavailable")
         resolve = self._current_link_resolver(notes)
         results: dict[str, NoteDetail] = {}
+        historical_names: dict[tuple[str, str], bool] = {}
+
+        def historical_name(target: _GroundedNote, candidate: str) -> bool:
+            key = (target.summary.id, candidate)
+            if key not in historical_names:
+                historical_names[key] = _is_structural_note_title(
+                    target.path,
+                    target.summary.id,
+                    target.summary.name,
+                    candidate,
+                    self.repository.root,
+                )
+            return historical_names[key]
+
         for note_id in unique_ids:
             current = notes[note_id]
             try:
@@ -920,6 +961,7 @@ class NotesQueryService:
                 parsed_atomic_facts,
                 source_id=current.summary.id,
                 notes_by_id=notes,
+                historical_name=historical_name,
             )
             title = _leading_root_title(current.body)
             if (
@@ -928,13 +970,7 @@ class NotesQueryService:
                 and body_blocks[0].kind == "heading"
                 and "".join(segment.text for segment in body_blocks[0].segments) == title
                 and not any(segment.target_id for segment in body_blocks[0].segments)
-                and _is_structural_note_title(
-                    current.path,
-                    current.summary.id,
-                    current.summary.name,
-                    title,
-                    self.repository.root,
-                )
+                and historical_name(current, title)
             ):
                 body_blocks = (replace(body_blocks[0], structural_title=True), *body_blocks[1:])
             visible_blocks = tuple(block for block in body_blocks if not block.structural_title)
@@ -1045,6 +1081,20 @@ class NotesQueryService:
                 note.path.removesuffix(".md").rsplit("/", 1)[-1].casefold(), []
             ).append(note)
         resolve = _link_resolver(path_map, basenames, self.repository.list_markdown_paths())
+        historical_names: dict[tuple[str, str], bool] = {}
+
+        def historical_name(target: _GroundedNote, candidate: str) -> bool:
+            key = (target.summary.id, candidate)
+            if key not in historical_names:
+                historical_names[key] = _is_structural_note_title(
+                    target.path,
+                    target.summary.id,
+                    target.summary.name,
+                    candidate,
+                    self.repository.root,
+                )
+            return historical_names[key]
+
         evidence = []
         for source_id in source_ids:
             source = by_id.get(source_id)
@@ -1058,6 +1108,7 @@ class NotesQueryService:
                 source_path=source.path,
                 notes_by_id=by_id,
                 source_id=source_id,
+                historical_name=historical_name,
             )
             if count:
                 evidence.append((source, count, snippets, snippets_truncated))

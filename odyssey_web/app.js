@@ -104,6 +104,7 @@ let feedRefreshVersion = 0;
 let conversationLoadVersion = 0;
 let feedConversations = [];
 let chatView = "feed";
+let threadNoteLabelsStale = false;
 const localConversations = new Map();
 const activeProgressByConversation = new Map();
 const activeSubmissionsByConversation = new Map();
@@ -370,6 +371,10 @@ function selectSurface(surface, {refreshCalendar = true} = {}) {
   calendarTab?.setAttribute("aria-current", active === "calendar" ? "page" : "false");
   insightsTab?.setAttribute("aria-current", active === "insights" ? "page" : "false");
   if (active === "notes") notesController?.refreshIfStale?.();
+  if (active === "chat" && previous !== "chat" && threadNoteLabelsStale && chatView === "thread" && conversationId && !activeSubmissionsByConversation.has(conversationId)) {
+    threadNoteLabelsStale = false;
+    void displayConversation(conversationId);
+  }
   if (active === "calendar" && previous !== "calendar" && refreshCalendar) void calendarController?.refresh?.();
   if (active === "insights") void insightsController?.refresh();
 }
@@ -404,6 +409,7 @@ document.querySelector("#brand-home")?.addEventListener("click", (event) => {
 document.addEventListener("odyssey:open-note", () => selectSurface("notes"));
 document.addEventListener("odyssey:open-calendar-day", () => selectSurface("calendar", {refreshCalendar: false}));
 document.addEventListener("odyssey:notes-mutated", (event) => {
+  if (event.detail?.operation === "rename") threadNoteLabelsStale = true;
   if (["calendar", "thread"].includes(event.detail?.source)) notesController?.markStale?.();
   if (event.detail?.source !== "calendar") void calendarController?.refresh?.();
 });
@@ -441,11 +447,13 @@ async function displayConversation(requestedId) {
   recoveryControls.clear();
   const userMessages = new Map();
   const recoveredIds = new Set();
+  const answeredIds = new Set((data.turns ?? []).filter(turn => turn.role === "assistant").map(turn => turn.request_id));
   for (const turn of data.turns ?? []) {
     const message = appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status);
     if (turn.role === "user" && typeof turn.request_id === "string") {
       userMessages.set(turn.request_id, message);
-      if (renderSavedDelivery(turn, requestedId)) recoveredIds.add(turn.request_id);
+      if (turn.saved_result) recoveredIds.add(turn.request_id);
+      if (!answeredIds.has(turn.request_id) && renderSavedDelivery(turn, requestedId)) recoveredIds.add(turn.request_id);
     }
     if (turn.role === "assistant") {
       appendDetailButton(message, turn.request_detail);
@@ -561,8 +569,9 @@ async function loadOlderConversation() {
   try {
     const data = await requestConversation({endpoint: conversationEndpoint, operation: "load", payload: {conversation_id: threadId, limit: 40, before: cursor}});
     if (threadId !== conversationId || cursor !== olderCursor) return;
+    const answeredIds = new Set((data.turns ?? []).filter(turn => turn.role === "assistant").map(turn => turn.request_id));
     for (const turn of [...(data.turns ?? [])].reverse()) {
-      if (turn.role === "user") renderSavedDelivery(turn, threadId, true);
+      if (turn.role === "user" && !answeredIds.has(turn.request_id)) renderSavedDelivery(turn, threadId, true);
       const message = appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {prepend: true, scroll: false});
       if (turn.role === "assistant") {
         appendDetailButton(message, turn.request_detail);
@@ -751,6 +760,7 @@ function appendNoteSetAffordance(article, snapshot) {
       groups.set(type, group);
       const bubble = document.createElement("section");
       bubble.className = "message-note-effect";
+      bubble.dataset.noteId = note.note_id;
       const open = createReferenceChip(note, () => {
         if (note.type === "calendar_day" && /^date:\d{4}-\d{2}-\d{2}$/.test(note.note_id)) {
           document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: note.note_id.slice(5)}}));
@@ -768,8 +778,9 @@ function appendNoteSetAffordance(article, snapshot) {
       const factRows = note.fact_occurrences?.length
         ? note.fact_occurrences
         : note.facts.map((text) => ({text}));
+      let facts = null;
       if (factRows.length) {
-        const facts = document.createElement("ul");
+        facts = document.createElement("ul");
         facts.className = "message-note-effect-facts";
         for (const fact of factRows) {
           const item = document.createElement("li");
@@ -778,10 +789,8 @@ function appendNoteSetAffordance(article, snapshot) {
           facts.append(item);
         }
         bubble.append(facts);
-        if (factRows.some((fact) => typeof fact.locator === "string" || /\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)/u.test(fact.text))) {
-          void hydrateNoteEffectFacts(note, facts, factRows);
-        }
       }
+      void hydrateNoteEffectFacts(note, facts, factRows, bubble);
       group.push(bubble);
     }
     for (const [type, bubbles] of groups) {
@@ -812,7 +821,7 @@ function appendNoteSetAffordance(article, snapshot) {
   article.append(button);
 }
 
-async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((text) => ({text}))) {
+async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((text) => ({text})), bubble = list?.parentNode) {
   try {
     const detail = await requestNotes({
       endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes",
@@ -820,6 +829,14 @@ async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((tex
       payload: {note_id: note.note_id},
     });
     if (detail.kind !== "detail" || detail.note.id !== note.note_id) return;
+    const chip = bubble?.querySelector(".message-note-effect-name");
+    const label = chip?.querySelector(".reference-chip-label");
+    if (label && typeof detail.note.name === "string") {
+      label.textContent = detail.note.name;
+      chip.setAttribute("aria-label", t("feed.openNote", {name: detail.note.name}));
+      chip.title = t("feed.openNote", {name: detail.note.name});
+    }
+    if (!list) return;
     const blocks = detail.body_blocks;
     for (let index = 0; index < factRows.length; index += 1) {
       const item = list.children[index];
@@ -828,14 +845,14 @@ async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((tex
       const block = typeof fact.locator === "string"
         ? blocks.find(candidate => candidate.fact_locator === fact.locator)
         : blocks.find(candidate => factLinkSkeleton(
-          candidate.segments.map(segment => segment.target_id ? "[[resolved]]" : segment.text).join(""),
+          candidate.segments.map(segment => segment.target_id ? "[[resolved]]" : (segment.source_text ?? segment.text)).join(""),
         ) === skeleton);
       if (!item || !block || (!block.reference_chips?.length &&
         !block.segments.some(segment => segment.target_id && segment.target_type))) continue;
       // A stable locator identifies the occurrence, not permission to replace historical wording.
       // Only hydrate a current fact whose visible sentence is still the saved sentence.
       if (typeof fact.locator === "string" &&
-          visibleFactText(fact.text) !== visibleFactText(block.segments.map(segment => segment.text).join(""))) continue;
+          visibleFactText(fact.text) !== visibleFactText(block.segments.map(segment => segment.source_text ?? segment.text).join(""))) continue;
       item.replaceChildren();
       if (typeof fact.locator === "string") item.dataset.factLocator = fact.locator;
       const open = targetId => {
@@ -849,7 +866,7 @@ async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((tex
           beforeSave: () => item.isConnected !== false,
           onSaved: () => {
             document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "thread"}}));
-            return hydrateNoteEffectFacts(note, list, factRows);
+            return hydrateNoteEffectFacts(note, list, factRows, bubble);
           },
           onError: () => { item.title = t("notes.mutationError"); },
         });
@@ -1267,7 +1284,31 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
         },
       });
     }
-    const result = await pendingResult;
+    let result;
+    let alreadyPersisted = false;
+    try {
+      result = await pendingResult;
+    } catch (error) {
+      if (!(error instanceof ProductRequestError && error.retryable)) throw error;
+      try {
+        const loaded = await requestConversation({
+          endpoint: conversationEndpoint,
+          operation: "load",
+          payload: {conversation_id: targetConversationId, limit: 40, request_id: submission.requestId},
+        });
+        if (loaded.conversation_id === targetConversationId) {
+          const userTurn = loaded.turns?.find(turn => turn.role === "user" && turn.request_id === submission.requestId);
+          const recovered = userTurn?.saved_result;
+          if (recovered?.request_id === submission.requestId) {
+            result = recovered;
+            alreadyPersisted = loaded.turns.some(turn => turn.role === "assistant" && turn.request_id === submission.requestId);
+          }
+        }
+      } catch {
+        // A missing/unavailable read result remains an uncertain delivery, never a business failure.
+      }
+      if (!result) throw error;
+    }
     const finalProgress = activeProgressByConversation.get(targetConversationId)?.get(submission.requestId) ?? null;
     const journey = journeyViewsByRequest.get(submission.requestId) ?? null;
     clearActiveProgress();
@@ -1295,7 +1336,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
         if (isVisibleThread()) renderProductResult(value, targetConversationId, {journey, progress: finalProgress, message: journey?.message ?? loading});
       },
       persistAssistantTurn: async () => {
-        if (!targetConversationId) return;
+        if (!targetConversationId || alreadyPersisted) return;
         // Browser elapsed time is local presentation data, not part of the idempotent stored turn.
         const requestDetail = result.request_detail && {
           ...result.request_detail, operational: {...result.request_detail.operational},
@@ -1319,16 +1360,16 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     });
     void refreshFeed().catch(() => {});
   } catch (error) {
+    const retryable = error instanceof ProductRequestError && error.retryable;
     const finalProgress = activeProgressByConversation.get(targetConversationId)?.get(submission.requestId) ?? null;
     const journey = journeyViewsByRequest.get(submission.requestId) ?? null;
     clearActiveProgress();
-    const retryable = error instanceof ProductRequestError && error.retryable;
     if (retryable) retrySubmissions.set(submission.requestId, submission);
     else retrySubmissions.delete(submission.requestId);
     const visibleLoading = journey?.message ?? loading;
     if (visibleLoading && isVisibleThread()) {
       visibleLoading.classList.remove("message-loading");
-      visibleLoading.classList.add("message-error");
+      if (!retryable) visibleLoading.classList.add("message-error");
       const body = visibleLoading.querySelector(".message-text");
       if (body) body.textContent = retryable
       ? t("feed.recoverError")
@@ -1338,7 +1379,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
       ...(localConversations.get(targetConversationId) ?? {}),
       conversation_id: targetConversationId,
       initial_message: submission.request,
-      status: "failed",
+      status: retryable ? "in_progress" : "failed",
       response_count: 0,
       created_at: new Date().toISOString(),
     });
@@ -1348,7 +1389,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
       submission: retryable ? submission : null,
     });
     if (activeRecoveryControl) {
-      const journeyRecord = attachJourney(visibleLoading, submission.requestId, null, {view: journey, progress: finalProgress, terminal: {kind: "error", message: t("journey.terminal.error")}});
+      const journeyRecord = attachJourney(visibleLoading, submission.requestId, null, {view: journey, progress: finalProgress, terminal: retryable ? null : {kind: "error", message: t("journey.terminal.error")}});
       if (journeyRecord) { journeyRecord.live = false; journeyRecord.indicator?.complete(); renderJourneyRecord(journeyRecord); }
       if (retryable) {
         restoreRecoveryControl(activeRecoveryControl);
@@ -1359,10 +1400,10 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     }
     if (isVisibleThread()) {
       const message = visibleLoading ?? appendMessage("odyssey", submissionErrors.get(targetConversationId).message, "", {conversationId: targetConversationId});
-      message.classList.add("message-error");
+      if (!retryable) message.classList.add("message-error");
       const body = message.querySelector(".message-text");
       if (body) body.textContent = submissionErrors.get(targetConversationId).message;
-      const journeyRecord = attachJourney(message, submission.requestId, null, {view: journey, progress: finalProgress, terminal: {kind: "error", message: t("journey.terminal.error")}});
+      const journeyRecord = attachJourney(message, submission.requestId, null, {view: journey, progress: finalProgress, terminal: retryable ? null : {kind: "error", message: t("journey.terminal.error")}});
       if (journeyRecord) { journeyRecord.live = false; journeyRecord.indicator?.complete(); renderJourneyRecord(journeyRecord); }
       if (retryable) appendRetryControl(submission);
     }

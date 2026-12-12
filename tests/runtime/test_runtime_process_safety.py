@@ -53,6 +53,7 @@ from odyssey_runtime.composition import (
     _path_env,
     _positive_int_env,
 )
+from odyssey_runtime.delivery_results import LocalDeliveryResultStore
 
 USER_A = "11111111-1111-4111-8111-111111111111"
 USER_B = "22222222-2222-4222-8222-222222222222"
@@ -1303,6 +1304,56 @@ def test_runtime_main_conversation_is_actor_scoped_and_has_recent_context(tmp_pa
     ]
     other = AuthenticatedActorContext(USER_B)
     assert runtime.main_conversation(authenticated_actor=other)["turns"] == []
+
+
+def test_conversation_load_recovers_exact_delivery_even_when_assistant_turn_exists(
+    tmp_path: Path,
+) -> None:
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=lambda *args: _result(),
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    actor = AuthenticatedActorContext(USER_A)
+    conversation_id = "thread-synthetic"
+    request_id = "req-exact"
+    request_text = "Guardar dato sintético"
+    runtime.append_conversation_turn(
+        conversation_id, request_id, "user", request_text, authenticated_actor=actor
+    )
+    runtime.append_conversation_turn(
+        conversation_id,
+        request_id,
+        "assistant",
+        "Confirmado",
+        status="completed",
+        authenticated_actor=actor,
+    )
+    saved = {
+        "request_id": request_id,
+        "status": "completed",
+        "product_outcome": "ANSWER",
+        "actions": [{"units": [{"status": "succeeded", "stable_note_id": "synthetic"}]}],
+        "message": "Confirmación exacta",
+    }
+    store = LocalDeliveryResultStore(resolver.resolve(USER_A) / "delivery-results")
+    store.save(
+        request_id, store.fingerprint(request_text, conversation_id), saved, "2026-12-12T10:00:00Z"
+    )
+
+    ordinary = runtime.load_conversation(conversation_id, authenticated_actor=actor)
+    recovered = runtime.load_conversation(
+        conversation_id, authenticated_actor=actor, request_id=request_id
+    )
+    user_turn = next(turn for turn in recovered["turns"] if turn["role"] == "user")
+    assert "delivery_result" not in next(
+        turn for turn in ordinary["turns"] if turn["role"] == "user"
+    )
+    assert user_turn["delivery_result"] == saved
+    assert any(
+        turn["role"] == "assistant" and turn["text"] == "Confirmado" for turn in recovered["turns"]
+    )
 
 
 def test_runtime_execute_forwards_conversation(tmp_path: Path) -> None:

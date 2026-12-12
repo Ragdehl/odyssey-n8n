@@ -555,6 +555,30 @@ test("confirm fact deletion sends one bounded request with current stale-state t
   assert.equal(mounted.controller.state.backlinks.has("ada"), true);
 });
 
+test("reopening a note refetches backlinks instead of reusing stale cached results", async () => {
+  let backlinkReads = 0;
+  const mounted = await mountNotes({requestNotes: async ({operation, payload}) => {
+    if (operation === "capabilities") return capabilities();
+    if (operation === "detail") return detail(payload.note_id, "Ada");
+    if (operation === "backlinks") {
+      backlinkReads += 1;
+      const sourceName = backlinkReads === 1 ? "Old source" : "Current source";
+      return {kind: "backlinks", target_id: "ada", total: 1, next_cursor: null, items: [{
+        source: {id: `source-${backlinkReads}`, name: sourceName, type: "person", tags: [], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", properties: {}},
+        occurrences: 1, snippets_truncated: false, snippets: [],
+      }]};
+    }
+    return page({items: [pageItem("ada", "Ada")]});
+  }});
+  clickFirstNote(mounted);
+  await flush();
+  assert.equal(mounted.controller.state.backlinks.get("ada").items[0].source.name, "Old source");
+  mounted.document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: "ada"}}));
+  await flush();
+  assert.equal(backlinkReads, 2);
+  assert.equal(mounted.controller.state.backlinks.get("ada").items[0].source.name, "Current source");
+});
+
 test("cancel Note deletion keeps the detail open and sends no mutation request", async () => {
   let confirmation = "";
   const {mounted, calls} = await mountMutationNote({confirmImpl: (message) => {

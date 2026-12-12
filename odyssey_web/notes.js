@@ -520,6 +520,8 @@ export function mountNotes(root, {
 
   async function open(id, {history = true} = {}) {
     const requestVersion = ++state.detailRequestVersion;
+    state.backlinks.clear();
+    state.backlinkGeneration += 1;
     try {
       const value = await requestNotes({endpoint, operation: "detail", payload: {note_id: id}});
       if (requestVersion !== state.detailRequestVersion) return;
@@ -775,6 +777,7 @@ export function mountNotes(root, {
         request_id: mutationRequestId(),
       }});
       invalidateNoteData();
+      if (Object.hasOwn(changes, "name")) document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "notes", operation: "rename"}}));
       state.metadataEditing = false;
       await open(value.note.id, {history: false});
       status.textContent = t("notes.metadataSaved");

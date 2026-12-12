@@ -2245,13 +2245,29 @@ class RuntimeComposition:
         *,
         limit: int = 40,
         before: str | None = None,
+        request_id: str | None = None,
     ) -> dict[str, object]:
         """Load one actor-owned durable conversation for browser resume."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
         with self._conversation_lock:
             store = self._conversation_store(actor, conversation_id)
             page = store.load_main_page(limit=limit, before=before)
-            self._attach_missing_delivery_results(actor, conversation_id, store, page)
+            if request_id is not None and (
+                not isinstance(request_id, str)
+                or not request_id
+                or not any(
+                    turn["role"] == "user" and turn["request_id"] == request_id
+                    for turn in page["turns"]
+                )
+            ):
+                raise ValueError("conversation request ID is unavailable")
+            self._attach_missing_delivery_results(
+                actor,
+                conversation_id,
+                store,
+                page,
+                requested_ids={request_id} if request_id is not None else None,
+            )
         return _project_identity_presentation(
             page,
             self._bound_self_note_id(
@@ -2260,20 +2276,27 @@ class RuntimeComposition:
         )
 
     def _attach_missing_delivery_results(
-        self, actor: str, conversation_id: str, store: LocalConversationStore, page: dict[str, Any]
+        self,
+        actor: str,
+        conversation_id: str,
+        store: LocalConversationStore,
+        page: dict[str, Any],
+        *,
+        requested_ids: set[str] | None = None,
     ) -> None:
         """Recover undelivered results from actor-scoped receipts without executing a request."""
         if self.conversation_root_resolver is None:
             return
+        requested = requested_ids or set()
         delivery_store = LocalDeliveryResultStore(
             self.conversation_root_resolver.resolve(actor) / "delivery-results"
         )
         answered = {turn["request_id"] for turn in page["turns"] if turn["role"] == "assistant"}
         for turn in page["turns"]:
             request_id = turn["request_id"]
-            if turn["role"] != "user" or request_id in answered:
+            if turn["role"] != "user" or (request_id in answered and request_id not in requested):
                 continue
-            if store.has_committed_assistant_turn(request_id):
+            if store.has_committed_assistant_turn(request_id) and request_id not in requested:
                 continue
             try:
                 result = delivery_store.load(
@@ -3135,6 +3158,11 @@ def _notes_to_response(
                         {
                             "text": segment.text,
                             **(
+                                {"source_text": segment.source_text}
+                                if segment.source_text is not None
+                                else {}
+                            ),
+                            **(
                                 {
                                     "target_id": segment.target_id,
                                     "target_type": segment.target_type,
@@ -3249,6 +3277,7 @@ def _segments_to_response(segments: Sequence[object]) -> list[dict[str, object]]
     return [
         {
             "text": segment.text,
+            **({"source_text": segment.source_text} if segment.source_text is not None else {}),
             **(
                 {"target_id": segment.target_id, "target_type": segment.target_type}
                 if segment.target_id is not None

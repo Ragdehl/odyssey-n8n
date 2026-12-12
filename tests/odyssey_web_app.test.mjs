@@ -835,10 +835,38 @@ test("retryable recovery failure restores its bounded action without a global er
   assert.equal(action.disabled, false);
   assert.equal(page.elements.conversation.children.length, 2);
   assert.equal(page.elements.conversation.children.filter((node) => node.className.includes("message-odyssey")).length, 1);
+  assert.equal(page.elements.conversation.children[1].className.includes("message-error"), false);
   const failedJourney = page.elements.conversation.children[1].querySelector(".message-journey");
-  assert.ok(failedJourney.querySelector(".journey-terminal-error"));
+  assert.equal(failedJourney.querySelector(".journey-terminal-error"), null);
+  assert.equal(page.elements.conversation.children[1].className.includes("message-error"), false);
   assert.equal(failedJourney.querySelector(".live-progress-donut")?.getAttribute("aria-valuenow") ?? null, null);
   assert.equal(failedJourney.textContent.includes("100%"), false);
+});
+
+test("lost product response recovers the exact saved result without resending or duplicating the assistant turn", async () => {
+  const turnsByConversation = {"thread-delivery": []};
+  const saved = {request_id: "delivery-exact", status: "completed", kind: "acknowledgement", message: "Respuesta aceptada."};
+  const page = await mountApp({
+    turns: [], conversations: [], turnsByConversation,
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "delivery-exact", conversationId}),
+    requestProductResult: async ({conversationId}) => {
+      turnsByConversation[conversationId] = [
+        {request_id: "delivery-exact", role: "user", text: "Guarda esto", saved_result: saved},
+        {request_id: "delivery-exact", role: "assistant", text: saved.message, status: saved.status},
+      ];
+      throw new ProductRequestError("HTTP response lost", true);
+    },
+  });
+  page.elements.input.value = "Guarda esto";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await openConversation(page, page.createdThreads[0]);
+  await flush();
+  assert.equal(page.elements.conversation.children.some(node => node.textContent.includes(saved.message)), true);
+  assert.equal(page.elements.conversation.children.filter(node => node.textContent.includes(saved.message)).length, 1);
+  assert.equal(page.persisted.filter(turn => turn.role === "assistant" && turn.request_id === saved.request_id).length, 0);
+  assert.equal(page.elements.conversation.children.some(node => node.className.includes("message-error")), false);
 });
 
 test("resumable clarification presents grounded choices and keeps the composer usable", async () => {
@@ -946,6 +974,50 @@ test("conversation shows persisted facts beside each affected note", async () =>
   bubble.querySelector(".message-note-effect-name").click();
   assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.document.events.at(-1).detail.note_id, "ana");
+});
+
+test("snapshot header label refreshes by stable note ID without changing historical snapshot text", async () => {
+  const snapshot = {version: 3, kind: "affected_notes", executed_at: "2026-12-11T10:00:00Z", note_ids: ["stable-id"], total: 1, truncated: false,
+    notes: [{note_id: "stable-id", name: "Axel Maxime Bonis", type: "person", facts: []}]};
+  const page = await mountApp({
+    turns: [{request_id: "snapshot-rename", role: "assistant", text: "Guardado", note_result_snapshot: snapshot}],
+    notesController: {requestNotes: async ({operation, payload}) => operation === "detail" && payload.note_id === "stable-id"
+      ? {kind: "detail", note: {id: "stable-id", name: "Axel", type: "person"}} : null},
+  });
+  await openConversation(page);
+  await flush();
+  const rendered = page.elements.conversation.querySelector(".message-note-effect-name");
+  assert.equal(rendered.querySelector(".reference-chip-label").textContent, "Axel");
+  assert.equal(snapshot.notes[0].name, "Axel Maxime Bonis");
+  assert.equal(rendered.parentNode.dataset.noteId, "stable-id");
+});
+
+test("returning to a thread after renaming refreshes canonical labels but keeps the saved fact and user message", async () => {
+  const original = "Conozco a [[people/axel|Axel Maxime Bonis]].";
+  const locator = "stable-fact";
+  let currentName = "Axel Maxime Bonis";
+  const snapshot = {version: 3, kind: "affected_notes", executed_at: "2026-12-11T10:00:00Z", note_ids: ["source", "axel"], total: 2, truncated: false, notes: [
+    {note_id: "source", name: "Denis", type: "person", facts: [original], fact_occurrences: [{locator, text: original}]},
+    {note_id: "axel", name: "Axel Maxime Bonis", type: "person", facts: []},
+  ]};
+  const page = await mountApp({turns: [
+    {role: "user", request_id: "rename", text: "Conozco a Axel Maxime Bonis."},
+    {role: "assistant", request_id: "rename", text: "Guardado", note_result_snapshot: snapshot},
+  ], notesController: {requestNotes: async ({payload}) => ({kind: "detail", note: {id: payload.note_id, name: payload.note_id === "source" ? "Denis" : currentName}, body_blocks: [{kind: "list_item", fact_locator: locator, segments: [
+    {text: "Conozco a "}, {text: currentName, source_text: "Axel Maxime Bonis", target_id: "axel", target_type: "person"}, {text: "."},
+  ]}]})}});
+  await openConversation(page);
+  await flush();
+  page.elements.notesTab.click();
+  currentName = "Axel";
+  page.document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "notes", operation: "rename"}}));
+  page.elements.chatTab.click();
+  await flush();
+  const bubbles = page.elements.conversation.querySelectorAll(".message-note-effect");
+  assert.equal(bubbles[1].querySelector(".reference-chip-label").textContent, "Axel");
+  assert.equal(bubbles[0].querySelector(".message-note-effect-facts").querySelector("a").textContent, "Axel");
+  assert.equal(page.elements.conversation.children[0].querySelector(".message-text").textContent, "Conozco a Axel Maxime Bonis.");
+  assert.equal(snapshot.notes[0].facts[0], original);
 });
 
 test("thread keeps all affected person and Calendar notes grouped without navigating automatically", async () => {

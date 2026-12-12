@@ -108,8 +108,13 @@ function validateConversationTurn(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new ProductRequestError("Odyssey devolvió una conversación inválida.", false);
   }
-  if (value.note_result_snapshot === undefined) return value;
-  return {...value, note_result_snapshot: validateNoteResultSnapshot(value.note_result_snapshot)};
+  const result = {...value};
+  if (value.note_result_snapshot !== undefined) result.note_result_snapshot = validateNoteResultSnapshot(value.note_result_snapshot);
+  if (value.saved_result !== undefined) {
+    result.saved_result = validateProductResponse(value.saved_result);
+    if (result.saved_result.request_id !== value.request_id) throw new ProductRequestError("Odyssey returned a mismatched request identifier.");
+  }
+  return result;
 }
 
 /**

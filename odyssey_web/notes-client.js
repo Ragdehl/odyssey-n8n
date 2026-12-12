@@ -123,9 +123,10 @@ function validateReferenceChip(value) {
 }
 function validateBodySegment(value) {
   if (!value || !isString(value.text)) throw new NotesRequestError("Segmento de nota inválido.");
+  if (value.source_text !== undefined && !isString(value.source_text)) throw new NotesRequestError("Segmento de nota inválido.");
   const linked = value.target_id !== undefined || value.target_type !== undefined;
   if (linked && (!isText(value.target_id) || !isText(value.target_type))) throw new NotesRequestError("Enlace de nota inválido.");
-  return {...(linked ? {text: value.text, target_id: value.target_id, target_type: value.target_type} : {text: value.text}), ...(value.identity_role === "self" ? {identity_role: "self"} : {})};
+  return {...(linked ? {text: value.text, target_id: value.target_id, target_type: value.target_type} : {text: value.text}), ...(value.source_text !== undefined ? {source_text: value.source_text} : {}), ...(value.identity_role === "self" ? {identity_role: "self"} : {})};
 }
 function validateBacklink(value) {
   if (!value || typeof value !== "object" || !Array.isArray(value.snippets) ||

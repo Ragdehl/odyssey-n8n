@@ -100,6 +100,25 @@ test("main-conversation transport accepts only an object response", async () => 
   );
 });
 
+test("conversation load accepts an exact saved delivery alongside an assistant turn", async () => {
+  const saved = {request_id: "req-exact", status: "completed", kind: "acknowledgement", message: "Guardado."};
+  const loaded = await requestConversation({
+    operation: "load",
+    payload: {conversation_id: "thread-1", request_id: "req-exact"},
+    fetchImpl: async () => response({payload: {conversation_id: "thread-1", turns: [
+      {request_id: "req-exact", role: "user", text: "Guarda esto", saved_result: saved},
+      {request_id: "req-exact", role: "assistant", text: "Guardado.", status: "completed"},
+    ]}}),
+  });
+  assert.deepEqual(loaded.turns[0].saved_result, saved);
+  await assert.rejects(requestConversation({
+    operation: "load", payload: {conversation_id: "thread-1", request_id: "req-exact"},
+    fetchImpl: async () => response({payload: {conversation_id: "thread-1", turns: [
+      {request_id: "req-exact", role: "user", text: "Guarda esto", saved_result: {...saved, request_id: "other"}},
+    ]}}),
+  }), ProductRequestError);
+});
+
 test("a successful product result renders once when assistant continuity persists", async () => {
   const rendered = [];
   let persisted = 0;
@@ -635,11 +654,11 @@ test("Notes browser validation accepts typed pages, detail, and explicit backlin
     body: "Marta trabaja en Thales.",
     body_blocks: [{kind: "paragraph", segments: [
       {text: "Marta trabaja en "},
-      {text: "Thales", target_id: "thales", target_type: "project"},
+      {text: "Thales", source_text: "Thales Histórico", target_id: "thales", target_type: "project"},
       {text: "."},
     ]}],
     links: [{target_id: "project", target_name: "Proyecto", target_type: "project", label: "Proyecto", occurrences: 1}],
-  }).body_blocks[0].segments[1].target_id, "thales");
+  }).body_blocks[0].segments[1], {text: "Thales", source_text: "Thales Histórico", target_id: "thales", target_type: "project"});
   const backlinks = validateNotesResponse({
     kind: "backlinks",
     target_id: "marta",

@@ -87,6 +87,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "operation",
                         "limit",
                         "before",
+                        "request_id",
                         "conversation_id",
                         "authenticated_actor",
                         "external_principal",
@@ -102,6 +103,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                             *actor,
                             limit=payload.get("limit", 40),
                             before=payload.get("before"),
+                            request_id=payload.get("request_id"),
                         )
                     else:
                         if conversation_id != "main":
