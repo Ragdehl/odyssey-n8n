@@ -91,7 +91,18 @@ function optionalOperational(value) {
   try { return validateOperational(value); } catch { return undefined; }
 }
 function validateSummary(value) { if (!value || typeof value !== "object" || !isText(value.id) || !isText(value.name) || !isText(value.type) || !Array.isArray(value.tags) || !isText(value.created_at) || !isText(value.updated_at) || !value.properties || typeof value.properties !== "object" || Array.isArray(value.properties)) throw new NotesRequestError("Nota inválida."); return {id: value.id, name: value.name, type: value.type, tags: value.tags.filter(isText), created_at: value.created_at, updated_at: value.updated_at, properties: value.properties, ...(value.identity_role === "self" ? {identity_role: "self"} : {})}; }
-function validateType(value) { if (!value || !isText(value.id) || !isText(value.name)) throw new NotesRequestError("Tipo inválido."); return {id: value.id, name: value.name}; }
+function validateType(value) {
+  if (!value || !isText(value.id) || !isText(value.name)) throw new NotesRequestError("Tipo inválido.");
+  const type = {id: value.id, name: value.name};
+  if (typeof value.description !== "string" || !Array.isArray(value.properties)) return type;
+  return {...type, description: value.description, short_description: value.short_description ?? null,
+    properties: value.properties.map(field => {
+      if (!field || !isText(field.id) || !isText(field.value_type) || typeof field.description !== "string") throw new NotesRequestError("Definición inválida.");
+      return {id: field.id, name: field.name ?? null, description: field.description,
+        short_description: field.short_description ?? null, value_type: field.value_type,
+        format: field.format ?? null, enum: Array.isArray(field.enum) ? field.enum : []};
+    })};
+}
 function validateField(value) { if (!value || !isText(value.id) || !isText(value.value_type) || !Array.isArray(value.operators) || !Array.isArray(value.applies_to) || (value.format !== undefined && !isText(value.format) && value.format !== null) || (value.enum !== undefined && (!Array.isArray(value.enum) || value.enum.some(item => !isText(item))))) throw new NotesRequestError("Campo inválido."); return {id: value.id, value_type: value.value_type, operators: value.operators.filter(isText), applies_to: value.applies_to.filter(isText), format: value.format ?? null, enum: (value.enum ?? []).filter(isText)}; }
 function validateFilter(value) { if (!value || !isText(value.field) || !isText(value.op)) throw new NotesRequestError("Filtro inválido."); return {field: value.field, op: value.op, value: value.value}; }
 function validateLink(value) { if (!value || !isText(value.target_id) || !isText(value.target_name) || !isText(value.target_type) || !isText(value.label)) throw new NotesRequestError("Enlace inválido."); return {...value, occurrences: count(value.occurrences)}; }

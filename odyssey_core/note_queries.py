@@ -824,7 +824,27 @@ class NotesQueryService:
                 ]
             fields.append(capability)
         return NoteCapabilities(
-            types=tuple({"id": item["id"], "name": item["name"]} for item in visible_types),
+            types=tuple(
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "description": item["description"],
+                    "short_description": item.get("short_description"),
+                    "properties": [
+                        {
+                            "id": field["id"],
+                            "name": field.get("name"),
+                            "description": field["description"],
+                            "short_description": field.get("short_description"),
+                            "value_type": field["value_type"],
+                            "format": field.get("constraints", {}).get("format"),
+                            "enum": field.get("constraints", {}).get("enum", []),
+                        }
+                        for field in item["properties"]
+                    ],
+                }
+                for item in visible_types
+            ),
             fields=tuple(fields),
         )
 

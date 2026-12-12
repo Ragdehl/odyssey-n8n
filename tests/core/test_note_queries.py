@@ -124,6 +124,15 @@ def test_capabilities_and_local_search_are_schema_grounded_and_zero_provider(
     assert next(item for item in capabilities.fields if item["id"] == "created_at")["format"] == (
         "date-time"
     )
+    person = next(item for item in capabilities.types if item["id"] == "person")
+    canonical = next(item for item in schema["types"] if item["id"] == "person")
+    assert person["description"] == canonical["description"]
+    assert [field["id"] for field in person["properties"]] == [
+        field["id"] for field in canonical["properties"]
+    ]
+    assert [field["description"] for field in person["properties"]] == [
+        field["description"] for field in canonical["properties"]
+    ]
     page = notes.query(mode="local", query="Ada Lovelace")
     assert [item.id for item in page.items] == ["ada"]
 

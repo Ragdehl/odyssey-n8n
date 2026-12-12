@@ -1269,3 +1269,32 @@ test("Hades per-type filters combine with global criteria without hiding or requ
   assert.equal(mounted.controller.state.filters.length,0);
   assert.equal(mounted.controller.state.typeFilters.get("document").length,1);
 });
+
+test("Hades opens canonical schema definitions independently of note expansion and filters", async () => {
+  const types = [{id: "person", name: "Person", description: "Complete type description.", short_description: "Short type description.", properties: [
+    {id: "birth_date", value_type: "date", description: "Complete birth date description.", short_description: "Birth date."},
+    {id: "description", value_type: "string", description: "Full physical appearance description."},
+  ]}, {id: "document", name: "Document", description: "A document.", properties: []}];
+  const mounted = await mountNotes({requestNotes: async ({operation}) => operation === "capabilities" ? {types, fields: []} : page({items: [], total: 0})});
+  const group = () => mounted.elements.list.children[0];
+  assert.equal(group().querySelector(".notes-type-chevron")["aria-expanded"], "false");
+  group().querySelector(".notes-type-toggle").click();
+  const dialog = mounted.document.body.querySelector(".notes-definition-sheet");
+  assert.equal(dialog.open, true);
+  assert.match(dialog.textContent, /Short type description/);
+  assert.match(dialog.textContent, /Complete type description/);
+  assert.equal(dialog.querySelectorAll(".notes-definition-property").length, 2);
+  assert.match(dialog.textContent, /Full physical appearance description/);
+  assert.equal(group().querySelector(".notes-type-chevron")["aria-expanded"], "false");
+  dialog.querySelector(".icon-action").click();
+  assert.equal(dialog.open, false);
+  group().querySelector(".notes-type-chevron").click();
+  assert.equal(group().querySelector(".notes-type-chevron")["aria-expanded"], "true");
+  assert.equal(mounted.elements.schemaInfo.disabled, false);
+  mounted.elements.schemaInfo.click();
+  const catalog = mounted.document.body.querySelector(".notes-definition-sheet");
+  assert.equal(catalog.querySelectorAll(".notes-definition-catalog-entry").length, 2);
+  catalog.querySelectorAll(".notes-definition-catalog-entry")[1].click();
+  const documentDialog = mounted.document.body.querySelector(".notes-definition-sheet");
+  assert.match(documentDialog.textContent, /No hay propiedades específicas/);
+});

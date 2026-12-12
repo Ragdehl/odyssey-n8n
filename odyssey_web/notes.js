@@ -57,6 +57,90 @@ export function mountNotes(root, {
     control.title = t(key);
   }
 
+  if (schemaInfoButton) schemaInfoButton.addEventListener("click", () => openDefinition());
+  let definitionDialog = null;
+
+  function openDefinition(selected = null) {
+    const types = state.capabilities.types.filter(type => typeof type.description === "string" && Array.isArray(type.properties));
+    if (!types.length) return;
+    if (definitionDialog?.open) definitionDialog.close();
+    definitionDialog?.remove();
+    const dialog = document.createElement("dialog");
+    definitionDialog = dialog;
+    dialog.className = "notes-filter-sheet notes-definition-sheet";
+    const heading = document.createElement("header");
+    heading.className = "notes-filter-sheet-header";
+    const title = document.createElement("h2");
+    title.id = "notes-definition-title";
+    title.textContent = selected ? definitionTypeLabel(selected) : t("schema.catalog");
+    dialog.setAttribute("aria-labelledby", title.id);
+    if (selected) heading.append(typeBadge(selected.id));
+    heading.append(title, iconButton("close", t("ui.close"), () => dialog.close()));
+    const content = document.createElement("div");
+    content.className = "notes-definition-content";
+    if (selected) {
+      content.append(definitionText(selected));
+      const subtitle = document.createElement("h3");
+      subtitle.textContent = t("schema.properties");
+      content.append(subtitle);
+      if (!selected.properties.length) {
+        const empty = document.createElement("p");
+        empty.textContent = t("schema.noProperties");
+        content.append(empty);
+      }
+      for (const field of selected.properties) {
+        const row = document.createElement("section");
+        row.className = "notes-definition-property";
+        const name = document.createElement("strong");
+        name.textContent = field.name || uiPropertyLabel(field.id);
+        const format = document.createElement("span");
+        format.className = "notes-definition-format";
+        const kind = field.enum?.length ? "enum" : field.format === "date-time" ? "date-time" : field.value_type;
+        const key = `schema.format.${kind}`;
+        format.textContent = t(key) === key ? kind : t(key);
+        row.append(name, format, definitionText(field));
+        content.append(row);
+      }
+    } else {
+      for (const type of types) {
+        const entry = button(definitionTypeLabel(type), () => openDefinition(type));
+        entry.className = "notes-definition-catalog-entry";
+        entry.prepend(typeBadge(type.id));
+        content.append(entry, definitionText(type));
+      }
+    }
+    dialog.append(heading, content);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (definitionDialog === dialog) definitionDialog = null;
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  function definitionTypeLabel(type) {
+    return TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : type.name;
+  }
+
+  function definitionText(definition) {
+    const section = document.createElement("div");
+    section.className = "notes-definition-text";
+    const brief = document.createElement("p");
+    brief.className = "notes-definition-brief";
+    brief.textContent = definition.short_description || definition.description;
+    section.append(brief);
+    if (brief.textContent !== definition.description || !definition.short_description) {
+      const full = document.createElement("details");
+      const label = document.createElement("summary");
+      label.textContent = t("schema.fullDefinition");
+      const description = document.createElement("p");
+      description.textContent = definition.description;
+      full.append(label, description);
+      section.append(full);
+    }
+    return section;
+  }
+
   function fieldFormat(field) {
     return state.capabilities.fields.find((candidate) => candidate.id === field)?.format ?? null;
   }
@@ -313,7 +397,7 @@ export function mountNotes(root, {
     const active = state.historical ? [] : state.typeFilters.get(type.id) ?? [];
     const collapsed = state.collapsedTypes.has(type.id) ||
       (!state.expandedTypes.has(type.id) && !group.total && !active.length && !group.error);
-    const toggle = button("", () => {
+    const toggleGroup = () => {
       if (collapsed) {
         state.collapsedTypes.delete(type.id);
         state.expandedTypes.add(type.id);
@@ -322,9 +406,12 @@ export function mountNotes(root, {
         state.expandedTypes.delete(type.id);
       }
       renderList();
-    });
+    };
+    const hasDefinition = typeof type.description === "string" && Array.isArray(type.properties);
+    const toggle = button("", hasDefinition ? () => openDefinition(type) : toggleGroup);
     toggle.className = "notes-type-toggle";
-    toggle.setAttribute("aria-expanded", String(!collapsed));
+    if (hasDefinition) toggle.setAttribute("aria-haspopup", "dialog");
+    else toggle.setAttribute("aria-expanded", String(!collapsed));
     const name = document.createElement("span");
     name.className = "notes-type-name";
     name.textContent = TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id));
@@ -336,7 +423,7 @@ export function mountNotes(root, {
     rule.className = "notes-type-rule";
     toggle.append(typeBadge(type.id), name, count, rule);
     const chevron = createIcon("chevron-down");
-    const arrow = button("", () => toggle.click());
+    const arrow = button("", toggleGroup);
     arrow.className = "notes-type-chevron";
     arrow.setAttribute("aria-label", name.textContent);
     arrow.setAttribute("aria-expanded", String(!collapsed));
@@ -463,6 +550,13 @@ export function mountNotes(root, {
   }
 
   function updateControlAvailability() {
+    if (schemaInfoButton) {
+      const ready = state.capabilities.types.some(type => typeof type.description === "string" && Array.isArray(type.properties));
+      schemaInfoButton.disabled = !ready;
+      schemaInfoButton.setAttribute("aria-disabled", String(!ready));
+      schemaInfoButton.setAttribute("aria-label", t(ready ? "schema.catalog" : "notes.schemaInfoSoon"));
+      schemaInfoButton.title = t(ready ? "schema.catalog" : "notes.schemaInfoSoon");
+    }
     sort.disabled = state.historical;
     filterButton.disabled = state.historical || !state.capabilities.types.length;
     filterButton.setAttribute("aria-pressed", String(Boolean(state.filters.length) && !state.historical));
@@ -677,6 +771,7 @@ export function mountNotes(root, {
     for (const [control, key] of [[createTypeButton, "notes.createTypeSoon"], [schemaInfoButton, "notes.schemaInfoSoon"]]) {
       if (control) { control.setAttribute("aria-label", t(key)); control.title = t(key); }
     }
+    updateControlAvailability();
     renderFilterFields();
     syncFilterForm();
     if (state.current) renderDetail();

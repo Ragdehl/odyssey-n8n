@@ -839,3 +839,9 @@ test("Notes transport fails closed for a stale cursor, malformed JSON, and netwo
     NotesRequestError,
   );
 });
+
+test("Notes capability transport preserves canonical definitions and optional display summaries", () => {
+  const property = {id: "description", name: "Physical appearance", value_type: "string", description: "Full canonical definition.", short_description: "Appearance.", format: null, enum: []};
+  const type = {id: "person", name: "Person", description: "Full type.", short_description: "Brief type.", properties: [property]};
+  assert.deepEqual(validateNotesResponse({kind: "capabilities", types: [type], fields: []}).types, [type]);
+});
