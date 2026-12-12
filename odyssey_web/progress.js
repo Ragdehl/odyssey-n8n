@@ -14,19 +14,19 @@ const STAGE_LABELS = Object.freeze({
 });
 
 const AI_PRESENTATION = Object.freeze({
-  hermes: {label: "Hermes", paths: ["M21 3C14 3 6 6 4 12c-1 3 0 6 3 7 6 2 11-6 14-16Z", "M4 21c4-5 8-9 13-13", "m8 16-1-4m5 1-1-4m5 1-1-4"]},
-  polaris: {label: "Polaris", paths: ["m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"]},
-  nova: {label: "Nova", paths: ["M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"]},
-  vesta: {label: "Vesta", paths: ["M5 10 12 4l7 6v10H5z", "M9 20v-6h6v6"]},
-  atlas: {label: "Atlas", paths: ["M3 5h18v14H3z", "M8 5v14M16 5v14M3 12h5m8 0h5"]},
-  atenea: {label: "Atenea", paths: ["M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7l-8-4Z", "M8 12h8M12 8v8"]},
-  gaia: {label: "Gaia", paths: ["M20 4C10 4 5 8 5 14a6 6 0 0 0 6 6c6 0 9-7 9-16Z", "M4 20c2-5 5-8 10-10"]},
-  kronos: {label: "Kronos", paths: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z", "M12 7v5l3 2"]},
-  orfeo: {label: "Orfeo", paths: ["M4 9v6M8 6v12m4-16v20m4-16v12m4-9v6"]},
-  atom: {label: "Atom", paths: ["M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M5 18a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M16 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M8 8 6 18m8-9 2 7m-8 3h8"]},
-  apolo: {label: "Apolo", paths: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z", "M12 7v10M7 12h10"]},
-  circe: {label: "Circe", paths: ["M12 2 4 12l8 10 8-10L12 2Z", "M12 7v10M8 12h8"]},
-  iris: {label: "Iris", paths: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"]},
+  hermes: {paths: ["M21 3C14 3 6 6 4 12c-1 3 0 6 3 7 6 2 11-6 14-16Z", "M4 21c4-5 8-9 13-13", "m8 16-1-4m5 1-1-4m5 1-1-4"]},
+  polaris: {paths: ["m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"]},
+  nova: {paths: ["M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"]},
+  vesta: {paths: ["M5 10 12 4l7 6v10H5z", "M9 20v-6h6v6"]},
+  atlas: {paths: ["M3 5h18v14H3z", "M8 5v14M16 5v14M3 12h5m8 0h5"]},
+  atenea: {paths: ["M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7l-8-4Z", "M8 12h8M12 8v8"]},
+  gaia: {paths: ["M20 4C10 4 5 8 5 14a6 6 0 0 0 6 6c6 0 9-7 9-16Z", "M4 20c2-5 5-8 10-10"]},
+  kronos: {paths: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z", "M12 7v5l3 2"]},
+  orfeo: {paths: ["M4 9v6M8 6v12m4-16v20m4-16v12m4-9v6"]},
+  atom: {paths: ["M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M5 18a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M16 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M8 8 6 18m8-9 2 7m-8 3h8"]},
+  apolo: {paths: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z", "M12 7v10M7 12h10"]},
+  circe: {paths: ["M12 2 4 12l8 10 8-10L12 2Z", "M12 7v10M8 12h8"]},
+  iris: {paths: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"]},
 });
 const COLORED_NOTE_TYPES = new Set(["person", "project", "document", "calendar_day"]);
 
@@ -171,7 +171,7 @@ export function renderExecutionFlow(doc, operational = {}) {
         const key = aiKey(call.name);
         row.append(svgIcon(doc, key));
         const agent = doc.createElement("strong");
-        agent.textContent = key ? AI_PRESENTATION[key].label : (call.name || "IA observada");
+        agent.textContent = key ? t(`journey.ai.${key}.name`, {}, doc) : (call.name || "IA observada");
         const detail = doc.createElement("span");
         detail.textContent = [call.model, call.outcome, typeof call.duration_ms === "number" ? `${Math.round(call.duration_ms)} ms` : ""].filter(Boolean).join(" · ");
         row.append(agent, detail);
@@ -197,7 +197,7 @@ export function renderExecutionFlow(doc, operational = {}) {
       item.append(svgIcon(doc, key));
       const content = doc.createElement("div");
       const title = doc.createElement("strong");
-      title.textContent = key ? AI_PRESENTATION[key].label : entry.name.replaceAll("_", " ");
+      title.textContent = key ? t(`journey.ai.${key}.name`, {}, doc) : entry.name.replaceAll("_", " ");
       const status = doc.createElement("span");
       status.className = "execution-flow-summary-status";
       status.textContent = outcomeLabel(entry.outcome);
@@ -274,7 +274,7 @@ export function renderJourneyFlow(doc, operational = {}) {
     const header = doc.createElement("div");
     header.className = "journey-step-heading";
     const title = doc.createElement("strong");
-    title.textContent = key === "other" ? t("journey.ai.other") : AI_PRESENTATION[key].label;
+    title.textContent = key === "other" ? t("journey.ai.other") : t(`journey.ai.${key}.name`, {}, doc);
     const status = doc.createElement("span");
     status.className = "journey-step-status";
     const statusKey = `journey.outcome.${last?.outcome ?? "observed"}`;

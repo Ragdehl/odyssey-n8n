@@ -190,3 +190,16 @@ test("progress polling delivers the runtime snapshot and stops without affecting
   assert.equal(scheduled, null);
   assert.equal(calls, 1);
 });
+
+test("agent display names follow the interface locale without changing stage identity", () => {
+  const expected = {es: ["Orfeo", "Atenea", "Gea", "Apolo"], ca: ["Orfeu", "Atena", "Gea", "Apol·lo"], fr: ["Orphée", "Athéna", "Gaïa", "Apollon"], en: ["Orpheus", "Athena", "Gaia", "Apollo"]};
+  const activity = ["orfeo", "atenea", "gaia", "apolo"].map(name => ({name, outcome: "completed", summary: {}}));
+  for (const [lang, labels] of Object.entries(expected)) {
+    const localizedDoc = {...doc, documentElement: {lang}};
+    const flow = renderJourneyFlow(localizedDoc, {activity});
+    assert.deepEqual(flow.children.map(row => row.querySelector("strong").textContent), labels);
+    const graph = renderExecutionFlow(localizedDoc, {activity});
+    assert.deepEqual(graph.querySelector(".execution-flow-summaries").children.map(row => row.querySelector("strong").textContent), labels);
+  }
+  assert.deepEqual(activity.map(row => row.name), ["orfeo", "atenea", "gaia", "apolo"]);
+});

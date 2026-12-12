@@ -65,9 +65,9 @@ test("drawer preserves preferences and focus without screen navigation", () => {
   assert.equal(page.language.buttons.find((button) => button.dataset.language === "fr").getAttribute("aria-pressed"), "true");
   assert.equal(page.translated[0].textContent, "Fil");
   assert.equal(page.translated[1].textContent, "Préférences");
-  assert.equal(page.translated[3].textContent, "Hades");
+  assert.equal(page.translated[3].textContent, "Hadès");
   assert.equal(page.translated[4].textContent, "Le royaume de la mémoire");
-  assert.equal(page.translated[5].textContent, "Orfeo");
+  assert.equal(page.translated[5].textContent, "Orphée");
   assert.equal(page.doc.querySelector("#insights-tab").getAttribute("aria-label"), "Analyses");
   assert.equal(page.doc.querySelector("#maps-tab").getAttribute("aria-label"), "Maps · Bientôt");
   assert.equal(page.values.get("odyssey.appearance"), "light");
@@ -94,9 +94,9 @@ test("section identity names, subtitles, and action labels cover ES, CA, FR, and
   };
   for (const [language, subtitles] of Object.entries(expected)) {
     preferences.applyLanguage(language);
-    assert.equal(page.translated[3].textContent, "Hades");
+    assert.equal(page.translated[3].textContent, language === "fr" ? "Hadès" : "Hades");
     assert.equal(page.translated[4].textContent, subtitles[1]);
-    assert.equal(page.translated[5].textContent, "Orfeo");
+    assert.equal(page.translated[5].textContent, {es:"Orfeo", ca:"Orfeu", fr:"Orphée", en:"Orpheus"}[language]);
     assert.equal(page.translated[6].textContent, subtitles[0]);
     assert.equal(page.translated[7].textContent, subtitles[2]);
     assert.equal(page.translated[8].textContent, subtitles[3]);
