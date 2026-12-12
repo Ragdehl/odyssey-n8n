@@ -198,6 +198,37 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}
                     )
                 return
+            if parsed.path == "/conversation/cancel":
+                try:
+                    payload = self._read_payload()
+                    allowed = {
+                        "operation",
+                        "conversation_id",
+                        "request_id",
+                        "authenticated_actor",
+                        "external_principal",
+                    }
+                    conversation_id = payload.get("conversation_id")
+                    request_id = payload.get("request_id")
+                    if (
+                        set(payload) - allowed
+                        or not isinstance(conversation_id, str)
+                        or _REQUEST_ID_PATTERN.fullmatch(conversation_id) is None
+                        or not isinstance(request_id, str)
+                        or _REQUEST_ID_PATTERN.fullmatch(request_id) is None
+                    ):
+                        raise ValueError("cancel payload is invalid")
+                    self._write_json(
+                        HTTPStatus.OK,
+                        runtime.cancel_product_request(
+                            conversation_id, request_id, *self._identity_from_payload(payload)
+                        ),
+                    )
+                except (IdentityBoundaryError, TypeError, ValueError):
+                    self._write_json(
+                        HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}
+                    )
+                return
             if parsed.path == "/conversation/turn":
                 try:
                     payload = self._read_payload()

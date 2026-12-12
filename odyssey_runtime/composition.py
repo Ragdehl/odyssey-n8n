@@ -446,7 +446,12 @@ class RuntimeComposition:
                         created_at=receipt["clock"]["timestamp"],
                     )
             condition.notify_all()
-        terminal = {QueueStatus.COMPLETED, QueueStatus.ERROR, QueueStatus.CLARIFICATION}
+        terminal = {
+            QueueStatus.COMPLETED,
+            QueueStatus.ERROR,
+            QueueStatus.CLARIFICATION,
+            QueueStatus.CANCELLED,
+        }
         while True:
             with condition:
                 replay = store.load(request_id, fingerprint)
@@ -569,6 +574,8 @@ class RuntimeComposition:
         """Hold the existing physical mutation lock from Atlas through index visibility."""
         with self._execute_lock:
             response = None
+            cancellation_seen = False
+            cancellation_finalized = False
             try:
                 if self._queue_index_dirty or queue.index_reconciliation_required(workspace):
                     self.refresh_indexes()
@@ -622,12 +629,15 @@ class RuntimeComposition:
                         }
                     )
                 started = self.monotonic()
-                result = self.core_execute(
-                    receipt["message"],
-                    unit_request_id,
-                    actor,
-                    None,
-                    prepared_execution=(
+
+                def before_effect() -> bool:
+                    nonlocal cancellation_seen
+                    allowed = queue.cancellation_boundary(workspace, operation.request_id)
+                    cancellation_seen = not allowed
+                    return allowed
+
+                core_kwargs: dict[str, Any] = {
+                    "prepared_execution": (
                         operation.payload,
                         int(operation.unit_id),
                         dict(operation.dependency_results or {}),
@@ -638,6 +648,10 @@ class RuntimeComposition:
                             if len(ids) == 1
                         },
                     ),
+                }
+                core_kwargs["before_effect"] = before_effect
+                result = self.core_execute(
+                    receipt["message"], unit_request_id, actor, None, **core_kwargs
                 )
                 result = self._complete_execution(result, started, started)
                 response = application_result_to_response(result)
@@ -652,6 +666,42 @@ class RuntimeComposition:
                         product_outcome="CANNOT_ANSWER",
                         product_reason="INDEX_REFRESH_FAILED",
                     )
+                elif (
+                    cancellation_seen
+                    and result.status
+                    in {
+                        ApplicationStatus.COMPLETED,
+                        ApplicationStatus.PARTIAL,
+                        ApplicationStatus.NEEDS_ATTENTION,
+                    }
+                    and not any(
+                        action.status.value == "failed"
+                        or any(unit.status.value == "failed" for unit in action.unit_results)
+                        or bool(action.bulk_result and action.bulk_result.failed)
+                        for action in result.action_results
+                    )
+                    and not any(
+                        stage.outcome is OperationalOutcome.FAILED
+                        for stage in result.operational.stages
+                    )
+                ):
+                    affected = bool(response.get("affected_stable_note_ids"))
+                    response.update(
+                        status="partial" if affected else "cancelled",
+                        product_outcome="CANCELLED",
+                        product_reason="CANCELLED_WITH_EFFECTS"
+                        if affected
+                        else "CANCELLED_NO_EFFECTS",
+                        message="Request cancelled after preserving any confirmed effects.",
+                    )
+                    queue.finish(
+                        workspace,
+                        operation.request_id,
+                        operation.unit_id,
+                        response,
+                        cancelled_at_boundary=True,
+                    )
+                    cancellation_finalized = True
                 elif response["product_outcome"] == "CLARIFY":
                     response["clarification"] = self._clarification_view(result)
                     if (
@@ -680,7 +730,9 @@ class RuntimeComposition:
                             receipt["message"], receipt["conversation_id"] or MAIN_CONVERSATION_ID
                         ),
                     )
-                if dirty:
+                if cancellation_finalized:
+                    pass
+                elif dirty:
                     queue.fail_operation(
                         workspace,
                         operation.request_id,
@@ -715,14 +767,19 @@ class RuntimeComposition:
                 # A Core/refresh exception can leave a physical effect uncertain. Reconcile
                 # indexes before subsequent Atlas work; never automatically repeat the unit.
                 self._queue_index_dirty = True
-                queue.fail_operation(
-                    workspace,
-                    operation.request_id,
-                    operation.unit_id,
-                    type(error).__name__,
-                    result=response,
-                    index_uncertain=True,
-                )
+                try:
+                    queue.fail_operation(
+                        workspace,
+                        operation.request_id,
+                        operation.unit_id,
+                        type(error).__name__,
+                        result=response,
+                        index_uncertain=True,
+                    )
+                except Exception:
+                    # A concurrent durable cancellation may already have terminalized this row.
+                    if queue.status(workspace, operation.request_id)["status"] != "cancelled":
+                        raise
 
     def product_progress(
         self,
@@ -824,6 +881,7 @@ class RuntimeComposition:
             QueueStatus.COMPLETED: ("finalizing", 94),
             QueueStatus.CLARIFICATION: ("finalizing", 94),
             QueueStatus.ERROR: ("finalizing", 94),
+            QueueStatus.CANCELLED: ("cancelled", 100),
         }
         stage, progress = status_progress.get(status, ("starting", 0))
         if status == QueueStatus.EXECUTING:
@@ -845,8 +903,15 @@ class RuntimeComposition:
         complete = False
         successful = False
         terminal_status = None
+        delivery_result = None
         if (
-            status in {QueueStatus.COMPLETED, QueueStatus.CLARIFICATION, QueueStatus.ERROR}
+            status
+            in {
+                QueueStatus.COMPLETED,
+                QueueStatus.CLARIFICATION,
+                QueueStatus.ERROR,
+                QueueStatus.CANCELLED,
+            }
             and self.conversation_root_resolver
         ):
             conversation_id = receipt.get("conversation_id") or MAIN_CONVERSATION_ID
@@ -855,7 +920,15 @@ class RuntimeComposition:
             )
             fingerprint = store.fingerprint(receipt["message"], conversation_id)
             delivery_result = store.load(request_id, fingerprint)
-            complete = delivery_result is not None
+            persisted_delivery = delivery_result is not None
+            if delivery_result is None:
+                # The SQLite queue is the durable execution record. Reconstruct the bounded
+                # terminal projection after restart even when the original HTTP waiter vanished.
+                delivery_result = self._queued_response(request_id, state, queue_id=queue_id)
+            # A cancellation during preparation has no operation result row, but its terminal
+            # queue state is sufficient to recover a truthful no-effect delivery. Other
+            # terminal projections remain incomplete until their delivery record was persisted.
+            complete = persisted_delivery or status == QueueStatus.CANCELLED
             if complete:
                 terminal_status = (
                     "completed"
@@ -863,6 +936,8 @@ class RuntimeComposition:
                     else "clarification"
                     if status == QueueStatus.CLARIFICATION
                     else "error"
+                    if status == QueueStatus.ERROR
+                    else "cancelled"
                 )
                 successful = (
                     terminal_status == "completed" and delivery_result.get("status") == "completed"
@@ -887,9 +962,46 @@ class RuntimeComposition:
             "successful": successful,
             "terminal_status": terminal_status,
             "available": True,
+            "queue_status": status.value if isinstance(status, QueueStatus) else str(status),
+            "cancel_requested": bool(state.get("cancel_requested")),
+            "thread_mode": state.get("thread_mode", "unknown"),
+            "product_reason": (
+                delivery_result.get("product_reason") if complete and delivery_result else None
+            ),
             "observed_stages": observed,
             "observed_activity": observed_activity,
         }
+
+    def cancel_product_request(
+        self,
+        conversation_id: str,
+        request_id: str,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+    ) -> dict[str, Any]:
+        """Cancel an actor-owned durable delivery, preserving whether the effect already began."""
+        if not isinstance(conversation_id, str) or not conversation_id:
+            raise ValueError("conversation_id must be non-empty")
+        if not isinstance(request_id, str) or not request_id:
+            raise ValueError("request_id must be non-empty")
+        if self.operation_queue is None:
+            return {
+                "request_id": request_id,
+                "conversation_id": conversation_id,
+                "outcome": "unsupported",
+            }
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        queue_id = hashlib.sha256(
+            json.dumps([actor, request_id], ensure_ascii=False).encode()
+        ).hexdigest()
+        outcome = self.operation_queue.request_cancel(
+            self.queue_workspace, queue_id, conversation_id
+        )
+        # Wake the durable waiter so it re-reads terminal state even if the original
+        # browser request disappeared. SQLite remains the source of truth after restart.
+        with self._queue_condition:
+            self._queue_condition.notify_all()
+        return {"request_id": request_id, "conversation_id": conversation_id, "outcome": outcome}
 
     def _queued_response(
         self,
@@ -942,6 +1054,37 @@ class RuntimeComposition:
                 if clarification is not None:
                     response["clarification"] = clarification
         response["request_id"] = request_id
+        response["thread_mode"] = state.get("thread_mode", "unknown")
+        if state.get("status") == QueueStatus.CANCELLED:
+            affected = bool(response.get("affected_stable_note_ids"))
+            response.update(
+                status="partial" if affected else "cancelled",
+                kind="cancelled",
+                product_outcome="CANCELLED",
+                product_reason="CANCELLED_WITH_EFFECTS" if affected else "CANCELLED_NO_EFFECTS",
+                message="Request cancelled after preserving any confirmed effects."
+                if affected
+                else "Request cancelled before any effects were made.",
+            )
+        if state.get("status") == QueueStatus.CLARIFICATION:
+            blocked = any(
+                item.get("error") == "READ_THREAD_WRITE_REQUIRES_NEW_THREAD"
+                for item in state.get("operations", ())
+            )
+            if blocked:
+                response.update(
+                    status="needs_attention",
+                    kind="clarification",
+                    product_outcome="CLARIFY",
+                    product_reason="READ_THREAD_WRITE_REQUIRES_NEW_THREAD",
+                    message=state.get("explanation")
+                    or "Start this write as a new request from the feed.",
+                    clarification={
+                        "request_id": request_id,
+                        "options": [],
+                        "continuation": "new_request",
+                    },
+                )
         if isinstance(response.get("clarification"), dict):
             response["clarification"] = {**response["clarification"], "request_id": request_id}
         # Preserve provider calls in the standard response envelope. Offsets are unit-local;
@@ -1015,7 +1158,22 @@ class RuntimeComposition:
             ):
                 pass
         response["operational"] = operational
-        if state["status"] == QueueStatus.ERROR:
+        if state["status"] == QueueStatus.CANCELLED:
+            affected = bool(response.get("affected_stable_note_ids")) or any(
+                op["status"] == "completed"
+                and bool((op.get("result") or {}).get("affected_stable_note_ids"))
+                for op in operations
+            )
+            response.update(
+                status="partial" if affected else "cancelled",
+                kind="cancelled",
+                product_outcome="CANCELLED",
+                product_reason="CANCELLED_WITH_EFFECTS" if affected else "CANCELLED_NO_EFFECTS",
+                message="Request cancelled after preserving any confirmed effects."
+                if affected
+                else "Request cancelled before any effects were made.",
+            )
+        elif state["status"] == QueueStatus.ERROR:
             response.update(
                 status="partial"
                 if any(op["status"] == "completed" for op in operations)
@@ -1044,9 +1202,9 @@ class RuntimeComposition:
                 **(
                     {
                         "request_id": op["result"]["request_id"],
-                        "history": op["result"]["history"],
-                        "pending_work": op["result"]["pending_work"],
-                        "product_outcome": op["result"]["product_outcome"],
+                        "history": op["result"].get("history"),
+                        "pending_work": op["result"].get("pending_work"),
+                        "product_outcome": op["result"].get("product_outcome"),
                     }
                     if op["result"]
                     else {}
@@ -2597,6 +2755,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
             Mapping[int, str],
         ]
         | None = None,
+        before_effect: Callable[[], bool] | None = None,
     ) -> ApplicationResult:
         """Execute one request with fresh Luna-first planning and persistence clock context."""
         clock = _current_time()
@@ -2654,6 +2813,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
             ),
             clarification_choice=clarification_choice,
             managed_resource_reader=managed_resource_reader,
+            before_effect=before_effect,
         )
         if (
             result.status is ApplicationStatus.COMPLETED

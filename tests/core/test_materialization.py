@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -540,6 +542,119 @@ def test_property_only_and_tag_only_updates_skip_writer(
     assert result.operation is PersistenceOperation.UPDATED and calls == [2]
     raw = repository.read_text("people/bea.md")
     assert 'origin: "friend"' in raw and 'tags: ["review"]' in raw
+
+
+def test_cancel_after_blocked_writer_prevents_fact_and_property_mutation(
+    repository: VaultRepository,
+) -> None:
+    """The cooperative check runs after the final IA writer and before canonical persistence."""
+
+    class BlockingWriter:
+        def __init__(self, entered: Event, release: Event) -> None:
+            self.returned = False
+            self.entered = entered
+            self.release = release
+
+        def write(self, request: object) -> object:
+            self.entered.set()
+            assert self.release.wait(5)
+            self.returned = True
+            return {
+                "operations": [
+                    {"op": "APPEND", "text": "A new supported fact.", "old": None, "new": None}
+                ]
+            }
+
+    schema = deepcopy(SCHEMA)
+    next(item for item in schema["types"] if item["id"] == "person")["properties"] = [
+        {
+            "id": "origin",
+            "value_type": "string",
+            "required": False,
+            "description": "Synthetic property.",
+        }
+    ]
+    before = repository.read_text("people/bea.md")
+    entered, release, cancelled = Event(), Event(), Event()
+    writer = BlockingWriter(entered, release)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        work = pool.submit(
+            materialize_update,
+            unit(
+                facts=("A new supported fact.",),
+                properties=(PropertyChange("origin", "set", "friend"),),
+            ),
+            decision(),
+            repository=repository,
+            schema=schema,
+            actor="test",
+            now=NOW,
+            writer=writer,
+            before_effect=lambda: not cancelled.is_set(),
+        )
+        assert entered.wait(5)
+        cancelled.set()
+        release.set()
+        with pytest.raises(MaterializationError, match="cancelled before canonical mutation"):
+            work.result(timeout=5)
+    assert writer.returned is True
+    assert repository.read_text("people/bea.md") == before
+
+
+def test_cancel_after_blocked_fact_selector_prevents_atomic_removal(
+    repository: VaultRepository,
+) -> None:
+    class BlockingSelector:
+        def __init__(self, entered: Event, release: Event) -> None:
+            self.called = False
+            self.entered = entered
+            self.release = release
+
+        def select(self, note_id, description, candidates):
+            self.called = True
+            self.entered.set()
+            assert self.release.wait(5)
+            return {"outcome": "MATCH", "locator": candidates[0].locator}
+
+    current = parse_note(repository.read_text("people/bea.md"))
+    content = append_atomic_facts(
+        current.content, ("Bea works at Airbus.",), "prior-request", (0,), NOW
+    )
+    update_entity(
+        repository,
+        SCHEMA,
+        path="people/bea.md",
+        expected_id="person-bea",
+        expected_revision=current.metadata["revision"],
+        set_metadata={},
+        remove_metadata=(),
+        content=content,
+        actor="test",
+        now=NOW,
+    )
+    before = repository.read_text("people/bea.md")
+    entered, release, cancelled = Event(), Event(), Event()
+    selector = BlockingSelector(entered, release)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        work = pool.submit(
+            materialize_update,
+            unit(intent="remove", facts=("employment fact",)),
+            decision(),
+            repository=repository,
+            schema=SCHEMA,
+            actor="test",
+            now=NOW,
+            request_id="remove-request",
+            fact_selector=selector,
+            before_effect=lambda: not cancelled.is_set(),
+        )
+        assert entered.wait(5)
+        cancelled.set()
+        release.set()
+        with pytest.raises(MaterializationError, match="cancelled before canonical mutation"):
+            work.result(timeout=5)
+    assert selector.called is True
+    assert repository.read_text("people/bea.md") == before
 
 
 def test_note_array_member_mutations_preserve_other_ids(

@@ -25,6 +25,7 @@ from .git_history import GitHistoryResult, GitHistorySnapshot, HistoryRecorder, 
 from .identity_boundary import AuthenticatedActorContext, SelfBindingError, SelfBindingRepository
 from .materialization import (
     BoundedNoteWriter,
+    MaterializationCancelled,
     materialize_create,
     materialize_delete,
     materialize_type_migration,
@@ -262,6 +263,7 @@ def execute_request(
     conversation_context: Sequence[Mapping[str, str]] = (),
     clarification_choice: ClarificationChoice | None = None,
     managed_resource_reader: Callable[[str, str], ContextPackage] | None = None,
+    before_effect: Callable[[], bool] | None = None,
 ) -> ApplicationResult:
     """Plan and execute one raw request through existing Odyssey Core primitives.
 
@@ -468,6 +470,9 @@ def execute_request(
     affected: list[str] = []
     next_fact_ordinal = 0
     for action_index, action in enumerate(plan.actions):
+        # A request cancelled after one safe unit must not start a later unit/action.
+        if action_index and before_effect is not None and not before_effect():
+            break
         provider_start = len(provider_recorder.calls)
         action_started = monotonic()
         provider_recorder.origin = action_started
@@ -513,6 +518,7 @@ def execute_request(
                 allow_multiple_notes=plan.presentation_intent != "answer",
                 managed_resource_reader=managed_resource_reader,
                 decisions=decisions,
+                before_effect=before_effect,
             )
         elif isinstance(action, WriteAction):
             unit_ordinals: tuple[tuple[int, ...], ...] = tuple(
@@ -542,6 +548,7 @@ def execute_request(
                 action_spans,
                 clarification_choice,
                 decisions,
+                before_effect,
             )
         elif isinstance(action, DirectReplaceAction):
             mutations = DirectNoteMutationService(
@@ -662,6 +669,15 @@ def execute_request(
                 if len(replacements) != 1:
                     raise DirectNoteMutationError("FACT_UNAVAILABLE")
                 replacement, replacement_references = replacements[0]
+                if before_effect is not None and not before_effect():
+                    result = ActionResult(
+                        action_index,
+                        action.kind,
+                        ActionStatus.DEFERRED,
+                        unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="CANCELLED"),),
+                    )
+                    actions.append(result)
+                    break
                 replaced = mutations.replace_fact(
                     note_id=action.note_id,
                     fact_locator=action.fact_locator,
@@ -738,6 +754,15 @@ def execute_request(
                     schema, destination_type
                 ) or is_application_managed_type(schema, source_type):
                     raise DirectNoteMutationError("MANAGED_RESOURCE")
+                if before_effect is not None and not before_effect():
+                    result = ActionResult(
+                        action_index,
+                        action.kind,
+                        ActionStatus.DEFERRED,
+                        unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="CANCELLED"),),
+                    )
+                    actions.append(result)
+                    break
                 moved = mutations.move_fact(
                     source_note_id=action.source_note_id,
                     destination_note_id=action.destination_note_id,
@@ -786,6 +811,15 @@ def execute_request(
                     revision, source_hash, note_type = mutations.current_tokens(action.note_id)
                     if is_application_managed_type(schema, note_type):
                         raise DirectNoteMutationError("MANAGED_RESOURCE")
+                    if before_effect is not None and not before_effect():
+                        result = ActionResult(
+                            action_index,
+                            action.kind,
+                            ActionStatus.DEFERRED,
+                            unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="CANCELLED"),),
+                        )
+                        actions.append(result)
+                        break
                     deleted = mutations.delete_note(
                         note_id=action.note_id,
                         expected_revision=revision,
@@ -795,6 +829,15 @@ def execute_request(
                         now=now,
                     )
                 else:
+                    if before_effect is not None and not before_effect():
+                        result = ActionResult(
+                            action_index,
+                            action.kind,
+                            ActionStatus.DEFERRED,
+                            unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="CANCELLED"),),
+                        )
+                        actions.append(result)
+                        break
                     deleted = mutations.delete_fact(
                         note_id=action.note_id,
                         fact_locator=action.fact_locator,
@@ -1069,9 +1112,14 @@ def _execute_retrieve(
     allow_multiple_notes: bool = False,
     managed_resource_reader: Callable[[str, str], ContextPackage] | None = None,
     decisions: list[OperationalDecision] | None = None,
+    before_effect: Callable[[], bool] | None = None,
 ) -> ActionResult:
     """Execute retrieval, restricting relational intent to its exact current member identities."""
     if action.atlas_context is not None:
+        if before_effect is not None and not before_effect():
+            return ActionResult(
+                action_index, action.kind, ActionStatus.DEFERRED, reason="CANCELLED"
+            )
         # The integrated READ chain already produced its authoritative evidence
         # and answer. Do not reopen identity selection or run a second search.
         return ActionResult(
@@ -1399,6 +1447,8 @@ def _execute_retrieve(
         return ActionResult(
             action_index, action.kind, ActionStatus.FAILED, reason=_safe_reason(error)
         )
+    if before_effect is not None and not before_effect():
+        return ActionResult(action_index, action.kind, ActionStatus.DEFERRED, reason="CANCELLED")
     return ActionResult(action_index, action.kind, ActionStatus.COMPLETED, retrieval=context)
 
 
@@ -1424,6 +1474,7 @@ def _execute_write(
     spans: SpanRecorder,
     clarification_choice: ClarificationChoice | None = None,
     decisions: list[OperationalDecision] | None = None,
+    before_effect: Callable[[], bool] | None = None,
 ) -> ActionResult:
     """Execute one write action without reopening target decisions or reference binding."""
     if any(
@@ -1452,6 +1503,7 @@ def _execute_write(
             spans,
             clarification_choice,
             decisions,
+            before_effect=before_effect,
         )
     cardinalities = {unit.cardinality for unit in action.units}
     if len(cardinalities) != 1:
@@ -1476,6 +1528,7 @@ def _execute_write(
             writer,
             request_id,
             unit_ordinals[0],
+            before_effect=before_effect,
         )
     try:
         kwargs: dict[str, Any] = {}
@@ -1527,6 +1580,7 @@ def _execute_write(
         spans,
         decisions,
         action_index=action_index,
+        before_effect=before_effect,
     )
     return ActionResult(
         action_index, action.kind, _action_status(results), unit_results=tuple(results)
@@ -1631,6 +1685,7 @@ def _execute_relational_write(
     spans: SpanRecorder,
     clarification_choice: ClarificationChoice | None = None,
     decisions: list[OperationalDecision] | None = None,
+    before_effect: Callable[[], bool] | None = None,
 ) -> ActionResult:
     """Route one relational write through current evidence and relationship-only preflight."""
     relational_indexes = tuple(
@@ -1767,6 +1822,7 @@ def _execute_relational_write(
         spans,
         decisions,
         action_index=action_index,
+        before_effect=before_effect,
     )
     if relation.members == "complete_set":
         results = results[:1]
@@ -1788,6 +1844,8 @@ def _execute_bulk(
     writer: BoundedNoteWriter | None,
     request_id: str,
     fact_ordinals: tuple[int, ...],
+    *,
+    before_effect: Callable[[], bool] | None = None,
 ) -> ActionResult:
     """Execute one or more independent all-matching updates through the existing bulk primitive."""
     if len(action.units) != 1:
@@ -1804,6 +1862,7 @@ def _execute_bulk(
             writer=writer,
             request_id=request_id,
             fact_ordinals=fact_ordinals,
+            before_effect=before_effect,
         )
     except Exception as error:
         return ActionResult(
@@ -1834,6 +1893,7 @@ def _execute_single_units(
     decisions: list[OperationalDecision] | None = None,
     *,
     action_index: int = 0,
+    before_effect: Callable[[], bool] | None = None,
 ) -> list[UnitResult]:
     """Execute a multi-unit write as one failure-atomic repository batch."""
     if pending:
@@ -1896,6 +1956,7 @@ def _execute_single_units(
             spans,
             decisions,
             action_index=action_index,
+            before_effect=before_effect,
         )
     try:
         with batch_factory():
@@ -1915,17 +1976,23 @@ def _execute_single_units(
                 spans,
                 decisions,
                 action_index=action_index,
+                before_effect=before_effect,
             )
-            if any(result.status is UnitStatus.FAILED for result in results):
-                raise _AtomicWriteAbort(results)
+            failed = any(result.status is UnitStatus.FAILED for result in results)
+            cancelled = any(
+                result.status is UnitStatus.DEFERRED and result.reason == "CANCELLED"
+                for result in results
+            )
+            if failed or cancelled:
+                raise _AtomicWriteAbort(results, cancelled=cancelled and not failed)
             return results
     except _AtomicWriteAbort as abort:
         return [
             replace(
                 result,
-                status=UnitStatus.FAILED,
+                status=UnitStatus.DEFERRED if abort.cancelled else UnitStatus.FAILED,
                 stable_note_id=None,
-                reason="ATOMIC_WRITE_ROLLED_BACK",
+                reason="CANCELLED" if abort.cancelled else "ATOMIC_WRITE_ROLLED_BACK",
                 materially_affected=False,
                 persisted_note_name=None,
                 persisted_note_type=None,
@@ -1935,12 +2002,17 @@ def _execute_single_units(
             else replace(
                 result,
                 stable_note_id=None,
+                reason="ATOMIC_WRITE_ROLLED_BACK",
                 materially_affected=False,
                 persisted_note_name=None,
                 persisted_note_type=None,
                 persisted_facts=(),
             )
             if result.status is UnitStatus.FAILED
+            else replace(result, reason="CANCELLED", dependencies=())
+            if abort.cancelled
+            and result.status is UnitStatus.DEFERRED
+            and result.reason == "DEPENDENCY_FAILED"
             else result
             for result in abort.results
         ]
@@ -1949,8 +2021,9 @@ def _execute_single_units(
 class _AtomicWriteAbort(Exception):
     """Carry unit outcomes out of a repository batch to request rollback."""
 
-    def __init__(self, results: list[UnitResult]) -> None:
+    def __init__(self, results: list[UnitResult], *, cancelled: bool = False) -> None:
         self.results = results
+        self.cancelled = cancelled
 
 
 def _execute_single_units_inner(
@@ -1970,6 +2043,7 @@ def _execute_single_units_inner(
     decisions: list[OperationalDecision] | None = None,
     *,
     action_index: int = 0,
+    before_effect: Callable[[], bool] | None = None,
 ) -> list[UnitResult]:
     """Run safe units in deterministic dependency order while preserving independent outcomes."""
 
@@ -2087,6 +2161,9 @@ def _execute_single_units_inner(
             continue
         unit = action.units[index]
         target = preflight[index]
+        if before_effect is not None and not before_effect():
+            results[index] = UnitResult(index, UnitStatus.DEFERRED, reason="CANCELLED")
+            break
         if target.reference_only and target.outcome is not WriteTargetOutcome.CREATE:
             results[index] = UnitResult(
                 index,
@@ -2118,6 +2195,7 @@ def _execute_single_units_inner(
                     rendered_facts=rendered_facts[index],
                     request_id=request_id,
                     fact_ordinals=unit_ordinals[index],
+                    before_effect=before_effect,
                 )
             elif unit.intent == "delete":
                 persisted = spans.invoke(
@@ -2150,6 +2228,7 @@ def _execute_single_units_inner(
                     "request_id": request_id,
                     "fact_ordinals": unit_ordinals[index],
                     "fact_selector": fact_selector,
+                    "before_effect": before_effect,
                 }
                 if observability_mode() == "deep":
                     update_kwargs["writer_output_observer"] = observe_writer_output
@@ -2162,6 +2241,11 @@ def _execute_single_units_inner(
                     now=now,
                     **update_kwargs,
                 )
+        except MaterializationCancelled:
+            results[index] = UnitResult(
+                index, UnitStatus.DEFERRED, operation=target.outcome.value, reason="CANCELLED"
+            )
+            break
         except Exception as error:
             results[index] = UnitResult(
                 index,

@@ -1,5 +1,5 @@
-const ALLOWED_STATUSES = new Set(["completed", "partial", "needs_attention", "failed"]);
-const ALLOWED_KINDS = new Set(["answer", "acknowledgement", "clarification", "cannot_answer", "empty", "error", "note_set"]);
+const ALLOWED_STATUSES = new Set(["completed", "partial", "needs_attention", "failed", "cancelled"]);
+const ALLOWED_KINDS = new Set(["answer", "acknowledgement", "clarification", "cannot_answer", "empty", "error", "note_set", "cancelled"]);
 // The private runtime has a 120-second n8n deadline. Leave five seconds for
 // n8n to shape its bounded response before treating delivery as uncertain.
 export const PRODUCT_REQUEST_TIMEOUT_MS = 125_000;
@@ -159,6 +159,7 @@ export function validateProductResponse(value) {
   }
 
   const result = {request_id, status, kind, message};
+  if (["READ", "WRITE", "mixed", "unknown"].includes(value.thread_mode)) result.thread_mode = value.thread_mode;
   if (value.request_detail !== undefined) {
     try { result.request_detail = validateRequestDetail(value.request_detail, request_id); }
     catch { /* Optional inspector telemetry cannot invalidate the functional product result. */ }
@@ -178,6 +179,9 @@ export function validateProductResponse(value) {
       throw new ProductRequestError("Odyssey returned an invalid collection.");
     }
     result.collection_members = value.collection_members;
+  }
+  if (["CANCELLED_NO_EFFECTS", "CANCELLED_WITH_EFFECTS", "READ_THREAD_WRITE_REQUIRES_NEW_THREAD"].includes(value.product_reason)) {
+    result.product_reason = value.product_reason;
   }
   if (value.clarification !== undefined) {
     result.clarification = validateClarification(value.clarification);

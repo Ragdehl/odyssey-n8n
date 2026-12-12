@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from .context import ContextRetrievalError, find_filtered_note_ids
-from .materialization import BoundedNoteWriter, MaterializationError, materialize_update
+from .materialization import (
+    BoundedNoteWriter,
+    MaterializationCancelled,
+    MaterializationError,
+    materialize_update,
+)
 from .persistence import ActorInput, EntityPersistenceResult
 from .request_planning import KnowledgeUnit
 from .storage import VaultRepository
@@ -55,6 +61,7 @@ def execute_bulk_update(
     writer: BoundedNoteWriter | None = None,
     request_id: str | None = None,
     fact_ordinals: tuple[int, ...] | None = None,
+    before_effect: Callable[[], bool] | None = None,
 ) -> BulkUpdateResult:
     """Execute one deterministic all-matching UPDATE independently for every selected note.
 
@@ -119,12 +126,24 @@ def execute_bulk_update(
                 writer=writer,
                 request_id=request_id,
                 fact_ordinals=fact_ordinals,
+                before_effect=before_effect,
             )
+        except MaterializationCancelled:
+            break
         except Exception as error:  # Independent targets must not hide prior successes.
             failed.append(BulkUpdateFailure(stable_id, type(error).__name__, _safe_reason(error)))
         else:
             succeeded.append(BulkUpdateSuccess(stable_id, result))
-    status = "SUCCESS" if not failed else ("PARTIAL_SUCCESS" if succeeded else "FAILURE")
+    cancelled = len(succeeded) + len(failed) < len(selected_note_ids)
+    status = (
+        "CANCELLED_PARTIAL"
+        if cancelled and succeeded
+        else "CANCELLED"
+        if cancelled
+        else "SUCCESS"
+        if not failed
+        else ("PARTIAL_SUCCESS" if succeeded else "FAILURE")
+    )
     return BulkUpdateResult(
         "all_matching", selected_note_ids, tuple(succeeded), tuple(failed), status
     )

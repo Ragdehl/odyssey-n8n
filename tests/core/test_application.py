@@ -28,6 +28,7 @@ from odyssey_core import (
     WriteAction,
     WriteTargetOutcome,
 )
+from odyssey_core.atomic_facts import FactReference
 from odyssey_core.clarification import ClarificationChoice, evidence_digest
 from odyssey_core.observability import OperationalOutcome, ProviderCallEvidence
 from odyssey_core.persistence import EntityPersistenceResult, PersistenceOperation
@@ -40,6 +41,7 @@ from odyssey_core.resolution import (
     ResolutionSource,
 )
 from odyssey_core.semantic_sets import SemanticSetOutcome, SemanticSetResolution
+from odyssey_core.storage import VaultRepository
 
 
 @dataclass
@@ -1643,3 +1645,67 @@ def test_integrated_atlas_apolo_result_is_delivered_without_another_search(
     response = application_result_to_response(result)
     assert response["message"] == apolo["answer"]
     assert response["actions"][0]["apolo"] == apolo
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_cancel_between_referenced_create_units_rolls_back_the_core_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancel: bool
+) -> None:
+    """A cancelled multi-unit Core write rolls back notes and links as one batch."""
+    schema = json.loads(
+        (Path(__file__).resolve().parents[2] / "config/note-schema.json").read_text()
+    )
+    (tmp_path / "people").mkdir()
+    repository = VaultRepository(tmp_path)
+    first = KnowledgeUnit(
+        SelectionCriteria("Ada", "Ada", "person", (), None),
+        "record",
+        (PropertyChange("relationship_to_user", "set", ["friend"]),),
+        (),
+        ("Ada knows {{ref:0}}.",),
+        (KnowledgeReference(1, "peer", "Bea"),),
+        fact_references_by_fact=((FactReference("peer", "Bea", "bea-id"),),),
+    )
+    second = KnowledgeUnit(
+        SelectionCriteria("Bea", "Bea", "person", (), None),
+        "record",
+        (PropertyChange("relationship_to_user", "set", ["friend"]),),
+        (),
+        ("Bea is a friend.",),
+        (),
+    )
+    preflight = (
+        UnitTargetPreflight(0, WriteTargetOutcome.CREATE, "ada-id", "Ada", "people/ada.md"),
+        UnitTargetPreflight(1, WriteTargetOutcome.CREATE, "bea-id", "Bea", "people/bea.md"),
+    )
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    observed = []
+
+    def before_effect():
+        first_written = tmp_path / "people/bea.md"
+        if first_written.exists():
+            observed.append(first_written.read_text())
+            return not cancel
+        return True
+
+    result = run(
+        RequestPlan((WriteAction((first, second)),), ()),
+        monkeypatch,
+        repository=repository,
+        schema=schema,
+        before_effect=before_effect,
+    )
+
+    assert observed and "relationship_to_user" in observed[0] and "friend" in observed[0]
+    if not cancel:
+        assert result.status is ApplicationStatus.COMPLETED
+        assert set(result.affected_stable_note_ids) == {"ada-id", "bea-id"}
+        assert (tmp_path / "people/ada.md").exists()
+        assert (tmp_path / "people/bea.md").exists()
+        return
+    assert result.status is ApplicationStatus.NEEDS_ATTENTION
+    assert result.affected_stable_note_ids == ()
+    assert {item.reason for item in result.action_results[0].unit_results} == {"CANCELLED"}
+    assert not (tmp_path / "people/ada.md").exists()
+    assert not (tmp_path / "people/bea.md").exists()
+    assert not any("ATOMIC_WRITE_ROLLED_BACK" in str(path) for path in tmp_path.rglob("*"))

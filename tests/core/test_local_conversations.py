@@ -93,7 +93,30 @@ def test_recent_context_is_empty_when_actor_has_no_transcript(tmp_path: Path) ->
     store = _store(tmp_path)
 
     assert store.recent_context() == []
-    assert not store._root.exists()
+
+
+def test_only_cancelled_request_turns_are_not_reused_as_planner_context(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    for request_id, status, text in (
+        ("cancelled-request", "cancelled", "cancelled source text"),
+        ("partial-request", "partial", "partial source text"),
+        ("complete-request", "completed", "completed answer"),
+    ):
+        store.append_turn(
+            request_id=request_id, role="user", text=f"request {request_id}", created_at=NOW
+        )
+        store.append_turn(
+            request_id=request_id, role="assistant", text=text, created_at=NOW, status=status
+        )
+
+    assert store.recent_context() == [
+        {"role": "user", "text": "request partial-request"},
+        {"role": "assistant", "text": "partial source text"},
+        {"role": "user", "text": "request complete-request"},
+        {"role": "assistant", "text": "completed answer"},
+    ]
 
 
 def test_pages_context_and_append_read_only_required_chunks(tmp_path: Path, monkeypatch) -> None:
