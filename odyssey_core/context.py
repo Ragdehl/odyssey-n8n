@@ -630,6 +630,78 @@ def _metadata_matches_filters(
     return True
 
 
+def query_readonly_sql(
+    path: Path,
+    sql: str,
+    parameters: Mapping[str, Any] | Sequence[Any] = (),
+    *,
+    row_limit: int | None = None,
+) -> dict[str, Any]:
+    """Run SQL through Odyssey's existing read-only SQLite authorizer for any isolated DB."""
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        if isinstance(parameters, Mapping) and "insights_timezone" in parameters:
+            workspace_zone = ZoneInfo(str(parameters["insights_timezone"]))
+
+            def local_date(value: object, _timezone: object) -> str | None:
+                if not isinstance(value, str):
+                    return None
+                try:
+                    instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError:
+                    return None
+                if instant.tzinfo is None:
+                    instant = instant.replace(tzinfo=UTC)
+                return instant.astimezone(workspace_zone).date().isoformat()
+
+            connection.create_function("odyssey_local_date", 2, local_date, deterministic=True)
+        connection.execute("PRAGMA query_only = ON")
+        connection.execute("PRAGMA trusted_schema = OFF")
+        # Native SQLite authorization is a storage/permission boundary, not a
+        # semantic SQL parser. No ATTACH, writes, extensions or filesystem access.
+        read_actions = {
+            sqlite3.SQLITE_SELECT,
+            sqlite3.SQLITE_READ,
+            sqlite3.SQLITE_FUNCTION,
+            sqlite3.SQLITE_RECURSIVE,
+        }
+
+        def authorize(action, arg1, arg2, database, source):
+            if action not in read_actions:
+                return sqlite3.SQLITE_DENY
+            if action == sqlite3.SQLITE_READ and (
+                database not in (None, "main") or (arg1 or "").casefold() == INVENTORY_TABLE
+            ):
+                return sqlite3.SQLITE_DENY
+            if action == sqlite3.SQLITE_FUNCTION and (arg2 or "").lower() in {
+                "load_extension",
+                "readfile",
+                "writefile",
+                "fts3_tokenizer",
+            }:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        connection.set_authorizer(authorize)
+        # Operational interruption of runaway queries, not a member/row limit.
+        deadline = monotonic() + 30
+        connection.set_progress_handler(lambda: int(monotonic() > deadline), 1000)
+        cursor = connection.execute(sql, parameters)
+        if row_limit is not None and (
+            not isinstance(row_limit, int) or isinstance(row_limit, bool) or row_limit < 1
+        ):
+            raise ValueError("row_limit must be a positive integer")
+        rows = cursor.fetchmany(row_limit + 1) if row_limit is not None else cursor.fetchall()
+        if row_limit is not None and len(rows) > row_limit:
+            raise ContextIndexError("Read-only query exceeds the chart result limit")
+    return {
+        "columns": [column[0] for column in cursor.description],
+        "rows": [
+            [{"blob_hex": value.hex()} if isinstance(value, bytes) else value for value in row]
+            for row in rows
+        ],
+    }
+
+
 class ContextIndex:
     """Own one disposable SQLite file containing atomic-note context embeddings."""
 
@@ -682,78 +754,8 @@ class ContextIndex:
         *,
         row_limit: int | None = None,
     ) -> dict[str, Any]:
-        """Run a read-only SQLite query, optionally binding trusted values and bounding output.
-
-        Atlas keeps its existing uncapped call contract. Analytics recipes can bind the current
-        workspace clock and bound returned chart rows while reusing the same SQLite authorizer.
-        """
-        with closing(
-            sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
-            if isinstance(parameters, Mapping) and "insights_timezone" in parameters:
-                workspace_zone = ZoneInfo(str(parameters["insights_timezone"]))
-
-                def local_date(value: object, _timezone: object) -> str | None:
-                    if not isinstance(value, str):
-                        return None
-                    try:
-                        instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
-                    except ValueError:
-                        return None
-                    if instant.tzinfo is None:
-                        instant = instant.replace(tzinfo=UTC)
-                    return instant.astimezone(workspace_zone).date().isoformat()
-
-                connection.create_function("odyssey_local_date", 2, local_date, deterministic=True)
-            connection.execute("PRAGMA query_only = ON")
-            connection.execute("PRAGMA trusted_schema = OFF")
-            # Native SQLite authorization is a storage/permission boundary, not a
-            # semantic SQL parser. No ATTACH, writes, extensions or filesystem access.
-            read_actions = {
-                sqlite3.SQLITE_SELECT,
-                sqlite3.SQLITE_READ,
-                sqlite3.SQLITE_FUNCTION,
-                sqlite3.SQLITE_RECURSIVE,
-            }
-
-            def authorize(action, arg1, arg2, database, source):
-                if action not in read_actions:
-                    return sqlite3.SQLITE_DENY
-                if action == sqlite3.SQLITE_READ and (
-                    database not in (None, "main") or (arg1 or "").casefold() == INVENTORY_TABLE
-                ):
-                    return sqlite3.SQLITE_DENY
-                if action == sqlite3.SQLITE_FUNCTION and (arg2 or "").lower() in {
-                    "load_extension",
-                    "readfile",
-                    "writefile",
-                    "fts3_tokenizer",
-                }:
-                    return sqlite3.SQLITE_DENY
-                return sqlite3.SQLITE_OK
-
-            connection.set_authorizer(authorize)
-            # Operational interruption of runaway queries, not a member/row limit.
-            deadline = monotonic() + 30
-            connection.set_progress_handler(lambda: int(monotonic() > deadline), 1000)
-            cursor = connection.execute(sql, parameters)
-            if row_limit is not None and (
-                not isinstance(row_limit, int) or isinstance(row_limit, bool) or row_limit < 1
-            ):
-                raise ValueError("row_limit must be a positive integer")
-            rows = cursor.fetchmany(row_limit + 1) if row_limit is not None else cursor.fetchall()
-            if row_limit is not None and len(rows) > row_limit:
-                raise ContextIndexError("Read-only query exceeds the chart result limit")
-            return {
-                "columns": [column[0] for column in cursor.description],
-                "rows": [
-                    [
-                        {"blob_hex": value.hex()} if isinstance(value, bytes) else value
-                        for value in row
-                    ]
-                    for row in rows
-                ],
-            }
+        """Execute through the shared read-only SQLite boundary."""
+        return query_readonly_sql(self.path, sql, parameters, row_limit=row_limit)
 
     def rebuild(
         self,

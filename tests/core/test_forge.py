@@ -1,0 +1,231 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from odyssey_core.filtering import supported_filter_operators
+from odyssey_core.forge import (
+    ForgeDraftRepository,
+    ForgeError,
+    validate_publish_compatibility,
+    validate_scope_change,
+)
+from odyssey_core.schema_types import ordinary_type_definitions
+
+
+def _schema() -> dict:
+    return json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+
+
+def test_draft_is_actor_scoped_revisioned_and_approval_tracks_exact_revision(tmp_path):
+    database_path = tmp_path / "forge.sqlite3"
+    repository = ForgeDraftRepository(database_path)
+    initial = _schema()
+    draft = repository.create(
+        "test", "edgar", "draft-1", initial, {"kind": "create_property", "type_id": "person"}
+    )
+    with pytest.raises(ForgeError, match="unchanged"):
+        repository.approve("test", "edgar", "draft-1", draft["revision"])
+
+    changed = json.loads(json.dumps(initial))
+    changed["types"][2]["properties"].append(
+        {
+            "id": "profession",
+            "value_type": "string",
+            "required": False,
+            "description": "The person's profession.",
+            "semantic_definition": "The person's profession.",
+            "presentation": {"names": {"fr": "Profession"}},
+            "filterable": True,
+        }
+    )
+    updated = repository.update(
+        "test",
+        "edgar",
+        "draft-1",
+        draft["revision"],
+        changed,
+        {"role": "user", "text": "Profession"},
+    )
+    assert updated["approved_revision"] is None
+    assert updated["history"] == [{"role": "user", "text": "Profession"}]
+    reopened = ForgeDraftRepository(database_path)
+    recovered = reopened.get("test", "edgar", "draft-1")
+    assert recovered["revision"] == updated["revision"]
+    assert recovered["document"] == changed
+    assert recovered["history"] == updated["history"]
+    approved = reopened.approve("test", "edgar", "draft-1", updated["revision"])
+    assert approved["approved_revision"] == updated["revision"]
+    assert approved["approved_by"] == "edgar"
+    with pytest.raises(ForgeError, match="unavailable"):
+        repository.get("test", "other", "draft-1")
+    with pytest.raises(ForgeError, match="unavailable"):
+        repository.get("another-workspace", "edgar", "draft-1")
+    with pytest.raises(ForgeError, match="stale"):
+        repository.approve("test", "edgar", "draft-1", draft["revision"])
+
+
+def test_latest_unpublished_draft_is_scoped_to_workspace_actor_and_scope(tmp_path):
+    repository = ForgeDraftRepository(tmp_path / "forge.sqlite3")
+    scope = {"kind": "create_type"}
+    repository.create("w1", "a1", "first", _schema(), scope)
+    assert repository.latest("w1", "a1", scope)["draft_id"] == "first"
+    assert repository.latest("w2", "a1", scope) is None
+    assert repository.latest("w1", "a2", scope) is None
+    assert repository.latest("w1", "a1", {"kind": "edit_type"}) is None
+
+
+def test_only_additive_optional_ordinary_changes_publish_compatibly():
+    current = _schema()
+    candidate = json.loads(json.dumps(current))
+    person = next(item for item in candidate["types"] if item["id"] == "person")
+    person["properties"].append(
+        {
+            "id": "profession",
+            "value_type": "string",
+            "required": False,
+            "description": "The person's profession.",
+            "semantic_definition": "The person's profession.",
+            "presentation": {"names": {"fr": "Profession"}, "short_description": "Profession."},
+            "filterable": True,
+        }
+    )
+    validate_publish_compatibility(current, candidate)
+
+    breaking = json.loads(json.dumps(candidate))
+    person = next(item for item in breaking["types"] if item["id"] == "person")
+    person["properties"][0]["value_type"] = "integer"
+    with pytest.raises(ForgeError, match="storage format"):
+        validate_publish_compatibility(current, breaking)
+
+
+def test_properties_suggested_for_a_new_type_must_be_optional():
+    current = _schema()
+    candidate = json.loads(json.dumps(current))
+    person = json.loads(
+        json.dumps(next(item for item in current["types"] if item["id"] == "person"))
+    )
+    person["id"] = "personnage"
+    person["name"] = "Personnage"
+    person["presentation"]["names"] = {"fr": "Personnage"}
+    person["properties"] = [
+        {
+            "id": "source_work",
+            "value_type": "string",
+            "required": False,
+            "description": "Work of origin.",
+            "filterable": True,
+        }
+    ]
+    candidate["types"].append(person)
+    validate_publish_compatibility(current, candidate)
+
+    person["properties"][0]["required"] = True
+    with pytest.raises(ForgeError, match="optional"):
+        validate_publish_compatibility(current, candidate)
+
+
+def test_existing_string_properties_can_become_filterable():
+    current = _schema()
+    candidate = json.loads(json.dumps(current))
+    person = next(item for item in candidate["types"] if item["id"] == "person")
+    next(field for field in person["properties"] if field["id"] == "description")["filterable"] = (
+        True
+    )
+    validate_publish_compatibility(current, candidate)
+
+
+def test_ordinary_schema_properties_are_filterable_and_calendar_contract_is_untouched():
+    schema = _schema()
+    calendar = next(item for item in schema["types"] if item["id"] == "calendar_day")
+    assert calendar["managed_by"] == "calendar"
+    assert "presentation" not in calendar and "semantic_definition" not in calendar
+    assert calendar["properties"][0]["filterable"] is False
+    for note_type in ordinary_type_definitions(schema):
+        assert note_type["presentation"]["names"].keys() == {"es", "ca", "fr", "en"}
+        for field in note_type["properties"]:
+            assert field["filterable"] is True
+            assert field["presentation"]["names"].keys() == {"es", "ca", "fr", "en"}
+            assert supported_filter_operators(field)
+
+
+def test_scope_allows_edits_only_on_the_created_property_and_preserves_root_metadata():
+    initial = _schema()
+    candidate = json.loads(json.dumps(initial))
+    person = next(item for item in candidate["types"] if item["id"] == "person")
+    person["properties"].append(
+        {
+            "id": "profession",
+            "value_type": "string",
+            "required": False,
+            "filterable": True,
+            "description": "Profession.",
+            "semantic_definition": "Profession.",
+            "presentation": {"names": {"fr": "Profession"}},
+        }
+    )
+    scope = {"kind": "create_property", "type_id": "person"}
+    assert validate_scope_change(initial, candidate, scope) == "profession"
+    scoped = {**scope, "_created_property_id": "profession"}
+    revised = json.loads(json.dumps(candidate))
+    prop = next(
+        item
+        for item in next(item for item in revised["types"] if item["id"] == "person")["properties"]
+        if item["id"] == "profession"
+    )
+    prop["semantic_definition"] = (
+        "Une profession connue, sans déduction à partir d’activités ponctuelles."
+    )
+    assert validate_scope_change(candidate, revised, scoped) is None
+
+    out_of_scope = json.loads(json.dumps(revised))
+    out_of_scope["types"][0]["description"] = "changed unrelated type"
+    with pytest.raises(ForgeError, match="selected type scope"):
+        validate_scope_change(candidate, out_of_scope, scoped)
+    root_change = json.loads(json.dumps(revised))
+    root_change["metadata_fields"][0]["description"] = "changed root field"
+    with pytest.raises(ForgeError, match="schema scope"):
+        validate_scope_change(candidate, root_change, scoped)
+
+
+def test_concurrent_draft_edits_have_one_winner(tmp_path):
+    repository = ForgeDraftRepository(tmp_path / "forge.sqlite3")
+    initial = _schema()
+    draft = repository.create(
+        "workspace",
+        "actor",
+        "concurrent",
+        initial,
+        {"kind": "create_property", "type_id": "person"},
+    )
+    candidates = []
+    for label in ("Profession A", "Profession B"):
+        candidate = json.loads(json.dumps(initial))
+        person = next(item for item in candidate["types"] if item["id"] == "person")
+        person["properties"].append(
+            {
+                "id": "profession",
+                "value_type": "string",
+                "required": False,
+                "filterable": True,
+                "description": label,
+                "semantic_definition": label,
+                "presentation": {"names": {"en": label}},
+            }
+        )
+        candidates.append(candidate)
+
+    def update(candidate):
+        try:
+            return repository.update(
+                "workspace", "actor", "concurrent", draft["revision"], candidate
+            )
+        except ForgeError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(update, candidates))
+    winners = [result for result in results if result is not None]
+    assert len(winners) == 1
+    assert winners[0]["revision"] == draft["revision"] + 1

@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, replace
@@ -51,6 +53,7 @@ from odyssey_core.direct_note_mutations import (
     DirectNoteMutationService,
 )
 from odyssey_core.fact_selection import OpenAILunaFactSelector
+from odyssey_core.forge import ForgeDraftRepository, ForgeError, validate_publish_compatibility
 from odyssey_core.git_history import GitHistoryRecorder
 from odyssey_core.identity_boundary import (
     AuthenticatedActorContext,
@@ -114,6 +117,47 @@ from .serialization import (
 )
 
 _VAULT_REPOSITORY_TYPE = VaultRepository
+
+
+def _load_workspace_schema(
+    template_path: Path, state_root: Path, vault_root: Path, *, source_root: Path | None = None
+) -> tuple[dict[str, Any], Path, str]:
+    """Initialize an isolated persistent active schema once from the source template."""
+    workspace = hashlib.sha256(str(vault_root.resolve()).encode()).hexdigest()
+    active_path = state_root / "schemas" / workspace / "note-schema.json"
+    if source_root is not None:
+        try:
+            active_path.resolve().relative_to(source_root.resolve())
+        except ValueError:
+            pass
+        else:
+            raise ValueError(
+                "ODYSSEY_STATE_ROOT must keep active schemas outside the source checkout"
+            )
+    active_path.parent.mkdir(parents=True, exist_ok=True)
+    with template_path.open("r", encoding="utf-8") as source:
+        template = json.load(source)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=active_path.parent, prefix=".note-schema.", delete=False
+        ) as target:
+            json.dump(template, target, ensure_ascii=False, indent=2)
+            target.write("\n")
+            target.flush()
+            os.fsync(target.fileno())
+            temporary_path = Path(target.name)
+        try:
+            os.link(temporary_path, active_path)
+        except FileExistsError:
+            pass
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+    with active_path.open("r", encoding="utf-8") as active:
+        schema = json.load(active)
+    return schema, active_path, workspace
+
 
 # Preserve the existing runtime composition injection seam while changing its production target.
 # Runtime tests and downstream composition overrides can keep patching this symbol; it now points to
@@ -246,6 +290,10 @@ class RuntimeComposition:
     pending_recorder: PendingWorkRepository | None = None
     vault_repository: VaultRepository | None = None
     canonical_schema: dict[str, object] | None = None
+    forge_repository: ForgeDraftRepository | None = None
+    hefesto_designer: object | None = None
+    canonical_schema_path: Path | None = None
+    publish_schema_indexes: Callable[[Mapping[str, Any]], None] | None = None
     clarification_classifier: ClarificationClassifier | None = None
     clarification_continuation_enabled: bool = False
     intelligent_notes_execute: (
@@ -1596,6 +1644,402 @@ class RuntimeComposition:
             return _project_identity_presentation(
                 _notes_to_response(self.notes_service.capabilities()), self_note_id
             )
+        if operation.startswith("forge_"):
+            if self.forge_repository is None or self.canonical_schema is None:
+                raise ValueError("Forge is unavailable")
+            workspace = self.queue_workspace
+            resolved_actor = str(actor)
+            if operation == "forge_begin":
+                allowed = {"draft_id", "scope"}
+                if set(payload) != allowed or not isinstance(payload.get("scope"), dict):
+                    raise ValueError("Forge draft payload is invalid")
+                return self.forge_repository.create(
+                    workspace,
+                    resolved_actor,
+                    str(payload["draft_id"]),
+                    self.canonical_schema,
+                    payload["scope"],
+                ) | {"kind": "forge_begin"}
+            if operation == "forge_load":
+                if set(payload) == {"scope"} and isinstance(payload.get("scope"), dict):
+                    draft = self.forge_repository.latest(
+                        workspace, resolved_actor, payload["scope"]
+                    )
+                    if draft is None:
+                        raise ForgeError("draft unavailable")
+                    return draft | {"kind": "forge_load"}
+                if set(payload) != {"draft_id"}:
+                    raise ValueError("Forge load payload is invalid")
+                return self.forge_repository.get(
+                    workspace, resolved_actor, str(payload["draft_id"])
+                ) | {"kind": "forge_load"}
+            if operation == "forge_update":
+                required = {"draft_id", "expected_revision", "document"}
+                if not required.issubset(payload) or set(payload) - (required | {"entry"}):
+                    raise ValueError("Forge update payload is invalid")
+                return self.forge_repository.update(
+                    workspace,
+                    resolved_actor,
+                    str(payload["draft_id"]),
+                    int(payload["expected_revision"]),
+                    payload["document"],
+                    payload.get("entry"),
+                ) | {"kind": "forge_update"}
+            if operation == "forge_translate":
+                if set(payload) != {"draft_id", "expected_revision", "language", "target"}:
+                    raise ValueError("Forge translation payload is invalid")
+                draft = self.forge_repository.get(
+                    workspace, resolved_actor, str(payload["draft_id"])
+                )
+                if draft["revision"] != payload["expected_revision"]:
+                    raise ForgeError("stale draft revision")
+                requested_target = payload["target"]
+                if not isinstance(requested_target, Mapping):
+                    raise ValueError("Forge translation target is invalid")
+                target_kind = requested_target.get("kind")
+                type_id = requested_target.get("type_id")
+                property_id = requested_target.get("property_id")
+                if (
+                    target_kind == "type"
+                    and set(requested_target) != {"kind", "type_id"}
+                    or target_kind == "property"
+                    and set(requested_target) != {"kind", "type_id", "property_id"}
+                    or target_kind not in {"type", "property"}
+                ):
+                    raise ValueError("Forge translation target is invalid")
+                scope = draft["scope"]
+                scope_kind = scope.get("kind")
+                scoped_type_id = scope.get("type_id") or scope.get("_created_type_id")
+                scoped_property_id = scope.get("property_id") or scope.get("_created_property_id")
+                target_in_scope = (
+                    target_kind == "type" and type_id == scoped_type_id
+                    if scope_kind in {"edit_type", "create_type"}
+                    else target_kind == "property"
+                    and type_id == scoped_type_id
+                    and property_id == scoped_property_id
+                )
+                if scope_kind == "create_type" and target_kind == "property":
+                    target_type = next(
+                        (
+                            item
+                            for item in draft["document"]["types"]
+                            if item["id"] == scoped_type_id
+                        ),
+                        None,
+                    )
+                    target_in_scope = target_in_scope or (
+                        target_type is not None
+                        and type_id == scoped_type_id
+                        and any(item["id"] == property_id for item in target_type["properties"])
+                    )
+                if not target_in_scope:
+                    raise ForgeError("translation target exceeds the selected Forge scope")
+                document = json.loads(json.dumps(draft["document"]))
+                target_type = next(
+                    (item for item in document["types"] if item["id"] == type_id), None
+                )
+                target = (
+                    next(
+                        (item for item in target_type["properties"] if item["id"] == property_id),
+                        None,
+                    )
+                    if target_type is not None and target_kind == "property" and property_id
+                    else target_type
+                )
+                if target is None or self.hefesto_designer is None:
+                    raise ForgeError("selected Forge presentation is unavailable")
+                language = str(payload["language"])
+                presentation = target.get("presentation", {})
+                translations = self.hefesto_designer.translate_presentations(
+                    {
+                        "language": language,
+                        "name": presentation.get("names", {}).get(language, target.get("name", "")),
+                        "short_meaning": presentation.get("short_descriptions", {}).get(
+                            language, presentation.get("short_description", "")
+                        ),
+                        "semantic_definition": target.get("description", ""),
+                        "existing_names": presentation.get("names", {}),
+                        "existing_short_meanings": presentation.get("short_descriptions", {}),
+                        "requested_locales": ["es", "ca", "fr", "en"],
+                    }
+                )
+                presentation.setdefault("names", {})
+                presentation.setdefault("short_descriptions", {})
+                for locale in ("es", "ca", "fr", "en"):
+                    if locale == language:
+                        continue
+                    localized = translations.get(locale, {})
+                    if localized.get("name"):
+                        presentation["names"][locale] = localized["name"]
+                    if localized.get("short_meaning"):
+                        presentation["short_descriptions"][locale] = localized["short_meaning"]
+                target["presentation"] = presentation
+                updated = self.forge_repository.update(
+                    workspace,
+                    resolved_actor,
+                    str(payload["draft_id"]),
+                    draft["revision"],
+                    document,
+                    {
+                        "role": "user",
+                        "text": "Localized visible labels in one grouped save.",
+                        **(
+                            {"property_snapshot": {"type_id": type_id, "property": target}}
+                            if target_kind == "property"
+                            else {}
+                        ),
+                    },
+                )
+                return {"kind": "forge_translate", "draft": updated}
+            if operation == "forge_approve":
+                if set(payload) != {"draft_id", "expected_revision"}:
+                    raise ValueError("Forge approval payload is invalid")
+                draft = self.forge_repository.get(
+                    workspace, resolved_actor, str(payload["draft_id"])
+                )
+                if draft["revision"] != payload["expected_revision"]:
+                    raise ForgeError("stale draft revision")
+                validate_publish_compatibility(self.canonical_schema, draft["document"])
+                return self.forge_repository.approve(
+                    workspace,
+                    resolved_actor,
+                    str(payload["draft_id"]),
+                    int(payload["expected_revision"]),
+                ) | {"kind": "forge_approve"}
+            if operation == "forge_publish":
+                if set(payload) != {"draft_id", "expected_revision"}:
+                    raise ValueError("Forge publication payload is invalid")
+                self._publish_forge_schema(
+                    workspace,
+                    resolved_actor,
+                    str(payload["draft_id"]),
+                    int(payload["expected_revision"]),
+                )
+                return self.forge_repository.get(
+                    workspace, resolved_actor, str(payload["draft_id"])
+                ) | {"kind": "forge_publish"}
+            if operation == "forge_turn":
+                required = {"draft_id", "expected_revision", "message"}
+                allowed = required | {"language"}
+                if (
+                    not required.issubset(payload)
+                    or set(payload) - allowed
+                    or not isinstance(payload.get("message"), str)
+                ):
+                    raise ValueError("Forge turn payload is invalid")
+                draft = self.forge_repository.get(
+                    workspace, resolved_actor, str(payload["draft_id"])
+                )
+                if draft["revision"] != payload["expected_revision"]:
+                    raise ForgeError("stale draft revision")
+                if self.hefesto_designer is None:
+                    raise ValueError("Hefesto is unavailable")
+                from odyssey_core.planner_capabilities import build_write_capabilities
+
+                history = [*draft["history"], {"role": "user", "text": payload["message"]}]
+                response = self.hefesto_designer.respond(
+                    {
+                        "workspace": workspace,
+                        "scope": {
+                            key: value
+                            for key, value in draft["scope"].items()
+                            if not key.startswith("_")
+                        },
+                        "base_revision": draft["base_revision"],
+                        "draft_revision": draft["revision"],
+                        "catalog": _forge_model_catalog(self.canonical_schema),
+                        "presentation_metadata": _forge_presentation_metadata(
+                            self.canonical_schema
+                        ),
+                        "capabilities": build_write_capabilities(self.canonical_schema),
+                        "draft_document": draft["document"],
+                        "conversation_history": history,
+                        "user_message": payload["message"],
+                        "active_language": payload.get("language", "en"),
+                    }
+                )
+                assistant_entry = {"role": "assistant", "text": response["assistant_text"]}
+                property_suggestions = response.get("property_suggestions", [])
+                assistant_entry["property_suggestions"] = [
+                    {**suggestion, "proposal_id": f"{draft['revision']}:{index}"}
+                    for index, suggestion in enumerate(
+                        property_suggestions if isinstance(property_suggestions, list) else []
+                    )
+                    if isinstance(suggestion, Mapping)
+                ]
+                filter_examples = response.get("filter_examples", [])
+                assistant_entry["filter_examples"] = [
+                    example
+                    for example in (filter_examples if isinstance(filter_examples, list) else [])
+                    if isinstance(example, Mapping)
+                ]
+                analytics_questions = response.get("analytics_questions", [])
+                assistant_entry["analytics_questions"] = [
+                    question
+                    for question in (
+                        analytics_questions if isinstance(analytics_questions, list) else []
+                    )
+                    if isinstance(question, str)
+                ]
+                visual_example = response.get("visual_example")
+                is_first_type_turn = draft["scope"].get("kind") == "create_type" and not any(
+                    entry.get("role") == "assistant" for entry in draft["history"]
+                )
+                if is_first_type_turn and isinstance(response.get("draft_document"), dict):
+                    # Suggestions are selected draft state, never published schema.
+                    candidate = response["draft_document"]
+                    canonical_ids = {
+                        row.get("id") for row in self.canonical_schema.get("types", [])
+                    }
+                    target = next(
+                        (
+                            item
+                            for item in candidate.get("types", [])
+                            if item.get("id") == draft["scope"].get("type_id")
+                        ),
+                        None,
+                    )
+                    if target is None:
+                        target = next(
+                            (
+                                item
+                                for item in reversed(candidate.get("types", []))
+                                if not item.get("managed_by")
+                                and item.get("id") not in canonical_ids
+                            ),
+                            None,
+                        )
+                    if target is not None:
+                        target.setdefault("properties", [])
+                        for suggestion in assistant_entry["property_suggestions"]:
+                            if any(
+                                item.get("id") == suggestion.get("id")
+                                for item in target["properties"]
+                            ):
+                                continue
+                            target["properties"].append(
+                                {
+                                    "id": suggestion["id"],
+                                    "name": suggestion["name"],
+                                    "value_type": suggestion.get("value_type", "string"),
+                                    "required": False,
+                                    "filterable": True,
+                                    "description": suggestion.get("definition")
+                                    or suggestion.get("meaning")
+                                    or suggestion["name"],
+                                    **(
+                                        {"constraints": suggestion["constraints"]}
+                                        if isinstance(suggestion.get("constraints"), Mapping)
+                                        else {}
+                                    ),
+                                    "presentation": suggestion.get(
+                                        "presentation", {"names": {}, "short_descriptions": {}}
+                                    ),
+                                }
+                            )
+                if isinstance(visual_example, Mapping) and visual_example:
+                    dependencies = visual_example.get("depends_on", [])
+                    if not isinstance(dependencies, list):
+                        dependencies = []
+                    preview = {
+                        "state": "unavailable",
+                        "synthetic": True,
+                        "label": "Synthetic example — not workspace data",
+                        "message": {
+                            "es": "La demostración gráfica no está disponible ahora; el borrador sigue guardado.",
+                            "ca": "La demostració gràfica no està disponible ara; l’esborrany continua desat.",
+                            "fr": "La démonstration graphique est indisponible pour le moment ; le brouillon reste enregistré.",
+                            "en": "The chart example is unavailable right now; the draft remains saved.",
+                        }.get(
+                            str(payload.get("language", "en"))[:2],
+                            "The chart example is unavailable right now; the draft remains saved.",
+                        ),
+                        "depends_on": [item for item in dependencies if isinstance(item, str)],
+                    }
+                    try:
+                        if self.insights_service is None:
+                            raise ValueError("Iris chart adapter is unavailable")
+                        preview_schema = response.get("draft_document")
+                        if not isinstance(preview_schema, Mapping):
+                            preview_schema = draft["document"]
+                        column_semantics = _forge_chart_column_semantics(
+                            preview_schema,
+                            visual_example,
+                            assistant_entry["property_suggestions"],
+                            str(payload.get("language", "en"))[:2],
+                            type_id=draft["scope"].get("type_id")
+                            or draft["scope"].get("_created_type_id"),
+                            canonical_type_ids={
+                                row.get("id") for row in self.canonical_schema.get("types", ())
+                            },
+                        )
+                        preview.update(
+                            self.insights_service.preview_synthetic(
+                                str(visual_example["question"]),
+                                visual_example["table"],
+                                chart_question=str(visual_example["question"]),
+                                column_semantics=column_semantics,
+                            )
+                        )
+                        preview["depends_on"] = [
+                            item for item in dependencies if isinstance(item, str)
+                        ]
+                        if preview.get("state") != "ready":
+                            raise ValueError("Iris produced no chart rows for the synthetic sample")
+                    except Exception:
+                        # The analytical illustration is optional; a provider/SQL failure must
+                        # not discard Hefesto's conversational draft or accepted suggestions.
+                        preview["state"] = "unavailable"
+                    assistant_entry["visual_example"] = dict(visual_example)
+                    assistant_entry["chart_preview"] = preview
+                elif is_first_type_turn:
+                    assistant_entry["chart_preview"] = {
+                        "state": "unavailable",
+                        "synthetic": True,
+                        "label": "Synthetic example — not workspace data",
+                        "message": {
+                            "es": "No se pudo preparar una dimensión ficticia para el gráfico; el borrador sigue guardado.",
+                            "ca": "No s’ha pogut preparar una dimensió fictícia per al gràfic; l’esborrany continua desat.",
+                            "fr": "Aucune dimension fictive n’a pu être préparée pour le graphique ; le brouillon reste enregistré.",
+                            "en": "No fictional chart dimension could be prepared; the draft remains saved.",
+                        }.get(
+                            str(payload.get("language", "en"))[:2],
+                            "No fictional chart dimension could be prepared; the draft remains saved.",
+                        ),
+                        "depends_on": [],
+                    }
+                if "explanation" in response:
+                    assistant_entry["explanation"] = response["explanation"]
+                updated = self.forge_repository.update(
+                    workspace,
+                    resolved_actor,
+                    str(payload["draft_id"]),
+                    int(payload["expected_revision"]),
+                    response["draft_document"],
+                    [
+                        {"role": "user", "text": payload["message"]},
+                        assistant_entry,
+                    ],
+                )
+                return {
+                    "kind": "forge_turn",
+                    "assistant_text": response["assistant_text"],
+                    "property_suggestions": assistant_entry["property_suggestions"],
+                    "filter_examples": assistant_entry["filter_examples"],
+                    "analytics_questions": assistant_entry["analytics_questions"],
+                    **(
+                        {"chart_preview": assistant_entry["chart_preview"]}
+                        if "chart_preview" in assistant_entry
+                        else {}
+                    ),
+                    **(
+                        {"explanation": response["explanation"]}
+                        if "explanation" in response
+                        else {}
+                    ),
+                    "draft": updated,
+                }
+            raise ValueError("Forge operation is unsupported")
         if operation == "query":
             return _project_identity_presentation(
                 _notes_to_response(
@@ -2416,6 +2860,110 @@ class RuntimeComposition:
         )
         return _project_identity_presentation(payload, self_note_id)
 
+    def _publish_forge_schema(
+        self, workspace: str, actor: str, draft_id: str, expected_revision: int
+    ) -> None:
+        """Publish an approved compatible schema under the existing physical-writer lock."""
+        if (
+            self.forge_repository is None
+            or self.canonical_schema is None
+            or self.canonical_schema_path is None
+            or self.publish_schema_indexes is None
+        ):
+            raise ForgeError("schema publication is unavailable")
+        draft = self.forge_repository.get(workspace, actor, draft_id)
+        if (
+            draft["revision"] != expected_revision
+            or draft["approved_revision"] != expected_revision
+            or draft["approved_by"] != actor
+        ):
+            raise ForgeError("exact approved revision is required for publication")
+        candidate = draft["document"]
+        validate_publish_compatibility(self.canonical_schema, candidate)
+
+        def fingerprint(schema: Mapping[str, Any]) -> str:
+            encoded = json.dumps(
+                schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            return hashlib.sha256(encoded).hexdigest()
+
+        current_hash = fingerprint(self.canonical_schema)
+        candidate_hash = fingerprint(candidate)
+        schema_path = self.canonical_schema_path
+        try:
+            disk_schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ForgeError("active schema cannot be read safely") from error
+        disk_hash = fingerprint(disk_schema)
+        if disk_hash == candidate_hash:
+            self.forge_repository.mark_published(workspace, actor, draft_id, expected_revision)
+            return
+        if draft["base_revision"] != current_hash or disk_hash != current_hash:
+            raise ForgeError("active schema changed since this draft began")
+
+        temporary_path: Path | None = None
+        file_replaced = False
+        old_types = self.canonical_schema["types"]
+        with self._execute_lock, self._queue_condition:
+            if self.operation_queue is not None and (
+                self.operation_queue.has_unsettled_work(workspace)
+                or self.operation_queue.index_reconciliation_required(workspace)
+            ):
+                raise ForgeError(
+                    "the existing operation queue must settle before schema publication"
+                )
+            if fingerprint(json.loads(schema_path.read_text(encoding="utf-8"))) != current_hash:
+                raise ForgeError("active schema changed before publication")
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=schema_path.parent,
+                    prefix=f".{schema_path.name}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as staged:
+                    json.dump(candidate, staged, ensure_ascii=False, indent=2)
+                    staged.write("\n")
+                    staged.flush()
+                    os.fsync(staged.fileno())
+                    temporary_path = Path(staged.name)
+                # The candidate index definitions are installed before exposing new filters.
+                self.publish_schema_indexes(candidate)
+                os.replace(temporary_path, schema_path)
+                temporary_path = None
+                file_replaced = True
+                # Preserve the shared dict object held by Notes, Calendar and Core services.
+                self.canonical_schema["types"] = candidate["types"]
+                self.forge_repository.mark_published(workspace, actor, draft_id, expected_revision)
+            except Exception as error:
+                if temporary_path is not None:
+                    temporary_path.unlink(missing_ok=True)
+                try:
+                    self.canonical_schema["types"] = old_types
+                    if file_replaced:
+                        with tempfile.NamedTemporaryFile(
+                            mode="w",
+                            encoding="utf-8",
+                            dir=schema_path.parent,
+                            prefix=f".{schema_path.name}.",
+                            suffix=".rollback.tmp",
+                            delete=False,
+                        ) as rollback_file:
+                            json.dump(disk_schema, rollback_file, ensure_ascii=False, indent=2)
+                            rollback_file.write("\n")
+                            rollback_file.flush()
+                            os.fsync(rollback_file.fileno())
+                            rollback_path = Path(rollback_file.name)
+                        os.replace(rollback_path, schema_path)
+                    self.publish_schema_indexes(self.canonical_schema)
+                except Exception as rollback_error:
+                    self._queue_failure = "Schema/index rollback failed; runtime restart required"
+                    raise ForgeError("schema publication rollback failed") from rollback_error
+                if isinstance(error, ForgeError):
+                    raise
+                raise ForgeError("schema publication failed; active schema was restored") from error
+
 
 def build_runtime_from_environment() -> RuntimeComposition:
     """Build the production Core composition from environment-owned configuration.
@@ -2443,13 +2991,21 @@ def build_runtime_from_environment() -> RuntimeComposition:
     pending_root = _path_env("ODYSSEY_PENDING_ROOT", "/data/odyssey/state/pending")
     state_root = _path_env("ODYSSEY_STATE_ROOT", str(pending_root.parent))
     pending_root.mkdir(parents=True, exist_ok=True)
-    schema_path = _path_env("ODYSSEY_SCHEMA_PATH", str(project_root / "config/note-schema.json"))
+    schema_template_path = _path_env(
+        "ODYSSEY_SCHEMA_PATH", str(project_root / "config/note-schema.json")
+    )
     embedding_cache = _path_env(
         "ODYSSEY_EMBEDDING_CACHE",
         "/data/odyssey/runtime/phase11a-benchmark/embedding-cache",
     )
-    with schema_path.open("r", encoding="utf-8") as schema_file:
-        schema = json.load(schema_file)
+    # ODYSSEY_SCHEMA_PATH is a bootstrap template, never the active publication target.
+    schema, schema_path, queue_workspace = _load_workspace_schema(
+        schema_template_path, state_root, vault_root, source_root=project_root
+    )
+    forge_repository = ForgeDraftRepository(state_root / "forge-drafts.sqlite3")
+    from .forge import HefestoDesigner
+
+    hefesto_designer = HefestoDesigner()
 
     repository = VaultRepository(vault_root)
     embedder = FastEmbedTextEmbedder(cache_dir=embedding_cache, local_files_only=True)
@@ -2698,6 +3254,20 @@ def build_runtime_from_environment() -> RuntimeComposition:
         context_index.rebuild(repository, schema, embedder)
         semantic_index.rebuild(repository, schema, embedder)
 
+    def publish_schema_indexes(candidate: Mapping[str, Any]) -> None:
+        """Rebuild both derived indexes from a candidate schema, then replace their files."""
+        runtime_root.mkdir(parents=True, exist_ok=True)
+        staging_root = Path(tempfile.mkdtemp(prefix="forge-index-", dir=runtime_root))
+        staged_context = staging_root / "context.sqlite3"
+        staged_semantic = staging_root / "semantic.sqlite3"
+        try:
+            ContextIndex(staged_context).rebuild(repository, dict(candidate), embedder)
+            SemanticEntityIndex(staged_semantic).rebuild(repository, dict(candidate), embedder)
+            os.replace(staged_context, context_index.path)
+            os.replace(staged_semantic, semantic_index.path)
+        finally:
+            shutil.rmtree(staging_root, ignore_errors=True)
+
     def refresh_affected_indexes(note_ids: Sequence[str]) -> None:
         """Refresh both derived indexes before the next request can search."""
         try:
@@ -2803,7 +3373,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
 
     from .index_startup import indexes_reusable
 
-    queue_workspace = hashlib.sha256(str(vault_root.resolve()).encode()).hexdigest()
+    # queue_workspace was resolved before schema loading so state is scoped to the same vault.
     queue = OperationQueue(state_root / "operation-queue.sqlite3") if sequential_write else None
     interrupted_effect = queue is not None and queue.index_reconciliation_required(queue_workspace)
     if interrupted_effect or not indexes_reusable(
@@ -2951,6 +3521,10 @@ def build_runtime_from_environment() -> RuntimeComposition:
         pending_recorder=pending_recorder,
         vault_repository=repository,
         canonical_schema=schema,
+        forge_repository=forge_repository,
+        hefesto_designer=hefesto_designer,
+        canonical_schema_path=schema_path,
+        publish_schema_indexes=publish_schema_indexes,
         clarification_classifier=OpenAILunaClarificationClassifier(),
         clarification_continuation_enabled=True,
         intelligent_notes_execute=intelligent_notes,
@@ -2987,6 +3561,122 @@ def _unique_note_filters(filters: Sequence[object]) -> tuple[object, ...]:
             seen.add(key)
             result.append(item)
     return tuple(result)
+
+
+def _forge_model_catalog(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep the complete schema contract distinct from UI-only presentation metadata."""
+    return {key: value for key, value in schema.items() if key != "types"} | {
+        "types": [
+            {key: value for key, value in note_type.items() if key != "presentation"}
+            | {
+                "properties": [
+                    {key: value for key, value in field.items() if key != "presentation"}
+                    for field in note_type.get("properties", ())
+                ]
+            }
+            for note_type in schema.get("types", ())
+        ]
+    }
+
+
+def _forge_presentation_metadata(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Project localized labels separately so Hefesto can discuss visible names safely."""
+    return {
+        "types": {
+            note_type["id"]: {
+                "type": note_type.get("presentation", {}),
+                "properties": {
+                    field["id"]: field.get("presentation", {})
+                    for field in note_type.get("properties", ())
+                },
+            }
+            for note_type in schema.get("types", ())
+        }
+    }
+
+
+def _forge_chart_column_semantics(
+    schema: Mapping[str, Any],
+    visual_example: Mapping[str, Any],
+    suggestions: Sequence[Mapping[str, Any]],
+    language: str,
+    *,
+    type_id: str | None,
+    canonical_type_ids: set[Any],
+) -> list[dict[str, Any]]:
+    """Map Hefesto's stable property references to their visible and semantic schema fields."""
+    types = schema.get("types", ())
+    note_type = next(
+        (row for row in types if isinstance(row, Mapping) and row.get("id") == type_id), None
+    )
+    if note_type is None:
+        note_type = next(
+            (
+                row
+                for row in reversed(types)
+                if isinstance(row, Mapping)
+                and not row.get("managed_by")
+                and row.get("id") not in canonical_type_ids
+            ),
+            None,
+        )
+    if note_type is None:
+        return []
+    properties = {
+        field.get("id"): field
+        for field in note_type.get("properties", ())
+        if isinstance(field, Mapping)
+    }
+    suggested = {
+        item.get("id"): item
+        for item in suggestions
+        if isinstance(item, Mapping) and isinstance(item.get("id"), str)
+    }
+    table = visual_example.get("table", {})
+    columns = table.get("columns", ()) if isinstance(table, Mapping) else ()
+    projected: list[dict[str, Any]] = []
+    for index, column in enumerate(columns):
+        if not isinstance(column, Mapping) or not isinstance(column.get("property_id"), str):
+            continue
+        property_id = column["property_id"]
+        field = properties.get(property_id, {})
+        suggestion = suggested.get(property_id, {})
+        presentation = field.get("presentation", {})
+        names = presentation.get("names", {}) if isinstance(presentation, Mapping) else {}
+        short_descriptions = (
+            presentation.get("short_descriptions", {}) if isinstance(presentation, Mapping) else {}
+        )
+        suggestion_presentation = suggestion.get("presentation", {})
+        suggestion_names = (
+            suggestion_presentation.get("names", {})
+            if isinstance(suggestion_presentation, Mapping)
+            else {}
+        )
+        suggestion_shorts = (
+            suggestion_presentation.get("short_descriptions", {})
+            if isinstance(suggestion_presentation, Mapping)
+            else {}
+        )
+        metadata: dict[str, Any] = {
+            "sql_alias": f"c_{index}",
+            "property_id": property_id,
+            "visible_name": names.get(language)
+            or suggestion_names.get(language)
+            or field.get("name")
+            or suggestion.get("name")
+            or property_id,
+            "meaning": short_descriptions.get(language)
+            or suggestion_shorts.get(language)
+            or suggestion.get("meaning", ""),
+            "definition": field.get("description") or suggestion.get("definition", ""),
+            "value_type": field.get("value_type") or column.get("value_type", "string"),
+            "constraints": field.get("constraints") or suggestion.get("constraints") or {},
+        }
+        unit = suggestion.get("unit") or column.get("unit")
+        if isinstance(unit, str) and unit:
+            metadata["unit"] = unit
+        projected.append(metadata)
+    return projected
 
 
 def _calendar_block_to_response(block: object) -> dict[str, object]:

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forge synthetic browser smoke</title>
+  <link rel="stylesheet" href="../../odyssey_web/styles.css">
+</head>
+<body>
+  <main id="root">
+    <section class="notes-workspace">
+      <header class="realm-heading"><h1>Hades</h1></header>
+      <section id="notes-list-view" class="notes-list-view">
+        <div class="notes-controls">
+          <p id="notes-status" aria-live="polite"></p>
+          <div class="notes-control-actions">
+            <button id="notes-filters" type="button"></button>
+            <select id="notes-sort"><option value="relevance">Relevance</option></select>
+            <button id="notes-create-type" type="button"></button>
+            <button id="notes-schema-info" type="button"></button>
+          </div>
+        </div>
+        <div id="notes-filter-chips"></div>
+        <form id="notes-search-form"><input id="notes-search" type="search"></form>
+        <section id="notes-list"></section>
+      </section>
+      <article id="note-detail" hidden></article>
+    </section>
+  </main>
+  <dialog id="notes-filter-sheet">
+    <button id="notes-filter-close" type="button"></button>
+    <form id="notes-filter-form"><div id="notes-filter-fields"></div><button id="notes-filter-clear" type="button"></button></form>
+  </dialog>
+  <output id="smoke-result" hidden></output>
+  <script type="module" src="./forge-browser-smoke.js"></script>
+</body>
+</html>

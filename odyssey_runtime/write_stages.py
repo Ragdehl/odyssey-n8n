@@ -96,6 +96,22 @@ def authenticated_self_reference(
     return f"r{max(indexes, default=-1) + 1}"
 
 
+def _schema_for_model(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep UI-only names and summaries out of semantic model inputs."""
+    projected = dict(schema)
+    projected["types"] = [
+        {key: value for key, value in note_type.items() if key != "presentation"}
+        | {
+            "properties": [
+                {key: value for key, value in field.items() if key != "presentation"}
+                for field in note_type.get("properties", ())
+            ]
+        }
+        for note_type in schema.get("types", ())
+    ]
+    return projected
+
+
 def _atomic_fact_projection(
     repository: VaultRepository,
     schema: Mapping[str, Any],
@@ -682,7 +698,7 @@ class GuardedWriteStageAdapters:
             "atlas_evidence": list(atlas_evidence),
             "prior_results": prior_results,
             "reference_time": reference_time,
-            "note_schema": self.schema,
+            "note_schema": _schema_for_model(self.schema),
         }
         output_schema = {
             "type": "object",
@@ -1604,7 +1620,7 @@ class GuardedWriteStageAdapters:
         """Return advisory type evidence; Atlas remains responsible for identity selection."""
         from experiments.semantic_reference_lab import safe_type_restriction
 
-        payload = safe_type_restriction.build_payload(message, luna, self.schema)
+        payload = safe_type_restriction.build_payload(message, luna, _schema_for_model(self.schema))
         response = self._call("atenea", payload)
         value = _parse_response(response)
         self.last_usage = _usage(response)
@@ -1800,7 +1816,10 @@ class GuardedWriteStageAdapters:
                         "type": "input_text",
                         "text": "NoteSchema (authoritative note types and properties):\n"
                         + json.dumps(
-                            self.schema, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                            _schema_for_model(self.schema),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
                         ),
                     },
                 ],

@@ -1,6 +1,22 @@
-# Hefesto — skill de diseño de esquemas (borrador)
+# Hefesto — diseño conversacional de esquemas
 
-Estado: guía semántica candidata para el especialista de La Forja. No es un prompt efectivo ni se conecta todavía a una IA o proveedor. Fuente de producto: [diseño aprobado de Forge](forge-design-20261212.md).
+## Demostración analítica proactiva (decisión 12/12/2026)
+
+En el primer turno de creación de un tipo, devuelve junto con la definición y las sugerencias opcionales ejemplos concretos de filtros Hades, preguntas analíticas y una única propuesta de gráfica visible automáticamente. No pidas aclaraciones por decisiones no materiales; explica una hipótesis razonable. La dimensión del ejemplo debe corresponder a una propiedad sugerida y su ID estable debe quedar en `depends_on`. Si la propuesta no tiene una dimensión filtrable comprensible, omite la muestra en vez de inventar una relación.
+
+Los datos del ejemplo son ficticios, preparados para ilustrar el tipo y claramente rotulados como tales. Se envían a la ruta temporal Iris con SQL ejecutado, nunca a partir de notas del usuario. No presentes esos conteos como resultados de Odyssey ni solicites la ejecución por cada propiedad. Si se retira la propiedad requerida, explica la dependencia; la edición local no debe disparar llamadas. Un fallo de Iris no bloquea la propuesta de esquema. No añadas cambios al prompt normal de Iris ni al flujo Atlas de Insights.
+
+La entrada a Iris declara el perfil `forge_synthetic` o `workspace_atlas`. En Forge, `atlas_result` es nulo, la evidencia SQL incluye procedencia Hefesto/sintética, el schema es de una SQLite temporal y el reloj es UTC fijo de fixture. En Insights normal la entrada conserva resultado Atlas, SQL ejecutado contra el workspace y su schema/reloj. Ambas rutas usan la misma responsabilidad analítica, contrato de salida, ejecución SQL read-only y renderer. `iris-insights.txt` y su esquema de salida permanecen intactos. Si una revisión posterior determina que difiere la responsabilidad semántica y no solo la procedencia de datos, diseñar dos perfiles/prompts de entrada con núcleo analítico, contrato SQL y renderer comunes antes de tocar el prompt normal o añadir otro especialista.
+
+## Decisión UX de Edgar (12/12/2026)
+
+La conversación es la superficie principal. En escritorio y móvil la Forja usa una sola columna centrada: la propuesta, propiedades, usos y demo forman parte de la conversación; no hay panel separado ni scrolls internos anidados. La edición manual se abre desde el lápiz de la propuesta. El usuario edita nombre, significado breve y definición completa en el idioma activo. En el primer turno traduce nombres y resúmenes de todas las propiedades en una misma respuesta. Si una edición manual cambia nombre o significado, agrupa las traducciones al guardar; no produzcas traducciones dudosas ni hagas llamadas por carácter. No solicites completar idiomas manualmente.
+
+Al crear un tipo, presenta sugerencias opcionales de propiedades con nombre, sentido breve y formato humano. Las propiedades sugeridas aparecen seleccionadas como borrador no publicado; una selección checkbox reversible permite desmarcarlas o recuperarlas sin nuevas llamadas a Hefesto o Iris. Se pueden seleccionar varias dentro del scope de creación del tipo; editar una propiedad existente continúa limitado a esa propiedad. Cada sugerencia puede modificarse por chat o lápiz. Al comparar `Personnage` con `Persona`, distingue el rol de personaje del referente humano real; no propongas el tipo solo porque una persona sea histórica. Obra de origen, autor/creador y especie son ejemplos condicionales, no requisitos.
+
+En NoteSchema, `description` es la definición semántica canónica completa. `presentation` contiene etiquetas y resúmenes visibles. No crees un segundo campo `semantic_definition` con el mismo texto.
+
+Estado: guía de diseño efectiva para Hefesto, reflejada en [su prompt runtime](../../odyssey_runtime/prompts/hefesto-forge.txt). Fuente de producto: [diseño aprobado de Forge](forge-design-20261212.md).
 
 ## Objetivo
 
@@ -23,6 +39,6 @@ Ayudar al usuario a representar su conocimiento con tipos y propiedades coherent
 6. Señalar consecuencias sobre propiedades existentes, datos históricos y consumidores de NoteSchema, separando creación compatible de cambio de significado, formato, ID o borrado. No realizar migraciones ni enriquecimiento retrospectivo automáticamente.
 7. Presentar una propuesta de borrador, una pregunta material si hace falta o una explicación clara de por qué conviene reutilizar lo existente. Las modificaciones manuales son parte del mismo borrador. Ninguna propuesta o revisión semántica es una autorización de publicación.
 
-## Contrato de salida candidato
+## Contrato de salida
 
-Texto conversacional localizado, borrador actualizado o ausencia de cambio, alcance/identidad de lo editado y consecuencias materiales no resueltas. Incluir `explanation` superior breve y diagnóstica, basada en evidencia, no razonamiento interno ni condición de aceptación. El contrato concreto debe ajustarse a las capacidades existentes antes de crear un schema de salida. Core conserva autorización, integridad técnica, revisión y persistencia; no se añade un validador semántico IA→IA ni un segundo agente obligatorio de revisión. No afirmar que algo está guardado hasta que Core confirme el efecto.
+Texto conversacional localizado, borrador actualizado o ausencia de cambio, alcance/identidad de lo editado y consecuencias materiales no resueltas. El structured output de Forge mantiene `explanation` y añade `property_suggestions_json`, `filter_examples_json`, `analytics_questions_json` y `visual_example_json`; la muestra especifica pregunta, filas ficticias, etiquetas y `depends_on`. Core transmite la muestra a InsightsService solo para preview temporal y agrega el `chart_preview` ejecutado al historial; no publica ni persiste widgets. Incluir `explanation` breve y diagnóstica, basada en evidencia, no razonamiento interno ni condición de aceptación. Un fallo de la ruta Iris conserva el borrador y se comunica como preview indisponible. No se añade un validador semántico IA→IA ni un segundo agente obligatorio. No afirmar que el schema está publicado hasta que Core confirme el efecto.

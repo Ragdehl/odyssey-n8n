@@ -73,6 +73,7 @@ class FakeElement {
   emit(type, event = {}) { this._listeners.get(type)?.({preventDefault() {}, currentTarget: this, ...event}); }
   click() { this.emit("click"); }
   setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
   focus() {}
   showModal() { this.open = true; }
   close() { this.open = false; }
@@ -188,6 +189,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
   globalThis.__odysseyTestNotesClient = {NotesRequestError, requestNotes};
   globalThis.__odysseyTestIcons = {createIcon};
   globalThis.__odysseyTestUiText = {uiPropertyLabel, uiText};
+  globalThis.__odysseyTestChart = {renderInsightsChart: () => document.createElement("figure")};
   const source = await readFile(new URL("../odyssey_web/notes.js", import.meta.url), "utf8");
   const testable = source
     .replace(
@@ -198,6 +200,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
       'import {createIcon} from "./icons.js";',
       "const {createIcon} = globalThis.__odysseyTestIcons;",
     )
+    .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestChart;")
     .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;");
   const {mountNotes: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,
@@ -419,13 +422,14 @@ test("Notes groups and counts come from capabilities and paginate within one typ
   assert.ok(personChip.querySelector(".note-type")?.querySelector("svg"));
   assert.equal(personChip["aria-label"], "Persona · Ada");
   assert.doesNotMatch(personChip.textContent, /actualizada|updated/);
-  assert.equal(mounted.elements.createType.disabled, true);
-  assert.equal(mounted.elements.createType["aria-label"], "Crear tipo · próximamente");
+  assert.equal(mounted.elements.createType.disabled, false);
+  assert.equal(mounted.elements.createType["aria-label"], "Crear tipo");
   assert.equal(mounted.elements.schemaInfo.disabled, true);
   assert.equal(mounted.elements.schemaInfo["aria-label"], "Información del esquema · próximamente");
   mounted.document.documentElement.lang = "fr";
   mounted.document.emit("odyssey:interface-language-change");
   assert.match(mounted.elements.list.children[0].querySelector(".notes-type-toggle").textContent, /Personne/);
+  assert.equal(mounted.elements.createType["aria-label"], "Créer un type");
   const next = mounted.elements.list.querySelector(".notes-group-more");
   assert.ok(next);
   next.click();

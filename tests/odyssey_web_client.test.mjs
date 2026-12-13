@@ -629,6 +629,58 @@ test("Notes transport sends only the allowed same-origin operation envelope", as
   await assert.rejects(requestNotes({operation: "unsupported"}), NotesRequestError);
 });
 
+test("Forge transport persists an actor-scoped draft revision through Notes", async () => {
+  let captured;
+  const document = {schema_version: 3, metadata_fields: [], types: []};
+  const result = await requestNotes({
+    operation: "forge_update",
+    payload: {draft_id: "synthetic-draft", expected_revision: 4, document, entry: {role: "user", text: "Manual edit"}},
+    fetchImpl: async (endpoint, options) => {
+      captured = {endpoint, options};
+      return response({payload: {
+        kind: "forge_update", draft_id: "synthetic-draft", revision: 5, document,
+        workspace: "fixture", actor: "synthetic-reviewer", scope: {kind: "edit_type", type_id: "person"},
+        base_revision: "schema-r1", approved_revision: null, approved_by: null, history: [],
+      }});
+    },
+  });
+  assert.equal(captured.endpoint, "/api/notes");
+  assert.equal(captured.options.credentials, "same-origin");
+  assert.deepEqual(JSON.parse(captured.options.body), {
+    operation: "forge_update", draft_id: "synthetic-draft", expected_revision: 4,
+    document, entry: {role: "user", text: "Manual edit"},
+  });
+  assert.equal(result.revision, 5);
+});
+
+test("Forge transport keeps a useful turn when its diagnostic explanation is absent", async () => {
+  const draft = {draft_id: "synthetic-draft", revision: 5, document: {types: []}};
+  const result = await requestNotes({
+    operation: "forge_turn",
+    fetchImpl: async () => response({payload: {
+      kind: "forge_turn", assistant_text: "La propuesta está disponible.", draft,
+    }}),
+  });
+  assert.equal(result.assistant_text, "La propuesta está disponible.");
+  assert.equal(result.draft.revision, 5);
+  assert.equal(Object.hasOwn(result, "explanation"), false);
+});
+
+test("Forge grouped localization save uses the same durable draft contract", async () => {
+  const draft = {draft_id: "synthetic-draft", revision: 6, document: {types: []}};
+  let captured;
+  const result = await requestNotes({
+    operation: "forge_translate",
+    payload: {draft_id: "synthetic-draft", expected_revision: 5, language: "fr"},
+    fetchImpl: async (_endpoint, options) => {
+      captured = JSON.parse(options.body);
+      return response({payload: {kind: "forge_translate", draft}});
+    },
+  });
+  assert.deepEqual(captured, {operation: "forge_translate", draft_id: "synthetic-draft", expected_revision: 5, language: "fr"});
+  assert.equal(result.draft.revision, 6);
+});
+
 test("explicit intelligent Notes transport preserves visible user filters", async () => {
   let captured;
   await requestNotes({
@@ -841,7 +893,7 @@ test("Notes transport fails closed for a stale cursor, malformed JSON, and netwo
 });
 
 test("Notes capability transport preserves canonical definitions and optional display summaries", () => {
-  const property = {id: "description", name: "Physical appearance", value_type: "string", description: "Full canonical definition.", short_description: "Appearance.", format: null, enum: []};
-  const type = {id: "person", name: "Person", description: "Full type.", short_description: "Brief type.", properties: [property]};
+  const property = {id: "description", name: "Physical appearance", value_type: "string", description: "Full canonical definition.", short_description: "Appearance.", presentation: {}, format: null, enum: []};
+  const type = {id: "person", name: "Person", description: "Full type.", short_description: "Brief type.", presentation: {}, properties: [property]};
   assert.deepEqual(validateNotesResponse({kind: "capabilities", types: [type], fields: []}).types, [type]);
 });

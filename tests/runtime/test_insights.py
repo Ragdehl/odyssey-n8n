@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -25,9 +26,14 @@ class FakeIris:
             "explanation": "La consulta agregada se puede repetir con la fuente actual.",
             "sql": "SELECT type, COUNT(*) AS value FROM notes GROUP BY type ORDER BY type",
             "chart": {
-                "type": "bar", "title": "Notes per type", "x_column": "type",
-                "value_column": "value", "series_column": None,
-                "x_label": "Type", "value_label": "Notes", "unit": "",
+                "type": "bar",
+                "title": "Notes per type",
+                "x_column": "type",
+                "value_column": "value",
+                "series_column": None,
+                "x_label": "Type",
+                "value_label": "Notes",
+                "unit": "",
             },
         }
 
@@ -45,20 +51,29 @@ def _index(path: Path) -> ContextIndex:
                 occurrence_count INTEGER NOT NULL, context TEXT, PRIMARY KEY(source_id,target_id,target_text,label));
             CREATE TABLE properties (note_id TEXT, field TEXT, value TEXT, value_type TEXT);
         """)
-        db.executemany("INSERT INTO notes VALUES(?,?,?,?,?,?,?)", [
-            ("p1", "people/ada.md", "person", "Ada", "a" * 64, "[]", b""),
-            ("d1", "docs/guide.md", "document", "Guide", "b" * 64, "[]", b""),
-            ("c1", "calendar/2026-12-08.md", "calendar_day", "2026-12-08", "c" * 64, "[]", b""),
-        ])
-        db.executemany("INSERT INTO note_projection VALUES(?,?,?,?,?,?)", [
-            ("p1", "2026-12-08T12:00:00.000000Z", "2026-12-08T12:00:00.000000Z", "[]", "", ""),
-            ("d1", "2026-12-04T12:00:00.000000Z", "2026-12-04T12:00:00.000000Z", "[]", "", ""),
-            ("c1", "2026-11-07T12:00:00.000000Z", "2026-11-07T12:00:00.000000Z", "[]", "", ""),
-        ])
-        db.executemany("INSERT INTO note_links VALUES(?,?,?,?,?,?)", [
-            ("p1", "d1", "Guide", "guide", 3, ""),
-            ("c1", "d1", "Guide", "guide", 1, ""),
-        ])
+        db.executemany(
+            "INSERT INTO notes VALUES(?,?,?,?,?,?,?)",
+            [
+                ("p1", "people/ada.md", "person", "Ada", "a" * 64, "[]", b""),
+                ("d1", "docs/guide.md", "document", "Guide", "b" * 64, "[]", b""),
+                ("c1", "calendar/2026-12-08.md", "calendar_day", "2026-12-08", "c" * 64, "[]", b""),
+            ],
+        )
+        db.executemany(
+            "INSERT INTO note_projection VALUES(?,?,?,?,?,?)",
+            [
+                ("p1", "2026-12-08T12:00:00.000000Z", "2026-12-08T12:00:00.000000Z", "[]", "", ""),
+                ("d1", "2026-12-04T12:00:00.000000Z", "2026-12-04T12:00:00.000000Z", "[]", "", ""),
+                ("c1", "2026-11-07T12:00:00.000000Z", "2026-11-07T12:00:00.000000Z", "[]", "", ""),
+            ],
+        )
+        db.executemany(
+            "INSERT INTO note_links VALUES(?,?,?,?,?,?)",
+            [
+                ("p1", "d1", "Guide", "guide", 3, ""),
+                ("c1", "d1", "Guide", "guide", 1, ""),
+            ],
+        )
     return ContextIndex(path)
 
 
@@ -66,14 +81,36 @@ def _service(tmp_path: Path, *, iris=None, atlas=None, today="2026-12-08"):
     index = _index(tmp_path / "context.sqlite3")
     root = ConversationRootResolver(tmp_path / "state")
     iris_impl = iris or FakeIris()
-    atlas_impl = atlas or (lambda question, actor, clock: (
-        {"status": "resolved", "answer": "La tabla por tipo se puede agregar con SQL.", "explanation": "Consulta ejecutada."},
-        ({"tool_name": "execute_sql", "arguments": {"sql": "SELECT type, COUNT(*) AS value FROM notes GROUP BY type"},
-          "output": {"columns": ["type", "value"], "rows": [["person", 1], ["document", 1], ["calendar_day", 1]]}},),
-    ))
+    atlas_impl = atlas or (
+        lambda question, actor, clock: (
+            {
+                "status": "resolved",
+                "answer": "La tabla por tipo se puede agregar con SQL.",
+                "explanation": "Consulta ejecutada.",
+            },
+            (
+                {
+                    "tool_name": "execute_sql",
+                    "arguments": {"sql": "SELECT type, COUNT(*) AS value FROM notes GROUP BY type"},
+                    "output": {
+                        "columns": ["type", "value"],
+                        "rows": [["person", 1], ["document", 1], ["calendar_day", 1]],
+                    },
+                },
+            ),
+        )
+    )
     service = InsightsService(
-        context_index=index, root_resolver=root, atlas_reader=atlas_impl, iris_interpreter=iris_impl,
-        clock=lambda: {"date": today, "time": "12:00:00", "timezone": "Europe/Paris", "timestamp": f"{today}T12:00:00+01:00"},
+        context_index=index,
+        root_resolver=root,
+        atlas_reader=atlas_impl,
+        iris_interpreter=iris_impl,
+        clock=lambda: {
+            "date": today,
+            "time": "12:00:00",
+            "timezone": "Europe/Paris",
+            "timestamp": f"{today}T12:00:00+01:00",
+        },
     )
     return service, iris_impl, index
 
@@ -99,12 +136,23 @@ def test_default_widgets_are_reproducible_and_include_zero_days(tmp_path: Path):
 
 def test_refresh_recalculates_from_index_and_clock_without_iris(tmp_path: Path):
     service, iris, index = _service(tmp_path)
-    first = _dashboard(service)
+    _dashboard(service)
     assert not iris.calls
     with sqlite3.connect(index.path) as db:
-        db.execute("INSERT INTO notes VALUES(?,?,?,?,?,?,?)", ("p2", "people/eve.md", "person", "Eve", "d" * 64, "[]", b""))
-        db.execute("INSERT INTO note_projection VALUES(?,?,?,?,?,?)", ("p2", "2026-12-08T15:00:00.000000Z", "2026-12-08T15:00:00.000000Z", "[]", "", ""))
-    service.clock = lambda: {"date": "2026-12-09", "time": "09:00:00", "timezone": "Europe/Paris", "timestamp": "2026-12-09T09:00:00+01:00"}
+        db.execute(
+            "INSERT INTO notes VALUES(?,?,?,?,?,?,?)",
+            ("p2", "people/eve.md", "person", "Eve", "d" * 64, "[]", b""),
+        )
+        db.execute(
+            "INSERT INTO note_projection VALUES(?,?,?,?,?,?)",
+            ("p2", "2026-12-08T15:00:00.000000Z", "2026-12-08T15:00:00.000000Z", "[]", "", ""),
+        )
+    service.clock = lambda: {
+        "date": "2026-12-09",
+        "time": "09:00:00",
+        "timezone": "Europe/Paris",
+        "timestamp": "2026-12-09T09:00:00+01:00",
+    }
     second = _dashboard(service)
     widgets = {widget["kind"]: widget for widget in second["widgets"]}
     assert widgets["total"]["rows"] == [[4]]
@@ -125,36 +173,281 @@ def test_widget_crud_layout_and_persistence_are_actor_scoped(tmp_path: Path):
     all_widgets = _dashboard(service, "11111111-1111-4111-8111-111111111111")["widgets"]
     custom = next(item for item in all_widgets if item["kind"] == "custom")
     assert custom["question"] == "Show my notes per type"
-    layouts = [{"id": item["id"], "order": position, "width": "wide" if item["id"] == widget["id"] else "normal", "height": "tall"}
-               for position, item in enumerate(all_widgets)]
+    layouts = [
+        {
+            "id": item["id"],
+            "order": position,
+            "width": "wide" if item["id"] == widget["id"] else "normal",
+            "height": "tall",
+        }
+        for position, item in enumerate(all_widgets)
+    ]
     assert service.handle("layout", {"widgets": layouts}, actor) == {"saved": True}
-    edited = service.handle("edit", {"widget_id": widget["id"], "question": "Show notes by type"}, actor)
+    edited = service.handle(
+        "edit", {"widget_id": widget["id"], "question": "Show notes by type"}, actor
+    )
     assert edited["widget"]["question"] == "Show notes by type"
-    assert edited["widget"]["layout"] == {"order": widget["layout"]["order"], "width": "wide", "height": "tall"}
+    assert edited["widget"]["layout"] == {
+        "order": widget["layout"]["order"],
+        "width": "wide",
+        "height": "tall",
+    }
     service.handle("delete", {"widget_id": widget["id"]}, actor)
-    assert all(item["kind"] != "custom" for item in _dashboard(service, "11111111-1111-4111-8111-111111111111")["widgets"])
+    assert all(
+        item["kind"] != "custom"
+        for item in _dashboard(service, "11111111-1111-4111-8111-111111111111")["widgets"]
+    )
     other_actor = _dashboard(service, "22222222-2222-4222-8222-222222222222")
     assert len(other_actor["widgets"]) == 4
     assert all(item["kind"] != "custom" for item in other_actor["widgets"])
 
 
 def test_create_requires_executed_atlas_sql_and_does_not_save_unreproducible_recipe(tmp_path: Path):
-    no_sql = lambda question, actor, clock: ({"status": "resolved", "answer": "12", "explanation": ""}, ())
+    def no_sql(question, actor, clock):
+        return {"status": "resolved", "answer": "12", "explanation": ""}, ()
+
     service, _iris, _index_obj = _service(tmp_path, atlas=no_sql)
     with pytest.raises(InsightsProviderUnavailable):
-        service.handle("create", {"question": "Count all notes"}, AuthenticatedActorContext("11111111-1111-4111-8111-111111111111"))
+        service.handle(
+            "create",
+            {"question": "Count all notes"},
+            AuthenticatedActorContext("11111111-1111-4111-8111-111111111111"),
+        )
     assert len(_dashboard(service)["widgets"]) == 4
 
 
-def test_widget_limit_is_consistent_with_layout_transport_and_precedes_provider_calls(tmp_path: Path):
+def test_forge_iris_preview_calculates_from_multicolumn_synthetic_rows_without_atlas_or_workspace(
+    tmp_path: Path,
+):
+    observed = {}
+
+    def iris(question_value, atlas_result, evidence, schema, clock, column_semantics):
+        observed.update(
+            question=question_value,
+            atlas=atlas_result,
+            evidence=list(evidence),
+            schema=list(schema),
+            clock=dict(clock),
+            column_semantics=list(column_semantics),
+        )
+        return {
+            "status": "ready",
+            "explanation": "Rendered from the isolated synthetic sample.",
+            "sql": "SELECT c_0, ROUND(c_1 * 1.0 / c_2, 2) AS price_per_area FROM forge_example ORDER BY c_0",
+            "chart": {
+                "type": "bar",
+                "title": question_value,
+                "x_column": "c_0",
+                "value_column": "price_per_area",
+                "series_column": None,
+                "x_label": "Apartment",
+                "value_label": "Price / area",
+                "unit": "",
+            },
+        }
+
+    service, _unused_iris, real_index = _service(tmp_path, iris=iris)
+    real_path = real_index.path
+    table = {
+        "columns": [
+            {"property_id": "label", "value_type": "string"},
+            {"property_id": "price", "value_type": "integer"},
+            {"property_id": "area", "value_type": "integer"},
+        ],
+        "rows": [
+            {"label": "A", "price": 180000, "area": 60},
+            {"label": "B", "price": 210000, "area": 75},
+            {"label": "C", "price": 225000, "area": 65},
+            {"label": "D", "price": 195000, "area": 70},
+        ],
+    }
+    result = service.preview_synthetic(
+        "Create a fictional apartment type",
+        table,
+        chart_question="Compare price per area",
+        column_semantics=[
+            {
+                "property_id": "label",
+                "visible_name": "Listing",
+                "meaning": "Fictional listing identifier.",
+                "definition": "Identifier for a fictional listing.",
+                "value_type": "string",
+                "constraints": {},
+            },
+            {
+                "property_id": "price",
+                "visible_name": "Price",
+                "meaning": "Asking price.",
+                "definition": "Asking price in euros.",
+                "value_type": "integer",
+                "unit": "€",
+                "constraints": {},
+            },
+            {
+                "property_id": "area",
+                "visible_name": "Area",
+                "meaning": "Living area.",
+                "definition": "Living area in square metres.",
+                "value_type": "integer",
+                "unit": "m²",
+                "constraints": {},
+            },
+        ],
+    )
+
+    assert result["state"] == "ready"
+    assert result["synthetic"] is True
+    assert result["rows"] == [["A", 3000.0], ["B", 2800.0], ["C", 3461.54], ["D", 2785.71]]
+    assert result["chart"]["type"] == "bar"
+    assert observed["question"] == "Compare price per area"
+    assert observed["atlas"] is None
+    assert result["column_semantics"][1]["unit"] == "€"
+    assert observed["column_semantics"][2]["property_id"] == "area"
+    assert observed["column_semantics"][2]["sql_alias"] == "c_2"
+    assert observed["column_semantics"][2]["unit"] == "m²"
+    assert observed["clock"] == {"date": "2026-01-01", "time": "12:00:00", "timezone": "UTC"}
+    assert observed["evidence"][0]["sql"] == "SELECT * FROM forge_example"
+    assert observed["evidence"][0]["rows"] == [
+        ["A", 180000, 60],
+        ["B", 210000, 75],
+        ["C", 225000, 65],
+        ["D", 195000, 70],
+    ]
+    assert [item["name"] for item in observed["schema"]] == ["forge_example"]
+    assert not list((tmp_path / "state").rglob("*.json"))
+    assert real_index.path == real_path
+
+
+def test_forge_iris_preview_rejects_mutating_recipe_without_touching_workspace(tmp_path: Path):
+    def mutating_iris(*_args):
+        return {
+            "status": "ready",
+            "explanation": "test seam",
+            "sql": "DELETE FROM forge_example",
+            "chart": {
+                "type": "bar",
+                "title": "x",
+                "x_column": "category",
+                "value_column": "value",
+                "series_column": None,
+                "x_label": "x",
+                "value_label": "y",
+                "unit": "",
+            },
+        }
+
+    service, _iris, workspace_index = _service(tmp_path, iris=mutating_iris)
+    with pytest.raises(InsightsProviderUnavailable, match="temporary database"):
+        service.preview_synthetic(
+            "Create a type",
+            {"columns": [{"property_id": "label"}], "rows": [{"label": "A"}]},
+            chart_question="Count by category",
+        )
+    assert workspace_index.query_sql("SELECT COUNT(*) FROM notes")["rows"] == [[3]]
+
+
+def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_change(monkeypatch):
+    payloads = []
+
+    class FakeOpenAI:
+        def __init__(self, *, max_retries):
+            assert max_retries == 0
+            self.responses = SimpleNamespace(create=self.create)
+
+        def create(self, **payload):
+            payloads.append(payload)
+            return SimpleNamespace(output_text="{}", usage=None)
+
+    monkeypatch.setitem(__import__("sys").modules, "openai", SimpleNamespace(OpenAI=FakeOpenAI))
+    from odyssey_runtime.insights import OpenAIInsightsIris
+
+    iris = OpenAIInsightsIris()
+    schema = [{"name": "fixture", "sql": "CREATE TABLE fixture (value INTEGER)"}]
+    clock = {"date": "2026-01-01", "time": "12:00:00", "timezone": "UTC"}
+    columns = [
+        {
+            "sql_alias": "c_0",
+            "property_id": "price",
+            "visible_name": "Prix",
+            "meaning": "Prix demandé.",
+            "definition": "Prix demandé en euros.",
+            "value_type": "integer",
+            "unit": "€",
+            "constraints": {},
+        }
+    ]
+    iris(
+        "count fictional rows",
+        None,
+        [
+            {
+                "source": "forge_synthetic",
+                "sql": "SELECT * FROM fixture",
+                "columns": ["value"],
+                "rows": [[4]],
+            }
+        ],
+        schema,
+        clock,
+        columns,
+    )
+    iris(
+        "count workspace rows",
+        {"answer": "4"},
+        [{"sql": "SELECT COUNT(*) FROM notes", "columns": ["count"], "rows": [[4]]}],
+        schema,
+        clock,
+    )
+
+    synthetic = json.loads(payloads[0]["input"])
+    workspace = json.loads(payloads[1]["input"])
+    assert synthetic["analysis_profile"] == "forge_synthetic"
+    assert synthetic["atlas_result"] is None
+    assert (
+        synthetic["evidence_provenance"]
+        == "Hefesto fictional sample; executed in temporary SQLite; Atlas not called"
+    )
+    assert synthetic["analysis_clock"] == clock
+    assert synthetic["clock_provenance"] == "fixed synthetic UTC clock"
+    assert synthetic["executed_sql_evidence"][0]["source"] == "forge_synthetic"
+    assert synthetic["column_semantics"] == columns
+    assert "atlas_sql_evidence" not in synthetic
+    assert set(workspace) == {
+        "question",
+        "atlas_result",
+        "atlas_sql_evidence",
+        "sqlite_schema",
+        "workspace_clock",
+        "sql_bindings_available",
+    }
+    assert workspace["atlas_result"] == {"answer": "4"}
+    assert workspace["atlas_sql_evidence"][0]["sql"] == "SELECT COUNT(*) FROM notes"
+    assert payloads[0]["instructions"] == payloads[1]["instructions"]
+    assert payloads[0]["text"] == payloads[1]["text"]
+    assert payloads[0]["instructions"] == Path(
+        "odyssey_runtime/prompts/iris-insights.txt"
+    ).read_text(encoding="utf-8")
+    assert payloads[0]["text"]["format"]["schema"] == json.loads(
+        Path("odyssey_runtime/iris_insights_schema.json").read_text(encoding="utf-8")
+    )
+
+
+def test_widget_limit_is_consistent_with_layout_transport_and_precedes_provider_calls(
+    tmp_path: Path,
+):
     service, iris, _index_obj = _service(tmp_path)
     actor_id = "11111111-1111-4111-8111-111111111111"
     actor = AuthenticatedActorContext(actor_id)
-    state_path = service.root_resolver.resolve(actor_id) / "insights" / f"{service.workspace_id}.json"
+    state_path = (
+        service.root_resolver.resolve(actor_id) / "insights" / f"{service.workspace_id}.json"
+    )
     state = service._load(state_path)
     state["widgets"] = [
-        {**state["widgets"][position % 4], "id": f"fixture-{position}",
-         "layout": {"order": position, "width": "normal", "height": "normal"}}
+        {
+            **state["widgets"][position % 4],
+            "id": f"fixture-{position}",
+            "layout": {"order": position, "width": "normal", "height": "normal"},
+        }
         for position in range(40)
     ]
     service._save(state_path, state)
@@ -169,27 +462,54 @@ def test_read_only_authorizer_rejects_mutation_and_limits_chart_rows(tmp_path: P
         index.query_sql("DELETE FROM notes")
     with pytest.raises(ContextIndexError):
         index.query_sql("SELECT id FROM notes", row_limit=2)
-    assert index.query_sql("SELECT date(:insights_today)", {"insights_today": "2026-12-08"})["rows"] == [["2026-12-08"]]
+    assert index.query_sql("SELECT date(:insights_today)", {"insights_today": "2026-12-08"})[
+        "rows"
+    ] == [["2026-12-08"]]
     assert index.query_sql(
         "SELECT odyssey_local_date('2026-03-28T23:30:00Z', :insights_timezone)",
         {"insights_timezone": "Europe/Paris"},
     )["rows"] == [["2026-03-29"]]
     with pytest.raises(InsightsError):
-        service.handle("create", {"question": "Count notes", "sql": "SELECT 1"}, AuthenticatedActorContext("11111111-1111-4111-8111-111111111111"))
+        service.handle(
+            "create",
+            {"question": "Count notes", "sql": "SELECT 1"},
+            AuthenticatedActorContext("11111111-1111-4111-8111-111111111111"),
+        )
 
 
 def test_persisted_recipe_is_rerun_with_current_clock_bindings(tmp_path: Path):
     seen: list[dict[str, str]] = []
+
     class ClockIris(FakeIris):
         def __call__(self, question, atlas_result, evidence, schema, clock):
             seen.append(dict(clock))
-            return {"status":"ready", "explanation":"ok", "sql":"SELECT date(:insights_today) AS day, COUNT(*) AS value FROM notes", "chart":{"type":"line","title":"Today","x_column":"day","value_column":"value","series_column":None,"x_label":"Day","value_label":"Notes","unit":""}}
+            return {
+                "status": "ready",
+                "explanation": "ok",
+                "sql": "SELECT date(:insights_today) AS day, COUNT(*) AS value FROM notes",
+                "chart": {
+                    "type": "line",
+                    "title": "Today",
+                    "x_column": "day",
+                    "value_column": "value",
+                    "series_column": None,
+                    "x_label": "Day",
+                    "value_label": "Notes",
+                    "unit": "",
+                },
+            }
+
     service, _iris, _index_obj = _service(tmp_path, iris=ClockIris())
     actor = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
-    created = service.handle("create", {"question":"Count notes today"}, actor)["widget"]
+    created = service.handle("create", {"question": "Count notes today"}, actor)["widget"]
     assert created["rows"] == [["2026-12-08", 3]]
     assert seen
-    service.clock = lambda: {"date":"2026-12-10", "time":"10:00:00", "timezone":"Europe/Paris", "timestamp":"2026-12-10T10:00:00+01:00"}
+    service.clock = lambda: {
+        "date": "2026-12-10",
+        "time": "10:00:00",
+        "timezone": "Europe/Paris",
+        "timestamp": "2026-12-10T10:00:00+01:00",
+    }
     refreshed = _dashboard(service, "11111111-1111-4111-8111-111111111111")
     dynamic = next(item for item in refreshed["widgets"] if item["kind"] == "custom")
     assert dynamic["rows"] == [["2026-12-10", 3]]

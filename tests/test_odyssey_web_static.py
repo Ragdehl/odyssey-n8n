@@ -359,6 +359,7 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
         "preferences.js",
         "ui-text.js",
         "insights.js",
+        "insights-chart.js",
     }
 
     workflow = (Path("workflows") / "odyssey-online-static.ts").read_text(encoding="utf-8")

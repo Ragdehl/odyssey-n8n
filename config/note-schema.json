@@ -152,7 +152,16 @@
               "cancelled"
             ]
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Estado",
+              "ca": "Estat",
+              "fr": "Statut",
+              "en": "Status"
+            },
+            "short_description": "Current project status."
+          }
         },
         {
           "id": "priority",
@@ -163,21 +172,48 @@
             "minimum": 1,
             "maximum": 5
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Prioridad",
+              "ca": "Prioritat",
+              "fr": "Priorité",
+              "en": "Priority"
+            },
+            "short_description": "User-assigned priority from 1 (critical) to 5 (someday)."
+          }
         },
         {
           "id": "start_date",
           "value_type": "date",
           "required": false,
           "description": "Project start calendar date, when explicitly known.",
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Fecha de inicio",
+              "ca": "Data d'inici",
+              "fr": "Date de début",
+              "en": "Start date"
+            },
+            "short_description": "Known project start date."
+          }
         },
         {
           "id": "target_date",
           "value_type": "date",
           "required": false,
           "description": "Project target calendar date, when explicitly known.",
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Fecha objetivo",
+              "ca": "Data objectiu",
+              "fr": "Date cible",
+              "en": "Target date"
+            },
+            "short_description": "Target calendar date for the project."
+          }
         },
         {
           "id": "completed_at",
@@ -187,9 +223,27 @@
           "constraints": {
             "format": "date-time"
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Completado el",
+              "ca": "Completat el",
+              "fr": "Terminé le",
+              "en": "Completed at"
+            },
+            "short_description": "Time the project was completed."
+          }
         }
-      ]
+      ],
+      "presentation": {
+        "names": {
+          "es": "Proyecto",
+          "ca": "Projecte",
+          "fr": "Projet",
+          "en": "Project"
+        },
+        "short_description": "Work with a goal or accumulated knowledge."
+      }
     },
     {
       "id": "document",
@@ -199,7 +253,16 @@
         "Apartment lease",
         "Project requirements brief"
       ],
-      "properties": []
+      "properties": [],
+      "presentation": {
+        "names": {
+          "es": "Documento",
+          "ca": "Document",
+          "fr": "Document",
+          "en": "Document"
+        },
+        "short_description": "A document or knowledge artifact kept independently."
+      }
     },
     {
       "id": "person",
@@ -215,14 +278,32 @@
           "value_type": "date",
           "required": false,
           "description": "Known full calendar date of birth for this person, as YYYY-MM-DD. Do not infer missing date components or use this field for an age, birthday reminder, note creation date, or other lifecycle date.",
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Fecha de nacimiento",
+              "ca": "Data de naixement",
+              "fr": "Date de naissance",
+              "en": "Birth date"
+            },
+            "short_description": "Known full date of birth."
+          }
         },
         {
           "id": "description",
           "value_type": "string",
           "required": false,
           "description": "User-provided free-text description of the person’s physical appearance, such as hair, eye colour, build or facial features. Not a general biography, profession, activities, relationships or other facts. Preserve unaffected physical traits when an explicit correction changes only some of them.",
-          "filterable": false
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Descripción",
+              "ca": "Descripció",
+              "fr": "Description",
+              "en": "Description"
+            },
+            "short_description": "Physical appearance, not biography."
+          }
         },
         {
           "id": "relationship_to_user",
@@ -232,9 +313,27 @@
           "constraints": {
             "unique_items": true
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Relación con el usuario",
+              "ca": "Relació amb l'usuari",
+              "fr": "Relation avec la personne utilisatrice",
+              "en": "Relationship to user"
+            },
+            "short_description": "How this person relates to the user."
+          }
         }
-      ]
+      ],
+      "presentation": {
+        "names": {
+          "es": "Persona",
+          "ca": "Persona",
+          "fr": "Personne",
+          "en": "Person"
+        },
+        "short_description": "A person represented in Odyssey."
+      }
     },
     {
       "id": "task",
@@ -260,6 +359,15 @@
               "completed",
               "cancelled"
             ]
+          },
+          "presentation": {
+            "names": {
+              "es": "Estado",
+              "ca": "Estat",
+              "fr": "Statut",
+              "en": "Status"
+            },
+            "short_description": "Current task status."
           }
         },
         {
@@ -267,7 +375,16 @@
           "value_type": "date",
           "required": false,
           "description": "Calendar date by which the task is targeted, without an implied time of day or deadline.",
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Fecha objetivo",
+              "ca": "Data objectiu",
+              "fr": "Date cible",
+              "en": "Target date"
+            },
+            "short_description": "Target date for the task."
+          }
         },
         {
           "id": "deadline_at",
@@ -277,7 +394,16 @@
           "constraints": {
             "format": "date-time"
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Fecha límite",
+              "ca": "Data límit",
+              "fr": "Date limite",
+              "en": "Deadline"
+            },
+            "short_description": "Task deadline with timezone."
+          }
         },
         {
           "id": "planned_start_at",
@@ -287,7 +413,16 @@
           "constraints": {
             "format": "date-time"
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Inicio previsto",
+              "ca": "Inici previst",
+              "fr": "Début prévu",
+              "en": "Planned start"
+            },
+            "short_description": "Planned task start time."
+          }
         },
         {
           "id": "planned_end_at",
@@ -297,7 +432,16 @@
           "constraints": {
             "format": "date-time"
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Fin previsto",
+              "ca": "Final previst",
+              "fr": "Fin prévu",
+              "en": "Planned end"
+            },
+            "short_description": "Planned task end time."
+          }
         },
         {
           "id": "completed_at",
@@ -307,7 +451,16 @@
           "constraints": {
             "format": "date-time"
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Completado el",
+              "ca": "Completat el",
+              "fr": "Terminé le",
+              "en": "Completed at"
+            },
+            "short_description": "Time the task was completed."
+          }
         },
         {
           "id": "priority",
@@ -318,7 +471,16 @@
             "minimum": 1,
             "maximum": 5
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Prioridad",
+              "ca": "Prioritat",
+              "fr": "Priorité",
+              "en": "Priority"
+            },
+            "short_description": "User-assigned task priority."
+          }
         },
         {
           "id": "category",
@@ -334,7 +496,16 @@
               "maintenance"
             ]
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Categoría",
+              "ca": "Categoria",
+              "fr": "Catégorie",
+              "en": "Category"
+            },
+            "short_description": "Task category."
+          }
         },
         {
           "id": "project",
@@ -346,7 +517,16 @@
               "project"
             ]
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Proyecto",
+              "ca": "Projecte",
+              "fr": "Projet",
+              "en": "Project"
+            },
+            "short_description": "Project this task belongs to."
+          }
         },
         {
           "id": "parent_task",
@@ -359,7 +539,16 @@
             ],
             "hierarchy": true
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Tarea superior",
+              "ca": "Tasca superior",
+              "fr": "Tâche parente",
+              "en": "Parent task"
+            },
+            "short_description": "Parent task, when one exists."
+          }
         },
         {
           "id": "depends_on",
@@ -372,7 +561,16 @@
             ],
             "unique_items": true
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Depende de",
+              "ca": "Depèn de",
+              "fr": "Dépend de",
+              "en": "Depends on"
+            },
+            "short_description": "Tasks that must precede this task."
+          }
         },
         {
           "id": "assignee",
@@ -384,7 +582,16 @@
               "person"
             ]
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Responsable",
+              "ca": "Responsable",
+              "fr": "Responsable",
+              "en": "Assignee"
+            },
+            "short_description": "Person responsible for the task."
+          }
         },
         {
           "id": "estimated_duration_minutes",
@@ -394,9 +601,27 @@
           "constraints": {
             "minimum": 0
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Duración estimada (minutos)",
+              "ca": "Durada estimada (minuts)",
+              "fr": "Durée estimée (minutes)",
+              "en": "Estimated duration (minutes)"
+            },
+            "short_description": "Estimated duration in minutes."
+          }
         }
-      ]
+      ],
+      "presentation": {
+        "names": {
+          "es": "Tarea",
+          "ca": "Tasca",
+          "fr": "Tâche",
+          "en": "Task"
+        },
+        "short_description": "An actionable unit of work."
+      }
     },
     {
       "id": "event",
@@ -412,21 +637,48 @@
           "value_type": "string",
           "required": false,
           "description": "Current event status. Intended values are scheduled or cancelled; the generic Core writer currently treats this as free text.",
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Estado del evento",
+              "ca": "Estat de l’esdeveniment",
+              "fr": "Statut de l’événement",
+              "en": "Event status"
+            },
+            "short_description": "Current event status."
+          }
         },
         {
           "id": "start_date",
           "value_type": "date",
           "required": false,
           "description": "Event start calendar date, when known, without an implied time of day.",
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Fecha de inicio",
+              "ca": "Data d’inici",
+              "fr": "Date de début",
+              "en": "Start date"
+            },
+            "short_description": "Known event start date."
+          }
         },
         {
           "id": "end_date",
           "value_type": "date",
           "required": false,
           "description": "Event end calendar date, when known, without an implied time of day.",
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Fecha de fin",
+              "ca": "Data de finalització",
+              "fr": "Date de fin",
+              "en": "End date"
+            },
+            "short_description": "Known event end date."
+          }
         },
         {
           "id": "start_at",
@@ -436,7 +688,16 @@
           "constraints": {
             "format": "date-time"
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Hora de inicio",
+              "ca": "Hora d’inici",
+              "fr": "Heure de début",
+              "en": "Start time"
+            },
+            "short_description": "Event start time with timezone."
+          }
         },
         {
           "id": "end_at",
@@ -446,16 +707,43 @@
           "constraints": {
             "format": "date-time"
           },
-          "filterable": true
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Hora de fin",
+              "ca": "Hora de finalització",
+              "fr": "Heure de fin",
+              "en": "End time"
+            },
+            "short_description": "Event end time with timezone."
+          }
         },
         {
           "id": "location",
           "value_type": "string",
           "required": false,
           "description": "User-provided event location.",
-          "filterable": false
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Ubicación",
+              "ca": "Ubicació",
+              "fr": "Lieu",
+              "en": "Location"
+            },
+            "short_description": "User-provided event location."
+          }
         }
-      ]
+      ],
+      "presentation": {
+        "names": {
+          "es": "Evento",
+          "ca": "Esdeveniment",
+          "fr": "Événement",
+          "en": "Event"
+        },
+        "short_description": "A dated event represented as an ordinary note."
+      }
     },
     {
       "id": "calendar_day",

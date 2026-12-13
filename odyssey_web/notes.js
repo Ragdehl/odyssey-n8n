@@ -2,6 +2,7 @@
 import {NotesRequestError, requestNotes} from "./notes-client.js";
 import {createIcon} from "./icons.js";
 import {uiPropertyLabel, uiText as t} from "./ui-text.js";
+import {renderInsightsChart} from "./insights-chart.js";
 
 const TYPE_PRESENTATION = Object.freeze({
   project: {label: "Proyecto", paths: ["m12 3 8 4.5-8 4.5L4 7.5 12 3Z", "m4 12.5 8 4.5 8-4.5", "m4 17 8 4.5 8-4.5"]},
@@ -29,6 +30,7 @@ export function mountNotes(root, {
     snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false, metadataEditing: false,
     groups: new Map(), typeFilters: new Map(), openTypeFilter: null, expandedTypes: new Set(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false, detailRefreshNeeded: false,
     backlinks: new Map(), backlinkGeneration: 0, detailRequestVersion: 0,
+    forgeDraft: null, forgeScope: null, forgeEditorTarget: null, forgeSourceType: null, forgePage: null, forgeRouteActive: false, forgeSave: Promise.resolve(),
   };
   const search = root.querySelector("#notes-search");
   const searchForm = root.querySelector("#notes-search-form");
@@ -45,10 +47,7 @@ export function mountNotes(root, {
   const filterSheet = document.querySelector("#notes-filter-sheet");
   const filterForm = document.querySelector("#notes-filter-form");
   const filterFields = document.querySelector("#notes-filter-fields");
-  for (const [control, icon, key] of [
-    [createTypeButton, "plus", "notes.createTypeSoon"],
-    [schemaInfoButton, "info", "notes.schemaInfoSoon"],
-  ]) {
+  for (const [control, icon, key] of [[schemaInfoButton, "info", "notes.schemaInfoSoon"]]) {
     if (!control) continue;
     control.replaceChildren(createIcon(icon));
     control.disabled = true;
@@ -57,6 +56,14 @@ export function mountNotes(root, {
     control.title = t(key);
   }
 
+  if (createTypeButton) {
+    createTypeButton.replaceChildren(createIcon("plus"));
+    createTypeButton.disabled = false;
+    createTypeButton.removeAttribute("aria-disabled");
+    createTypeButton.setAttribute("aria-label", forgeText("newType"));
+    createTypeButton.title = forgeText("newType");
+    createTypeButton.addEventListener("click", () => void startForge({kind: "create_type"}));
+  }
   if (schemaInfoButton) schemaInfoButton.addEventListener("click", () => openDefinition());
   let definitionDialog = null;
 
@@ -92,14 +99,29 @@ export function mountNotes(root, {
         const row = document.createElement("section");
         row.className = "notes-definition-property";
         const name = document.createElement("strong");
-        name.textContent = field.name || uiPropertyLabel(field.id);
+        name.textContent = localizedName(field, field.name || uiPropertyLabel(field.id));
         const format = document.createElement("span");
         format.className = "notes-definition-format";
         const kind = field.enum?.length ? "enum" : field.format === "date-time" ? "date-time" : field.value_type;
         const key = `schema.format.${kind}`;
         format.textContent = t(key) === key ? kind : t(key);
         row.append(name, format, definitionText(field));
+        if (!selected.managed_by) {
+          const editProperty = button(forgeText("edit"), () => void startForge({kind: "edit_property", type_id: selected.id, property_id: field.id}, selected.id));
+          editProperty.className = "forge-inline-action";
+          row.append(editProperty);
+        }
         content.append(row);
+      }
+      if (!selected.managed_by || state.forgeDraft) {
+        const actions = document.createElement("div");
+        actions.className = "forge-catalog-actions";
+        if (!selected.managed_by) actions.append(
+          button(forgeText("editType"), () => void startForge({kind: "edit_type", type_id: selected.id}, selected.id)),
+          button(forgeText("newProperty"), () => void startForge({kind: "create_property", type_id: selected.id}, selected.id)),
+        );
+        if (state.forgeDraft) actions.append(button(forgeText("resume"), () => void resumeForge()));
+        content.append(actions);
       }
     } else {
       for (const type of types) {
@@ -107,6 +129,11 @@ export function mountNotes(root, {
         entry.className = "notes-definition-catalog-entry";
         entry.prepend(typeBadge(type.id));
         content.append(entry, definitionText(type));
+      }
+      if (state.forgeDraft) {
+        const resume = button(forgeText("resume"), () => void resumeForge());
+        resume.className = "forge-catalog-resume";
+        content.prepend(resume);
       }
     }
     dialog.append(heading, content);
@@ -118,8 +145,545 @@ export function mountNotes(root, {
     dialog.showModal();
   }
 
+  function forgeText(key) {
+    const language = document.documentElement.lang || "en";
+    if (key === "draft") return ({es:"Borrador",ca:"Esborrany",fr:"Brouillon",en:"Draft"}[language] || "Draft");
+    if (key === "selectBeforeEdit") return ({es:"Selecciona la propiedad para poder editarla.",ca:"Selecciona la propietat abans d’editar-la.",fr:"Sélectionnez la propriété avant de la modifier.",en:"Select this property before editing it."}[language] || "Select this property before editing it.");
+    const strings = {
+      es: {newType:"Crear tipo",edit:"Editar",editType:"Editar tipo",newProperty:"Nueva propiedad",resume:"Continuar borrador",back:"Volver a Hades",chat:"Habla con Hefesto",send:"Enviar",save:"Guardar edición",manual:"Editar propuesta",chatView:"Volver al chat",apply:"Crear",name:"Nombre",short:"Significado breve",full:"Definición completa",property:"Propiedad",format:"Formato",text:"Texto",integer:"Número entero",date:"Fecha",dateTime:"Fecha y hora",textList:"Lista de textos",person:"Persona",required:"Las propiedades nuevas son opcionales.",scope:"Alcance",saved:"Cambios guardados.",saving:"Guardando…",publishDone:"Tipo creado y disponible.",definition:"Pide cambios o ajusta el borrador directamente.",properties:"propiedades",confirmCreate:"¿Crear"},
+      ca: {newType:"Crear tipus",edit:"Editar",editType:"Editar tipus",newProperty:"Propietat nova",resume:"Continua l’esborrany",back:"Torna a Hades",chat:"Parla amb Hefest",send:"Envia",save:"Desa l’edició",manual:"Edita la proposta",chatView:"Torna al xat",apply:"Crear",name:"Nom",short:"Significat breu",full:"Definició completa",property:"Propietat",format:"Format",text:"Text",integer:"Nombre enter",date:"Data",dateTime:"Data i hora",textList:"Llista de textos",person:"Persona",required:"Les propietats noves són opcionals.",scope:"Abast",saved:"Canvis desats.",saving:"Desant…",publishDone:"Tipus creat i disponible.",definition:"Demana canvis o ajusta directament l’esborrany.",properties:"propietats",confirmCreate:"Crear"},
+      fr: {newType:"Créer un type",edit:"Modifier",editType:"Modifier le type",newProperty:"Nouvelle propriété",resume:"Reprendre le brouillon",back:"Retour à Hadès",chat:"Parlez avec Héphaïstos",send:"Envoyer",save:"Enregistrer",manual:"Modifier",chatView:"Retour au chat",apply:"Créer",name:"Nom",short:"Sens en bref",full:"Définition complète",property:"Propriété",format:"Format",text:"Texte",integer:"Nombre entier",date:"Date",dateTime:"Date et heure",textList:"Liste de textes",person:"Personne",required:"Les nouvelles propriétés sont facultatives.",scope:"Portée",saved:"Modifications enregistrées.",saving:"Enregistrement…",publishDone:"Type créé et disponible.",definition:"Demandez une modification ou ajustez le brouillon.",properties:"propriétés",confirmCreate:"Créer"},
+      en: {newType:"Create type",edit:"Edit",editType:"Edit type",newProperty:"New property",resume:"Resume draft",back:"Back to Hades",chat:"Talk with Hephaestus",send:"Send",save:"Save",manual:"Edit",chatView:"Back to chat",apply:"Create",name:"Name",short:"Brief meaning",full:"Complete definition",property:"Property",format:"Format",text:"Text",integer:"Whole number",date:"Date",dateTime:"Date and time",textList:"List of text",person:"Person",required:"New properties are optional.",scope:"Scope",saved:"Changes saved.",saving:"Saving…",publishDone:"Type created and available.",definition:"Ask for changes or edit the draft directly.",properties:"properties",confirmCreate:"Create"},
+    };
+    return strings[language]?.[key] || strings.en[key] || key;
+  }
+
+  function languageText(values) {
+    const language = document.documentElement.lang || "en";
+    return values[language] || values.en;
+  }
+
+  async function startForge(scope, sourceType = null) {
+    if (definitionDialog?.open) definitionDialog.close();
+    if (state.forgeDraft && JSON.stringify(state.forgeScope) === JSON.stringify(scope)) return drawForgePage(sourceType);
+    let response;
+    try { response = await requestNotes({endpoint, operation:"forge_load", payload:{scope}}); }
+    catch { /* no saved draft for this authenticated actor and scope */ }
+    if (!response) {
+      const draftId = `forge-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
+      response = await requestNotes({endpoint, operation:"forge_begin", payload:{draft_id:draftId, scope}});
+    }
+    state.forgeDraft = response;
+    state.forgeScope = scope;
+    state.forgeEditorTarget = scope.kind === "edit_property" || scope.kind === "create_property"
+      ? {kind:"property", type_id:scope.type_id, property_id:scope.property_id || response.scope?._created_property_id || null}
+      : {kind:"type", type_id:scope.type_id || response.scope?._created_type_id || null};
+    state.forgeSourceType = sourceType;
+    enterForgeRoute();
+    drawForgePage(sourceType);
+  }
+
+  async function resumeForge() {
+    if (!state.forgeDraft) return;
+    enterForgeRoute();
+    drawForgePage(state.forgeSourceType);
+  }
+
+  function enterForgeRoute() {
+    if (state.forgeRouteActive) return;
+    history.pushState({odysseyForgeDraft:state.forgeDraft.draft_id}, "", "#forge");
+    state.forgeRouteActive = true;
+  }
+
+  function drawForgePage(sourceType = null) {
+    if (!state.forgeDraft) return;
+    if (state.forgePopHandler) window.removeEventListener("popstate", state.forgePopHandler);
+    state.forgePage?.remove();
+    const scope = state.forgeScope;
+    const doc = state.forgeDraft.document;
+    let baseDoc = JSON.parse(JSON.stringify(doc));
+    const activeTypeIds = new Set(state.capabilities.types.map(row => row.id));
+    const target = doc.types.find(row => row.id === scope.type_id) ||
+      (scope.kind === "create_type" ? doc.types.find(row => !activeTypeIds.has(row.id) && !row.managed_by) : null) || null;
+    const activePropertyIds = new Set((state.capabilities.types.find(row=>row.id===scope.type_id)?.properties || []).map(row=>row.id));
+    const prop = target?.properties.find(row => row.id === scope.property_id) ||
+      (scope.kind === "create_property" ? target?.properties.find(row=>!activePropertyIds.has(row.id)) : null) || null;
+    const page = document.createElement("section");
+    page.className = "forge-page";
+    page.setAttribute("aria-label", "Forge schema editor");
+    page.dataset.forgeScope = scope.kind;
+    state.forgePage = page;
+    const header = document.createElement("header");
+    header.className = "forge-page-header";
+    const back = button(forgeText("back"), async () => {
+      try { if (dirty) await persistManualAndTranslate(); await state.forgeSave; history.back(); }
+      catch (error) { status.textContent=error.message; }
+    });
+    back.replaceChildren(createIcon("chevron-left"));
+    back.className = "forge-back";
+    back.setAttribute("aria-label", forgeText("back"));
+    const title = document.createElement("div");
+    title.className = "forge-title";
+    const heading = document.createElement("h1");
+    const scopeName = target?.presentation?.names?.[document.documentElement.lang] || target?.name || "";
+    heading.textContent = scope.kind === "create_type" ? forgeText("newType") :
+      scope.kind === "edit_type" ? `${scopeName} · ${forgeText("editType")}` :
+      `${scopeName} / ${scope.kind === "create_property" ? forgeText("newProperty") : (prop?.presentation?.names?.[document.documentElement.lang] || prop?.name || forgeText("property"))}`;
+    title.append(heading);
+    header.append(back, title);
+    const grid = document.createElement("div");
+    grid.className = "forge-workspace";
+    const editor = document.createElement("form");
+    editor.className = "forge-editor";
+    editor.noValidate = true;
+    const editorBack = button(forgeText("chatView"), async () => {
+      try { await persistManualAndTranslate(); page.classList.remove("forge-manual-open"); paintHistory(); }
+      catch (error) { status.textContent=error.message; }
+    });
+    editorBack.type = "button"; editorBack.className="forge-editor-back"; editor.append(editorBack);
+    const preview = document.createElement("section");
+    preview.className = "forge-preview forge-type-card";
+    const previewHeading = document.createElement("h2");
+    previewHeading.textContent = forgeText("draft");
+    const previewEdit = button(forgeText("manual"), () => page.classList.toggle("forge-manual-open"));
+    previewEdit.className = "forge-pencil";
+    previewEdit.replaceChildren(createIcon("edit"));
+    previewEdit.setAttribute("aria-label", forgeText("manual"));
+    previewHeading.append(previewEdit);
+    const previewBody = document.createElement("div");
+    preview.append(previewHeading, previewBody);
+    const conversation = document.createElement("section");
+    conversation.className = "forge-conversation";
+    const chatHeading = document.createElement("h2");
+    chatHeading.textContent = forgeText("chat");
+    const messages = document.createElement("div");
+    messages.className = "forge-messages";
+    const chatForm = document.createElement("form");
+    chatForm.className = "forge-chat-form";
+    const chatInput = document.createElement("textarea");
+    chatInput.rows = 3;
+    chatInput.placeholder = forgeText("definition");
+    chatInput.setAttribute("aria-label", forgeText("chat"));
+    const send = button(forgeText("send"), null);
+    send.type = "submit";
+    chatForm.append(chatInput, send);
+    const status = document.createElement("p");
+    status.className = "forge-status";
+    status.setAttribute("role", "status");
+    conversation.append(chatHeading, messages, status, chatForm);
+    grid.append(editor, conversation);
+    page.append(header, grid);
+    document.body.append(page);
+    const onPop = async () => {
+      if (state.forgePage !== page) return;
+      try {
+        if (dirty) await persistManualAndTranslate();
+        await state.forgeSave;
+      } catch (error) {
+        status.textContent=error.message;
+        state.forgeRouteActive = false;
+        enterForgeRoute();
+        return;
+      }
+      page.remove();
+      state.forgePage = null;
+      state.forgePopHandler = null;
+      state.forgeRouteActive = false;
+      state.forgeEditorTarget = null;
+      window.removeEventListener("popstate", onPop);
+      if (sourceType) openDefinition(state.capabilities.types.find(item => item.id === sourceType) || null);
+      else openDefinition();
+    };
+    state.forgePopHandler = onPop;
+    window.addEventListener("popstate", onPop);
+
+    const editTarget = state.forgeEditorTarget || (scope.kind.endsWith("property")
+      ? {kind:"property", type_id:scope.type_id, property_id:scope.property_id || scope._created_property_id}
+      : {kind:"type", type_id:scope.type_id || scope._created_type_id});
+    if (editTarget.kind === "property" && !editTarget.property_id && prop) {
+      editTarget.property_id = prop.id;
+      editTarget.type_id ||= target?.id;
+    }
+    const editingType = editTarget?.kind === "type"
+      ? doc.types.find(row => row.id === (editTarget.type_id || target?.id)) || target
+      : null;
+    const editingPropertyType = editTarget?.kind === "property"
+      ? doc.types.find(row => row.id === (editTarget.type_id || target?.id)) || target
+      : null;
+    const editingProperty = editingPropertyType?.properties.find(row => row.id === editTarget.property_id) ||
+      (scope.kind === "create_type" ? [...(state.forgeDraft.history || [])].reverse().flatMap(item=>item?.property_suggestions || []).find(item=>item.id===editTarget.property_id) : null);
+    const editingDefinition = editingType || editingProperty;
+    const inputs = {};
+    const localized = definition => definition?.presentation?.names?.[document.documentElement.lang] || definition?.name || "";
+    const language = document.documentElement.lang || "en";
+    inputs.names = {};
+    inputs.name = addField(editor, forgeText("name"), "text",
+      editingDefinition?.presentation?.names?.[language] || editingDefinition?.name || "");
+    inputs.names[language] = inputs.name;
+    const shortInput = addField(editor, forgeText("short"), "text", editingDefinition?.presentation?.short_descriptions?.[language] || editingDefinition?.presentation?.short_description || "");
+    inputs.short = shortInput;
+    const fullInput = addField(editor, forgeText("full"), "textarea", editingDefinition?.semantic_definition || editingDefinition?.description || "");
+    inputs.full = fullInput;
+    let formatInput = null;
+    const editablePropertyIds = new Set((state.capabilities.types.find(row => row.id === (editTarget.type_id || scope.type_id))?.properties || []).map(row => row.id));
+    const mayChangeFormat = editTarget.kind === "property" && editingProperty && !editablePropertyIds.has(editingProperty.id);
+    if (scope.kind === "create_property" || mayChangeFormat) {
+      formatInput = document.createElement("select");
+      const formats = new Map();
+      const fieldCapabilities = new Map((state.capabilities.fields || []).map(field=>[field.id,field]));
+      for (const type of state.capabilities.types || []) for (const field of type.properties || []) {
+        const supported=fieldCapabilities.get(field.id);
+        const constraints={...(field.constraints || {})};
+        if (!constraints.format && field.format) constraints.format=field.format;
+        if (!constraints.enum?.length && Array.isArray(field.enum) && field.enum.length) constraints.enum=field.enum;
+        if (!constraints.target_types && Array.isArray(supported?.target_types)) constraints.target_types=supported.target_types;
+        const format = {value_type:field.value_type, constraints};
+        formats.set(JSON.stringify(format), format);
+      }
+      const plainTextFormat=[...formats].find(([,format])=>format.value_type==="string"&&!Object.keys(format.constraints).length)?.[0];
+      const formatEntries=[...formats];
+      if(plainTextFormat) { const index=formatEntries.findIndex(([value])=>value===plainTextFormat); formatEntries.unshift(formatEntries.splice(index,1)[0]); }
+      for (const [value, format] of formatEntries) {
+        const option = document.createElement("option"); option.value = value;
+        const sample = {value_type:format.value_type, constraints:format.constraints};
+        const enumValues=format.constraints.enum;
+        option.textContent = `${humanFormat(sample) || format.value_type}${humanConstraintSummary(format.constraints)}`;
+        formatInput.append(option);
+      }
+      const current = editingProperty ? JSON.stringify({value_type:editingProperty.value_type, constraints:editingProperty.constraints || {}}) : plainTextFormat;
+      if (current && [...formatInput.options].some(option => option.value === current)) formatInput.value = current;
+      labelled(forgeText("format"), formatInput, editor);
+      inputs.format = formatInput;
+    }
+    const note = document.createElement("p"); note.className = "forge-optionality"; note.textContent = forgeText("required"); editor.append(note);
+    const save = button(forgeText("save"), null); save.type = "submit"; editor.append(save);
+    function candidateFromInputs() {
+      const candidate = JSON.parse(JSON.stringify(state.forgeDraft.document));
+      const language = document.documentElement.lang || "en";
+      const setPresentation = (item) => {
+        item.presentation ||= {names:{}};
+        item.presentation.names ||= {};
+        item.presentation.short_descriptions ||= {};
+        const value = inputs.name.value.trim();
+        if (value) {
+          item.name = value;
+          item.presentation.names[language] = value;
+        }
+        item.presentation.short_description = inputs.short.value.trim();
+        item.presentation.short_descriptions[language] = inputs.short.value.trim();
+        item.description = inputs.full.value.trim();
+        delete item.semantic_definition;
+      };
+      if (editTarget.kind === "type") {
+        const name = inputs.name.value.trim();
+        let row = candidate.types.find(item => item.id === editTarget.type_id) ||
+          (scope.kind === "create_type" ? candidate.types.find(item=>!activeTypeIds.has(item.id) && !item.managed_by) : null);
+        if (!row && !name) return candidate;
+        if (!row) {
+          const id = uniqueSchemaId(name, candidate.types.map(item=>item.id));
+          row = {id, name, description:"", examples:[], properties:[], presentation:{names:{},short_description:""}};
+          candidate.types.push(row);
+          editTarget.type_id = id;
+        }
+        if (name) {
+          row.name=name;
+          row.presentation ||= {names:{}};
+          row.presentation.names ||= {};
+          row.presentation.names[language]=name;
+        }
+        setPresentation(row);
+      } else {
+        const row = candidate.types.find(item=>item.id===(editTarget.type_id || scope.type_id)) || target;
+        if (!row) return candidate;
+        let field = row.properties.find(item=>item.id===editTarget.property_id) ||
+          (!editTarget.property_id && (scope.kind === "create_property" || scope.kind === "create_type") ? row.properties.find(item=>!activePropertyIds.has(item.id)) : null);
+        const name = inputs.name.value.trim();
+        if (!field && name) {
+          const id = uniqueSchemaId(name, row.properties.map(item=>item.id));
+          field = {id,value_type:"string",required:false,filterable:true,description:"",presentation:{names:{},short_description:""}};
+          row.properties.push(field);
+          editTarget.property_id = id;
+          editTarget.type_id ||= row.id;
+        }
+        if (field) {
+          if (inputs.format) {
+            const fmt=JSON.parse(inputs.format.value);
+            field.value_type=fmt.value_type;
+            if (Object.keys(fmt.constraints).length) field.constraints=fmt.constraints; else delete field.constraints;
+          }
+          setPresentation(field);
+        }
+      }
+      return candidate;
+    }
+    const paintPreview = () => {
+      const value = candidateFromInputs();
+      const type = value.types.find(item=>item.id===scope.type_id) || value.types.at(-1);
+      previewBody.replaceChildren();
+      if (!type) { previewBody.textContent = forgeText("definition"); return; }
+      if (typeCardTitle) typeCardTitle.textContent=localized(type)||type.name;
+      if (typeCardBrief) typeCardBrief.textContent=localizedBrief(type)||"";
+      if (typeCardFull) typeCardFull.textContent=type.semantic_definition||type.description||"";
+      for (const field of type.properties || []) {
+        const row=document.createElement("section"); row.className="forge-preview-property";
+        const name=document.createElement("strong"); name.textContent=localized(field)||field.name||field.id;
+        const short=document.createElement("p"); short.textContent=localizedBrief(field)||field.description||"";
+        const format=document.createElement("small"); format.className="forge-format-label"; format.textContent=`${humanFormat(field)}${humanConstraintSummary(field.constraints)}`;
+        const fieldDetails=document.createElement("details"); const fieldSummary=document.createElement("summary"); fieldSummary.textContent=forgeText("full");
+        const fieldBody=document.createElement("p"); fieldBody.textContent=field.semantic_definition||field.description||"";
+      const pencil=button(forgeText("manual"),()=>{state.forgeEditorTarget={kind:"property",type_id:type.id,property_id:field.id};drawForgePage(sourceType);state.forgePage.classList.add("forge-manual-open");});
+        pencil.className="forge-pencil"; pencil.replaceChildren(createIcon("edit")); pencil.setAttribute("aria-label",forgeText("manual"));
+        fieldDetails.append(fieldSummary,fieldBody); row.append(name,short,format,fieldDetails,pencil); previewBody.append(row);
+      }
+    };
+    let dirty = false;
+    let localizationDirty = false;
+    let approvalButton = null;
+    let typeCardTitle = null;
+    let typeCardBrief = null;
+    let typeCardFull = null;
+    const manualEntry = () => {
+      const entry={role:"user",text:`${forgeText("edit")}: ${inputs.name.value.trim() || heading.textContent}`};
+      if (editTarget.kind === "property") {
+        const candidate=candidateFromInputs();
+        const owner=candidate.types.find(item=>item.id===editTarget.type_id);
+        const property=owner?.properties.find(item=>item.id===editTarget.property_id);
+        if (property) entry.property_snapshot={type_id:owner.id,property};
+      }
+      return entry;
+    };
+    const persist = (entry = null) => {
+      if (!dirty && !entry) return state.forgeSave;
+      const candidate = candidateFromInputs();
+      state.forgeDraft.document = candidate;
+      state.forgeSave = state.forgeSave.catch(() => {}).then(async () => {
+        status.textContent = forgeText("saving");
+        state.forgeDraft = await requestNotes({endpoint,operation:"forge_update",payload:{draft_id:state.forgeDraft.draft_id,expected_revision:state.forgeDraft.revision,document:candidate,entry}});
+        baseDoc = JSON.parse(JSON.stringify(candidate));
+        dirty = false;
+        status.textContent = forgeText("saved");
+        paintHistory();
+      });
+      return state.forgeSave;
+    };
+    async function persistManualAndTranslate() {
+      if (dirty) await persist(manualEntry());
+      if (!localizationDirty) return;
+      state.forgeDraft = (await requestNotes({endpoint,operation:"forge_translate",payload:{draft_id:state.forgeDraft.draft_id,expected_revision:state.forgeDraft.revision,language:document.documentElement.lang || "en",target:editTarget}})).draft;
+      baseDoc = JSON.parse(JSON.stringify(state.forgeDraft.document));
+      localizationDirty = false;
+      paintPreview();
+    }
+    let debounce = null;
+    const editableInputs = [inputs.name, inputs.short, inputs.full, ...(inputs.format ? [inputs.format] : [])];
+    for (const input of new Set(editableInputs)) input.addEventListener("input", () => {
+      dirty = true;
+      if (input !== inputs.format) localizationDirty = true;
+      state.forgeDraft.document = candidateFromInputs(); paintPreview();
+    });
+    editor.addEventListener("submit", async event => {
+      event.preventDefault(); clearTimeout(debounce);
+      try {
+        await persistManualAndTranslate();
+        page.classList.remove("forge-manual-open");
+      } catch (error) { status.textContent=error.message; }
+    });
+    function paintHistory() {
+      messages.replaceChildren();
+      const history = state.forgeDraft.history || [];
+      const currentDoc = state.forgeDraft.document;
+      const currentType = currentDoc.types.find(item=>item.id===scope.type_id) || currentDoc.types.find(item=>!activeTypeIds.has(item.id)&&!item.managed_by);
+      const selectedNames = new Set((currentType?.properties || []).map(item=>item.id));
+      let typeCard = null;
+      if (currentType) {
+        if (approvalButton && scope.kind === "create_type") approvalButton.textContent = `${languageText({es:"Crear",ca:"Crear",fr:"Créer",en:"Create"})} ${localized(currentType)||currentType.name} · ${currentType.properties.length} ${forgeText("properties")}`;
+        typeCard=document.createElement("article"); typeCard.className="forge-message forge-type-card-message";
+        const title=document.createElement("strong"); title.textContent=localized(currentType)||currentType.name;
+        const brief=document.createElement("p"); brief.textContent=localizedBrief(currentType)||"";
+        const full=document.createElement("details"); const summary=document.createElement("summary"); summary.textContent=forgeText("full"); const body=document.createElement("p"); body.textContent=currentType.semantic_definition||currentType.description||""; full.append(summary,body);
+        const pencil=button(forgeText("manual"),()=>{state.forgeEditorTarget={kind:"type",type_id:currentType.id};drawForgePage(sourceType);state.forgePage.classList.add("forge-manual-open");}); pencil.className="forge-pencil"; pencil.replaceChildren(createIcon("edit")); pencil.setAttribute("aria-label",forgeText("manual"));
+        typeCard.append(title,brief,full);
+        if (scope.kind !== "create_type") typeCard.append(previewBody);
+        typeCard.append(pencil);
+        if (scope.kind !== "create_type") messages.append(typeCard);
+      }
+      for (const entry of history) {
+        if (!entry || !["user","assistant"].includes(entry.role)) continue;
+        const bubble=document.createElement("article"); bubble.className=`forge-message forge-${entry.role}`;
+        const text=document.createElement("p"); text.textContent=entry.text || ""; bubble.append(text);
+        if (entry.explanation) { const explain=document.createElement("small"); explain.textContent=entry.explanation; bubble.append(explain); }
+        if (entry.role === "assistant" && Array.isArray(entry.filter_examples) && entry.filter_examples.length) {
+          const examples = document.createElement("section"); examples.className = "forge-usage-examples";
+          const heading = document.createElement("strong");
+          heading.textContent = languageText({es:"Ejemplos de filtros Hades",ca:"Exemples de filtres d’Hadès",fr:"Exemples de filtres Hadès",en:"Hades filter examples"});
+          examples.append(heading);
+          for (const item of entry.filter_examples) {
+            if (!item || typeof item.filter !== "string") continue;
+            const line = document.createElement("p"); line.textContent = item.filter;
+            if (typeof item.purpose === "string" && item.purpose) { const purpose = document.createElement("small"); purpose.textContent = item.purpose; line.append(document.createElement("br"), purpose); }
+            examples.append(line);
+          }
+          bubble.append(examples);
+        }
+        if (entry.role === "assistant" && Array.isArray(entry.analytics_questions) && entry.analytics_questions.length) {
+          const questions = document.createElement("section"); questions.className = "forge-usage-examples";
+          const heading = document.createElement("strong"); heading.textContent = languageText({es:"Preguntas que podría responder",ca:"Preguntes que podria respondre",fr:"Questions auxquelles cela pourrait répondre",en:"Questions this could answer"});
+          questions.append(heading);
+          for (const item of entry.analytics_questions) if (typeof item === "string") { const line = document.createElement("p"); line.textContent = item; questions.append(line); }
+          bubble.append(questions);
+        }
+        if (entry.role === "assistant" && entry.chart_preview) {
+          const preview = document.createElement("section"); preview.className = "forge-chart-preview";
+          const caption = document.createElement("strong"); caption.textContent = languageText({es:"Ejemplo ficticio · datos temporales",ca:"Exemple fictici · dades temporals",fr:"Exemple fictif · données temporaires",en:"Fictional example · temporary data"}); preview.append(caption);
+          const requiredIds = new Set(Array.isArray(entry.chart_preview.depends_on) ? entry.chart_preview.depends_on : []);
+          const requiredSuggestions = (entry.property_suggestions || []).filter(item => requiredIds.has(item.id));
+          const removedDependency = requiredSuggestions.find(item => !selectedNames.has(item.id));
+          if (removedDependency) {
+            const message = document.createElement("p"); message.textContent = languageText({es:`La gráfica necesita «${removedDependency.name}». Selecciona de nuevo esa propiedad para mostrarla.`,ca:`El gràfic necessita «${removedDependency.name}». Torna a seleccionar aquesta propietat per mostrar-lo.`,fr:`Le graphique dépend de « ${removedDependency.name} ». Resélectionnez cette propriété pour l’afficher.`,en:`This chart needs “${removedDependency.name}”. Select that property again to show it.`}); preview.append(message);
+          } else if (entry.chart_preview.state === "ready") {
+            if (entry.chart_preview.chart_question || entry.chart_preview.question) { const question = document.createElement("p"); question.textContent = entry.chart_preview.chart_question || entry.chart_preview.question; preview.append(question); }
+            preview.append(renderInsightsChart({chart:entry.chart_preview.chart,columns:entry.chart_preview.columns,rows:entry.chart_preview.rows,question:entry.chart_preview.question}, t));
+            if (entry.chart_preview.explanation) { const explanation = document.createElement("small"); explanation.textContent = entry.chart_preview.explanation; preview.append(explanation); }
+          } else {
+            const message = document.createElement("p"); message.textContent = entry.chart_preview.message || languageText({es:"No se pudo preparar el gráfico de ejemplo.",ca:"No s’ha pogut preparar el gràfic d’exemple.",fr:"Le graphique d’exemple n’a pas pu être préparé.",en:"The example chart could not be prepared."}); preview.append(message);
+          }
+          bubble.append(preview);
+        }
+        if (scope.kind === "create_type" && entry.role === "assistant" && entry === history.filter(item=>item?.role==="assistant").at(-1) && Array.isArray(entry.property_suggestions) && entry.property_suggestions.length) {
+          const suggestions = document.createElement("div");
+          suggestions.className = "forge-suggestions";
+          const label = document.createElement("strong");
+          label.textContent = languageText({es:"Propiedades sugeridas",ca:"Propietats suggerides",fr:"Propriétés suggérées",en:"Suggested properties"});
+          suggestions.append(label);
+          for (const suggestion of entry.property_suggestions) {
+            if (!suggestion || typeof suggestion.name !== "string") continue;
+            const latestSnapshot=(history||[]).map(item=>item?.property_snapshot).filter(snapshot=>snapshot?.type_id===currentType?.id&&snapshot.property?.id===suggestion.id).at(-1)?.property;
+            const proposal=latestSnapshot || suggestion;
+            const card = document.createElement("section"); card.className = "forge-suggestion";
+            const labelControl = document.createElement("label"); labelControl.className="forge-property-choice";
+            const choice=document.createElement("input"); choice.type="checkbox"; choice.checked=selectedNames.has(suggestion.id);
+            const name = document.createElement("strong"); name.textContent = proposal.presentation?.names?.[document.documentElement.lang] || proposal.name;
+            const meaning = document.createElement("p"); meaning.textContent = proposal.presentation?.short_descriptions?.[document.documentElement.lang] || proposal.meaning || proposal.description || "";
+            const format = document.createElement("small"); format.textContent = `${humanFormat({value_type:proposal.value_type,constraints:proposal.constraints||{}})||languageText({es:"Formato no disponible",ca:"Format no disponible",fr:"Format non disponible",en:"Format unavailable"})}${humanConstraintSummary(proposal.constraints||{})}`;
+            const pencil=button(forgeText("manual"),()=>{state.forgeEditorTarget={kind:"property",type_id:currentType?.id||scope.type_id,property_id:suggestion.id};drawForgePage(sourceType);state.forgePage.classList.add("forge-manual-open");});
+            pencil.className="forge-pencil"; pencil.replaceChildren(createIcon("edit")); pencil.setAttribute("aria-label",forgeText("manual"));
+            pencil.disabled=!choice.checked;
+            pencil.title=choice.checked?forgeText("manual"):forgeText("selectBeforeEdit");
+            pencil.setAttribute("aria-description",pencil.title);
+            const details=document.createElement("details"); const detailsSummary=document.createElement("summary"); detailsSummary.textContent=forgeText("full"); const detailsBody=document.createElement("p"); detailsBody.textContent=proposal.description||proposal.semantic_definition||proposal.definition||proposal.meaning||""; details.append(detailsSummary,detailsBody);
+            choice.addEventListener("change", async () => {
+              try {
+                const current = JSON.parse(JSON.stringify(state.forgeDraft.document));
+                const type = current.types.find(item => item.id === scope.type_id) || current.types.find(item => !activeTypeIds.has(item.id) && !item.managed_by);
+                if (!type) throw new Error("El tipo aún no está en el borrador.");
+                const index=type.properties.findIndex(item=>item.id===suggestion.id);
+                if (choice.checked && index<0) type.properties.push({...proposal,id:suggestion.id,name:proposal.name,value_type:proposal.value_type||"string",required:false,filterable:true,description:proposal.description||proposal.semantic_definition||proposal.definition||proposal.meaning||proposal.name,presentation:proposal.presentation||{names:{[document.documentElement.lang||"en"]:proposal.name},short_descriptions:{[document.documentElement.lang||"en"]:proposal.meaning||""}}});
+                if (!choice.checked && index>=0) type.properties.splice(index,1);
+                state.forgeDraft = await requestNotes({endpoint,operation:"forge_update",payload:{draft_id:state.forgeDraft.draft_id,expected_revision:state.forgeDraft.revision,document:current}});
+                pencil.disabled=!choice.checked;
+                pencil.title=choice.checked?forgeText("manual"):forgeText("selectBeforeEdit");
+                pencil.setAttribute("aria-description",pencil.title);
+                paintPreview(); paintHistory();
+              } catch (error) { status.textContent = error.message; }
+            });
+            labelControl.append(choice,name); const headingRow=document.createElement("div"); headingRow.className="forge-suggestion-heading"; headingRow.append(labelControl,pencil); card.append(headingRow, meaning, format, details); suggestions.append(card);
+          }
+          bubble.insertBefore(suggestions, bubble.querySelector(".forge-usage-examples, .forge-chart-preview") || null);
+        }
+        if (scope.kind === "create_type" && entry.role === "assistant" && currentType && entry === history.filter(item=>item?.role==="assistant").at(-1)) {
+          bubble.insertBefore(typeCard, bubble.querySelector(".forge-suggestions, .forge-usage-examples, .forge-chart-preview") || null);
+        }
+        messages.append(bubble);
+      }
+      const assistantMessages=messages.querySelectorAll(".forge-assistant");
+      if (assistantMessages.length > 1) assistantMessages[assistantMessages.length - 1].scrollIntoView({block:"start"});
+      else messages.scrollTop=0;
+    }
+    chatForm.addEventListener("submit", async event => {
+      event.preventDefault(); const text=chatInput.value.trim(); if (!text) return;
+      clearTimeout(debounce); send.disabled=true;
+      try {
+        if (dirty) await persist(manualEntry());
+        const response = await requestNotes({endpoint,operation:"forge_turn",payload:{draft_id:state.forgeDraft.draft_id,expected_revision:state.forgeDraft.revision,message:text,language:document.documentElement.lang || "en"}});
+        state.forgeDraft=response.draft; chatInput.value=""; status.textContent=response.explanation || forgeText("saved");
+        paintHistory();
+        drawForgePage(sourceType);
+      } catch (error) { status.textContent=error.message; send.disabled=false; }
+    });
+    const actions = document.createElement("div"); actions.className="forge-publication-actions";
+    const approve = button(scope.kind === "create_type" ? `${languageText({es:"Crear",ca:"Crear",fr:"Créer",en:"Create"})} ${target?.presentation?.names?.[document.documentElement.lang] || target?.name || forgeText("newType")} · ${target?.properties?.length || 0} ${forgeText("properties")}` : forgeText("apply"), async () => {
+      approve.disabled=true;
+      try {
+        if (!window.confirm(scope.kind === "create_type" ? `${forgeText("confirmCreate")} ${approve.textContent.replace(/^Crear\s|^Créer\s|^Create\s/, "")} ?` : `${forgeText("apply")} ?`)) { approve.disabled=false; return; }
+        clearTimeout(debounce);
+        if (dirty) await persist(manualEntry());
+        await state.forgeSave;
+        state.forgeDraft=await requestNotes({endpoint,operation:"forge_approve",payload:{draft_id:state.forgeDraft.draft_id,expected_revision:state.forgeDraft.revision}});
+        state.forgeDraft=await requestNotes({endpoint,operation:"forge_publish",payload:{draft_id:state.forgeDraft.draft_id,expected_revision:state.forgeDraft.revision}});
+        status.textContent=forgeText("publishDone");
+        state.capabilities=await requestNotes({endpoint,operation:"capabilities"});
+        renderList();
+        state.forgeDraft=null; state.forgeScope=null;
+        setTimeout(()=>history.back(),500);
+      } catch(error) { status.textContent=error.message; approve.disabled=false; }
+    });
+    approvalButton = approve;
+    actions.append(approve); conversation.insertBefore(actions, messages);
+    paintPreview(); paintHistory();
+  }
+
+  function addField(parent, labelText, kind, value) {
+    const control = kind === "textarea" ? document.createElement("textarea") : document.createElement("input");
+    if (kind !== "textarea") control.type = kind;
+    control.value = value || "";
+    return labelled(labelText, control, parent);
+  }
+  function labelled(labelText, control, parent = null) {
+    const label = document.createElement("label"); label.className="forge-field";
+    const title = document.createElement("span"); title.textContent=labelText; label.append(title,control);
+    if (parent) parent.append(label);
+    return control;
+  }
+  function uniqueSchemaId(label, used) {
+    const base=label.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"").slice(0,40) || "new_item";
+    let candidate=base; let suffix=2; while (used.includes(candidate)) candidate=`${base}_${suffix++}`; return candidate;
+  }
+
   function definitionTypeLabel(type) {
-    return TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : type.name;
+    return TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : localizedName(type, type.name);
+  }
+
+  function localizedName(definition, fallback) {
+    const language = document.documentElement.lang || "en";
+    return definition?.presentation?.names?.[language] || fallback;
+  }
+
+  function localizedBrief(definition) {
+    const language = document.documentElement.lang || "en";
+    return definition?.presentation?.short_descriptions?.[language] || definition?.presentation?.short_description || definition?.short_description || "";
+  }
+
+  function humanFormat(field) {
+    const format = field.constraints?.format || field.format || field.value_type;
+    const labels = {
+      es: {string:"Texto", integer:"Número entero", date:"Fecha", "date-time":"Fecha y hora", "array[string]":"Lista de textos", note:"Enlace a una nota", "array[note]":"Lista de enlaces a notas"},
+      ca: {string:"Text", integer:"Nombre enter", date:"Data", "date-time":"Data i hora", "array[string]":"Llista de textos", note:"Enllaç a una nota", "array[note]":"Llista d’enllaços a notes"},
+      fr: {string:"Texte", integer:"Nombre entier", date:"Date", "date-time":"Date et heure", "array[string]":"Liste de textes", note:"Lien vers une note", "array[note]":"Liste de liens vers des notes"},
+      en: {string:"Text", integer:"Whole number", date:"Date", "date-time":"Date and time", "array[string]":"List of text", note:"Link to a note", "array[note]":"List of note links"},
+    };
+    return labels[document.documentElement.lang || "en"]?.[format] || labels.en[format] || "";
+  }
+
+  function humanConstraintSummary(constraints = {}) {
+    const parts=[];
+    if(Array.isArray(constraints.enum)&&constraints.enum.length) parts.push(`${languageText({es:"Valores",ca:"Valors",fr:"Valeurs",en:"Values"})}: ${constraints.enum.join(", ")}`);
+    if(Number.isFinite(constraints.minimum)||Number.isFinite(constraints.maximum)) parts.push(`${constraints.minimum??"…"}–${constraints.maximum??"…"}`);
+    if(constraints.unique_items===true) parts.push(languageText({es:"sin duplicados",ca:"sense duplicats",fr:"sans doublons",en:"without duplicates"}));
+    if(Array.isArray(constraints.target_types)&&constraints.target_types.length) {
+      const names=constraints.target_types.map(id=>{const type=(state.capabilities.types||[]).find(item=>item.id===id);return type?localizedName(type,type.name):id;});
+      parts.push(`${languageText({es:"Notas de tipo",ca:"Notes del tipus",fr:"Notes de type",en:"Notes of type"})} ${names.join(", ")}`);
+    }
+    return parts.length?` · ${parts.join(" · ")}`:"";
   }
 
   function definitionText(definition) {
@@ -127,14 +691,14 @@ export function mountNotes(root, {
     section.className = "notes-definition-text";
     const brief = document.createElement("p");
     brief.className = "notes-definition-brief";
-    brief.textContent = definition.short_description || definition.description;
+    brief.textContent = localizedBrief(definition) || definition.description;
     section.append(brief);
     if (brief.textContent !== definition.description || !definition.short_description) {
       const full = document.createElement("details");
       const label = document.createElement("summary");
       label.textContent = t("schema.fullDefinition");
       const description = document.createElement("p");
-      description.textContent = definition.description;
+      description.textContent = definition.semantic_definition || definition.description;
       full.append(label, description);
       section.append(full);
     }
@@ -414,7 +978,7 @@ export function mountNotes(root, {
     else toggle.setAttribute("aria-expanded", String(!collapsed));
     const name = document.createElement("span");
     name.className = "notes-type-name";
-    name.textContent = TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id));
+    name.textContent = TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : localizedName(type, type.name || typeLabel(type.id));
     const count = document.createElement("span");
     count.className = "notes-type-count";
     count.textContent = active.length && Number.isInteger(group.baseline)
@@ -768,10 +1332,10 @@ export function mountNotes(root, {
   }
 
   document.addEventListener("odyssey:interface-language-change", () => {
-    for (const [control, key] of [[createTypeButton, "notes.createTypeSoon"], [schemaInfoButton, "notes.schemaInfoSoon"]]) {
-      if (control) { control.setAttribute("aria-label", t(key)); control.title = t(key); }
-    }
+    if (createTypeButton) { createTypeButton.setAttribute("aria-label", forgeText("newType")); createTypeButton.title = forgeText("newType"); }
+    if (schemaInfoButton) { schemaInfoButton.setAttribute("aria-label", t("schema.catalog")); schemaInfoButton.title = t("schema.catalog"); }
     updateControlAvailability();
+    if (state.forgePage) drawForgePage(state.forgeSourceType);
     renderFilterFields();
     syncFilterForm();
     if (state.current) renderDetail();

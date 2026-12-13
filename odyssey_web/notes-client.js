@@ -13,7 +13,7 @@ export class NotesRequestError extends Error {
 /** Request one typed Notes operation without granting browser-side semantic authority. */
 export async function requestNotes({endpoint = "/api/notes", operation, payload = {}, fetchImpl = globalThis.fetch,
   monotonicImpl = globalThis.performance?.now?.bind(globalThis.performance)}) {
-  if (!["capabilities", "query", "intelligent", "reference_atlas_search", "detail", "backlinks", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference"].includes(operation)) {
+  if (!["capabilities", "query", "intelligent", "reference_atlas_search", "detail", "backlinks", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference", "forge_begin", "forge_load", "forge_update", "forge_approve", "forge_publish", "forge_turn", "forge_translate"].includes(operation)) {
     throw new NotesRequestError("Operación de notas no compatible.");
   }
   let response;
@@ -69,6 +69,12 @@ export function validateNotesResponse(value) {
     if (!["fact_deleted", "note_deleted", "reference_updated", "reference_unchanged", "metadata_updated", "metadata_unchanged"].includes(value.operation) || !isText(value.note_id) || !value.history || !isText(value.history.status)) throw new NotesRequestError("Mutación de nota inválida.");
     return {kind: "mutation", operation: value.operation, note_id: value.note_id, history: {status: value.history.status}};
   }
+  if (["forge_begin", "forge_load", "forge_update", "forge_approve", "forge_publish"].includes(value.kind)) {
+    if (!isText(value.draft_id) || !Number.isInteger(value.revision) || !value.document || typeof value.document !== "object") throw new NotesRequestError("Borrador de Forge inválido.");
+    return value;
+  }
+  if (value.kind === "forge_translate" && value.draft && typeof value.draft === "object") return value;
+  if (value.kind === "forge_turn" && typeof value.assistant_text === "string" && value.draft && typeof value.draft === "object") return value;
   throw new NotesRequestError("Respuesta de notas no compatible.");
 }
 
@@ -94,12 +100,15 @@ function validateSummary(value) { if (!value || typeof value !== "object" || !is
 function validateType(value) {
   if (!value || !isText(value.id) || !isText(value.name)) throw new NotesRequestError("Tipo inválido.");
   const type = {id: value.id, name: value.name};
+  if (isText(value.managed_by)) type.managed_by = value.managed_by;
   if (typeof value.description !== "string" || !Array.isArray(value.properties)) return type;
   return {...type, description: value.description, short_description: value.short_description ?? null,
+    presentation: value.presentation && typeof value.presentation === "object" ? value.presentation : {},
     properties: value.properties.map(field => {
       if (!field || !isText(field.id) || !isText(field.value_type) || typeof field.description !== "string") throw new NotesRequestError("Definición inválida.");
       return {id: field.id, name: field.name ?? null, description: field.description,
         short_description: field.short_description ?? null, value_type: field.value_type,
+        presentation: field.presentation && typeof field.presentation === "object" ? field.presentation : {},
         format: field.format ?? null, enum: Array.isArray(field.enum) ? field.enum : []};
     })};
 }

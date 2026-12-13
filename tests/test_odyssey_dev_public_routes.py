@@ -82,6 +82,7 @@ def test_inventory_is_the_complete_explicit_ui2_product_surface() -> None:
         ("GET", "/api/preferences.js", "static"),
         ("GET", "/api/ui-text.js", "static"),
         ("GET", "/api/insights.js", "static"),
+        ("GET", "/api/insights-chart.js", "static"),
         ("GET", "/api/manifest.webmanifest", "static"),
         ("GET", "/api/icons/odyssey-192.png", "static"),
         ("GET", "/api/icons/odyssey-512.png", "static"),

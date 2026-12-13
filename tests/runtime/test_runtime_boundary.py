@@ -23,6 +23,7 @@ from odyssey_core.bulk_update import BulkUpdateFailure, BulkUpdateResult
 from odyssey_core.calendar_queries import CalendarDayView
 from odyssey_core.context import ContextItem, ContextPackage, RelatedContextItem
 from odyssey_core.direct_note_mutations import DirectNoteMutationError
+from odyssey_core.forge import ForgeError
 from odyssey_core.git_history import GitHistoryResult
 from odyssey_core.identity_boundary import (
     AuthenticatedActorContext,
@@ -636,6 +637,54 @@ def test_http_notes_boundary_fails_closed_for_stale_or_malformed_operations() ->
         assert response.status == 400
         assert json.loads(response.read()) == {"error": "invalid notes request"}
         assert calls == ["query"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_http_forge_boundary_forwards_scope_and_maps_revision_conflicts() -> None:
+    user = OdysseyUser.new()
+    calls = []
+
+    class ForgeRuntime:
+        def notes(self, operation, payload, actor, principal):
+            calls.append((operation, payload, actor.stable_user_id if actor else None, principal))
+            if operation == "forge_update":
+                raise ForgeError("stale draft revision")
+            return {"kind": operation, "draft_id": "synthetic"}
+
+    server = _test_server(ForgeRuntime())
+    try:
+        connection = HTTPConnection("127.0.0.1", server.server_port)
+        scope = {"kind": "create_property", "type_id": "person"}
+        connection.request(
+            "POST",
+            "/notes",
+            body=json.dumps(
+                {
+                    "operation": "forge_begin",
+                    "draft_id": "synthetic",
+                    "scope": scope,
+                    "authenticated_actor": {"stable_user_id": user.stable_user_id},
+                }
+            ),
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read()) == {"kind": "forge_begin", "draft_id": "synthetic"}
+
+        connection.request(
+            "POST",
+            "/notes",
+            body=json.dumps({"operation": "forge_update", "draft_id": "synthetic"}),
+        )
+        response = connection.getresponse()
+        assert response.status == 409
+        assert json.loads(response.read()) == {"error": "stale draft revision"}
+        assert calls == [
+            ("forge_begin", {"draft_id": "synthetic", "scope": scope}, user.stable_user_id, None),
+            ("forge_update", {"draft_id": "synthetic"}, None, None),
+        ]
     finally:
         server.shutdown()
         server.server_close()

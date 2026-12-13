@@ -127,12 +127,19 @@ def test_capabilities_and_local_search_are_schema_grounded_and_zero_provider(
     person = next(item for item in capabilities.types if item["id"] == "person")
     canonical = next(item for item in schema["types"] if item["id"] == "person")
     assert person["description"] == canonical["description"]
+    assert "semantic_definition" not in person
+    assert person["presentation"] == canonical["presentation"]
     assert [field["id"] for field in person["properties"]] == [
         field["id"] for field in canonical["properties"]
     ]
     assert [field["description"] for field in person["properties"]] == [
         field["description"] for field in canonical["properties"]
     ]
+    project = next(item for item in capabilities.types if item["id"] == "project")
+    status = next(field for field in project["properties"] if field["id"] == "status")
+    assert status["constraints"] == {
+        "enum": ["planned", "in_progress", "on_hold", "completed", "cancelled"]
+    }
     page = notes.query(mode="local", query="Ada Lovelace")
     assert [item.id for item in page.items] == ["ada"]
 

@@ -828,17 +828,21 @@ class NotesQueryService:
                 {
                     "id": item["id"],
                     "name": item["name"],
+                    "managed_by": item.get("managed_by"),
                     "description": item["description"],
                     "short_description": item.get("short_description"),
+                    "presentation": item.get("presentation", {}),
                     "properties": [
                         {
                             "id": field["id"],
                             "name": field.get("name"),
                             "description": field["description"],
                             "short_description": field.get("short_description"),
+                            "presentation": field.get("presentation", {}),
                             "value_type": field["value_type"],
                             "format": field.get("constraints", {}).get("format"),
                             "enum": field.get("constraints", {}).get("enum", []),
+                            "constraints": dict(field.get("constraints", {})),
                         }
                         for field in item["properties"]
                     ],

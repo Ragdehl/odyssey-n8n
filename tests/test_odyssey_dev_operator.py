@@ -338,6 +338,7 @@ def valid_publication_rows() -> list[dict[str, object]]:
                 ("GET", "preferences.js"),
                 ("GET", "ui-text.js"),
                 ("GET", "insights.js"),
+                ("GET", "insights-chart.js"),
                 ("GET", "manifest.webmanifest"),
                 ("GET", "icons/odyssey-192.png"),
                 ("GET", "icons/odyssey-512.png"),
@@ -411,6 +412,7 @@ def test_dev_route_inventory_lists_every_browser_and_workflow_product_path() -> 
         "/api/calendar.js",
         "/api/calendar-client.js",
         "/api/insights.js",
+        "/api/insights-chart.js",
         "/api/manifest.webmanifest",
         "/api/icons/odyssey-192.png",
         "/api/icons/odyssey-512.png",
@@ -442,6 +444,7 @@ def test_publication_and_readiness_require_the_notes_and_complete_module_routes(
         "calendar.js",
         "calendar-client.js",
         "insights.js",
+        "insights-chart.js",
     ):
         assert route in inventory
     assert '"http://$N8N_HOST:$N8N_PORT/api/notes"' in source

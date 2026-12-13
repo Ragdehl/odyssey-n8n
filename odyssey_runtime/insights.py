@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import tempfile
-from datetime import datetime
+from collections.abc import Callable, Mapping, Sequence
 from hashlib import sha256
 from pathlib import Path
 from threading import RLock
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 from uuid import uuid4
 
-from odyssey_core.context import ContextIndex, ContextIndexError
+from odyssey_core.context import ContextIndex, ContextIndexError, query_readonly_sql
 from odyssey_core.identity_boundary import AuthenticatedActorContext, ExternalPrincipal
 from odyssey_core.local_conversations import ConversationRootResolver
 
@@ -23,31 +24,67 @@ _MAX_QUESTION_LENGTH = 2048
 
 _DEFAULTS: tuple[dict[str, Any], ...] = (
     {
-        "id": "notes-created-30-days", "kind": "created_30_days", "question_key": "insights.q.created",
-        "chart": {"type": "line", "title_key": "insights.createdTitle", "x_column": "day",
-                  "value_column": "value", "series_column": None, "x_label_key": "insights.day",
-                  "value_label_key": "insights.notes", "unit": ""},
+        "id": "notes-created-30-days",
+        "kind": "created_30_days",
+        "question_key": "insights.q.created",
+        "chart": {
+            "type": "line",
+            "title_key": "insights.createdTitle",
+            "x_column": "day",
+            "value_column": "value",
+            "series_column": None,
+            "x_label_key": "insights.day",
+            "value_label_key": "insights.notes",
+            "unit": "",
+        },
         "layout": {"order": 0, "width": "wide", "height": "tall"},
     },
     {
-        "id": "notes-by-type", "kind": "by_type", "question_key": "insights.q.types",
-        "chart": {"type": "donut", "title_key": "insights.typesTitle", "x_column": "type",
-                  "value_column": "value", "series_column": None, "x_label_key": "insights.type",
-                  "value_label_key": "insights.notes", "unit": ""},
+        "id": "notes-by-type",
+        "kind": "by_type",
+        "question_key": "insights.q.types",
+        "chart": {
+            "type": "donut",
+            "title_key": "insights.typesTitle",
+            "x_column": "type",
+            "value_column": "value",
+            "series_column": None,
+            "x_label_key": "insights.type",
+            "value_label_key": "insights.notes",
+            "unit": "",
+        },
         "layout": {"order": 1, "width": "normal", "height": "normal"},
     },
     {
-        "id": "most-referenced-notes", "kind": "most_referenced", "question_key": "insights.q.referenced",
-        "chart": {"type": "bar", "title_key": "insights.referencedTitle", "x_column": "label",
-                  "value_column": "value", "series_column": None, "x_label_key": "insights.note",
-                  "value_label_key": "insights.references", "unit": ""},
+        "id": "most-referenced-notes",
+        "kind": "most_referenced",
+        "question_key": "insights.q.referenced",
+        "chart": {
+            "type": "bar",
+            "title_key": "insights.referencedTitle",
+            "x_column": "label",
+            "value_column": "value",
+            "series_column": None,
+            "x_label_key": "insights.note",
+            "value_label_key": "insights.references",
+            "unit": "",
+        },
         "layout": {"order": 2, "width": "normal", "height": "normal"},
     },
     {
-        "id": "total-notes", "kind": "total", "question_key": "insights.q.total",
-        "chart": {"type": "kpi", "title_key": "insights.totalTitle", "x_column": None,
-                  "value_column": "value", "series_column": None, "x_label_key": "",
-                  "value_label_key": "insights.notes", "unit": ""},
+        "id": "total-notes",
+        "kind": "total",
+        "question_key": "insights.q.total",
+        "chart": {
+            "type": "kpi",
+            "title_key": "insights.totalTitle",
+            "x_column": None,
+            "value_column": "value",
+            "series_column": None,
+            "x_label_key": "",
+            "value_label_key": "insights.notes",
+            "unit": "",
+        },
         "layout": {"order": 3, "width": "compact", "height": "normal"},
     },
 )
@@ -91,8 +128,20 @@ class InsightsService:
         *,
         context_index: ContextIndex,
         root_resolver: ConversationRootResolver,
-        atlas_reader: Callable[[str, str, Mapping[str, str]], tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]]],
-        iris_interpreter: Callable[[str, Mapping[str, Any], Sequence[Mapping[str, Any]], Sequence[Mapping[str, str]], Mapping[str, str]], Mapping[str, Any]] | None = None,
+        atlas_reader: Callable[
+            [str, str, Mapping[str, str]], tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]]
+        ],
+        iris_interpreter: Callable[
+            [
+                str,
+                Mapping[str, Any] | None,
+                Sequence[Mapping[str, Any]],
+                Sequence[Mapping[str, str]],
+                Mapping[str, str],
+            ],
+            Mapping[str, Any],
+        ]
+        | None = None,
         clock: Callable[[], Mapping[str, str]],
     ) -> None:
         self.context_index = context_index
@@ -100,7 +149,9 @@ class InsightsService:
         self.atlas_reader = atlas_reader
         self.iris_interpreter = iris_interpreter or OpenAIInsightsIris()
         self.clock = clock
-        self.workspace_id = sha256(str(context_index.path.resolve()).encode("utf-8")).hexdigest()[:20]
+        self.workspace_id = sha256(str(context_index.path.resolve()).encode("utf-8")).hexdigest()[
+            :20
+        ]
         self._lock = RLock()
 
     def handle(
@@ -122,7 +173,9 @@ class InsightsService:
             # External principals must already have been mapped by RuntimeComposition.
             raise InsightsError("An authenticated actor is required")
         with self._lock:
-            store_path = self.root_resolver.resolve(actor_id) / "insights" / f"{self.workspace_id}.json"
+            store_path = (
+                self.root_resolver.resolve(actor_id) / "insights" / f"{self.workspace_id}.json"
+            )
             state = self._load(store_path)
             if operation in {"dashboard", "refresh"}:
                 if payload:
@@ -140,7 +193,9 @@ class InsightsService:
                 rendered["layout"] = dict(widget["layout"])
                 return {"widget": rendered, "explanation": widget.get("explanation", "")}
             if operation == "edit":
-                if set(payload) != {"widget_id", "question"} or not isinstance(payload.get("widget_id"), str):
+                if set(payload) != {"widget_id", "question"} or not isinstance(
+                    payload.get("widget_id"), str
+                ):
                     raise InsightsError("Edit request is invalid")
                 current = self._find_widget(state, payload["widget_id"])
                 replacement, rendered = self._create(str(payload["question"]), actor_id, current)
@@ -179,7 +234,10 @@ class InsightsService:
 
     def _dashboard(self, state: Mapping[str, Any]) -> dict[str, Any]:
         widgets = sorted(state["widgets"], key=lambda item: (item["layout"]["order"], item["id"]))
-        return {"workspace": self.workspace_id, "widgets": [self._run_widget(widget) for widget in widgets]}
+        return {
+            "workspace": self.workspace_id,
+            "widgets": [self._run_widget(widget) for widget in widgets],
+        }
 
     def _run_widget(self, widget: Mapping[str, Any]) -> dict[str, Any]:
         question = widget.get("question")
@@ -187,7 +245,11 @@ class InsightsService:
             question = widget["question_key"]
         try:
             _, params = self._clock_values()
-            sql = _BUILTIN_SQL[widget["kind"]] if widget["kind"] in _BUILTIN_SQL else widget["recipe_sql"]
+            sql = (
+                _BUILTIN_SQL[widget["kind"]]
+                if widget["kind"] in _BUILTIN_SQL
+                else widget["recipe_sql"]
+            )
             result = self.context_index.query_sql(sql, params, row_limit=_MAX_CHART_ROWS)
             chart = dict(widget["chart"])
             columns = result["columns"]
@@ -196,19 +258,30 @@ class InsightsService:
             if value_column not in columns or (x_column and x_column not in columns):
                 raise InsightsError("Saved chart fields no longer match their query")
             values = [row[columns.index(value_column)] for row in result["rows"]]
-            if any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in values):
+            if any(
+                not isinstance(value, (int, float)) or isinstance(value, bool) for value in values
+            ):
                 raise InsightsError("Chart query returned a non-numeric measure")
             return {
-                "id": widget["id"], "kind": widget["kind"], "question": question,
-                "chart": chart, "layout": dict(widget["layout"]),
+                "id": widget["id"],
+                "kind": widget["kind"],
+                "question": question,
+                "chart": chart,
+                "layout": dict(widget["layout"]),
                 "state": "ready" if result["rows"] else "empty",
-                "columns": columns, "rows": result["rows"],
+                "columns": columns,
+                "rows": result["rows"],
             }
         except (ContextIndexError, sqlite3.Error, KeyError, TypeError, ValueError, InsightsError):
             return {
-                "id": widget["id"], "kind": widget["kind"], "question": question,
-                "chart": dict(widget["chart"]), "layout": dict(widget["layout"]),
-                "state": "error", "columns": [], "rows": [],
+                "id": widget["id"],
+                "kind": widget["kind"],
+                "question": question,
+                "chart": dict(widget["chart"]),
+                "layout": dict(widget["layout"]),
+                "state": "error",
+                "columns": [],
+                "rows": [],
             }
 
     def _create(
@@ -220,7 +293,7 @@ class InsightsService:
         clock, _params = self._clock_values()
         try:
             atlas_result, raw_evidence = self.atlas_reader(question, actor_id, clock)
-            evidence = _bounded_atlas_evidence(raw_evidence)
+            evidence = _bounded_sql_evidence(raw_evidence)
             if not any(item.get("sql") for item in evidence):
                 raise InsightsProviderUnavailable("Atlas did not execute a reproducible SQL query")
             proposal = self.iris_interpreter(
@@ -229,27 +302,233 @@ class InsightsService:
         except InsightsProviderUnavailable:
             raise
         except Exception as error:
-            raise InsightsProviderUnavailable("Atlas or Iris could not prepare this chart") from error
+            raise InsightsProviderUnavailable(
+                "Atlas or Iris could not prepare this chart"
+            ) from error
         if proposal.get("status") != "ready":
             explanation = proposal.get("explanation")
             raise InsightsProviderUnavailable(
-                explanation if isinstance(explanation, str) and explanation else "Iris could not form a reproducible chart."
+                explanation
+                if isinstance(explanation, str) and explanation
+                else "Iris could not form a reproducible chart."
             )
         recipe_sql = proposal.get("sql")
         chart = proposal.get("chart")
-        if not isinstance(recipe_sql, str) or not recipe_sql.strip() or not isinstance(chart, Mapping):
+        if (
+            not isinstance(recipe_sql, str)
+            or not recipe_sql.strip()
+            or not isinstance(chart, Mapping)
+        ):
             raise InsightsProviderUnavailable("Iris did not provide a reproducible chart recipe")
         widget = {
             "id": current["id"] if current else f"insight-{uuid4().hex}",
-            "kind": "custom", "question": question,
-            "recipe_sql": recipe_sql.strip(), "chart": dict(chart),
-            "layout": dict(current["layout"]) if current else {"order": 4, "width": "normal", "height": "normal"},
+            "kind": "custom",
+            "question": question,
+            "recipe_sql": recipe_sql.strip(),
+            "chart": dict(chart),
+            "layout": dict(current["layout"])
+            if current
+            else {"order": 4, "width": "normal", "height": "normal"},
             "explanation": str(proposal.get("explanation", "")),
         }
         rendered = self._run_widget(widget)
         if rendered["state"] == "error":
-            raise InsightsProviderUnavailable("The chart recipe could not be reproduced against current evidence")
+            raise InsightsProviderUnavailable(
+                "The chart recipe could not be reproduced against current evidence"
+            )
         return widget, rendered
+
+    def preview_synthetic(
+        self,
+        question: str,
+        table: Mapping[str, Any],
+        *,
+        chart_question: str,
+        column_semantics: Sequence[Mapping[str, Any]] = (),
+    ) -> dict[str, Any]:
+        """Ask the existing Iris adapter for a chart over a disposable synthetic SQLite file.
+
+        This path never resolves the workspace index or actor store. The only data inserted into
+        the temporary database is the explicit fictional sample prepared by Hefesto.
+        """
+        if (
+            not isinstance(question, str)
+            or not question.strip()
+            or len(question) > _MAX_QUESTION_LENGTH
+        ):
+            raise InsightsError("Synthetic chart question is invalid")
+        if (
+            not isinstance(chart_question, str)
+            or not chart_question.strip()
+            or len(chart_question) > _MAX_QUESTION_LENGTH
+        ):
+            raise InsightsError("Synthetic chart question is invalid")
+        columns = table.get("columns") if isinstance(table, Mapping) else None
+        rows = table.get("rows") if isinstance(table, Mapping) else None
+        if (
+            not isinstance(columns, Sequence)
+            or isinstance(columns, (str, bytes))
+            or not 1 <= len(columns) <= 12
+        ):
+            raise InsightsError("Synthetic chart columns are invalid")
+        if (
+            not isinstance(rows, Sequence)
+            or isinstance(rows, (str, bytes))
+            or not 1 <= len(rows) <= 12
+        ):
+            raise InsightsError("Synthetic chart sample is invalid")
+        semantic_by_id = {
+            str(item["property_id"]): item
+            for item in column_semantics
+            if isinstance(item, Mapping) and isinstance(item.get("property_id"), str)
+        }
+        property_ids: list[str] = []
+        sql_types: list[str] = []
+        for column in columns:
+            if not isinstance(column, Mapping) or not isinstance(column.get("property_id"), str):
+                raise InsightsError("Synthetic chart column is invalid")
+            property_ids.append(column["property_id"])
+            semantic = semantic_by_id.get(column["property_id"], {})
+            value_type = semantic.get("value_type", column.get("value_type", "string"))
+            sql_types.append(
+                {"integer": "INTEGER", "number": "REAL", "float": "REAL", "boolean": "INTEGER"}.get(
+                    value_type, "TEXT"
+                )
+            )
+        if len(set(property_ids)) != len(property_ids):
+            raise InsightsError("Synthetic chart columns must have unique property IDs")
+        iris_column_semantics = []
+        for index, column in enumerate(columns):
+            property_id = str(column["property_id"])
+            semantic = semantic_by_id.get(property_id, {})
+            value_type = column.get("value_type", "string")
+            metadata = {
+                "sql_alias": f"c_{index}",
+                "property_id": property_id,
+                "visible_name": semantic.get("visible_name", property_id),
+                "meaning": semantic.get("meaning", ""),
+                "definition": semantic.get("definition", ""),
+                "value_type": value_type,
+                "constraints": semantic.get("constraints", column.get("constraints", {})),
+            }
+            unit = semantic.get("unit", column.get("unit"))
+            if isinstance(unit, str) and unit:
+                metadata["unit"] = unit
+            iris_column_semantics.append(metadata)
+        normalized: list[tuple[Any, ...]] = []
+        for row in rows:
+            if not isinstance(row, Mapping) or set(row) != set(property_ids):
+                raise InsightsError("Synthetic chart sample is invalid")
+            values = tuple(row[key] for key in property_ids)
+            if any(
+                not isinstance(value, (str, int, float, bool))
+                or isinstance(value, float)
+                and not math.isfinite(value)
+                for value in values
+            ):
+                raise InsightsError("Synthetic chart sample contains an unsupported value")
+            normalized.append(values)
+
+        # A Forge preview is fully isolated from the active workspace, including its clock.
+        clock = {"date": "2026-01-01", "time": "12:00:00", "timezone": "UTC"}
+        parameters = {
+            "insights_today": clock["date"],
+            "insights_now": f"{clock['date']}T{clock['time']}Z",
+            "insights_timezone": clock["timezone"],
+        }
+        with tempfile.TemporaryDirectory(prefix="odyssey-forge-iris-") as temporary_root:
+            index_path = Path(temporary_root) / "forge-example.sqlite3"
+            aliases = [f"c_{index}" for index in range(len(columns))]
+            declaration = ", ".join(
+                f"{alias} {sql_type}" for alias, sql_type in zip(aliases, sql_types, strict=True)
+            )
+            with sqlite3.connect(index_path) as connection:
+                connection.execute(f"CREATE TABLE forge_example ({declaration})")
+                placeholders = ",".join("?" for _ in aliases)
+                connection.executemany(
+                    f"INSERT INTO forge_example VALUES ({placeholders})", normalized
+                )
+            sql_schema_rows = query_readonly_sql(
+                index_path,
+                "SELECT name, sql FROM sqlite_schema WHERE type='table' AND name='forge_example'",
+                row_limit=1,
+            )["rows"]
+            sql_schema = [{"name": item[0], "sql": item[1]} for item in sql_schema_rows]
+            atlas_sql = "SELECT * FROM forge_example"
+            atlas_output = query_readonly_sql(index_path, atlas_sql, parameters, row_limit=12)
+            evidence = [
+                {
+                    "tool_name": "execute_sql",
+                    "arguments": {"sql": atlas_sql},
+                    "output": atlas_output,
+                }
+            ]
+            bounded_evidence = _bounded_sql_evidence(evidence, source="forge_synthetic")
+            if not bounded_evidence:
+                raise InsightsProviderUnavailable(
+                    "Synthetic SQL did not produce bounded Iris evidence."
+                )
+            try:
+                proposal = self.iris_interpreter(
+                    chart_question,
+                    None,
+                    bounded_evidence,
+                    sql_schema,
+                    clock,
+                    iris_column_semantics,
+                )
+            except Exception as error:
+                raise InsightsProviderUnavailable(
+                    "Iris could not prepare the synthetic chart."
+                ) from error
+            if proposal.get("status") != "ready":
+                message = proposal.get("explanation")
+                raise InsightsProviderUnavailable(
+                    message
+                    if isinstance(message, str) and message
+                    else "Iris could not prepare this example."
+                )
+            chart = proposal.get("chart")
+            sql = proposal.get("sql")
+            if (
+                not isinstance(sql, str)
+                or not sql.strip()
+                or not isinstance(chart, Mapping)
+                or chart.get("type") not in {"bar", "line", "donut", "kpi"}
+            ):
+                raise InsightsProviderUnavailable("Iris did not return a usable chart contract.")
+            try:
+                result = query_readonly_sql(
+                    index_path, sql.strip(), parameters, row_limit=_MAX_CHART_ROWS
+                )
+            except (ContextIndexError, sqlite3.Error, TypeError, ValueError) as error:
+                raise InsightsProviderUnavailable(
+                    "Iris chart SQL could not run in the temporary database."
+                ) from error
+            columns = result["columns"]
+            x_column = chart.get("x_column")
+            value_column = chart.get("value_column")
+            if value_column not in columns or (x_column and x_column not in columns):
+                raise InsightsProviderUnavailable(
+                    "Iris chart columns do not match its executed SQL."
+                )
+            values = [row[columns.index(value_column)] for row in result["rows"]]
+            if any(
+                not isinstance(value, (int, float)) or isinstance(value, bool) for value in values
+            ):
+                raise InsightsProviderUnavailable("Iris chart measure is not numeric.")
+            return {
+                "state": "ready" if result["rows"] else "empty",
+                "synthetic": True,
+                "label": "Synthetic example — not workspace data",
+                "question": question,
+                "chart_question": chart_question,
+                "column_semantics": iris_column_semantics,
+                "chart": dict(chart),
+                "columns": columns,
+                "rows": result["rows"],
+                "explanation": str(proposal.get("explanation", "")),
+            }
 
     @staticmethod
     def _find_widget(state: Mapping[str, Any], widget_id: str) -> dict[str, Any]:
@@ -273,19 +552,30 @@ class InsightsService:
             order = item["order"]
             if not isinstance(order, int) or isinstance(order, bool) or order < 0:
                 raise InsightsError("Widget order is invalid")
-            if item["width"] not in {"compact", "normal", "wide"} or item["height"] not in {"normal", "tall"}:
+            if item["width"] not in {"compact", "normal", "wide"} or item["height"] not in {
+                "normal",
+                "tall",
+            }:
                 raise InsightsError("Widget size is invalid")
             by_id[identifier]["layout"] = {key: item[key] for key in ("order", "width", "height")}
             seen.add(identifier)
 
     def _load(self, path: Path) -> dict[str, Any]:
         if not path.exists():
-            return {"version": 1, "workspace": self.workspace_id, "widgets": [json.loads(json.dumps(item)) for item in _DEFAULTS]}
+            return {
+                "version": 1,
+                "workspace": self.workspace_id,
+                "widgets": [json.loads(json.dumps(item)) for item in _DEFAULTS],
+            }
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise InsightsError("Saved Insights dashboard is unavailable") from error
-        if data.get("version") != 1 or data.get("workspace") != self.workspace_id or not isinstance(data.get("widgets"), list):
+        if (
+            data.get("version") != 1
+            or data.get("workspace") != self.workspace_id
+            or not isinstance(data.get("widgets"), list)
+        ):
             raise InsightsError("Saved Insights dashboard belongs to another workspace or version")
         return data
 
@@ -318,27 +608,56 @@ class OpenAIInsightsIris:
     def __call__(
         self,
         question: str,
-        atlas_result: Mapping[str, Any],
+        atlas_result: Mapping[str, Any] | None,
         evidence: Sequence[Mapping[str, Any]],
         schema: Sequence[Mapping[str, str]],
         clock: Mapping[str, str],
+        column_semantics: Sequence[Mapping[str, Any]] | None = None,
     ) -> Mapping[str, Any]:
         from openai import OpenAI
 
         prompt_root = Path(__file__).parent
         instructions = (prompt_root / "prompts/iris-insights.txt").read_text(encoding="utf-8")
-        output_schema = json.loads((prompt_root / "iris_insights_schema.json").read_text(encoding="utf-8"))
+        output_schema = json.loads(
+            (prompt_root / "iris_insights_schema.json").read_text(encoding="utf-8")
+        )
+        synthetic = any(item.get("source") == "forge_synthetic" for item in evidence)
+        input_data = {
+            "question": question,
+            "atlas_result": atlas_result,
+            "sqlite_schema": list(schema),
+            "sql_bindings_available": ["insights_today", "insights_now", "insights_timezone"],
+        }
+        if synthetic:
+            input_data.update(
+                {
+                    "analysis_profile": "forge_synthetic",
+                    "executed_sql_evidence": list(evidence),
+                    "evidence_provenance": "Hefesto fictional sample; executed in temporary SQLite; Atlas not called",
+                    "analysis_clock": dict(clock),
+                    "clock_provenance": "fixed synthetic UTC clock",
+                    "column_semantics": list(column_semantics or ()),
+                }
+            )
+        else:
+            # Keep the ordinary Atlas input shape byte-for-byte compatible with its current prompt.
+            input_data["atlas_sql_evidence"] = list(evidence)
+            input_data["workspace_clock"] = dict(clock)
         payload = {
             "model": os.environ.get("ODYSSEY_IRIS_MODEL", "gpt-5.6-luna"),
-            "reasoning": {"effort": "low"}, "store": False, "max_output_tokens": 1600,
+            "reasoning": {"effort": "low"},
+            "store": False,
+            "max_output_tokens": 1600,
             "instructions": instructions,
-            "input": json.dumps({
-                "question": question, "atlas_result": atlas_result,
-                "atlas_sql_evidence": list(evidence), "sqlite_schema": list(schema),
-                "workspace_clock": dict(clock),
-                "sql_bindings_available": ["insights_today", "insights_now", "insights_timezone"],
-            }, ensure_ascii=False, separators=(",", ":")),
-            "text": {"format": {"type": "json_schema", "name": "iris_insights_recipe", "strict": True, "schema": output_schema}},
+            "input": json.dumps(input_data, ensure_ascii=False, separators=(",", ":")),
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "iris_insights_recipe",
+                    "strict": True,
+                    "schema": output_schema,
+                }
+            },
         }
         response = OpenAI(max_retries=0).responses.create(**payload)
         usage = getattr(response, "usage", None)
@@ -356,8 +675,10 @@ class OpenAIInsightsIris:
             raise InsightsProviderUnavailable("Iris returned an unreadable chart recipe") from error
 
 
-def _bounded_atlas_evidence(evidence: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Give Iris the executed SQL and a bounded sample of its actual result, never runtime traces."""
+def _bounded_sql_evidence(
+    evidence: Sequence[Mapping[str, Any]], *, source: str | None = None
+) -> list[dict[str, Any]]:
+    """Give Iris executed SQL and a bounded sample of actual rows, never runtime traces."""
     projected: list[dict[str, Any]] = []
     for item in evidence:
         if not isinstance(item, Mapping):
@@ -369,11 +690,14 @@ def _bounded_atlas_evidence(evidence: Sequence[Mapping[str, Any]]) -> list[dict[
         rows = output.get("rows")
         if not isinstance(sql, str) or not isinstance(columns, list) or not isinstance(rows, list):
             continue
-        projected.append({
+        item_projection = {
             "sql": sql,
             "columns": columns[:32],
             "rows": rows[:40],
             "actual_row_count": len(rows),
             "sample_truncated": len(rows) > 40,
-        })
+        }
+        if source is not None:
+            item_projection["source"] = source
+        projected.append(item_projection)
     return projected[-8:]

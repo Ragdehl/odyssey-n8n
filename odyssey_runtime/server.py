@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from odyssey_core.calendar_queries import CalendarQueryError
 from odyssey_core.conversations import ConversationError
 from odyssey_core.direct_note_mutations import DirectNoteMutationError
+from odyssey_core.forge import ForgeError
 from odyssey_core.identity_boundary import (
     AuthenticatedActorContext,
     ExternalPrincipal,
@@ -290,6 +291,13 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "delete_note",
                         "edit_metadata",
                         "update_fact_reference",
+                        "forge_begin",
+                        "forge_load",
+                        "forge_update",
+                        "forge_approve",
+                        "forge_publish",
+                        "forge_turn",
+                        "forge_translate",
                     }:
                         raise ValueError("Notes operation is invalid")
                     actor_payload = {
@@ -315,6 +323,8 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     self._write_json(HTTPStatus.CONFLICT, {"error": "STALE_CURSOR"})
                 except DirectNoteMutationError as error:
                     self._write_json(HTTPStatus.CONFLICT, {"error": error.code})
+                except ForgeError as error:
+                    self._write_json(HTTPStatus.CONFLICT, {"error": str(error)})
                 except NotesTelemetryError as error:
                     self._write_json(
                         HTTPStatus.BAD_REQUEST

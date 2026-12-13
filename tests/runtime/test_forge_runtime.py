@@ -1,0 +1,706 @@
+import json
+import os
+import shutil
+import tempfile
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from odyssey_core.context import ContextFilter, ContextIndex
+from odyssey_core.forge import ForgeDraftRepository, ForgeError
+from odyssey_core.identity_boundary import AuthenticatedActorContext
+from odyssey_core.local_conversations import ConversationRootResolver
+from odyssey_core.note_queries import NotesQueryService
+from odyssey_core.notes import Note, serialize_note
+from odyssey_core.semantic import SemanticEntityIndex
+from odyssey_core.storage import VaultRepository
+from odyssey_runtime.composition import RuntimeComposition, _load_workspace_schema
+from odyssey_runtime.forge import HefestoDesigner
+from odyssey_runtime.insights import InsightsService
+from odyssey_runtime.write_stages import _schema_for_model
+
+
+def test_hefesto_transport_does_not_require_explanation_to_keep_a_useful_draft():
+    document = {"schema_version": 3, "metadata_fields": [], "types": []}
+
+    class Client:
+        def create(self, **_payload):
+            return type(
+                "Response",
+                (),
+                {
+                    "status": "completed",
+                    "output_text": json.dumps(
+                        {
+                            "assistant_text": "La propuesta conserva el borrador.",
+                            "draft_document_json": json.dumps(document),
+                            "property_suggestions_json": "[]",
+                            "filter_examples_json": "[]",
+                            "analytics_questions_json": "[]",
+                            "visual_example_json": "{}",
+                        }
+                    ),
+                },
+            )()
+
+    result = HefestoDesigner(client=Client(), model="synthetic-test").respond({})
+    assert result["assistant_text"] == "La propuesta conserva el borrador."
+    assert result["draft_document"] == document
+    assert result["visual_example"] == {}
+    assert "explanation" not in result
+
+
+def test_hefesto_model_uses_only_explicit_environment_configuration(monkeypatch):
+    monkeypatch.delenv("ODYSSEY_FORGE_MODEL", raising=False)
+    with pytest.raises(RuntimeError, match="model is not configured"):
+        HefestoDesigner().respond({})
+
+    observed = {}
+    document = {"schema_version": 3, "metadata_fields": [], "types": []}
+
+    class Client:
+        def create(self, **payload):
+            observed.update(payload)
+            return type(
+                "Response",
+                (),
+                {
+                    "status": "completed",
+                    "output_text": json.dumps(
+                        {
+                            "assistant_text": "Proposition synthétique.",
+                            "draft_document_json": json.dumps(document),
+                            "property_suggestions_json": "[]",
+                            "filter_examples_json": "[]",
+                            "analytics_questions_json": "[]",
+                            "visual_example_json": "{}",
+                            "explanation": "Le transport est simulé.",
+                        }
+                    ),
+                },
+            )()
+
+    monkeypatch.setenv("ODYSSEY_FORGE_MODEL", "synthetic-configured-model")
+    result = HefestoDesigner(client=Client()).respond({"synthetic": True})
+    assert observed["model"] == "synthetic-configured-model"
+    assert result["assistant_text"] == "Proposition synthétique."
+
+
+def test_semantic_model_schema_inputs_exclude_ui_presentation_metadata():
+    schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+    projected = _schema_for_model(schema)
+    for canonical_type, model_type in zip(schema["types"], projected["types"], strict=True):
+        if canonical_type.get("managed_by"):
+            assert model_type == canonical_type
+            continue
+        assert "presentation" in canonical_type
+        assert "presentation" not in model_type
+        assert model_type["description"] == canonical_type["description"]
+        assert "semantic_definition" not in model_type
+        for canonical_field, model_field in zip(
+            canonical_type["properties"], model_type["properties"], strict=True
+        ):
+            assert "presentation" in canonical_field
+            assert "presentation" not in model_field
+            assert model_field["description"] == canonical_field["description"]
+            assert "semantic_definition" not in model_field
+
+
+def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degrades_without_persistence(
+    tmp_path,
+):
+    type_id, type_name, property_id, property_name = "piso", "Piso", "surface", "Surface"
+    question = "Comparer le prix au mètre carré des appartements fictifs."
+    table = {
+        "columns": [
+            {"property_id": "label", "value_type": "string"},
+            {"property_id": "price", "value_type": "integer"},
+            {"property_id": "surface", "value_type": "integer"},
+        ],
+        "rows": [
+            {"label": "A", "price": 180000, "surface": 60},
+            {"label": "B", "price": 210000, "surface": 75},
+            {"label": "C", "price": 225000, "surface": 65},
+            {"label": "D", "price": 195000, "surface": 70},
+        ],
+    }
+    schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+    captured = {}
+    iris_calls = []
+
+    class SyntheticHefesto:
+        def respond(self, _context):
+            candidate = json.loads(json.dumps(schema))
+            candidate["types"].append(
+                {
+                    "id": type_id,
+                    "name": type_name,
+                    "description": f"Synthetic definition for {type_name}.",
+                    "properties": [],
+                }
+            )
+            return {
+                "assistant_text": f"{type_name} is useful for organizing an explicit domain.",
+                "draft_document": candidate,
+                "property_suggestions": [
+                    {
+                        "id": "label",
+                        "name": "Annonce",
+                        "meaning": "Identifiant fictif.",
+                        "definition": "Identifiant de l’annonce.",
+                        "value_type": "string",
+                        "format_label": "Texte",
+                    },
+                    {
+                        "id": "price",
+                        "name": "Prix",
+                        "meaning": "Prix demandé en euros.",
+                        "definition": "Prix demandé en euros.",
+                        "value_type": "integer",
+                        "unit": "€",
+                        "format_label": "Nombre entier",
+                    },
+                    {
+                        "id": "surface",
+                        "name": "Surface",
+                        "meaning": "Surface habitable en m².",
+                        "definition": "Surface habitable en mètres carrés.",
+                        "value_type": "integer",
+                        "unit": "m²",
+                        "format_label": "Nombre entier",
+                    },
+                ],
+                "filter_examples": [
+                    {
+                        "property_id": property_id,
+                        "filter": f"{property_name} = example",
+                        "purpose": "Filter matching entries.",
+                    }
+                ],
+                "analytics_questions": [question],
+                "visual_example": {
+                    "question": question,
+                    "table": table,
+                    "depends_on": ["label", "price", "surface"],
+                },
+            }
+
+    def synthetic_iris(
+        question_value, atlas_result, evidence, sqlite_schema, _clock, column_semantics
+    ):
+        iris_calls.append(question_value)
+        captured.update(
+            question=question_value,
+            atlas=atlas_result,
+            evidence=list(evidence),
+            schema=list(sqlite_schema),
+            column_semantics=list(column_semantics),
+        )
+        return {
+            "status": "ready",
+            "explanation": "Iris test seam: chart recipe selected from executed synthetic evidence.",
+            "sql": "SELECT c_0, ROUND(c_1 * 1.0 / c_2, 2) AS price_per_area FROM forge_example ORDER BY c_0",
+            "chart": {
+                "type": "bar",
+                "title": question_value,
+                "x_column": "c_0",
+                "value_column": "price_per_area",
+                "series_column": None,
+                "x_label": "Annonce",
+                "value_label": "Prix / m²",
+                "unit": "€",
+            },
+        }
+
+    workspace_index_path = tmp_path / "real-workspace-index-must-not-be-read.sqlite3"
+    service = InsightsService(
+        context_index=ContextIndex(workspace_index_path),
+        root_resolver=ConversationRootResolver(tmp_path / "insights-state"),
+        atlas_reader=lambda *_args: (_ for _ in ()).throw(
+            AssertionError("normal Atlas reader must not be used")
+        ),
+        iris_interpreter=synthetic_iris,
+        clock=lambda: {"date": "2026-12-12", "time": "12:00:00", "timezone": "Europe/Paris"},
+    )
+    runtime = RuntimeComposition(
+        core_execute=lambda *_args: None,
+        refresh_indexes=lambda: None,
+        notes_service=object(),
+        canonical_schema=schema,
+        forge_repository=ForgeDraftRepository(tmp_path / "forge-drafts.sqlite3"),
+        hefesto_designer=SyntheticHefesto(),
+        insights_service=service,
+    )
+    actor = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
+    started = runtime.notes(
+        "forge_begin", {"draft_id": "first-turn", "scope": {"kind": "create_type"}}, actor
+    )
+    response = runtime.notes(
+        "forge_turn",
+        {
+            "draft_id": "first-turn",
+            "expected_revision": started["revision"],
+            "message": f"Créer {type_name}",
+            "language": "fr",
+        },
+        actor,
+    )
+
+    preview = response["chart_preview"]
+    assert preview["state"] == "ready" and preview["synthetic"] is True
+    assert preview["rows"] == [["A", 3000.0], ["B", 2800.0], ["C", 3461.54], ["D", 2785.71]]
+    assert preview["depends_on"] == ["label", "price", "surface"]
+    assert response["filter_examples"][0]["property_id"] == property_id
+    assert response["analytics_questions"] == [question]
+    assert captured["atlas"] is None
+    assert {
+        item["property_id"]: item["unit"] for item in captured["column_semantics"] if "unit" in item
+    } == {"price": "€", "surface": "m²"}
+    semantics = {item["property_id"]: item for item in captured["column_semantics"]}
+    assert semantics["price"] == {
+        "sql_alias": "c_1",
+        "property_id": "price",
+        "visible_name": "Prix",
+        "meaning": "Prix demandé en euros.",
+        "definition": "Prix demandé en euros.",
+        "value_type": "integer",
+        "constraints": {},
+        "unit": "€",
+    }
+    assert semantics["surface"]["sql_alias"] == "c_2"
+    assert semantics["surface"]["definition"] == "Surface habitable en mètres carrés."
+    assert captured["evidence"][0]["rows"] == [
+        ["A", 180000, 60],
+        ["B", 210000, 75],
+        ["C", 225000, 65],
+        ["D", 195000, 70],
+    ]
+    assert [item["name"] for item in captured["schema"]] == ["forge_example"]
+    assert {item["id"] for item in response["draft"]["document"]["types"][-1]["properties"]} == {
+        "label",
+        "price",
+        "surface",
+    }
+    assert not workspace_index_path.exists()
+    assert not list((tmp_path / "insights-state").rglob("*.json"))
+    initial_history = response["draft"]["history"]
+    original_type = response["draft"]["document"]["types"][-1]
+    original_surface = next(item for item in original_type["properties"] if item["id"] == "surface")
+    deselected = json.loads(json.dumps(response["draft"]["document"]))
+    next(item for item in deselected["types"] if item["id"] == type_id)["properties"] = [
+        item
+        for item in next(item for item in deselected["types"] if item["id"] == type_id)[
+            "properties"
+        ]
+        if item["id"] != "surface"
+    ]
+    changed = runtime.notes(
+        "forge_update",
+        {
+            "draft_id": "first-turn",
+            "expected_revision": response["draft"]["revision"],
+            "document": deselected,
+        },
+        actor,
+    )
+    reloaded = runtime.notes("forge_load", {"scope": {"kind": "create_type"}}, actor)
+    assert reloaded["draft_id"] == "first-turn"
+    assert not any(
+        item["id"] == "surface" for item in reloaded["document"]["types"][-1]["properties"]
+    )
+    assert reloaded["history"] == initial_history
+    reselected = json.loads(json.dumps(reloaded["document"]))
+    next(item for item in reselected["types"] if item["id"] == type_id)["properties"].append(
+        original_surface
+    )
+    selected_again = runtime.notes(
+        "forge_update",
+        {
+            "draft_id": "first-turn",
+            "expected_revision": reloaded["revision"],
+            "document": reselected,
+        },
+        actor,
+    )
+    assert {item["id"] for item in selected_again["document"]["types"][-1]["properties"]} == {
+        "label",
+        "price",
+        "surface",
+    }
+    assert len(iris_calls) == 1
+    assert changed["history"] == initial_history
+
+    class FailingIris:
+        def __call__(self, *_args):
+            raise RuntimeError("synthetic Iris outage")
+
+    service.iris_interpreter = FailingIris()
+    second = runtime.notes(
+        "forge_begin", {"draft_id": "failure", "scope": {"kind": "create_type"}}, actor
+    )
+    failed = runtime.notes(
+        "forge_turn",
+        {
+            "draft_id": "failure",
+            "expected_revision": second["revision"],
+            "message": f"Créer {type_name}",
+            "language": "fr",
+        },
+        actor,
+    )
+    assert failed["draft"]["history"][-1]["text"].startswith(type_name)
+    assert failed["draft"]["history"][-1]["chart_preview"]["state"] == "unavailable"
+
+
+def test_workspace_schema_is_persistent_separate_from_template_and_isolated(tmp_path):
+    template = tmp_path / "source-schema.json"
+    source = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+    template.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+    state = tmp_path / "state"
+    vault_a = tmp_path / "vault-a"
+    vault_b = tmp_path / "vault-b"
+
+    first, active_a, workspace_a = _load_workspace_schema(template, state, vault_a)
+    first["types"].append(
+        {"id": "synthetic_only", "name": "Synthetic", "description": "Temporary."}
+    )
+    active_a.write_text(json.dumps(first, ensure_ascii=False), encoding="utf-8")
+    reopened, active_again, same_workspace = _load_workspace_schema(template, state, vault_a)
+    other, active_b, workspace_b = _load_workspace_schema(template, state, vault_b)
+
+    assert active_again == active_a and same_workspace == workspace_a
+    assert any(item["id"] == "synthetic_only" for item in reopened["types"])
+    assert active_a != template and active_b != template and active_a != active_b
+    assert workspace_a != workspace_b
+    assert not any(item["id"] == "synthetic_only" for item in other["types"])
+    assert json.loads(template.read_text(encoding="utf-8")) == source
+
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    with pytest.raises(ValueError, match="outside the source checkout"):
+        _load_workspace_schema(template, checkout / "state", vault_a, source_root=checkout)
+    assert not (checkout / "state").exists()
+
+
+def test_concurrent_schema_publication_has_one_winner_and_rejects_stale_base(tmp_path):
+    schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+    schema_path = tmp_path / "active-schema.json"
+    schema_path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+    repository = ForgeDraftRepository(tmp_path / "drafts.sqlite3")
+    runtime = RuntimeComposition(
+        core_execute=lambda *_args: None,
+        refresh_indexes=lambda: None,
+        canonical_schema=schema,
+        forge_repository=repository,
+        canonical_schema_path=schema_path,
+        publish_schema_indexes=lambda _candidate: None,
+    )
+    drafts = []
+    for actor, field_id in (("actor-a", "profession_a"), ("actor-b", "profession_b")):
+        draft = repository.create(
+            "workspace", actor, field_id, schema, {"kind": "create_property", "type_id": "person"}
+        )
+        candidate = json.loads(json.dumps(schema))
+        person = next(item for item in candidate["types"] if item["id"] == "person")
+        person["properties"].append(
+            {
+                "id": field_id,
+                "name": field_id,
+                "value_type": "string",
+                "required": False,
+                "filterable": True,
+                "description": "A synthetic optional field.",
+                "presentation": {"names": {"en": field_id}},
+            }
+        )
+        updated = repository.update("workspace", actor, field_id, draft["revision"], candidate)
+        approved = repository.approve("workspace", actor, field_id, updated["revision"])
+        drafts.append((actor, field_id, approved["revision"]))
+
+    def publish(item):
+        actor, draft_id, revision = item
+        try:
+            runtime._publish_forge_schema("workspace", actor, draft_id, revision)
+            return actor
+        except ForgeError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        winners = list(executor.map(publish, drafts))
+    assert sum(winner is not None for winner in winners) == 1
+    active = json.loads(schema_path.read_text(encoding="utf-8"))
+    assert (
+        sum(
+            field["id"] in {"profession_a", "profession_b"}
+            for field in next(item for item in active["types"] if item["id"] == "person")[
+                "properties"
+            ]
+        )
+        == 1
+    )
+
+
+def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revision(tmp_path):
+    schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+    schema_path = tmp_path / "schema.json"
+    schema_path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+    person = next(item for item in schema["types"] if item["id"] == "person")
+    candidate = json.loads(json.dumps(schema))
+    next(item for item in candidate["types"] if item["id"] == "person")["properties"].append(
+        {
+            "id": "profession",
+            "value_type": "string",
+            "required": False,
+            "description": "The person's profession.",
+            "semantic_definition": "The person's profession.",
+            "presentation": {"names": {"fr": "Profession"}, "short_description": "Profession."},
+            "filterable": True,
+        }
+    )
+
+    class SyntheticHefesto:
+        def respond(self, context):
+            assert context["scope"] == {"kind": "create_property", "type_id": "person"}
+            assert "presentation" not in context["catalog"]["types"][2]
+            assert (
+                context["presentation_metadata"]["types"]["person"]["type"]["names"]["fr"]
+                == "Personne"
+            )
+            assert context["draft_document"]["types"][2] == person
+            return {
+                "assistant_text": "Une propriété Profession peut représenter le métier.",
+                "draft_document": candidate,
+                "property_suggestions": [
+                    {
+                        "name": "Profession",
+                        "meaning": "Métier établi.",
+                        "value_type": "string",
+                        "format_label": "Texte",
+                    }
+                ],
+            }
+
+        def translate_presentations(self, context):
+            assert context["language"] == "fr"
+            return {
+                "es": {"name": "Profesión", "short_meaning": "Ocupación conocida."},
+                "ca": {"name": "Professió", "short_meaning": "Ocupació coneguda."},
+                "en": {"name": "Profession", "short_meaning": "Known occupation."},
+            }
+
+    vault_path = tmp_path / "vault"
+    note_path = vault_path / "people" / "ada.md"
+    note_path.parent.mkdir(parents=True)
+    note_path.write_text(
+        serialize_note(
+            Note(
+                {
+                    "id": "ada",
+                    "name": "Ada",
+                    "type": "person",
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:00Z",
+                    "created_by": {"human": None, "app": "test"},
+                    "updated_by": {"human": None, "app": "test"},
+                    "revision": 1,
+                    "schema_version": 3,
+                    "aliases": [],
+                    "tags": [],
+                    "profession": "Ingénieure",
+                },
+                "Travaille sur des systèmes synthétiques.",
+            )
+        ),
+        encoding="utf-8",
+    )
+    repository = VaultRepository(vault_path)
+    index_root = tmp_path / "indexes"
+    index_root.mkdir()
+    context_path = index_root / "context.sqlite3"
+    semantic_path = index_root / "semantic.sqlite3"
+
+    class Embedder:
+        model_name = "tests/forge"
+        model_version = "1"
+
+        def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+            return [[1.0, float(len(text) % 7)] for text in texts]
+
+        def embed_queries(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+            return self.embed_documents(texts)
+
+    embedder = Embedder()
+
+    def publish_indexes(candidate):
+        staging = Path(tempfile.mkdtemp(prefix="forge-index-test-", dir=tmp_path))
+        try:
+            staged_context = staging / "context.sqlite3"
+            staged_semantic = staging / "semantic.sqlite3"
+            ContextIndex(staged_context).rebuild(repository, dict(candidate), embedder)
+            SemanticEntityIndex(staged_semantic).rebuild(repository, dict(candidate), embedder)
+            os.replace(staged_context, context_path)
+            os.replace(staged_semantic, semantic_path)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+
+    context_index = ContextIndex(context_path)
+    notes_service = NotesQueryService(repository, schema, context_index)
+    runtime = RuntimeComposition(
+        core_execute=lambda *args: None,
+        refresh_indexes=lambda: None,
+        notes_service=notes_service,
+        canonical_schema=schema,
+        forge_repository=ForgeDraftRepository(tmp_path / "forge.sqlite3"),
+        hefesto_designer=SyntheticHefesto(),
+        canonical_schema_path=schema_path,
+        publish_schema_indexes=publish_indexes,
+    )
+    started = runtime.notes(
+        "forge_begin",
+        {
+            "draft_id": "fr-profession",
+            "scope": {"kind": "create_property", "type_id": "person"},
+        },
+    )
+    assert started["kind"] == "forge_begin"
+    turn = runtime.notes(
+        "forge_turn",
+        {
+            "draft_id": "fr-profession",
+            "expected_revision": started["revision"],
+            "message": "Ajoute Profession à Personne.",
+        },
+    )
+    assert turn["kind"] == "forge_turn"
+    assert "explanation" not in turn
+    assert turn["draft"]["history"][-2]["text"] == "Ajoute Profession à Personne."
+    assert turn["draft"]["history"][-1]["property_suggestions"][0]["proposal_id"]
+    translated = runtime.notes(
+        "forge_translate",
+        {
+            "draft_id": "fr-profession",
+            "expected_revision": turn["draft"]["revision"],
+            "language": "fr",
+            "target": {"kind": "property", "type_id": "person", "property_id": "profession"},
+        },
+    )["draft"]
+    localized_profession = translated["document"]["types"][2]["properties"][-1]["presentation"]
+    assert localized_profession["names"]["en"] == "Profession"
+    assert localized_profession["short_descriptions"]["en"] == "Known occupation."
+    approved = runtime.notes(
+        "forge_approve",
+        {
+            "draft_id": "fr-profession",
+            "expected_revision": translated["revision"],
+        },
+    )
+    assert approved["approved_revision"] == translated["revision"]
+    published = runtime.notes(
+        "forge_publish",
+        {
+            "draft_id": "fr-profession",
+            "expected_revision": translated["revision"],
+        },
+    )
+    assert published["published_revision"] == translated["revision"]
+    assert "profession" in [
+        item["id"]
+        for item in next(
+            item for item in runtime.canonical_schema["types"] if item["id"] == "person"
+        )["properties"]
+    ]
+    assert (
+        json.loads(schema_path.read_text(encoding="utf-8"))["types"][2]["properties"][-1]["id"]
+        == "profession"
+    )
+    disk_reloaded_schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    assert disk_reloaded_schema == runtime.canonical_schema
+    reopened = NotesQueryService(repository, disk_reloaded_schema, ContextIndex(context_path))
+    assert [
+        item.id
+        for item in reopened.query(
+            mode="feed", filters=[ContextFilter("profession", "eq", "Ingénieure")]
+        ).items
+    ] == ["ada"]
+    assert next(item for item in reopened.capabilities().fields if item["id"] == "profession")[
+        "operators"
+    ] == ("eq", "in")
+    assert semantic_path.exists()
+    assert (
+        runtime.notes(
+            "forge_publish",
+            {
+                "draft_id": "fr-profession",
+                "expected_revision": translated["revision"],
+            },
+        )["published_revision"]
+        == translated["revision"]
+    )
+    with pytest.raises(ForgeError, match="stale"):
+        runtime.notes(
+            "forge_approve",
+            {
+                "draft_id": "fr-profession",
+                "expected_revision": started["revision"],
+            },
+        )
+
+
+def test_failed_index_publication_restores_temporary_schema_and_indexes(tmp_path):
+    schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+    schema_path = tmp_path / "schema.json"
+    schema_path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+    repo = ForgeDraftRepository(tmp_path / "forge.sqlite3")
+    draft = repo.create(
+        "workspace",
+        "odyssey-runtime",
+        "rollback",
+        schema,
+        {"kind": "create_property", "type_id": "person"},
+    )
+    candidate = json.loads(json.dumps(schema))
+    next(item for item in candidate["types"] if item["id"] == "person")["properties"].append(
+        {
+            "id": "profession",
+            "value_type": "string",
+            "required": False,
+            "filterable": True,
+            "description": "Profession.",
+            "semantic_definition": "Profession.",
+            "presentation": {"names": {"en": "Profession"}},
+        }
+    )
+    changed = repo.update("workspace", "odyssey-runtime", "rollback", draft["revision"], candidate)
+    approved = repo.approve("workspace", "odyssey-runtime", "rollback", changed["revision"])
+    installed = []
+
+    def replace_indexes(value):
+        installed.append(value)
+        if any(
+            field["id"] == "profession"
+            for note_type in value["types"]
+            for field in note_type["properties"]
+        ):
+            raise OSError("synthetic index replacement failure")
+
+    runtime = RuntimeComposition(
+        core_execute=lambda *args: None,
+        refresh_indexes=lambda: None,
+        notes_service=object(),
+        canonical_schema=schema,
+        forge_repository=repo,
+        queue_workspace="workspace",
+        canonical_schema_path=schema_path,
+        publish_schema_indexes=replace_indexes,
+    )
+    with pytest.raises(ForgeError, match="schema publication failed"):
+        runtime.notes(
+            "forge_publish",
+            {"draft_id": "rollback", "expected_revision": approved["revision"]},
+        )
+    assert runtime.canonical_schema["types"] == schema["types"]
+    assert json.loads(schema_path.read_text(encoding="utf-8")) == schema
+    assert installed[-1] is schema
+    assert repo.get("workspace", "odyssey-runtime", "rollback")["published_revision"] is None

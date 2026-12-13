@@ -12,8 +12,12 @@ def _prepare(queue: OperationQueue, request_id: str, *rows: QueuedOperation) -> 
     queue.prepare("space-a", request_id, rows, explanation="synthetic explanation")
 
 
-def _op(request_id: str, unit_id: str, *, deps: tuple[str, ...] = (), priority: int = 0) -> QueuedOperation:
-    return QueuedOperation(request_id, unit_id, "WRITE", {"unit": unit_id}, deps, bool(deps), priority)
+def _op(
+    request_id: str, unit_id: str, *, deps: tuple[str, ...] = (), priority: int = 0
+) -> QueuedOperation:
+    return QueuedOperation(
+        request_id, unit_id, "WRITE", {"unit": unit_id}, deps, bool(deps), priority
+    )
 
 
 def test_receipt_order_survives_out_of_order_preparation_and_new_arrival_during_execution(tmp_path):
@@ -37,7 +41,9 @@ def test_receipt_order_survives_out_of_order_preparation_and_new_arrival_during_
 def test_fifo_ignores_priority_and_dependency_consumes_actual_previous_result(tmp_path):
     queue = OperationQueue(tmp_path / "queue.sqlite3")
     _receive(queue, "r1", "two writes")
-    _prepare(queue, "r1", _op("r1", "u1", priority=-50), _op("r1", "u2", deps=("u1",), priority=100))
+    _prepare(
+        queue, "r1", _op("r1", "u1", priority=-50), _op("r1", "u2", deps=("u1",), priority=100)
+    )
     first = queue.claim_next("space-a")
     queue.finish("space-a", "r1", "u1", {"note_id": "n-1", "indexed": True})
     second = queue.claim_next("space-a")
@@ -48,7 +54,9 @@ def test_fifo_ignores_priority_and_dependency_consumes_actual_previous_result(tm
 def test_repeated_search_operation_can_observe_prior_write_result_only_after_completion(tmp_path):
     queue = OperationQueue(tmp_path / "queue.sqlite3")
     _receive(queue, "r1", "write then read")
-    _prepare(queue, "r1", _op("r1", "write"), QueuedOperation("r1", "read", "READ", {}, ("write",), True))
+    _prepare(
+        queue, "r1", _op("r1", "write"), QueuedOperation("r1", "read", "READ", {}, ("write",), True)
+    )
     visible_index: dict[str, str] = {}
     write = queue.claim_next("space-a")
     assert write.operation == "WRITE"
@@ -65,7 +73,13 @@ def test_repeated_search_operation_can_observe_prior_write_result_only_after_com
 def test_error_and_clarification_do_not_block_independent_later_request(tmp_path):
     queue = OperationQueue(tmp_path / "queue.sqlite3")
     _receive(queue, "r1", "dependent and independent")
-    _prepare(queue, "r1", _op("r1", "needs-result"), _op("r1", "dependent", deps=("needs-result",)), _op("r1", "independent"))
+    _prepare(
+        queue,
+        "r1",
+        _op("r1", "needs-result"),
+        _op("r1", "dependent", deps=("needs-result",)),
+        _op("r1", "independent"),
+    )
     _receive(queue, "r2", "after clarification")
     queue.clarify("space-a", "r2", "needs user input")
     assert queue.claim_next("space-a").unit_id == "needs-result"
@@ -106,7 +120,10 @@ def test_restart_preserves_prepared_work_but_quarantines_uncertain_effect(tmp_pa
     queue.claim_next("space-a")
     restarted = OperationQueue(path)
     assert restarted.status("space-a", "r1")["status"] == QueueStatus.ERROR
-    assert restarted.status("space-a", "r1")["operations"][0]["error"] == "effect_uncertain_after_restart"
+    assert (
+        restarted.status("space-a", "r1")["operations"][0]["error"]
+        == "effect_uncertain_after_restart"
+    )
 
     clean_path = tmp_path / "prepared.sqlite3"
     clean = OperationQueue(clean_path)
@@ -119,13 +136,23 @@ def test_restart_preserves_prepared_work_but_quarantines_uncertain_effect(tmp_pa
 def test_failed_dependency_only_is_settled_and_does_not_leave_fifo_head_stuck(tmp_path):
     queue = OperationQueue(tmp_path / "queue.sqlite3")
     _receive(queue, "r1", "dependent chain")
-    _prepare(queue, "r1", _op("r1", "first"), _op("r1", "second", deps=("first",)), _op("r1", "third", deps=("second",)))
+    _prepare(
+        queue,
+        "r1",
+        _op("r1", "first"),
+        _op("r1", "second", deps=("first",)),
+        _op("r1", "third", deps=("second",)),
+    )
     assert queue.claim_next("space-a").unit_id == "first"
     queue.fail_operation("space-a", "r1", "first", "effect failed")
     assert queue.claim_next("space-a") is None
     result = queue.status("space-a", "r1")
     assert result["status"] == "error"
-    assert [op["status"] for op in result["operations"]] == ["error", "clarification", "clarification"]
+    assert [op["status"] for op in result["operations"]] == [
+        "error",
+        "clarification",
+        "clarification",
+    ]
     _receive(queue, "r2", "later request")
     _prepare(queue, "r2", _op("r2", "later"))
     assert queue.claim_next("space-a").request_id == "r2"
@@ -135,7 +162,13 @@ def test_restart_does_not_discard_independent_prepared_units(tmp_path):
     path = tmp_path / "queue.sqlite3"
     queue = OperationQueue(path)
     _receive(queue, "r1", "first in flight")
-    _prepare(queue, "r1", _op("r1", "first"), _op("r1", "dependent", deps=("first",)), _op("r1", "independent"))
+    _prepare(
+        queue,
+        "r1",
+        _op("r1", "first"),
+        _op("r1", "dependent", deps=("first",)),
+        _op("r1", "independent"),
+    )
     _receive(queue, "r2", "preparation interrupted")
     assert queue.claim_next("space-a").unit_id == "first"
     restarted = OperationQueue(path)
@@ -149,7 +182,13 @@ def test_restart_does_not_discard_independent_prepared_units(tmp_path):
 def test_unit_clarification_keeps_independent_work_and_terminal_attention(tmp_path):
     queue = OperationQueue(tmp_path / "queue.sqlite3")
     _receive(queue, "r1", "needs clarification")
-    _prepare(queue, "r1", _op("r1", "first"), _op("r1", "dependent", deps=("first",)), _op("r1", "independent"))
+    _prepare(
+        queue,
+        "r1",
+        _op("r1", "first"),
+        _op("r1", "dependent", deps=("first",)),
+        _op("r1", "independent"),
+    )
     assert queue.claim_next("space-a").unit_id == "first"
     queue.clarify_operation("space-a", "r1", "first", "Which entity?")
     assert queue.claim_next("space-a").unit_id == "independent"
@@ -168,3 +207,15 @@ def test_preparation_claims_are_durable_and_capacity_is_configurable(tmp_path):
     assert queue.receipt("space-a", "1") == {"id": 1, "message": "message 1"}
     queue.fail_preparation("space-a", "0", "failure")
     assert queue.claim_preparation("space-a", parallelism=2) == "2"
+
+
+def test_unsettled_work_reports_only_nonterminal_requests(tmp_path):
+    queue = OperationQueue(tmp_path / "queue.sqlite3")
+    assert queue.has_unsettled_work("space-a") is False
+    _receive(queue, "r1", "synthetic write")
+    assert queue.has_unsettled_work("space-a") is True
+    _prepare(queue, "r1", _op("r1", "u1"))
+    assert queue.has_unsettled_work("space-a") is True
+    operation = queue.claim_next("space-a")
+    queue.finish("space-a", "r1", operation.unit_id, {"ok": True})
+    assert queue.has_unsettled_work("space-a") is False
