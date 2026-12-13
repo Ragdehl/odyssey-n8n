@@ -22,9 +22,41 @@ from odyssey_runtime.insights import InsightsService
 from odyssey_runtime.write_stages import _schema_for_model
 
 
-def test_hefesto_transport_does_not_require_explanation_to_keep_a_useful_draft():
-    document = {"schema_version": 3, "metadata_fields": [], "types": []}
+def _localized(name: str, meaning: str) -> dict:
+    return {
+        "names": {locale: name for locale in ("es", "ca", "fr", "en")},
+        "short_descriptions": {locale: meaning for locale in ("es", "ca", "fr", "en")},
+    }
 
+
+def _property_proposal(
+    property_id: str,
+    name: str,
+    meaning: str,
+    definition: str,
+    value_type: str = "string",
+) -> dict:
+    return {
+        "id": property_id,
+        "name": name,
+        "meaning": meaning,
+        "definition": definition,
+        "value_type": value_type,
+        "constraints": {
+            "enum": None,
+            "format": None,
+            "minimum": None,
+            "maximum": None,
+            "target_types": None,
+            "unique_items": None,
+            "hierarchy": None,
+        },
+        "format_label": "Texto" if value_type == "string" else "Número entero",
+        "presentation": _localized(name, meaning),
+    }
+
+
+def test_hefesto_transport_does_not_require_explanation_to_keep_a_useful_draft():
     class Client:
         def create(self, **_payload):
             return type(
@@ -35,11 +67,14 @@ def test_hefesto_transport_does_not_require_explanation_to_keep_a_useful_draft()
                     "output_text": json.dumps(
                         {
                             "assistant_text": "La propuesta conserva el borrador.",
-                            "draft_document_json": json.dumps(document),
-                            "property_suggestions_json": "[]",
-                            "filter_examples_json": "[]",
-                            "analytics_questions_json": "[]",
-                            "visual_example_json": "{}",
+                            "outcome": "no_change",
+                            "type_proposal": None,
+                            "property_proposals": [],
+                            "selected_property_ids": [],
+                            "filter_examples": [],
+                            "analytics_questions": [],
+                            "visual_example": None,
+                            "unresolved_decision": "",
                         }
                     ),
                 },
@@ -47,8 +82,8 @@ def test_hefesto_transport_does_not_require_explanation_to_keep_a_useful_draft()
 
     result = HefestoDesigner(client=Client(), model="synthetic-test").respond({})
     assert result["assistant_text"] == "La propuesta conserva el borrador."
-    assert result["draft_document"] == document
-    assert result["visual_example"] == {}
+    assert result["outcome"] == "no_change"
+    assert result["type_proposal"] is None
     assert "explanation" not in result
 
 
@@ -58,7 +93,6 @@ def test_hefesto_model_uses_only_explicit_environment_configuration(monkeypatch)
         HefestoDesigner().respond({})
 
     observed = {}
-    document = {"schema_version": 3, "metadata_fields": [], "types": []}
 
     class Client:
         def create(self, **payload):
@@ -71,12 +105,15 @@ def test_hefesto_model_uses_only_explicit_environment_configuration(monkeypatch)
                     "output_text": json.dumps(
                         {
                             "assistant_text": "Proposition synthétique.",
-                            "draft_document_json": json.dumps(document),
-                            "property_suggestions_json": "[]",
-                            "filter_examples_json": "[]",
-                            "analytics_questions_json": "[]",
-                            "visual_example_json": "{}",
-                            "explanation": "Le transport est simulé.",
+                            "explanation": "La réponse est synthétique.",
+                            "outcome": "no_change",
+                            "type_proposal": None,
+                            "property_proposals": [],
+                            "selected_property_ids": [],
+                            "filter_examples": [],
+                            "analytics_questions": [],
+                            "visual_example": None,
+                            "unresolved_decision": "",
                         }
                     ),
                 },
@@ -86,6 +123,88 @@ def test_hefesto_model_uses_only_explicit_environment_configuration(monkeypatch)
     result = HefestoDesigner(client=Client()).respond({"synthetic": True})
     assert observed["model"] == "synthetic-configured-model"
     assert result["assistant_text"] == "Proposition synthétique."
+    structured = observed["text"]["format"]
+    assert structured["type"] == "json_schema" and structured["strict"] is True
+    output_schema = structured["schema"]
+    assert "draft_document_json" not in output_schema["properties"]
+    assert output_schema["properties"]["property_proposals"]["items"]["type"] == "object"
+
+    def assert_strict_objects(value):
+        if isinstance(value, dict):
+            if value.get("type") == "object":
+                assert value["additionalProperties"] is False
+                assert set(value["required"]) == set(value["properties"])
+            for child in value.values():
+                assert_strict_objects(child)
+        elif isinstance(value, list):
+            for child in value:
+                assert_strict_objects(child)
+
+    assert_strict_objects(output_schema)
+
+
+def test_hefesto_adapter_applies_optional_live_output_cap_and_keeps_usage_receipt():
+    raw = json.dumps(
+        {
+            "assistant_text": "Proposition factice.",
+            "explanation": "Respuesta de prueba.",
+            "outcome": "no_change",
+            "type_proposal": None,
+            "property_proposals": [],
+            "selected_property_ids": [],
+            "filter_examples": [],
+            "analytics_questions": [],
+            "visual_example": None,
+            "unresolved_decision": "",
+        }
+    )
+    observed = {}
+
+    class Client:
+        def create(self, **payload):
+            observed.update(payload)
+            return type(
+                "Response",
+                (),
+                {
+                    "status": "completed",
+                    "output_text": raw,
+                    "usage": type(
+                        "Usage",
+                        (),
+                        {
+                            "input_tokens": 30,
+                            "output_tokens": 14,
+                            "input_tokens_details": type(
+                                "InputDetails", (), {"cached_tokens": 5, "cache_write_tokens": 2}
+                            )(),
+                            "output_tokens_details": type(
+                                "OutputDetails", (), {"reasoning_tokens": 6}
+                            )(),
+                        },
+                    )(),
+                },
+            )()
+
+    designer = HefestoDesigner(
+        client=Client(),
+        model="gpt-5.6-luna",
+        max_output_tokens=10_000,
+        max_request_bytes=90_000,
+        store=False,
+    )
+    designer.respond({"synthetic": True})
+    assert observed["max_output_tokens"] == 10_000
+    assert observed["store"] is False
+    assert designer.last_usage == {
+        "input_tokens": 30,
+        "output_tokens": 14,
+        "cached_input_tokens": 5,
+        "cache_write_tokens": 2,
+        "reasoning_tokens": 6,
+    }
+    assert designer.last_response == raw
+    assert designer.last_latency_ms is not None
 
 
 def test_semantic_model_schema_inputs_exclude_ui_presentation_metadata():
@@ -111,81 +230,15 @@ def test_semantic_model_schema_inputs_exclude_ui_presentation_metadata():
 def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degrades_without_persistence(
     tmp_path,
 ):
-    type_id, type_name, property_id, property_name = "piso", "Piso", "surface", "Surface"
-    question = "Comparer le prix au mètre carré des appartements fictifs."
-    table = {
-        "columns": [
-            {"property_id": "label", "value_type": "string"},
-            {"property_id": "price", "value_type": "integer"},
-            {"property_id": "surface", "value_type": "integer"},
-        ],
-        "rows": [
-            {"label": "A", "price": 180000, "surface": 60},
-            {"label": "B", "price": 210000, "surface": 75},
-            {"label": "C", "price": 225000, "surface": 65},
-            {"label": "D", "price": 195000, "surface": 70},
-        ],
-    }
+    proposal = json.loads(Path("tests/fixtures/forge-live-piso-normalized.json").read_text())
+    type_id, type_name, property_id = "apartment", "Piso", "neighborhood"
     schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
     captured = {}
     iris_calls = []
 
     class SyntheticHefesto:
         def respond(self, _context):
-            candidate = json.loads(json.dumps(schema))
-            candidate["types"].append(
-                {
-                    "id": type_id,
-                    "name": type_name,
-                    "description": f"Synthetic definition for {type_name}.",
-                    "properties": [],
-                }
-            )
-            return {
-                "assistant_text": f"{type_name} is useful for organizing an explicit domain.",
-                "draft_document": candidate,
-                "property_suggestions": [
-                    {
-                        "id": "label",
-                        "name": "Annonce",
-                        "meaning": "Identifiant fictif.",
-                        "definition": "Identifiant de l’annonce.",
-                        "value_type": "string",
-                        "format_label": "Texte",
-                    },
-                    {
-                        "id": "price",
-                        "name": "Prix",
-                        "meaning": "Prix demandé en euros.",
-                        "definition": "Prix demandé en euros.",
-                        "value_type": "integer",
-                        "unit": "€",
-                        "format_label": "Nombre entier",
-                    },
-                    {
-                        "id": "surface",
-                        "name": "Surface",
-                        "meaning": "Surface habitable en m².",
-                        "definition": "Surface habitable en mètres carrés.",
-                        "value_type": "integer",
-                        "unit": "m²",
-                        "format_label": "Nombre entier",
-                    },
-                ],
-                "filter_examples": [
-                    {
-                        "property_id": property_id,
-                        "filter": f"{property_name} = example",
-                        "purpose": "Filter matching entries.",
-                    }
-                ],
-                "analytics_questions": [question],
-                "visual_example": {
-                    "question": question,
-                    "table": table,
-                    "depends_on": ["label", "price", "surface"],
-                },
-            }
+            return json.loads(json.dumps(proposal))
 
     def synthetic_iris(
         question_value, atlas_result, evidence, sqlite_schema, _clock, column_semantics
@@ -201,16 +254,16 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
         return {
             "status": "ready",
             "explanation": "Iris test seam: chart recipe selected from executed synthetic evidence.",
-            "sql": "SELECT c_0, ROUND(c_1 * 1.0 / c_2, 2) AS price_per_area FROM forge_example ORDER BY c_0",
+            "sql": "SELECT c_0 AS address, c_2 * 1.0 / NULLIF(c_1, 0) AS area_per_bedroom FROM forge_example ORDER BY area_per_bedroom DESC",
             "chart": {
                 "type": "bar",
                 "title": question_value,
-                "x_column": "c_0",
-                "value_column": "price_per_area",
+                "x_column": "address",
+                "value_column": "area_per_bedroom",
                 "series_column": None,
-                "x_label": "Annonce",
-                "value_label": "Prix / m²",
-                "unit": "€",
+                "x_label": "Adresse",
+                "value_label": "m² por habitación",
+                "unit": "m² por habitación",
             },
         }
 
@@ -250,51 +303,51 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
 
     preview = response["chart_preview"]
     assert preview["state"] == "ready" and preview["synthetic"] is True
-    assert preview["rows"] == [["A", 3000.0], ["B", 2800.0], ["C", 3461.54], ["D", 2785.71]]
-    assert preview["depends_on"] == ["label", "price", "surface"]
+    assert preview["rows"] == [
+        ["[FICTICIO] Plaza del Olmo 7", 40.5],
+        ["[FICTICIO] Calle Limonero 12", 34.0],
+        ["[FICTICIO] Avenida del Parque 4", 30.666666666666668],
+    ]
+    assert preview["depends_on"] == ["address", "bedrooms", "area_m2"]
     assert response["filter_examples"][0]["property_id"] == property_id
-    assert response["analytics_questions"] == [question]
+    assert response["analytics_questions"]
     assert captured["atlas"] is None
     assert {
         item["property_id"]: item["unit"] for item in captured["column_semantics"] if "unit" in item
-    } == {"price": "€", "surface": "m²"}
+    } == {"area_m2": "m²"}
     semantics = {item["property_id"]: item for item in captured["column_semantics"]}
-    assert semantics["price"] == {
-        "sql_alias": "c_1",
-        "property_id": "price",
-        "visible_name": "Prix",
-        "meaning": "Prix demandé en euros.",
-        "definition": "Prix demandé en euros.",
-        "value_type": "integer",
-        "constraints": {},
-        "unit": "€",
-    }
-    assert semantics["surface"]["sql_alias"] == "c_2"
-    assert semantics["surface"]["definition"] == "Surface habitable en mètres carrés."
+    assert semantics["address"]["sql_alias"] == "c_0"
+    assert semantics["area_m2"]["sql_alias"] == "c_2"
+    assert semantics["area_m2"]["definition"] == next(
+        item["definition"] for item in proposal["property_proposals"] if item["id"] == "area_m2"
+    )
     assert captured["evidence"][0]["rows"] == [
-        ["A", 180000, 60],
-        ["B", 210000, 75],
-        ["C", 225000, 65],
-        ["D", 195000, 70],
+        ["[FICTICIO] Calle Limonero 12", 2, 68],
+        ["[FICTICIO] Avenida del Parque 4", 3, 92],
+        ["[FICTICIO] Plaza del Olmo 7", 2, 81],
     ]
     assert [item["name"] for item in captured["schema"]] == ["forge_example"]
     assert {item["id"] for item in response["draft"]["document"]["types"][-1]["properties"]} == {
-        "label",
-        "price",
-        "surface",
+        "address",
+        "neighborhood",
+        "bedrooms",
+        "bathrooms",
+        "area_m2",
+        "listing_url",
+        "visits",
     }
     assert not workspace_index_path.exists()
     assert not list((tmp_path / "insights-state").rglob("*.json"))
     initial_history = response["draft"]["history"]
     original_type = response["draft"]["document"]["types"][-1]
-    original_surface = next(item for item in original_type["properties"] if item["id"] == "surface")
+    original_area = next(item for item in original_type["properties"] if item["id"] == "area_m2")
     deselected = json.loads(json.dumps(response["draft"]["document"]))
     next(item for item in deselected["types"] if item["id"] == type_id)["properties"] = [
         item
         for item in next(item for item in deselected["types"] if item["id"] == type_id)[
             "properties"
         ]
-        if item["id"] != "surface"
+        if item["id"] != "area_m2"
     ]
     changed = runtime.notes(
         "forge_update",
@@ -308,12 +361,12 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
     reloaded = runtime.notes("forge_load", {"scope": {"kind": "create_type"}}, actor)
     assert reloaded["draft_id"] == "first-turn"
     assert not any(
-        item["id"] == "surface" for item in reloaded["document"]["types"][-1]["properties"]
+        item["id"] == "area_m2" for item in reloaded["document"]["types"][-1]["properties"]
     )
     assert reloaded["history"] == initial_history
     reselected = json.loads(json.dumps(reloaded["document"]))
     next(item for item in reselected["types"] if item["id"] == type_id)["properties"].append(
-        original_surface
+        original_area
     )
     selected_again = runtime.notes(
         "forge_update",
@@ -325,9 +378,13 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
         actor,
     )
     assert {item["id"] for item in selected_again["document"]["types"][-1]["properties"]} == {
-        "label",
-        "price",
-        "surface",
+        "address",
+        "neighborhood",
+        "bedrooms",
+        "bathrooms",
+        "area_m2",
+        "listing_url",
+        "visits",
     }
     assert len(iris_calls) == 1
     assert changed["history"] == initial_history
@@ -350,7 +407,7 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
         },
         actor,
     )
-    assert failed["draft"]["history"][-1]["text"].startswith(type_name)
+    assert type_name in failed["draft"]["history"][-1]["text"]
     assert failed["draft"]["history"][-1]["chart_preview"]["state"] == "unavailable"
 
 
@@ -447,18 +504,6 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
     schema_path = tmp_path / "schema.json"
     schema_path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
     person = next(item for item in schema["types"] if item["id"] == "person")
-    candidate = json.loads(json.dumps(schema))
-    next(item for item in candidate["types"] if item["id"] == "person")["properties"].append(
-        {
-            "id": "profession",
-            "value_type": "string",
-            "required": False,
-            "description": "The person's profession.",
-            "semantic_definition": "The person's profession.",
-            "presentation": {"names": {"fr": "Profession"}, "short_description": "Profession."},
-            "filterable": True,
-        }
-    )
 
     class SyntheticHefesto:
         def respond(self, context):
@@ -471,15 +516,22 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
             assert context["draft_document"]["types"][2] == person
             return {
                 "assistant_text": "Une propriété Profession peut représenter le métier.",
-                "draft_document": candidate,
-                "property_suggestions": [
-                    {
-                        "name": "Profession",
-                        "meaning": "Métier établi.",
-                        "value_type": "string",
-                        "format_label": "Texte",
-                    }
+                "explanation": "Le champ exprime une profession connue.",
+                "outcome": "change",
+                "type_proposal": None,
+                "property_proposals": [
+                    _property_proposal(
+                        "profession",
+                        "Profession",
+                        "Métier établi.",
+                        "Profession connue de la personne.",
+                    )
                 ],
+                "selected_property_ids": [],
+                "filter_examples": [],
+                "analytics_questions": [],
+                "visual_example": None,
+                "unresolved_decision": "",
             }
 
         def translate_presentations(self, context):
@@ -574,7 +626,7 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
         },
     )
     assert turn["kind"] == "forge_turn"
-    assert "explanation" not in turn
+    assert turn["explanation"] == "Le champ exprime une profession connue."
     assert turn["draft"]["history"][-2]["text"] == "Ajoute Profession à Personne."
     assert turn["draft"]["history"][-1]["property_suggestions"][0]["proposal_id"]
     translated = runtime.notes(
@@ -645,6 +697,59 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
                 "draft_id": "fr-profession",
                 "expected_revision": started["revision"],
             },
+        )
+
+
+@pytest.mark.parametrize("outcome", ["no_change", "clarification", "reuse_existing"])
+def test_non_mutating_turn_persists_chat_without_schema_change_or_iris(tmp_path, outcome):
+    schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+
+    class SyntheticHefesto:
+        def respond(self, _context):
+            proposal = json.loads(
+                Path("tests/fixtures/forge-live-piso-normalized.json").read_text(encoding="utf-8")
+            )
+            proposal["outcome"] = outcome
+            return proposal
+
+    class IrisMustNotRun:
+        def preview_synthetic(self, *_args, **_kwargs):
+            raise AssertionError("Iris must not run when no schema change is materialized")
+
+    repository = ForgeDraftRepository(tmp_path / "forge.sqlite3")
+    runtime = RuntimeComposition(
+        core_execute=lambda *_args: None,
+        refresh_indexes=lambda: None,
+        notes_service=object(),
+        canonical_schema=schema,
+        forge_repository=repository,
+        hefesto_designer=SyntheticHefesto(),
+        insights_service=IrisMustNotRun(),
+    )
+    actor = AuthenticatedActorContext("22222222-2222-4222-8222-222222222222")
+    draft = runtime.notes(
+        "forge_begin", {"draft_id": "noop", "scope": {"kind": "create_type"}}, actor
+    )
+    turn = runtime.notes(
+        "forge_turn",
+        {
+            "draft_id": "noop",
+            "expected_revision": draft["revision"],
+            "message": "Quiero añadir una categoría que quizá ya existe.",
+            "language": "es",
+        },
+        actor,
+    )
+    assert turn["draft"]["document"] == schema
+    assert turn["draft"]["revision"] == draft["revision"] + 1
+    assert [entry["role"] for entry in turn["draft"]["history"]] == ["user", "assistant"]
+    assert turn["draft"]["history"][-1]["outcome"] == outcome
+    assert "chart_preview" not in turn
+    with pytest.raises(ForgeError, match="unchanged"):
+        runtime.notes(
+            "forge_approve",
+            {"draft_id": "noop", "expected_revision": turn["draft"]["revision"]},
+            actor,
         )
 
 

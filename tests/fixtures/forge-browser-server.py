@@ -332,16 +332,123 @@ class SyntheticHefesto:
             explanation = (
                 "La definición distingue Personnage de Personne por el referente, no por el nombre."
             )
+        locales = ("es", "ca", "fr", "en")
+        empty_constraints = {
+            "enum": None,
+            "format": None,
+            "minimum": None,
+            "maximum": None,
+            "target_types": None,
+            "unique_items": None,
+            "hierarchy": None,
+        }
+
+        def localized(presentation, fallback_name, fallback_meaning):
+            names = presentation.get("names", {})
+            meanings = presentation.get("short_descriptions", {})
+            if presentation.get("short_description") and not meanings:
+                meanings = {"fr": presentation["short_description"]}
+            return {
+                "names": {locale: names.get(locale, "") for locale in locales},
+                "short_descriptions": {locale: meanings.get(locale, "") for locale in locales},
+            }
+
+        def property_proposal(field):
+            presentation = localized(
+                field.get("presentation", {}), field.get("name", ""), field.get("description", "")
+            )
+            constraints = {**empty_constraints, **field.get("constraints", {})}
+            return {
+                "id": field["id"],
+                "name": field.get("name") or presentation["names"].get("fr") or field["id"],
+                "meaning": presentation["short_descriptions"].get("fr") or field["description"],
+                "definition": field["description"],
+                "value_type": field["value_type"],
+                "constraints": constraints,
+                "format_label": "Nombre entier" if field["value_type"] == "integer" else "Texte",
+                "presentation": presentation,
+            }
+
+        type_proposal = None
+        property_proposals = []
+        selected_property_ids = []
+        if scope["kind"] == "create_type":
+            type_presentation = localized(
+                {"names": {"fr": name}, "short_descriptions": {"fr": brief}}, name, brief
+            )
+            type_proposal = {
+                "id": type_id,
+                "name": name,
+                "meaning": brief,
+                "definition": definition,
+                "examples": [],
+                "presentation": type_presentation,
+            }
+            property_proposals = [
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "meaning": item["meaning"],
+                    "definition": item["definition"],
+                    "value_type": item["value_type"],
+                    "constraints": {**empty_constraints, **item.get("constraints", {})},
+                    "format_label": item["format_label"],
+                    "presentation": localized(item["presentation"], item["name"], item["meaning"]),
+                }
+                for item in property_suggestions
+            ]
+            selected_property_ids = [item["id"] for item in property_proposals]
+            visual_columns = visual_example["table"]["columns"]
+            visual_example = {
+                "question": visual_example["question"],
+                "columns": [
+                    {
+                        "property_id": column["property_id"],
+                        "value_type": column["value_type"],
+                        "constraints": column.get("constraints"),
+                        "unit": column.get("unit"),
+                    }
+                    for column in visual_columns
+                ],
+                "rows": [
+                    {"values": [row[column["property_id"]] for column in visual_columns]}
+                    for row in visual_example["table"]["rows"]
+                ],
+                "depends_on": visual_example["depends_on"],
+            }
+            outcome = "change"
+        elif scope["kind"] == "create_property":
+            original_type = next(
+                item
+                for item in context["draft_document"]["types"]
+                if item["id"] == scope["type_id"]
+            )
+            updated_type = next(
+                item for item in candidate["types"] if item["id"] == scope["type_id"]
+            )
+            original_ids = {item["id"] for item in original_type["properties"]}
+            added = [item for item in updated_type["properties"] if item["id"] not in original_ids]
+            property_proposals = [property_proposal(item) for item in added]
+            outcome = "change" if added else "reuse_existing"
+            visual_example = None
+            filter_examples, questions = [], []
+        else:
+            outcome = "no_change"
+            visual_example = None
+            filter_examples, questions = [], []
+
         result = {
             "assistant_text": text,
             "explanation": explanation,
-            "draft_document": candidate,
+            "outcome": outcome,
+            "type_proposal": type_proposal,
+            "property_proposals": property_proposals,
+            "selected_property_ids": selected_property_ids,
+            "filter_examples": filter_examples,
+            "analytics_questions": questions,
+            "visual_example": visual_example,
+            "unresolved_decision": "",
         }
-        if scope["kind"] == "create_type":
-            result["property_suggestions"] = property_suggestions
-            result["filter_examples"] = filter_examples
-            result["analytics_questions"] = questions
-            result["visual_example"] = visual_example
         return result
 
 

@@ -356,7 +356,15 @@ def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_chan
 
         def create(self, **payload):
             payloads.append(payload)
-            return SimpleNamespace(output_text="{}", usage=None)
+            return SimpleNamespace(
+                output_text="{}",
+                usage=SimpleNamespace(
+                    input_tokens=25,
+                    output_tokens=12,
+                    input_tokens_details=SimpleNamespace(cached_tokens=4, cache_write_tokens=3),
+                    output_tokens_details=SimpleNamespace(reasoning_tokens=5),
+                ),
+            )
 
     monkeypatch.setitem(__import__("sys").modules, "openai", SimpleNamespace(OpenAI=FakeOpenAI))
     from odyssey_runtime.insights import OpenAIInsightsIris
@@ -430,6 +438,15 @@ def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_chan
     assert payloads[0]["text"]["format"]["schema"] == json.loads(
         Path("odyssey_runtime/iris_insights_schema.json").read_text(encoding="utf-8")
     )
+    assert iris.last_usage == {
+        "input_tokens": 25,
+        "cached_input_tokens": 4,
+        "cache_write_tokens": 3,
+        "output_tokens": 12,
+        "reasoning_tokens": 5,
+    }
+    assert iris.last_response == "{}"
+    assert iris.last_latency_ms is not None
 
 
 def test_widget_limit_is_consistent_with_layout_transport_and_precedes_provider_calls(

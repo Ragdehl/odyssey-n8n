@@ -577,7 +577,13 @@ export function mountNotes(root, {
                 const type = current.types.find(item => item.id === scope.type_id) || current.types.find(item => !activeTypeIds.has(item.id) && !item.managed_by);
                 if (!type) throw new Error("El tipo aún no está en el borrador.");
                 const index=type.properties.findIndex(item=>item.id===suggestion.id);
-                if (choice.checked && index<0) type.properties.push({...proposal,id:suggestion.id,name:proposal.name,value_type:proposal.value_type||"string",required:false,filterable:true,description:proposal.description||proposal.semantic_definition||proposal.definition||proposal.meaning||proposal.name,presentation:proposal.presentation||{names:{[document.documentElement.lang||"en"]:proposal.name},short_descriptions:{[document.documentElement.lang||"en"]:proposal.meaning||""}}});
+                if (choice.checked && index<0) {
+                  const language = document.documentElement.lang || "en";
+                  const constraints = Object.fromEntries(Object.entries(proposal.constraints || {}).filter(([, value]) => value !== null && value !== undefined && value !== ""));
+                  const presentation = {...(proposal.presentation || {names:{[language]:proposal.name},short_descriptions:{[language]:proposal.meaning||""}})};
+                  presentation.short_description = proposal.meaning || presentation.short_descriptions?.[language] || "";
+                  type.properties.push({id:suggestion.id,value_type:proposal.value_type,required:false,filterable:true,description:proposal.definition,constraints,presentation});
+                }
                 if (!choice.checked && index>=0) type.properties.splice(index,1);
                 state.forgeDraft = await requestNotes({endpoint,operation:"forge_update",payload:{draft_id:state.forgeDraft.draft_id,expected_revision:state.forgeDraft.revision,document:current}});
                 pencil.disabled=!choice.checked;

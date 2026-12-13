@@ -8,6 +8,7 @@ from odyssey_core.filtering import supported_filter_operators
 from odyssey_core.forge import (
     ForgeDraftRepository,
     ForgeError,
+    compose_hefesto_proposal,
     validate_publish_compatibility,
     validate_scope_change,
 )
@@ -16,6 +17,66 @@ from odyssey_core.schema_types import ordinary_type_definitions
 
 def _schema() -> dict:
     return json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+
+
+def _property_proposal(
+    property_id: str, name: str, definition: str, value_type: str = "string"
+) -> dict:
+    return {
+        "id": property_id,
+        "name": name,
+        "meaning": name,
+        "definition": definition,
+        "value_type": value_type,
+        "constraints": {
+            "enum": None,
+            "format": None,
+            "minimum": None,
+            "maximum": None,
+            "target_types": None,
+            "unique_items": None,
+            "hierarchy": None,
+        },
+        "format_label": "Texto",
+        "unit": None,
+        "presentation": {
+            "names": {locale: name for locale in ("es", "ca", "fr", "en")},
+            "short_descriptions": {locale: name for locale in ("es", "ca", "fr", "en")},
+        },
+    }
+
+
+def _type_proposal(type_id: str = "book_character") -> dict:
+    return {
+        "id": type_id,
+        "name": "Personnage",
+        "meaning": "Personaje de ficción.",
+        "definition": "Entidad que representa un personaje de ficción.",
+        "examples": ["Personaje de una novela"],
+        "presentation": {
+            "names": {locale: "Personnage" for locale in ("es", "ca", "fr", "en")},
+            "short_descriptions": {
+                locale: "Personaje de ficción." for locale in ("es", "ca", "fr", "en")
+            },
+        },
+    }
+
+
+def _hefesto_proposal(**changes) -> dict:
+    proposal = {
+        "assistant_text": "Propuesta sintética.",
+        "explanation": "Basada en el alcance y el catálogo.",
+        "outcome": "change",
+        "type_proposal": None,
+        "property_proposals": [],
+        "selected_property_ids": [],
+        "filter_examples": [],
+        "analytics_questions": [],
+        "visual_example": None,
+        "unresolved_decision": "",
+    }
+    proposal.update(changes)
+    return proposal
 
 
 def test_draft_is_actor_scoped_revisioned_and_approval_tracks_exact_revision(tmp_path):
@@ -187,6 +248,119 @@ def test_scope_allows_edits_only_on_the_created_property_and_preserves_root_meta
     root_change["metadata_fields"][0]["description"] = "changed root field"
     with pytest.raises(ForgeError, match="schema scope"):
         validate_scope_change(candidate, root_change, scoped)
+
+
+def test_composer_replays_reduced_real_piso_response_without_replacing_schema():
+    current = _schema()
+    proposal = json.loads(
+        Path("tests/fixtures/forge-live-piso-normalized.json").read_text(encoding="utf-8")
+    )
+    candidate = compose_hefesto_proposal(current, {"kind": "create_type"}, proposal)
+    assert validate_scope_change(current, candidate, {"kind": "create_type"}) == "apartment"
+    validate_publish_compatibility(current, candidate)
+    assert len(candidate["types"]) == len(current["types"]) + 1
+    apartment = next(item for item in candidate["types"] if item["id"] == "apartment")
+    assert apartment["description"] == proposal["type_proposal"]["definition"]
+    assert {item["id"] for item in apartment["properties"]} == {
+        "address",
+        "neighborhood",
+        "bedrooms",
+        "bathrooms",
+        "area_m2",
+        "listing_url",
+        "visits",
+    }
+    assert all(
+        item["required"] is False and item["filterable"] is True for item in apartment["properties"]
+    )
+    assert next(item for item in apartment["properties"] if item["id"] == "visits")[
+        "constraints"
+    ] == {"target_types": ["event"], "unique_items": True}
+    assert "price" not in {item["id"] for item in apartment["properties"]}
+    assert proposal["unresolved_decision"]
+    assert "semantic_definition" not in apartment
+    assert candidate["types"][: len(current["types"])] == current["types"]
+
+
+def test_composer_supports_type_and_isolated_property_edits():
+    current = _schema()
+    person = next(item for item in current["types"] if item["id"] == "person")
+    original_properties = json.loads(json.dumps(person["properties"]))
+
+    type_edit = _hefesto_proposal(
+        type_proposal={
+            "id": "person",
+            "name": "Personne",
+            "meaning": "Être humain.",
+            "definition": "Une personne humaine connue.",
+            "examples": [],
+            "presentation": {"names": {}, "short_descriptions": {}},
+        }
+    )
+    edited_type = compose_hefesto_proposal(
+        current, {"kind": "edit_type", "type_id": "person"}, type_edit
+    )
+    edited_person = next(item for item in edited_type["types"] if item["id"] == "person")
+    assert edited_person["properties"] == original_properties
+    assert edited_person["description"] == "Une personne humaine connue."
+
+    create_property = _hefesto_proposal(
+        property_proposals=[_property_proposal("profession", "Profession", "Métier connu.")]
+    )
+    added = compose_hefesto_proposal(
+        current, {"kind": "create_property", "type_id": "person"}, create_property
+    )
+    added_person = next(item for item in added["types"] if item["id"] == "person")
+    assert added_person["properties"][:-1] == original_properties
+    assert added_person["properties"][-1]["id"] == "profession"
+    assert (
+        validate_scope_change(current, added, {"kind": "create_property", "type_id": "person"})
+        == "profession"
+    )
+
+    profession = next(item for item in added_person["properties"] if item["id"] == "profession")
+    profession["constraints"] = {"format": "email"}
+    edited_profession = _property_proposal("profession", "Profession", "Occupation actuelle.")
+    edited_profession["constraints"]["format"] = "email"
+    edit_property = _hefesto_proposal(property_proposals=[edited_profession])
+    edited = compose_hefesto_proposal(
+        added,
+        {"kind": "edit_property", "type_id": "person", "property_id": "profession"},
+        edit_property,
+    )
+    edited_person = next(item for item in edited["types"] if item["id"] == "person")
+    assert edited_person["properties"][:-1] == original_properties
+    assert edited_person["properties"][-1]["constraints"] == {"format": "email"}
+    assert edited_person["properties"][-1]["description"] == "Occupation actuelle."
+
+
+@pytest.mark.parametrize("outcome", ["no_change", "clarification", "reuse_existing"])
+def test_non_mutating_outcomes_preserve_the_schema(outcome):
+    current = _schema()
+    proposal = _hefesto_proposal(
+        outcome=outcome,
+        type_proposal=_type_proposal(),
+        property_proposals=[_property_proposal("creator", "Créateur", "Auteur connu.")],
+        selected_property_ids=["creator"],
+    )
+    assert compose_hefesto_proposal(current, {"kind": "create_type"}, proposal) == current
+
+
+def test_composer_rejects_technical_duplicate_ids_and_existing_type_ids():
+    current = _schema()
+    duplicate_properties = _hefesto_proposal(
+        type_proposal=_type_proposal(),
+        property_proposals=[
+            _property_proposal("creator", "Creator", "Creator."),
+            _property_proposal("creator", "Creator two", "Creator two."),
+        ],
+        selected_property_ids=["creator"],
+    )
+    with pytest.raises(ForgeError, match="duplicate property proposal id"):
+        compose_hefesto_proposal(current, {"kind": "create_type"}, duplicate_properties)
+    colliding_type = _hefesto_proposal(type_proposal=_type_proposal("person"))
+    with pytest.raises(ForgeError, match="type id already exists"):
+        compose_hefesto_proposal(current, {"kind": "create_type"}, colliding_type)
 
 
 def test_concurrent_draft_edits_have_one_winner(tmp_path):

@@ -53,7 +53,12 @@ from odyssey_core.direct_note_mutations import (
     DirectNoteMutationService,
 )
 from odyssey_core.fact_selection import OpenAILunaFactSelector
-from odyssey_core.forge import ForgeDraftRepository, ForgeError, validate_publish_compatibility
+from odyssey_core.forge import (
+    ForgeDraftRepository,
+    ForgeError,
+    compose_hefesto_proposal,
+    validate_publish_compatibility,
+)
 from odyssey_core.git_history import GitHistoryRecorder
 from odyssey_core.identity_boundary import (
     AuthenticatedActorContext,
@@ -1858,89 +1863,61 @@ class RuntimeComposition:
                         "active_language": payload.get("language", "en"),
                     }
                 )
+                candidate = compose_hefesto_proposal(draft["document"], draft["scope"], response)
                 assistant_entry = {"role": "assistant", "text": response["assistant_text"]}
-                property_suggestions = response.get("property_suggestions", [])
-                assistant_entry["property_suggestions"] = [
-                    {**suggestion, "proposal_id": f"{draft['revision']}:{index}"}
-                    for index, suggestion in enumerate(
-                        property_suggestions if isinstance(property_suggestions, list) else []
-                    )
-                    if isinstance(suggestion, Mapping)
-                ]
-                filter_examples = response.get("filter_examples", [])
-                assistant_entry["filter_examples"] = [
-                    example
-                    for example in (filter_examples if isinstance(filter_examples, list) else [])
-                    if isinstance(example, Mapping)
-                ]
-                analytics_questions = response.get("analytics_questions", [])
-                assistant_entry["analytics_questions"] = [
-                    question
-                    for question in (
-                        analytics_questions if isinstance(analytics_questions, list) else []
-                    )
-                    if isinstance(question, str)
-                ]
-                visual_example = response.get("visual_example")
-                is_first_type_turn = draft["scope"].get("kind") == "create_type" and not any(
-                    entry.get("role") == "assistant" for entry in draft["history"]
+                property_suggestions = (
+                    response["property_proposals"] if response["outcome"] == "change" else []
                 )
-                if is_first_type_turn and isinstance(response.get("draft_document"), dict):
-                    # Suggestions are selected draft state, never published schema.
-                    candidate = response["draft_document"]
-                    canonical_ids = {
-                        row.get("id") for row in self.canonical_schema.get("types", [])
+                assistant_entry["property_suggestions"] = [
+                    {
+                        **suggestion,
+                        "constraints": {
+                            key: value
+                            for key, value in suggestion["constraints"].items()
+                            if value is not None and value != []
+                        },
+                        "proposal_id": f"{draft['revision']}:{index}",
                     }
-                    target = next(
-                        (
-                            item
-                            for item in candidate.get("types", [])
-                            if item.get("id") == draft["scope"].get("type_id")
-                        ),
-                        None,
-                    )
-                    if target is None:
-                        target = next(
-                            (
-                                item
-                                for item in reversed(candidate.get("types", []))
-                                if not item.get("managed_by")
-                                and item.get("id") not in canonical_ids
-                            ),
-                            None,
-                        )
-                    if target is not None:
-                        target.setdefault("properties", [])
-                        for suggestion in assistant_entry["property_suggestions"]:
-                            if any(
-                                item.get("id") == suggestion.get("id")
-                                for item in target["properties"]
-                            ):
-                                continue
-                            target["properties"].append(
-                                {
-                                    "id": suggestion["id"],
-                                    "name": suggestion["name"],
-                                    "value_type": suggestion.get("value_type", "string"),
-                                    "required": False,
-                                    "filterable": True,
-                                    "description": suggestion.get("definition")
-                                    or suggestion.get("meaning")
-                                    or suggestion["name"],
-                                    **(
-                                        {"constraints": suggestion["constraints"]}
-                                        if isinstance(suggestion.get("constraints"), Mapping)
-                                        else {}
-                                    ),
-                                    "presentation": suggestion.get(
-                                        "presentation", {"names": {}, "short_descriptions": {}}
-                                    ),
-                                }
+                    for index, suggestion in enumerate(property_suggestions)
+                ]
+                assistant_entry["filter_examples"] = response["filter_examples"]
+                assistant_entry["analytics_questions"] = response["analytics_questions"]
+                assistant_entry["outcome"] = response["outcome"]
+                if response["unresolved_decision"]:
+                    assistant_entry["unresolved_decision"] = response["unresolved_decision"]
+                explanation = response.get("explanation", "")
+                if explanation:
+                    assistant_entry["explanation"] = explanation
+
+                visual_example = response["visual_example"]
+                if response["outcome"] == "change" and isinstance(visual_example, Mapping):
+                    columns = visual_example["columns"]
+                    rows = [
+                        dict(
+                            zip(
+                                (item["property_id"] for item in columns),
+                                row["values"],
+                                strict=True,
                             )
-                if isinstance(visual_example, Mapping) and visual_example:
-                    dependencies = visual_example.get("depends_on", [])
-                    if not isinstance(dependencies, list):
-                        dependencies = []
+                        )
+                        for row in visual_example["rows"]
+                    ]
+                    table = {"columns": columns, "rows": rows}
+                    dependencies = visual_example["depends_on"]
+                    type_id = draft["scope"].get("_created_type_id") or draft["scope"].get(
+                        "type_id"
+                    )
+                    if type_id is None and isinstance(response["type_proposal"], Mapping):
+                        type_id = response["type_proposal"]["id"]
+                    preview_type = next(
+                        (item for item in candidate["types"] if item.get("id") == type_id), None
+                    )
+                    selected_ids = (
+                        {item.get("id") for item in preview_type.get("properties", [])}
+                        if preview_type
+                        else set()
+                    )
+                    dependencies_available = set(dependencies).issubset(selected_ids)
                     preview = {
                         "state": "unavailable",
                         "synthetic": True,
@@ -1954,68 +1931,46 @@ class RuntimeComposition:
                             str(payload.get("language", "en"))[:2],
                             "The chart example is unavailable right now; the draft remains saved.",
                         ),
-                        "depends_on": [item for item in dependencies if isinstance(item, str)],
+                        "depends_on": dependencies,
                     }
-                    try:
-                        if self.insights_service is None:
-                            raise ValueError("Iris chart adapter is unavailable")
-                        preview_schema = response.get("draft_document")
-                        if not isinstance(preview_schema, Mapping):
-                            preview_schema = draft["document"]
-                        column_semantics = _forge_chart_column_semantics(
-                            preview_schema,
-                            visual_example,
-                            assistant_entry["property_suggestions"],
-                            str(payload.get("language", "en"))[:2],
-                            type_id=draft["scope"].get("type_id")
-                            or draft["scope"].get("_created_type_id"),
-                            canonical_type_ids={
-                                row.get("id") for row in self.canonical_schema.get("types", ())
-                            },
-                        )
-                        preview.update(
-                            self.insights_service.preview_synthetic(
-                                str(visual_example["question"]),
-                                visual_example["table"],
-                                chart_question=str(visual_example["question"]),
-                                column_semantics=column_semantics,
+                    if dependencies_available:
+                        try:
+                            if self.insights_service is None:
+                                raise ValueError("Iris chart adapter is unavailable")
+                            column_semantics = _forge_chart_column_semantics(
+                                candidate,
+                                {**visual_example, "table": table},
+                                assistant_entry["property_suggestions"],
+                                str(payload.get("language", "en"))[:2],
+                                type_id=type_id,
+                                canonical_type_ids={
+                                    row.get("id") for row in self.canonical_schema.get("types", ())
+                                },
                             )
-                        )
-                        preview["depends_on"] = [
-                            item for item in dependencies if isinstance(item, str)
-                        ]
-                        if preview.get("state") != "ready":
-                            raise ValueError("Iris produced no chart rows for the synthetic sample")
-                    except Exception:
-                        # The analytical illustration is optional; a provider/SQL failure must
-                        # not discard Hefesto's conversational draft or accepted suggestions.
-                        preview["state"] = "unavailable"
-                    assistant_entry["visual_example"] = dict(visual_example)
+                            preview.update(
+                                self.insights_service.preview_synthetic(
+                                    str(visual_example["question"]),
+                                    table,
+                                    chart_question=str(visual_example["question"]),
+                                    column_semantics=column_semantics,
+                                )
+                            )
+                            if preview.get("state") != "ready":
+                                raise ValueError(
+                                    "Iris produced no chart rows for the synthetic sample"
+                                )
+                        except Exception:
+                            # The optional example never blocks the persisted design proposal.
+                            preview["state"] = "unavailable"
+                    assistant_entry["visual_example"] = {**visual_example, "table": table}
                     assistant_entry["chart_preview"] = preview
-                elif is_first_type_turn:
-                    assistant_entry["chart_preview"] = {
-                        "state": "unavailable",
-                        "synthetic": True,
-                        "label": "Synthetic example — not workspace data",
-                        "message": {
-                            "es": "No se pudo preparar una dimensión ficticia para el gráfico; el borrador sigue guardado.",
-                            "ca": "No s’ha pogut preparar una dimensió fictícia per al gràfic; l’esborrany continua desat.",
-                            "fr": "Aucune dimension fictive n’a pu être préparée pour le graphique ; le brouillon reste enregistré.",
-                            "en": "No fictional chart dimension could be prepared; the draft remains saved.",
-                        }.get(
-                            str(payload.get("language", "en"))[:2],
-                            "No fictional chart dimension could be prepared; the draft remains saved.",
-                        ),
-                        "depends_on": [],
-                    }
-                if "explanation" in response:
-                    assistant_entry["explanation"] = response["explanation"]
+
                 updated = self.forge_repository.update(
                     workspace,
                     resolved_actor,
                     str(payload["draft_id"]),
                     int(payload["expected_revision"]),
-                    response["draft_document"],
+                    candidate,
                     [
                         {"role": "user", "text": payload["message"]},
                         assistant_entry,
@@ -2032,11 +1987,7 @@ class RuntimeComposition:
                         if "chart_preview" in assistant_entry
                         else {}
                     ),
-                    **(
-                        {"explanation": response["explanation"]}
-                        if "explanation" in response
-                        else {}
-                    ),
+                    **({"explanation": explanation} if explanation else {}),
                     "draft": updated,
                 }
             raise ValueError("Forge operation is unsupported")

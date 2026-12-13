@@ -1,0 +1,346 @@
+{
+  "migration_note": "Reduced normalization of the real synthetic Piso pilot response; no prompt, input, or provider payload copied.",
+  "assistant_text": "Propongo crear el tipo **Piso** (`apartment`) como una entidad independiente: cada apartamento es algo que quieres comparar y al que puedes vincular varias visitas. Reutilizo el tipo existente **Evento** para representar cada visita, mediante una relación `visits`; no conviene convertir una visita en una propiedad narrativa ni crear un tipo separado para ella.\n\nHe incluido propiedades generales para comparar apartamentos: ubicación, zona, número de habitaciones y baños, superficie, anuncio y visitas. No he añadido todavía un precio porque falta una decisión material: no es lo mismo comparar alquileres que compras, y también hace falta conocer la moneda y, para alquileres, la periodicidad. Tampoco he añadido un estado de visita: los eventos ya pueden registrar cada visita y su estado.\n\nLa adición es compatible: no cambia tipos, propiedades ni datos existentes. Al crear el tipo no se modifican retrospectivamente notas anteriores; las visitas existentes solo se relacionarán con un piso cuando se indique explícitamente.",
+  "explanation": "El catálogo ya contiene Event para citas o visitas fechadas, pero no contiene un tipo que represente una vivienda comparable; por eso Piso es una entidad nueva y visits es una relación con Event. Project no encaja porque un piso no es una iniciativa, y Document no expresa sus características ni sus visitas. La propiedad de precio queda separada porque compra y alquiler cambian su significado, unidad y periodicidad.",
+  "outcome": "change",
+  "type_proposal": {
+    "id": "apartment",
+    "name": "Piso",
+    "meaning": "Apartamento independiente que se está considerando, visitando o comparando.",
+    "definition": "Entidad independiente para representar una vivienda concreta anunciada o considerada por la persona usuaria. Incluye sus características comparables, la información del anuncio y las visitas relacionadas. No representa una visita individual, una búsqueda general ni una decisión final de compra o alquiler.",
+    "examples": [],
+    "presentation": {
+      "names": {
+        "es": "Piso",
+        "ca": "Pis",
+        "fr": "Appartement",
+        "en": "Apartment"
+      },
+      "short_descriptions": {
+        "es": "Vivienda independiente para organizar visitas y comparar opciones.",
+        "ca": "",
+        "fr": "",
+        "en": ""
+      }
+    }
+  },
+  "property_proposals": [
+    {
+      "id": "address",
+      "name": "Dirección",
+      "meaning": "Dirección o ubicación textual proporcionada para el piso.",
+      "definition": "Ubicación postal o descripción de ubicación del piso tal como se conoce. Puede incluir calle, número, localidad u otra referencia útil. No representa por sí sola una visita ni una valoración subjetiva de la zona.",
+      "value_type": "string",
+      "constraints": {
+        "enum": null,
+        "format": null,
+        "minimum": null,
+        "maximum": null,
+        "target_types": null,
+        "unique_items": null,
+        "hierarchy": null
+      },
+      "format_label": "Texto",
+      "presentation": {
+        "names": {
+          "es": "Dirección",
+          "ca": "Adreça",
+          "fr": "Adresse",
+          "en": "Address"
+        },
+        "short_descriptions": {
+          "es": "Ubicación textual conocida del piso.",
+          "ca": "Ubicació textual coneguda del pis.",
+          "fr": "Emplacement textuel connu de l’appartement.",
+          "en": "Known textual location of the apartment."
+        }
+      }
+    },
+    {
+      "id": "neighborhood",
+      "name": "Zona",
+      "meaning": "Barrio, distrito o zona en la que se encuentra el piso.",
+      "definition": "Nombre de barrio, distrito, municipio o zona usado para agrupar y comparar pisos. Conserva la formulación proporcionada por la persona usuaria y no implica una valoración de la zona.",
+      "value_type": "string",
+      "constraints": {
+        "enum": null,
+        "format": null,
+        "minimum": null,
+        "maximum": null,
+        "target_types": null,
+        "unique_items": null,
+        "hierarchy": null
+      },
+      "format_label": "Texto",
+      "presentation": {
+        "names": {
+          "es": "Zona",
+          "ca": "Zona",
+          "fr": "Quartier",
+          "en": "Area"
+        },
+        "short_descriptions": {
+          "es": "Barrio, distrito o zona del piso.",
+          "ca": "Barri, districte o zona del pis.",
+          "fr": "Quartier, district ou zone de l’appartement.",
+          "en": "Neighbourhood, district or area of the apartment."
+        }
+      }
+    },
+    {
+      "id": "bedrooms",
+      "name": "Habitaciones",
+      "meaning": "Número entero de habitaciones del piso según la información disponible.",
+      "definition": "Cantidad de habitaciones que la fuente o la persona usuaria identifica como habitaciones del piso. No incluye automáticamente salones, baños ni espacios que no se hayan descrito como habitaciones.",
+      "value_type": "integer",
+      "constraints": {
+        "enum": null,
+        "format": null,
+        "minimum": 0,
+        "maximum": null,
+        "target_types": null,
+        "unique_items": null,
+        "hierarchy": null
+      },
+      "format_label": "Número entero",
+      "presentation": {
+        "names": {
+          "es": "Habitaciones",
+          "ca": "Habitacions",
+          "fr": "Chambres",
+          "en": "Bedrooms"
+        },
+        "short_descriptions": {
+          "es": "Número de habitaciones del piso.",
+          "ca": "Nombre d’habitacions del pis.",
+          "fr": "Nombre de chambres de l’appartement.",
+          "en": "Number of bedrooms in the apartment."
+        }
+      }
+    },
+    {
+      "id": "bathrooms",
+      "name": "Baños",
+      "meaning": "Número entero de baños del piso según la información disponible.",
+      "definition": "Cantidad de baños que la fuente o la persona usuaria identifica para el piso. No infiere aseos, baños compartidos o equipamientos no descritos.",
+      "value_type": "integer",
+      "constraints": {
+        "enum": null,
+        "format": null,
+        "minimum": 0,
+        "maximum": null,
+        "target_types": null,
+        "unique_items": null,
+        "hierarchy": null
+      },
+      "format_label": "Número entero",
+      "presentation": {
+        "names": {
+          "es": "Baños",
+          "ca": "Banys",
+          "fr": "Salles de bains",
+          "en": "Bathrooms"
+        },
+        "short_descriptions": {
+          "es": "Número de baños del piso.",
+          "ca": "Nombre de banys del pis.",
+          "fr": "Nombre de salles de bains de l’appartement.",
+          "en": "Number of bathrooms in the apartment."
+        }
+      }
+    },
+    {
+      "id": "area_m2",
+      "name": "Superficie",
+      "meaning": "Superficie del piso expresada en metros cuadrados enteros.",
+      "definition": "Superficie conocida del piso en metros cuadrados (m²), registrada con precisión de número entero. No representa superficie útil, construida o exterior de forma específica salvo que esa distinción se documente en otro lugar; si la fuente distingue esos conceptos, esta propiedad no debe mezclarlos.",
+      "value_type": "integer",
+      "constraints": {
+        "enum": null,
+        "format": null,
+        "minimum": 0,
+        "maximum": null,
+        "target_types": null,
+        "unique_items": null,
+        "hierarchy": null
+      },
+      "format_label": "Número entero en m²",
+      "presentation": {
+        "names": {
+          "es": "Superficie",
+          "ca": "Superfície",
+          "fr": "Superficie",
+          "en": "Area"
+        },
+        "short_descriptions": {
+          "es": "Superficie del piso en m² enteros.",
+          "ca": "Superfície del pis en m² enters.",
+          "fr": "Superficie de l’appartement en m² entiers.",
+          "en": "Apartment area in whole m²."
+        }
+      }
+    },
+    {
+      "id": "listing_url",
+      "name": "Enlace del anuncio",
+      "meaning": "Enlace textual al anuncio o fuente del piso.",
+      "definition": "URL o referencia textual proporcionada para localizar el anuncio o la fuente de información del piso. No garantiza que el anuncio siga disponible ni representa una valoración de su fiabilidad.",
+      "value_type": "string",
+      "constraints": {
+        "enum": null,
+        "format": null,
+        "minimum": null,
+        "maximum": null,
+        "target_types": null,
+        "unique_items": null,
+        "hierarchy": null
+      },
+      "format_label": "Texto",
+      "presentation": {
+        "names": {
+          "es": "Enlace del anuncio",
+          "ca": "Enllaç de l’anunci",
+          "fr": "Lien de l’annonce",
+          "en": "Listing link"
+        },
+        "short_descriptions": {
+          "es": "Enlace o referencia al anuncio del piso.",
+          "ca": "Enllaç o referència a l’anunci del pis.",
+          "fr": "Lien ou référence vers l’annonce de l’appartement.",
+          "en": "Link or reference to the apartment listing."
+        }
+      }
+    },
+    {
+      "id": "visits",
+      "name": "Visitas",
+      "meaning": "Eventos que representan visitas realizadas o previstas a este piso.",
+      "definition": "Una o más referencias a notas de tipo Evento, donde cada evento representa una visita concreta al piso. La relación no convierte el piso en un evento y no impone por sí sola que la visita haya ocurrido, esté prevista o haya sido cancelada; ese significado se conserva en el Evento relacionado.",
+      "value_type": "array[note]",
+      "constraints": {
+        "enum": null,
+        "format": null,
+        "minimum": null,
+        "maximum": null,
+        "target_types": [
+          "event"
+        ],
+        "unique_items": true,
+        "hierarchy": null
+      },
+      "format_label": "Lista de referencias a Eventos",
+      "presentation": {
+        "names": {
+          "es": "Visitas",
+          "ca": "Visites",
+          "fr": "Visites",
+          "en": "Visits"
+        },
+        "short_descriptions": {
+          "es": "Eventos de visitas relacionadas con el piso.",
+          "ca": "Esdeveniments de visites relacionades amb el pis.",
+          "fr": "Événements de visite liés à l’appartement.",
+          "en": "Visit events related to the apartment."
+        }
+      }
+    }
+  ],
+  "selected_property_ids": [
+    "address",
+    "neighborhood",
+    "bedrooms",
+    "bathrooms",
+    "area_m2",
+    "listing_url",
+    "visits"
+  ],
+  "filter_examples": [
+    {
+      "property_id": "neighborhood",
+      "filter": "Zona = «Centro»",
+      "purpose": "Encontrar pisos de una zona concreta."
+    },
+    {
+      "property_id": "bedrooms",
+      "filter": "Habitaciones ≥ 2",
+      "purpose": "Limitar la búsqueda a pisos con al menos dos habitaciones."
+    },
+    {
+      "property_id": "area_m2",
+      "filter": "Superficie ≥ 70 m²",
+      "purpose": "Encontrar pisos con una superficie mínima de 70 m²."
+    },
+    {
+      "property_id": "visits",
+      "filter": "Visitas relacionadas existentes",
+      "purpose": "Ver pisos que ya tienen al menos una visita relacionada."
+    }
+  ],
+  "analytics_questions": [
+    "¿Qué pisos tienen mayor superficie entre los que tienen al menos dos habitaciones?",
+    "¿Qué zonas concentran los pisos con más habitaciones?",
+    "¿Qué pisos todavía no tienen ninguna visita relacionada?",
+    "¿Qué pisos tienen más visitas registradas y cuál es el estado de esas visitas según sus Eventos?",
+    "¿Qué diferencias de superficie y número de baños hay entre los pisos de una misma zona?"
+  ],
+  "visual_example": {
+    "question": "Entre estos pisos ficticios, ¿cuáles ofrecen más superficie por número de habitaciones?",
+    "columns": [
+      {
+        "property_id": "address",
+        "value_type": "string",
+        "constraints": null,
+        "unit": null
+      },
+      {
+        "property_id": "bedrooms",
+        "value_type": "integer",
+        "constraints": null,
+        "unit": null
+      },
+      {
+        "property_id": "area_m2",
+        "value_type": "integer",
+        "constraints": {
+          "enum": null,
+          "format": null,
+          "minimum": null,
+          "maximum": null,
+          "target_types": null,
+          "unique_items": null,
+          "hierarchy": null
+        },
+        "unit": "m²"
+      }
+    ],
+    "rows": [
+      {
+        "values": [
+          "[FICTICIO] Calle Limonero 12",
+          2,
+          68
+        ]
+      },
+      {
+        "values": [
+          "[FICTICIO] Avenida del Parque 4",
+          3,
+          92
+        ]
+      },
+      {
+        "values": [
+          "[FICTICIO] Plaza del Olmo 7",
+          2,
+          81
+        ]
+      }
+    ],
+    "depends_on": [
+      "address",
+      "bedrooms",
+      "area_m2"
+    ]
+  },
+  "unresolved_decision": "Definir si el uso es para compra o alquiler antes de añadir una propiedad de precio; hace falta moneda y, si procede, periodicidad."
+}

@@ -7,6 +7,7 @@ import math
 import os
 import sqlite3
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from hashlib import sha256
 from pathlib import Path
@@ -17,6 +18,7 @@ from uuid import uuid4
 from odyssey_core.context import ContextIndex, ContextIndexError, query_readonly_sql
 from odyssey_core.identity_boundary import AuthenticatedActorContext, ExternalPrincipal
 from odyssey_core.local_conversations import ConversationRootResolver
+from odyssey_core.observability import normalize_provider_usage
 
 _MAX_CHART_ROWS = 200
 _MAX_WIDGETS = 40
@@ -602,8 +604,13 @@ class InsightsService:
 class OpenAIInsightsIris:
     """One low-effort Structured Outputs call, made only for explicit widget creation/editing."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_request_bytes: int | None = None) -> None:
         self.last_usage: dict[str, int] | None = None
+        self.last_request: dict[str, Any] | None = None
+        self.last_response: str | None = None
+        self.last_latency_ms: float | None = None
+        self.last_error: dict[str, object] | None = None
+        self.max_request_bytes = max_request_bytes
 
     def __call__(
         self,
@@ -659,16 +666,34 @@ class OpenAIInsightsIris:
                 }
             },
         }
-        response = OpenAI(max_retries=0).responses.create(**payload)
-        usage = getattr(response, "usage", None)
-        if usage is not None:
-            self.last_usage = {
-                name: int(getattr(usage, name, 0) or 0)
-                for name in ("input_tokens", "output_tokens", "total_tokens")
+        request_size = len(
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        if self.max_request_bytes is not None and request_size > self.max_request_bytes:
+            raise InsightsProviderUnavailable(
+                "Iris request exceeds the configured request-size ceiling"
+            )
+        self.last_request = payload
+        self.last_response = None
+        self.last_usage = None
+        self.last_error = None
+        started = time.perf_counter()
+        try:
+            response = OpenAI(max_retries=0).responses.create(**payload)
+        except Exception as error:
+            self.last_error = {
+                "type": type(error).__name__,
+                "code": getattr(error, "code", None),
+                "status_code": getattr(error, "status_code", None),
             }
+            raise
+        finally:
+            self.last_latency_ms = (time.perf_counter() - started) * 1000
+        self.last_usage = normalize_provider_usage(response)
         text = getattr(response, "output_text", "")
         if not isinstance(text, str) or not text:
             raise InsightsProviderUnavailable("Iris returned no structured chart recipe")
+        self.last_response = text
         try:
             return json.loads(text)
         except json.JSONDecodeError as error:

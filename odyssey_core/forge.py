@@ -170,12 +170,12 @@ class ForgeDraftRepository:
     ) -> dict[str, Any]:
         with self._connect() as db:
             row = db.execute(
-                "SELECT revision, history FROM forge_drafts WHERE workspace=? AND actor=? AND draft_id=?",
+                "SELECT revision, document, base_revision FROM forge_drafts WHERE workspace=? AND actor=? AND draft_id=?",
                 (workspace, actor, draft_id),
             ).fetchone()
             if row is None:
                 raise ForgeError("draft unavailable")
-            if row["revision"] == 1 and not json.loads(row["history"]):
+            if _fingerprint(row["document"]) == row["base_revision"]:
                 raise ForgeError("an unchanged draft cannot be published")
             changed = db.execute(
                 """UPDATE forge_drafts SET approved_revision=revision, approved_by=?
@@ -288,6 +288,8 @@ def validate_scope_change(
     current: Mapping[str, Any], candidate: Mapping[str, Any], scope: Mapping[str, Any]
 ) -> str | None:
     """Keep every manual or conversational edit inside the originally selected object."""
+    if current == candidate:
+        return None
     kind = scope.get("kind")
     target_type = scope.get("type_id")
     if {key: value for key, value in current.items() if key != "types"} != {
@@ -352,6 +354,185 @@ def validate_scope_change(
     else:
         raise ForgeError("unsupported Forge scope")
     return None
+
+
+def compose_hefesto_proposal(
+    current: Mapping[str, Any], scope: Mapping[str, Any], proposal: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Apply Hefesto's scoped semantic proposal to Core's authoritative NoteSchema copy.
+
+    Hefesto returns only the object it proposes. Core supplies the untouched schema, selected
+    scope, and defaults that are technical NoteSchema invariants; publication still performs
+    the full compatibility check separately.
+    """
+    candidate = json.loads(json.dumps(dict(current), ensure_ascii=False))
+    outcome = proposal["outcome"]
+    if outcome in {"no_change", "clarification", "reuse_existing"}:
+        return candidate
+    if outcome != "change":
+        raise ForgeError("unsupported Hefesto proposal outcome")
+
+    kind = scope.get("kind")
+    type_proposal = proposal["type_proposal"]
+    property_proposals = proposal["property_proposals"]
+    selected_ids = proposal["selected_property_ids"]
+    types = candidate["types"]
+
+    def apply_type(target: dict[str, Any], value: Mapping[str, Any]) -> None:
+        target["name"] = value["name"]
+        target["description"] = value["definition"]
+        presentation = dict(value["presentation"])
+        presentation["short_description"] = value["meaning"]
+        target["presentation"] = presentation
+        if "examples" in value:
+            target["examples"] = list(value["examples"])
+
+    def apply_property(value: Mapping[str, Any]) -> dict[str, Any]:
+        presentation = dict(value["presentation"])
+        presentation["short_description"] = value["meaning"]
+        # Unit/precision remain in Hefesto's human definition and chart metadata; they are
+        # not writable NoteSchema constraints in the current Core capability contract.
+        supported_constraints = {
+            "enum",
+            "format",
+            "minimum",
+            "maximum",
+            "target_types",
+            "unique_items",
+            "hierarchy",
+        }
+        return {
+            "id": value["id"],
+            "value_type": value["value_type"],
+            "required": False,
+            "filterable": True,
+            "description": value["definition"],
+            "constraints": {
+                key: item
+                for key, item in value["constraints"].items()
+                if key in supported_constraints and item is not None and item != []
+            },
+            "presentation": presentation,
+        }
+
+    def get_type(type_id: str) -> dict[str, Any]:
+        target = next((item for item in types if item.get("id") == type_id), None)
+        if target is None:
+            raise ForgeError("selected type is unavailable")
+        if target.get("managed_by"):
+            raise ForgeError("application-managed types cannot be changed in generic Forge")
+        return target
+
+    def get_property(target_type: Mapping[str, Any], property_id: str) -> dict[str, Any]:
+        target = next(
+            (item for item in target_type["properties"] if item.get("id") == property_id), None
+        )
+        if target is None:
+            raise ForgeError("selected property is unavailable")
+        return target
+
+    if kind == "create_type":
+        if not isinstance(type_proposal, Mapping):
+            raise ForgeError("type proposal is required for this operation")
+        existing_id = scope.get("_created_type_id")
+        if existing_id:
+            target = get_type(str(existing_id))
+            if type_proposal["id"] != existing_id:
+                raise ForgeError("type proposal exceeds the selected type scope")
+        else:
+            type_id = type_proposal["id"]
+            if any(item.get("id") == type_id for item in types):
+                raise ForgeError("type id already exists")
+            target = {
+                "id": type_id,
+                "name": type_proposal["name"],
+                "description": type_proposal["definition"],
+                "examples": list(type_proposal["examples"]),
+                "properties": [],
+                "presentation": {
+                    **type_proposal["presentation"],
+                    "short_description": type_proposal["meaning"],
+                },
+            }
+            types.append(target)
+        if existing_id:
+            apply_type(target, type_proposal)
+        proposal_ids = [item["id"] for item in property_proposals]
+        if len(set(proposal_ids)) != len(proposal_ids):
+            raise ForgeError("duplicate property proposal id")
+        if len(set(selected_ids)) != len(selected_ids):
+            raise ForgeError("duplicate selected property id")
+        selected = set(selected_ids)
+        suggestions = dict(zip(proposal_ids, property_proposals, strict=True))
+        if not selected.issubset(suggestions):
+            raise ForgeError("selected property proposal is unavailable")
+        if existing_id:
+            for property_id in selected:
+                field = apply_property(suggestions[property_id])
+                old = next(
+                    (item for item in target["properties"] if item.get("id") == property_id),
+                    None,
+                )
+                if old is None:
+                    target["properties"].append(field)
+                else:
+                    field["required"] = old["required"]
+                    field["filterable"] = old.get("filterable", True)
+                    old.clear()
+                    old.update(field)
+        else:
+            target["properties"] = [
+                apply_property(suggestions[property_id])
+                for property_id in suggestions
+                if property_id in selected
+            ]
+        return candidate
+
+    type_id = scope.get("type_id")
+    if not isinstance(type_id, str):
+        raise ForgeError("selected type is unavailable")
+    target_type = get_type(type_id)
+    if kind == "edit_type":
+        if not isinstance(type_proposal, Mapping) or type_proposal["id"] != type_id:
+            raise ForgeError("type proposal exceeds the selected type scope")
+        apply_type(target_type, type_proposal)
+        return candidate
+
+    if kind == "create_property":
+        if len(property_proposals) != 1:
+            raise ForgeError("one property proposal is required for this operation")
+        field = apply_property(property_proposals[0])
+        created_id = scope.get("_created_property_id")
+        if created_id:
+            if field["id"] != created_id:
+                raise ForgeError("property proposal exceeds the selected property scope")
+            old = get_property(target_type, str(created_id))
+            field["required"] = old["required"]
+            field["filterable"] = old.get("filterable", True)
+            old.clear()
+            old.update(field)
+        else:
+            if any(item.get("id") == field["id"] for item in target_type["properties"]):
+                raise ForgeError("property id already exists")
+            target_type["properties"].append(field)
+        return candidate
+
+    if kind == "edit_property":
+        property_id = scope.get("property_id")
+        if not isinstance(property_id, str) or len(property_proposals) != 1:
+            raise ForgeError("selected property proposal is unavailable")
+        value = property_proposals[0]
+        if value["id"] != property_id:
+            raise ForgeError("property proposal exceeds the selected property scope")
+        old = get_property(target_type, property_id)
+        field = apply_property(value)
+        field["required"] = old["required"]
+        field["filterable"] = old.get("filterable", True)
+        old.clear()
+        old.update(field)
+        return candidate
+
+    raise ForgeError("unsupported Forge scope")
 
 
 def _json(value: Any) -> str:
