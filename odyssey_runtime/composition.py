@@ -1842,14 +1842,19 @@ class RuntimeComposition:
 
                 language = str(payload.get("language", "en"))[:2]
                 history = _forge_conversation_history(draft["history"])
+                scope = {
+                    key: value for key, value in draft["scope"].items() if not key.startswith("_")
+                }
+                for field in ("type_id", "property_id"):
+                    created_id = draft["scope"].get(f"_created_{field}")
+                    if created_id is not None:
+                        scope[field] = created_id
+                pending = _forge_pending_property_proposals(
+                    draft["history"], draft["document"], scope, language
+                )
                 capabilities = build_write_capabilities(self.canonical_schema)
                 response = self.hefesto_designer.respond(
                     {
-                        "scope": {
-                            key: value
-                            for key, value in draft["scope"].items()
-                            if not key.startswith("_")
-                        },
                         "note_schema": _forge_model_catalog(draft["document"]),
                         "presentation_metadata": _forge_presentation_metadata(
                             draft["document"], language
@@ -1857,6 +1862,8 @@ class RuntimeComposition:
                         "capabilities": _forge_capability_summary(
                             self.canonical_schema, capabilities
                         ),
+                        "scope": scope,
+                        "pending_property_proposals": pending,
                         "conversation_history": history,
                         "user_message": payload["message"],
                         "active_language": language,
@@ -3541,6 +3548,57 @@ def _forge_conversation_history(history: Sequence[Mapping[str, Any]]) -> list[di
         for row in history
         if row.get("role") in {"user", "assistant"} and isinstance(row.get("text"), str)
     ]
+
+
+def _forge_pending_property_proposals(
+    history: Sequence[Mapping[str, Any]],
+    document: Mapping[str, Any],
+    scope: Mapping[str, Any],
+    language: str,
+) -> list[dict[str, Any]]:
+    """Keep the latest unselected suggestions, not copies of selected draft properties."""
+    if scope.get("kind") != "create_type":
+        return []
+    target_id = scope.get("type_id")
+    target = next((item for item in document.get("types", ()) if item["id"] == target_id), None)
+    if target is None:
+        return []
+    selected = {item["id"] for item in target.get("properties", ())}
+    proposals: dict[str, Mapping[str, Any]] = {}
+    for entry in history:
+        if entry.get("role") == "assistant":
+            for item in entry.get("property_suggestions", ()):
+                proposals[item["id"]] = item
+        snapshot = entry.get("property_snapshot")
+        if isinstance(snapshot, Mapping) and snapshot.get("type_id") == target_id:
+            item = snapshot["property"]
+            proposals[item["id"]] = item
+    pending = []
+    for property_id, item in proposals.items():
+        if property_id in selected:
+            continue
+        presentation = item.get("presentation", {})
+        name = presentation.get("names", {}).get(language) or item.get("name") or property_id
+        meaning = (
+            presentation.get("short_descriptions", {}).get(language)
+            or presentation.get("short_description")
+            or item.get("meaning")
+            or ""
+        )
+        definition = item.get("description") or item.get("definition") or ""
+        value = {
+            "id": property_id,
+            "name": name,
+            "definition": definition,
+            "value_type": item["value_type"],
+        }
+        if meaning and meaning != definition:
+            value["meaning"] = meaning
+        constraints = item.get("constraints")
+        if constraints:
+            value["constraints"] = constraints
+        pending.append(value)
+    return pending
 
 
 def _forge_presentation_metadata(schema: Mapping[str, Any], language: str) -> dict[str, Any]:

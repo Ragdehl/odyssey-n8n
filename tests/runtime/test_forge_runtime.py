@@ -19,6 +19,7 @@ from odyssey_core.storage import VaultRepository
 from odyssey_runtime.composition import (
     RuntimeComposition,
     _forge_conversation_history,
+    _forge_pending_property_proposals,
     _load_workspace_schema,
 )
 from odyssey_runtime.forge import HefestoDesigner
@@ -201,6 +202,36 @@ def test_hefesto_history_projection_keeps_dialogue_without_structured_snapshots(
     ]
 
 
+def test_hefesto_pending_proposals_preserve_latest_manual_definition_without_selected_duplicates():
+    chosen = _property_proposal("chosen", "Chosen", "Chosen", "Selected definition")
+    pending = _property_proposal("pending", "Pending", "Pending", "Old definition")
+    scope = {"kind": "create_type", "type_id": "new_type"}
+    doc = {"types": [{"id": "new_type", "properties": [{"id": "chosen"}]}]}
+    snapshot = {
+        "id": "pending",
+        "description": "Latest manual definition",
+        "value_type": "integer",
+        "constraints": {"minimum": 1},
+        "presentation": _localized("Edited", "Edited brief"),
+    }
+    history = [
+        {"role": "assistant", "property_suggestions": [chosen, pending]},
+        {"role": "user", "property_snapshot": {"type_id": "new_type", "property": snapshot}},
+    ]
+    assert _forge_pending_property_proposals(history, doc, scope, "fr") == [
+        {
+            "id": "pending",
+            "name": "Edited",
+            "meaning": "Edited brief",
+            "definition": "Latest manual definition",
+            "value_type": "integer",
+            "constraints": {"minimum": 1},
+        }
+    ]
+    doc["types"][0]["properties"].append(snapshot)
+    assert _forge_pending_property_proposals(history, doc, scope, "fr") == []
+
+
 def test_hefesto_adapter_applies_optional_live_output_cap_and_keeps_usage_receipt():
     raw = json.dumps(
         {
@@ -295,7 +326,29 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
     iris_calls = []
 
     class SyntheticHefesto:
-        def respond(self, _context):
+        def respond(self, context):
+            if context["user_message"] == "Explique la surface désélectionnée.":
+                assert context["scope"] == {"kind": "create_type", "type_id": type_id}
+                pending = context["pending_property_proposals"]
+                assert [item["id"] for item in pending] == ["area_m2"]
+                assert pending[0]["definition"] == next(
+                    item["definition"]
+                    for item in proposal["property_proposals"]
+                    if item["id"] == "area_m2"
+                )
+                assert pending[0]["value_type"] == "integer"
+                return {
+                    **proposal,
+                    "outcome": "no_change",
+                    "assistant_text": "La surface en m².",
+                    "type_proposal": None,
+                    "property_proposals": [],
+                    "selected_property_ids": [],
+                    "filter_examples": [],
+                    "analytics_questions": [],
+                    "visual_example": None,
+                }
+            assert context["pending_property_proposals"] == []
             return json.loads(json.dumps(proposal))
 
     def synthetic_iris(
@@ -422,6 +475,18 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
         item["id"] == "area_m2" for item in reloaded["document"]["types"][-1]["properties"]
     )
     assert reloaded["history"] == initial_history
+    followup = runtime.notes(
+        "forge_turn",
+        {
+            "draft_id": "first-turn",
+            "expected_revision": reloaded["revision"],
+            "message": "Explique la surface désélectionnée.",
+            "language": "fr",
+        },
+        actor,
+    )
+    assert followup["draft"]["document"] == reloaded["document"]
+    reloaded = followup["draft"]
     reselected = json.loads(json.dumps(reloaded["document"]))
     next(item for item in reselected["types"] if item["id"] == type_id)["properties"].append(
         original_area
@@ -628,6 +693,12 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
             self.contexts.append(context)
             if len(self.contexts) > 1:
                 assert context["user_message"] == "Explique les filtres proposés."
+                assert context["scope"] == {
+                    "kind": "create_property",
+                    "type_id": "person",
+                    "property_id": "profession",
+                }
+                assert context["pending_property_proposals"] == []
                 assert len(context["conversation_history"]) == 2
                 assert all(set(row) == {"role", "text"} for row in context["conversation_history"])
                 assert "property_suggestions" not in json.dumps(context["conversation_history"])
