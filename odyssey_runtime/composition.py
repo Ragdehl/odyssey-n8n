@@ -1923,6 +1923,11 @@ class RuntimeComposition:
                             )
                             for row in visual_example["rows"]
                         ]
+                        note_names = [
+                            row.get("note_name")
+                            for row in visual_example["rows"]
+                            if isinstance(row, Mapping)
+                        ]
                         table = {"columns": columns, "rows": rows}
                         dependencies = visual_example["depends_on"]
                         preview["depends_on"] = dependencies
@@ -1953,12 +1958,27 @@ class RuntimeComposition:
                                     row.get("id") for row in self.canonical_schema.get("types", ())
                                 },
                             )
+                            identity_semantics = _forge_note_identity_semantics(candidate)
+                            if len(note_names) != len(rows) or not all(
+                                isinstance(name, str) for name in note_names
+                            ):
+                                # Archived Hefesto outputs predate intrinsic row names.
+                                # Preserve their historical SQL schema when replaying them.
+                                note_names = []
                             preview.update(
                                 self.insights_service.preview_synthetic(
                                     str(visual_example["question"]),
                                     table,
                                     chart_question=str(visual_example["question"]),
                                     column_semantics=column_semantics,
+                                    **(
+                                        {
+                                            "note_names": note_names,
+                                            "identity_semantics": identity_semantics,
+                                        }
+                                        if note_names
+                                        else {}
+                                    ),
                                 )
                             )
                             if preview.get("state") != "ready":
@@ -3747,6 +3767,27 @@ def _forge_chart_column_semantics(
             metadata["unit"] = unit
         projected.append(metadata)
     return projected
+
+
+def _forge_note_identity_semantics(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Use NoteSchema's intrinsic note-name metadata for synthetic row identities."""
+    identity = next(
+        (
+            field
+            for field in schema.get("metadata_fields", ())
+            if isinstance(field, Mapping) and field.get("id") == "name"
+        ),
+        None,
+    )
+    if identity is None:
+        return {}
+    return {
+        "metadata_field_id": "name",
+        "value_type": identity.get("value_type", "string"),
+        "meaning": identity.get("description", ""),
+        "constraints": identity.get("constraints", {}),
+        "provenance": "NoteSchema.metadata_fields[name]",
+    }
 
 
 def _calendar_block_to_response(block: object) -> dict[str, object]:

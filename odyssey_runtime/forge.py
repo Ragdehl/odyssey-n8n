@@ -80,12 +80,13 @@ def _forge_response_schema() -> dict[str, Any]:
     )
     chart_row = _strict_object(
         {
+            "note_name": text,
             "values": {
                 "type": "array",
                 "items": {
                     "anyOf": [text, {"type": "number"}, {"type": "boolean"}, {"type": "null"}]
                 },
-            }
+            },
         }
     )
     visual_example = _strict_object(

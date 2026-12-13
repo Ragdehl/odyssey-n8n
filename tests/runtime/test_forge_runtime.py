@@ -169,6 +169,10 @@ def test_hefesto_pins_gpt6_luna_low_and_honors_explicit_override(monkeypatch):
     output_schema = structured["schema"]
     assert "draft_document_json" not in output_schema["properties"]
     assert output_schema["properties"]["property_proposals"]["items"]["type"] == "object"
+    chart_row_schema = output_schema["properties"]["visual_example"]["anyOf"][0]["properties"][
+        "rows"
+    ]["items"]
+    assert chart_row_schema["required"] == ["note_name", "values"]
 
     def assert_strict_objects(value):
         if isinstance(value, dict):
@@ -316,10 +320,14 @@ def test_semantic_model_schema_inputs_exclude_ui_presentation_metadata():
             assert "semantic_definition" not in model_field
 
 
+@pytest.mark.parametrize("include_note_names", [False, True])
 def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degrades_without_persistence(
-    tmp_path,
+    tmp_path, include_note_names
 ):
     proposal = json.loads(Path("tests/fixtures/forge-live-piso-normalized.json").read_text())
+    if include_note_names:
+        for index, row in enumerate(proposal["visual_example"]["rows"], start=1):
+            row["note_name"] = f"Fictional home {index}"
     type_id, type_name, property_id = "apartment", "Piso", "neighborhood"
     schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
     captured = {}
@@ -362,14 +370,21 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
             schema=list(sqlite_schema),
             column_semantics=list(column_semantics),
         )
+        sql = (
+            "SELECT forge_note_name AS note, c_2 * 1.0 / NULLIF(c_1, 0) "
+            "AS area_per_bedroom FROM forge_example ORDER BY area_per_bedroom DESC"
+            if include_note_names
+            else "SELECT c_0 AS address, c_2 * 1.0 / NULLIF(c_1, 0) "
+            "AS area_per_bedroom FROM forge_example ORDER BY area_per_bedroom DESC"
+        )
         return {
             "status": "ready",
             "explanation": "Iris test seam: chart recipe selected from executed synthetic evidence.",
-            "sql": "SELECT c_0 AS address, c_2 * 1.0 / NULLIF(c_1, 0) AS area_per_bedroom FROM forge_example ORDER BY area_per_bedroom DESC",
+            "sql": sql,
             "chart": {
                 "type": "bar",
                 "title": question_value,
-                "x_column": "address",
+                "x_column": "note" if include_note_names else "address",
                 "value_column": "area_per_bedroom",
                 "series_column": None,
                 "x_label": "Adresse",
@@ -414,11 +429,19 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
 
     preview = response["chart_preview"]
     assert preview["state"] == "ready" and preview["synthetic"] is True
-    assert preview["rows"] == [
-        ["[FICTICIO] Plaza del Olmo 7", 40.5],
-        ["[FICTICIO] Calle Limonero 12", 34.0],
-        ["[FICTICIO] Avenida del Parque 4", 30.666666666666668],
-    ]
+    assert preview["rows"] == (
+        [
+            ["Fictional home 3", 40.5],
+            ["Fictional home 1", 34.0],
+            ["Fictional home 2", 30.666666666666668],
+        ]
+        if include_note_names
+        else [
+            ["[FICTICIO] Plaza del Olmo 7", 40.5],
+            ["[FICTICIO] Calle Limonero 12", 34.0],
+            ["[FICTICIO] Avenida del Parque 4", 30.666666666666668],
+        ]
+    )
     assert preview["depends_on"] == ["address", "bedrooms", "area_m2"]
     assert response["filter_examples"][0]["property_id"] == property_id
     assert response["analytics_questions"]
@@ -426,17 +449,41 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
     assert {
         item["property_id"]: item["unit"] for item in captured["column_semantics"] if "unit" in item
     } == {"area_m2": "m²"}
-    semantics = {item["property_id"]: item for item in captured["column_semantics"]}
+    semantics = {
+        item["property_id"]: item for item in captured["column_semantics"] if "property_id" in item
+    }
     assert semantics["address"]["sql_alias"] == "c_0"
     assert semantics["area_m2"]["sql_alias"] == "c_2"
     assert semantics["area_m2"]["definition"] == next(
         item["definition"] for item in proposal["property_proposals"] if item["id"] == "area_m2"
     )
-    assert captured["evidence"][0]["rows"] == [
-        ["[FICTICIO] Calle Limonero 12", 2, 68],
-        ["[FICTICIO] Avenida del Parque 4", 3, 92],
-        ["[FICTICIO] Plaza del Olmo 7", 2, 81],
-    ]
+    if include_note_names:
+        assert captured["column_semantics"][-1] == {
+            "sql_alias": "forge_note_name",
+            "metadata_field_id": "name",
+            "visible_name": "Note name",
+            "meaning": "Canonical human-readable identity; independent of the creation-time filename label.",
+            "value_type": "string",
+            "constraints": {"non_empty": True},
+            "provenance": "NoteSchema.metadata_fields[name]",
+        }
+        assert captured["evidence"][0]["columns"] == [
+            "forge_note_name",
+            "c_0",
+            "c_1",
+            "c_2",
+        ]
+        assert captured["evidence"][0]["rows"] == [
+            ["Fictional home 1", "[FICTICIO] Calle Limonero 12", 2, 68],
+            ["Fictional home 2", "[FICTICIO] Avenida del Parque 4", 3, 92],
+            ["Fictional home 3", "[FICTICIO] Plaza del Olmo 7", 2, 81],
+        ]
+    else:
+        assert captured["evidence"][0]["rows"] == [
+            ["[FICTICIO] Calle Limonero 12", 2, 68],
+            ["[FICTICIO] Avenida del Parque 4", 3, 92],
+            ["[FICTICIO] Plaza del Olmo 7", 2, 81],
+        ]
     assert [item["name"] for item in captured["schema"]] == ["forge_example"]
     assert {item["id"] for item in response["draft"]["document"]["types"][-1]["properties"]} == {
         "address",

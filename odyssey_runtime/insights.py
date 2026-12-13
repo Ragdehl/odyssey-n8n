@@ -347,6 +347,8 @@ class InsightsService:
         *,
         chart_question: str,
         column_semantics: Sequence[Mapping[str, Any]] = (),
+        note_names: Sequence[str] | None = None,
+        identity_semantics: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Ask the existing Iris adapter for a chart over a disposable synthetic SQLite file.
 
@@ -430,6 +432,25 @@ class InsightsService:
             ):
                 raise InsightsError("Synthetic chart sample contains an unsupported value")
             normalized.append(values)
+        if note_names is not None and (
+            len(note_names) != len(normalized)
+            or any(not isinstance(value, str) for value in note_names)
+        ):
+            raise InsightsError("Synthetic note identities are invalid")
+        iris_column_semantics = list(iris_column_semantics)
+        if note_names is not None:
+            identity = dict(identity_semantics or {})
+            iris_column_semantics.append(
+                {
+                    "sql_alias": "forge_note_name",
+                    "metadata_field_id": identity.get("metadata_field_id", "name"),
+                    "visible_name": "Note name",
+                    "meaning": identity.get("meaning", ""),
+                    "value_type": identity.get("value_type", "string"),
+                    "constraints": identity.get("constraints", {}),
+                    "provenance": identity.get("provenance", "NoteSchema.metadata_fields[name]"),
+                }
+            )
 
         # A Forge preview is fully isolated from the active workspace, including its clock.
         clock = {"date": "2026-01-01", "time": "12:00:00", "timezone": "UTC"}
@@ -444,9 +465,16 @@ class InsightsService:
             declaration = ", ".join(
                 f"{alias} {sql_type}" for alias, sql_type in zip(aliases, sql_types, strict=True)
             )
+            if note_names is not None:
+                declaration = f"forge_note_name TEXT, {declaration}"
             with sqlite3.connect(index_path) as connection:
                 connection.execute(f"CREATE TABLE forge_example ({declaration})")
-                placeholders = ",".join("?" for _ in aliases)
+                placeholders = ",".join("?" for _ in range(len(aliases) + (note_names is not None)))
+                if note_names is not None:
+                    normalized = [
+                        (note_name, *row)
+                        for note_name, row in zip(note_names, normalized, strict=True)
+                    ]
                 connection.executemany(
                     f"INSERT INTO forge_example VALUES ({placeholders})", normalized
                 )

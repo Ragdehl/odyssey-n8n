@@ -216,8 +216,9 @@ def test_create_requires_executed_atlas_sql_and_does_not_save_unreproducible_rec
     assert len(_dashboard(service)["widgets"]) == 4
 
 
+@pytest.mark.parametrize("include_note_names", [False, True])
 def test_forge_iris_preview_calculates_from_multicolumn_synthetic_rows_without_atlas_or_workspace(
-    tmp_path: Path,
+    tmp_path: Path, include_note_names: bool
 ):
     observed = {}
 
@@ -230,19 +231,27 @@ def test_forge_iris_preview_calculates_from_multicolumn_synthetic_rows_without_a
             clock=dict(clock),
             column_semantics=list(column_semantics),
         )
+        sql = (
+            "SELECT forge_note_name AS note, "
+            "ROUND(c_1 * 1.0 / c_2, 2) AS price_per_area "
+            "FROM forge_example ORDER BY note"
+            if include_note_names
+            else "SELECT c_0, ROUND(c_1 * 1.0 / c_2, 2) AS price_per_area "
+            "FROM forge_example ORDER BY c_0"
+        )
         return {
             "status": "ready",
             "explanation": "Rendered from the isolated synthetic sample.",
-            "sql": "SELECT c_0, ROUND(c_1 * 1.0 / c_2, 2) AS price_per_area FROM forge_example ORDER BY c_0",
+            "sql": sql,
             "chart": {
                 "type": "bar",
                 "title": question_value,
-                "x_column": "c_0",
+                "x_column": "note" if include_note_names else "c_0",
                 "value_column": "price_per_area",
                 "series_column": None,
                 "x_label": "Apartment",
-                "value_label": "Price / area",
-                "unit": "",
+                "value_label": "Price per area (€/m²)",
+                "unit": "€/m²",
             },
         }
 
@@ -261,10 +270,32 @@ def test_forge_iris_preview_calculates_from_multicolumn_synthetic_rows_without_a
             {"label": "D", "price": 195000, "area": 70},
         ],
     }
+    note_names = (
+        [
+            "Fictional home north",
+            "Fictional home east",
+            "Fictional home south",
+            "Fictional home west",
+        ]
+        if include_note_names
+        else None
+    )
     result = service.preview_synthetic(
         "Create a fictional apartment type",
         table,
         chart_question="Compare price per area",
+        note_names=note_names,
+        identity_semantics=(
+            {
+                "metadata_field_id": "name",
+                "value_type": "string",
+                "meaning": "Canonical human-readable identity; independent of the creation-time filename label.",
+                "constraints": {"non_empty": True},
+                "provenance": "NoteSchema.metadata_fields[name]",
+            }
+            if include_note_names
+            else None
+        ),
         column_semantics=[
             {
                 "property_id": "label",
@@ -297,7 +328,16 @@ def test_forge_iris_preview_calculates_from_multicolumn_synthetic_rows_without_a
 
     assert result["state"] == "ready"
     assert result["synthetic"] is True
-    assert result["rows"] == [["A", 3000.0], ["B", 2800.0], ["C", 3461.54], ["D", 2785.71]]
+    assert result["rows"] == (
+        [
+            ["Fictional home east", 2800.0],
+            ["Fictional home north", 3000.0],
+            ["Fictional home south", 3461.54],
+            ["Fictional home west", 2785.71],
+        ]
+        if include_note_names
+        else [["A", 3000.0], ["B", 2800.0], ["C", 3461.54], ["D", 2785.71]]
+    )
     assert result["chart"]["type"] == "bar"
     assert observed["question"] == "Compare price per area"
     assert observed["atlas"] is None
@@ -307,12 +347,35 @@ def test_forge_iris_preview_calculates_from_multicolumn_synthetic_rows_without_a
     assert observed["column_semantics"][2]["unit"] == "m²"
     assert observed["clock"] == {"date": "2026-01-01", "time": "12:00:00", "timezone": "UTC"}
     assert observed["evidence"][0]["sql"] == "SELECT * FROM forge_example"
-    assert observed["evidence"][0]["rows"] == [
-        ["A", 180000, 60],
-        ["B", 210000, 75],
-        ["C", 225000, 65],
-        ["D", 195000, 70],
-    ]
+    if include_note_names:
+        assert observed["column_semantics"][-1] == {
+            "sql_alias": "forge_note_name",
+            "metadata_field_id": "name",
+            "visible_name": "Note name",
+            "meaning": "Canonical human-readable identity; independent of the creation-time filename label.",
+            "value_type": "string",
+            "constraints": {"non_empty": True},
+            "provenance": "NoteSchema.metadata_fields[name]",
+        }
+        assert observed["evidence"][0]["columns"] == [
+            "forge_note_name",
+            "c_0",
+            "c_1",
+            "c_2",
+        ]
+        assert observed["evidence"][0]["rows"] == [
+            ["Fictional home north", "A", 180000, 60],
+            ["Fictional home east", "B", 210000, 75],
+            ["Fictional home south", "C", 225000, 65],
+            ["Fictional home west", "D", 195000, 70],
+        ]
+    else:
+        assert observed["evidence"][0]["rows"] == [
+            ["A", 180000, 60],
+            ["B", 210000, 75],
+            ["C", 225000, 65],
+            ["D", 195000, 70],
+        ]
     assert [item["name"] for item in observed["schema"]] == ["forge_example"]
     assert not list((tmp_path / "state").rglob("*.json"))
     assert real_index.path == real_path
