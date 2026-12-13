@@ -12,6 +12,8 @@ from typing import Any, Protocol
 from odyssey_core.observability import normalize_provider_usage
 
 _LOCALES = ("es", "ca", "fr", "en")
+DEFAULT_MODEL = "gpt-6-luna"
+DEFAULT_REASONING_EFFORT = "low"
 
 
 def _strict_object(properties: Mapping[str, Any]) -> dict[str, Any]:
@@ -136,7 +138,7 @@ class HefestoDesigner:
         store: bool | None = None,
     ) -> None:
         self.client = client
-        self.model = model or os.environ.get("ODYSSEY_FORGE_MODEL")
+        self.model = model or os.environ.get("ODYSSEY_FORGE_MODEL") or DEFAULT_MODEL
         self.synthetic = synthetic
         self.max_output_tokens = max_output_tokens
         self.max_request_bytes = max_request_bytes
@@ -160,6 +162,7 @@ class HefestoDesigner:
         prompt = (Path(__file__).parent / "prompts/hefesto-forge.txt").read_text(encoding="utf-8")
         payload = {
             "model": self.model,
+            "reasoning": {"effort": DEFAULT_REASONING_EFFORT},
             "input": [
                 {"role": "developer", "content": prompt},
                 {
@@ -224,6 +227,7 @@ class HefestoDesigner:
             self.client = OpenAI(max_retries=0).responses
         response = self.client.create(
             model=self.model,
+            reasoning={"effort": DEFAULT_REASONING_EFFORT},
             input=[
                 {
                     "role": "developer",

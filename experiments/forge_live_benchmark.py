@@ -25,23 +25,40 @@ from odyssey_runtime.composition import RuntimeComposition  # noqa: E402
 from odyssey_runtime.forge import HefestoDesigner  # noqa: E402
 from odyssey_runtime.insights import InsightsService, OpenAIInsightsIris  # noqa: E402
 
-FORGE_MODEL = "gpt-5.6-luna"
+FORGE_MODEL = "gpt-6-luna"
+FORGE_REASONING_EFFORT = "low"
 IRIS_DEFAULT_MODEL = "gpt-5.6-luna"
 FORGE_OUTPUT_LIMIT = 10_000
 IRIS_OUTPUT_LIMIT = 1_600
 REQUEST_BYTE_LIMIT = 90_000
 TOKEN_FRAMING_ALLOWANCE = 2_048
 
-# Conservative GPT-5.6 Luna long-context Standard rates, USD per million tokens.
-# The 12h cache-write rate is used for every input token in the campaign upper bound.
-PRICE_INPUT = 0.40
-PRICE_CACHED_INPUT = 0.04
-PRICE_CACHE_WRITE = 1.00
-PRICE_OUTPUT = 2.40
-PRIOR_PILOT_SPEND_USD = 0.0197232
+# Standard USD per million tokens, Responses API implicit prompt cache (30m default).
+# Keep each model's tariff separate; no custom retention or processing mode is requested.
+MODEL_PRICING = {
+    FORGE_MODEL: {
+        "input": 0.10,
+        "cached_input": 0.01,
+        "cache_write_30m": 0.125,
+        "output": 0.50,
+        "source": "https://developers.openai.com/api/docs/pricing",
+    },
+    IRIS_DEFAULT_MODEL: {
+        "input": 0.20,
+        "cached_input": 0.02,
+        "cache_write_30m": 0.25,
+        "output": 1.20,
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+    },
+}
+PRICING_REGIME = "Standard; implicit prompt caching, 30m default; no 12h retention"
+OFFLINE_TOKEN_ESTIMATE_PER_BYTE = 0.19225481835108862
+OFFLINE_TOKEN_ESTIMATE_BASIS = (
+    "approximate ratio calibrated from 112,580 reported input tokens over 585,577 serialized "
+    "request bytes in the archived ten-case GPT-5.6 Luna campaign; not a tokenizer"
+)
+PRIOR_PILOT_COST_ESTIMATE_USD = 0.0197232
 AUTHORIZED_CAMPAIGN_BUDGET_USD = 2.0
-PRICE_SOURCE = "https://developers.openai.com/api/docs/pricing?context-length=long"
-MODEL_SOURCE = "https://developers.openai.com/api/docs/models/gpt-5.6-luna"
 SPEND_SOURCE = "https://developers.openai.com/api/docs/guides/spend-limits"
 
 CASES: dict[str, dict[str, object]] = {
@@ -127,6 +144,39 @@ class PreflightResponseClient:
 
 def _json_bytes(value: object) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def _request_component_sizes(request: dict[str, object]) -> dict[str, object]:
+    messages = request.get("input", [])
+    developer = messages[0]["content"] if len(messages) > 0 else ""
+    user = messages[1]["content"] if len(messages) > 1 else "{}"
+    context = json.loads(user) if isinstance(user, str) else {}
+    components = {
+        "developer_prompt": len(developer.encode("utf-8"))
+        if isinstance(developer, str)
+        else _json_bytes(developer),
+        "structured_output_schema": _json_bytes(
+            request.get("text", {}).get("format", {}).get("schema", {})
+        ),
+        "serialized_user_context": len(user.encode("utf-8"))
+        if isinstance(user, str)
+        else _json_bytes(user),
+        "context_fields": {key: _json_bytes(value) for key, value in context.items()},
+    }
+    return {
+        "bytes": components,
+        "estimated_tokens": {
+            key: (
+                {
+                    name: round(size * OFFLINE_TOKEN_ESTIMATE_PER_BYTE)
+                    for name, size in value.items()
+                }
+                if isinstance(value, dict)
+                else round(value * OFFLINE_TOKEN_ESTIMATE_PER_BYTE)
+            )
+            for key, value in components.items()
+        },
+    }
 
 
 def _secure_write(path: Path, value: object) -> None:
@@ -250,12 +300,20 @@ def _prepare_case(case_id: str, root: Path, *, preflight: bool) -> dict[str, obj
 def _campaign_upper_bound(hefesto_sizes: dict[str, int]) -> dict[str, object]:
     hefesto_input_tokens = sum(size + TOKEN_FRAMING_ALLOWANCE for size in hefesto_sizes.values())
     iris_input_tokens = 7 * (REQUEST_BYTE_LIMIT + TOKEN_FRAMING_ALLOWANCE)
-    max_input_tokens = hefesto_input_tokens + iris_input_tokens
-    max_output_tokens = len(CASES) * FORGE_OUTPUT_LIMIT + 7 * IRIS_OUTPUT_LIMIT
-    input_cost = max_input_tokens * PRICE_CACHE_WRITE / 1_000_000
-    output_cost = max_output_tokens * PRICE_OUTPUT / 1_000_000
+    hefesto_output_tokens = len(CASES) * FORGE_OUTPUT_LIMIT
+    iris_output_tokens = 7 * IRIS_OUTPUT_LIMIT
+    hefesto_input_cost = (
+        hefesto_input_tokens * MODEL_PRICING[FORGE_MODEL]["cache_write_30m"] / 1_000_000
+    )
+    iris_input_cost = (
+        iris_input_tokens * MODEL_PRICING[IRIS_DEFAULT_MODEL]["cache_write_30m"] / 1_000_000
+    )
+    hefesto_output_cost = hefesto_output_tokens * MODEL_PRICING[FORGE_MODEL]["output"] / 1_000_000
+    iris_output_cost = iris_output_tokens * MODEL_PRICING[IRIS_DEFAULT_MODEL]["output"] / 1_000_000
+    input_cost = hefesto_input_cost + iris_input_cost
+    output_cost = hefesto_output_cost + iris_output_cost
     total = input_cost + output_cost
-    total_including_prior = PRIOR_PILOT_SPEND_USD + total
+    total_including_prior = PRIOR_PILOT_COST_ESTIMATE_USD + total
     return {
         "assumptions": {
             "hefesto_cases": len(CASES),
@@ -264,29 +322,48 @@ def _campaign_upper_bound(hefesto_sizes: dict[str, int]) -> dict[str, object]:
             "iris_output_limit_each": IRIS_OUTPUT_LIMIT,
             "request_payload_byte_limit_each": REQUEST_BYTE_LIMIT,
             "token_framing_allowance_each": TOKEN_FRAMING_ALLOWANCE,
-            "input_price_upper_usd_per_million": PRICE_CACHE_WRITE,
-            "input_price_basis": "12h cache write, long-context Standard rate used conservatively",
-            "output_price_usd_per_million": PRICE_OUTPUT,
+            "hefesto_model": FORGE_MODEL,
+            "hefesto_reasoning_effort": FORGE_REASONING_EFFORT,
+            "iris_model": IRIS_DEFAULT_MODEL,
+            "pricing_regime": PRICING_REGIME,
+            "hefesto_input_price_upper_usd_per_million": MODEL_PRICING[FORGE_MODEL][
+                "cache_write_30m"
+            ],
+            "iris_input_price_upper_usd_per_million": MODEL_PRICING[IRIS_DEFAULT_MODEL][
+                "cache_write_30m"
+            ],
+            "input_price_basis": "30m cache-write rate per model; no cache-read discount",
+            "hefesto_output_price_usd_per_million": MODEL_PRICING[FORGE_MODEL]["output"],
+            "iris_output_price_usd_per_million": MODEL_PRICING[IRIS_DEFAULT_MODEL]["output"],
             "output_limit_includes_reasoning_tokens": True,
-            "cacheable_input_assumed": "all input at 12h cache-write maximum; no cache discount",
-            "prior_pilot_spend_usd": PRIOR_PILOT_SPEND_USD,
+            "cacheable_input_assumed": "all input at each model's 30m cache-write rate",
+            "prior_pilot_cost_estimate_usd": PRIOR_PILOT_COST_ESTIMATE_USD,
         },
         "hefesto_input_token_upper_bound": hefesto_input_tokens,
         "iris_input_token_upper_bound": iris_input_tokens,
-        "total_input_token_upper_bound": max_input_tokens,
-        "total_output_token_upper_bound": max_output_tokens,
+        "total_input_token_upper_bound": hefesto_input_tokens + iris_input_tokens,
+        "hefesto_output_token_upper_bound": hefesto_output_tokens,
+        "iris_output_token_upper_bound": iris_output_tokens,
+        "total_output_token_upper_bound": hefesto_output_tokens + iris_output_tokens,
+        "hefesto_input_cost_upper_usd": round(hefesto_input_cost, 6),
+        "iris_input_cost_upper_usd": round(iris_input_cost, 6),
+        "hefesto_output_cost_upper_usd": round(hefesto_output_cost, 6),
+        "iris_output_cost_upper_usd": round(iris_output_cost, 6),
         "input_cost_upper_usd": round(input_cost, 6),
         "output_cost_upper_usd": round(output_cost, 6),
         "campaign_cost_upper_usd": round(total, 6),
         "total_spend_upper_usd_including_prior_pilot": round(total_including_prior, 6),
         "remaining_authorized_budget_usd_before_campaign": round(
-            AUTHORIZED_CAMPAIGN_BUDGET_USD - PRIOR_PILOT_SPEND_USD, 7
+            AUTHORIZED_CAMPAIGN_BUDGET_USD - PRIOR_PILOT_COST_ESTIMATE_USD, 7
         ),
         "authorized_campaign_ceiling_usd": AUTHORIZED_CAMPAIGN_BUDGET_USD,
         "within_authorized_ceiling": total_including_prior <= AUTHORIZED_CAMPAIGN_BUDGET_USD,
         "pricing_checked_date": datetime.now(UTC).date().isoformat(),
-        "pricing_source": PRICE_SOURCE,
-        "model_source": MODEL_SOURCE,
+        "pricing_sources": {
+            FORGE_MODEL: MODEL_PRICING[FORGE_MODEL]["source"],
+            IRIS_DEFAULT_MODEL: MODEL_PRICING[IRIS_DEFAULT_MODEL]["source"],
+        },
+        "token_estimate_basis": OFFLINE_TOKEN_ESTIMATE_BASIS,
         "spend_limit_source": SPEND_SOURCE,
     }
 
@@ -303,13 +380,18 @@ def run_preflight(output_dir: Path) -> int:
         assert request is not None
         request_size = _json_bytes(request)
         hefesto_sizes[case_id] = request_size
+        components = _request_component_sizes(request)
         records[case_id] = {
             "mode": "synthetic preflight; provider not called",
             "message": CASES[case_id]["message"],
             "scope": CASES[case_id]["scope"],
             "request_payload_bytes": request_size,
+            "estimated_input_tokens": round(request_size * OFFLINE_TOKEN_ESTIMATE_PER_BYTE),
+            "request_components": components,
             "request_payload_byte_limit": REQUEST_BYTE_LIMIT,
             "max_output_tokens": FORGE_OUTPUT_LIMIT,
+            "model": FORGE_MODEL,
+            "reasoning_effort": FORGE_REASONING_EFFORT,
             "request": request,
         }
         if request_size > REQUEST_BYTE_LIMIT:
@@ -317,12 +399,27 @@ def run_preflight(output_dir: Path) -> int:
     upper = _campaign_upper_bound(hefesto_sizes)
     summary = {
         "mode": "synthetic preflight; no live provider calls",
+        "token_estimate_method": OFFLINE_TOKEN_ESTIMATE_BASIS,
         "cases": records,
         "campaign_upper_bound": upper,
         "iris_input_bound_basis": "per-request 90,000-byte cap plus token framing allowance",
     }
     _secure_write(output_dir / "preflight.json", summary)
-    print(json.dumps({"preflight": "PASS", "campaign_upper_bound": upper}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "preflight": "PASS",
+                "forge_model": FORGE_MODEL,
+                "reasoning_effort": FORGE_REASONING_EFFORT,
+                "campaign_upper_bound": upper,
+                "request_payload_bytes": sum(hefesto_sizes.values()),
+                "estimated_input_tokens": round(
+                    sum(hefesto_sizes.values()) * OFFLINE_TOKEN_ESTIMATE_PER_BYTE
+                ),
+            },
+            ensure_ascii=False,
+        )
+    )
     return 0 if upper["within_authorized_ceiling"] else 2
 
 
@@ -343,17 +440,22 @@ def _validate_live_environment() -> tuple[str, str, str]:
     return FORGE_MODEL, iris_model, str(getattr(openai, "__version__", "unknown"))
 
 
-def _usage_cost_upper(usage: dict[str, int] | None) -> float | None:
+def _usage_cost_estimate(usage: dict[str, int] | None, model: str) -> float | None:
     if not usage or "input_tokens" not in usage or "output_tokens" not in usage:
+        return None
+    pricing = MODEL_PRICING.get(model)
+    if pricing is None:
         return None
     input_tokens = usage["input_tokens"]
     cached = min(input_tokens, usage.get("cached_input_tokens", 0))
     cache_write = min(input_tokens - cached, usage.get("cache_write_tokens", 0))
     uncached = input_tokens - cached - cache_write
     input_cost = (
-        uncached * PRICE_INPUT + cached * PRICE_CACHED_INPUT + cache_write * PRICE_CACHE_WRITE
+        uncached * pricing["input"]
+        + cached * pricing["cached_input"]
+        + cache_write * pricing["cache_write_30m"]
     ) / 1_000_000
-    output_cost = usage["output_tokens"] * PRICE_OUTPUT / 1_000_000
+    output_cost = usage["output_tokens"] * pricing["output"] / 1_000_000
     return input_cost + output_cost
 
 
@@ -381,10 +483,10 @@ def run_live_case(case_id: str, output_dir: Path) -> int:
             "iris": iris.last_error if isinstance(iris, OpenAIInsightsIris) else None,
         }
         usage_costs = [
-            _usage_cost_upper(hefesto_usage),
-            _usage_cost_upper(iris_usage) if iris_call else 0.0,
+            _usage_cost_estimate(hefesto_usage, model),
+            _usage_cost_estimate(iris_usage, iris_model) if iris_call else 0.0,
         ]
-        cost_upper = (
+        cost_estimate = (
             sum(value for value in usage_costs if value is not None)
             if all(value is not None for value in usage_costs)
             else None
@@ -393,8 +495,8 @@ def run_live_case(case_id: str, output_dir: Path) -> int:
             prepared["runtime_error"] is not None
             or errors["hefesto"] is not None
             or errors["iris"] is not None
-            or _usage_cost_upper(hefesto_usage) is None
-            or (iris_call and _usage_cost_upper(iris_usage) is None)
+            or _usage_cost_estimate(hefesto_usage, model) is None
+            or (iris_call and _usage_cost_estimate(iris_usage, iris_model) is None)
         )
         record = {
             "created_at": datetime.now(UTC).isoformat(),
@@ -416,7 +518,7 @@ def run_live_case(case_id: str, output_dir: Path) -> int:
                 "output": hefesto.last_response,
                 "usage": hefesto_usage,
                 "latency_ms": hefesto.last_latency_ms,
-                "cost_upper_usd": _usage_cost_upper(hefesto_usage),
+                "cost_estimate_usd": _usage_cost_estimate(hefesto_usage, model),
                 "output_limit": FORGE_OUTPUT_LIMIT,
                 "request_byte_limit": REQUEST_BYTE_LIMIT,
             },
@@ -426,7 +528,7 @@ def run_live_case(case_id: str, output_dir: Path) -> int:
                     "output": iris.last_response,
                     "usage": iris_usage,
                     "latency_ms": iris.last_latency_ms,
-                    "cost_upper_usd": _usage_cost_upper(iris_usage),
+                    "cost_estimate_usd": _usage_cost_estimate(iris_usage, iris_model),
                     "output_limit": IRIS_OUTPUT_LIMIT,
                     "request_byte_limit": REQUEST_BYTE_LIMIT,
                 }
@@ -436,14 +538,13 @@ def run_live_case(case_id: str, output_dir: Path) -> int:
             "runtime_result": prepared["result"],
             "runtime_error": prepared["runtime_error"],
             "stop_campaign": stop,
-            "case_cost_upper_usd": round(cost_upper, 8) if cost_upper is not None else None,
+            "case_cost_estimate_usd": (
+                round(cost_estimate, 8) if cost_estimate is not None else None
+            ),
             "pricing": {
-                "input_usd_per_million": PRICE_INPUT,
-                "cached_input_usd_per_million": PRICE_CACHED_INPUT,
-                "cache_write_12h_usd_per_million_upper": PRICE_CACHE_WRITE,
-                "output_usd_per_million": PRICE_OUTPUT,
-                "basis": "GPT-5.6 Luna long-context Standard; conservative published rates",
-                "source": PRICE_SOURCE,
+                "regime": PRICING_REGIME,
+                "models": MODEL_PRICING,
+                "basis": "Token-class usage estimate at the model-specific Standard rates",
                 "checked_date": datetime.now(UTC).date().isoformat(),
             },
             "errors": errors,
@@ -478,7 +579,7 @@ def run_live_case(case_id: str, output_dir: Path) -> int:
                 "hefesto_usage": hefesto_usage,
                 "iris_called": iris_call,
                 "iris_usage": iris_usage,
-                "case_cost_upper_usd": record["case_cost_upper_usd"],
+                "case_cost_estimate_usd": record["case_cost_estimate_usd"],
                 "stop_campaign": stop,
                 "artifact": str(artifact),
             },

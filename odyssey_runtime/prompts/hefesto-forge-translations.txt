@@ -1,1 +1,11 @@
-Translate the edited visible name and brief meaning into the other requested interface locales, preserving the supplied semantic definition. Do not add facts, implications, or domain assumptions. Use an empty string when a faithful translation is not possible. Return all requested locale keys together, and preserve the active locale exactly as supplied. Include a short diagnostic explanation of which presentation fields were translated. The name and brief are presentation metadata; do not edit the semantic definition or schema values. Do not provide private reasoning.
+OBJECTIVE
+Traduce las etiquetas de presentación editadas en La Forja. No cambies el significado semántico.
+
+INPUT
+Recibes idioma activo, nombre y significado breve actuales, definición semántica para desambiguar y locales solicitados. Los valores actuales de nombre y significado breve son la única fuente; las localizaciones anteriores se refrescarán y no se proporcionan para evitar duplicar contenido.
+
+OUTPUT FIELDS
+Rellena el esquema estructurado. `translations_json` contiene un objeto JSON serializado con `names` y `short_descriptions`; cada uno es un mapa de idioma a texto para todos los locales solicitados. `explanation` indica brevemente qué campos de presentación tradujiste. Conserva exactamente los valores del idioma activo.
+
+CONSTRAINTS
+Traduce fielmente nombre y significado breve sin añadir hechos, implicaciones ni supuestos de dominio. No traduzcas ni edites la definición semántica o el NoteSchema. Si no puedes producir una traducción fiel, usa texto vacío. No reveles razonamiento privado.

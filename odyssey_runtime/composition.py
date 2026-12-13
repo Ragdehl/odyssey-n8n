@@ -53,6 +53,7 @@ from odyssey_core.direct_note_mutations import (
     DirectNoteMutationService,
 )
 from odyssey_core.fact_selection import OpenAILunaFactSelector
+from odyssey_core.filtering import supported_filter_operators
 from odyssey_core.forge import (
     ForgeDraftRepository,
     ForgeError,
@@ -1763,8 +1764,6 @@ class RuntimeComposition:
                             language, presentation.get("short_description", "")
                         ),
                         "semantic_definition": target.get("description", ""),
-                        "existing_names": presentation.get("names", {}),
-                        "existing_short_meanings": presentation.get("short_descriptions", {}),
                         "requested_locales": ["es", "ca", "fr", "en"],
                     }
                 )
@@ -1841,26 +1840,26 @@ class RuntimeComposition:
                     raise ValueError("Hefesto is unavailable")
                 from odyssey_core.planner_capabilities import build_write_capabilities
 
-                history = [*draft["history"], {"role": "user", "text": payload["message"]}]
+                language = str(payload.get("language", "en"))[:2]
+                history = _forge_conversation_history(draft["history"])
+                capabilities = build_write_capabilities(self.canonical_schema)
                 response = self.hefesto_designer.respond(
                     {
-                        "workspace": workspace,
                         "scope": {
                             key: value
                             for key, value in draft["scope"].items()
                             if not key.startswith("_")
                         },
-                        "base_revision": draft["base_revision"],
-                        "draft_revision": draft["revision"],
-                        "catalog": _forge_model_catalog(self.canonical_schema),
+                        "note_schema": _forge_model_catalog(draft["document"]),
                         "presentation_metadata": _forge_presentation_metadata(
-                            self.canonical_schema
+                            draft["document"], language
                         ),
-                        "capabilities": build_write_capabilities(self.canonical_schema),
-                        "draft_document": draft["document"],
+                        "capabilities": _forge_capability_summary(
+                            self.canonical_schema, capabilities
+                        ),
                         "conversation_history": history,
                         "user_message": payload["message"],
-                        "active_language": payload.get("language", "en"),
+                        "active_language": language,
                     }
                 )
                 candidate = compose_hefesto_proposal(draft["document"], draft["scope"], response)
@@ -3516,13 +3515,17 @@ def _unique_note_filters(filters: Sequence[object]) -> tuple[object, ...]:
 
 
 def _forge_model_catalog(schema: Mapping[str, Any]) -> dict[str, Any]:
-    """Keep the complete schema contract distinct from UI-only presentation metadata."""
+    """Project one current draft schema without UI labels or duplicate object names."""
     return {key: value for key, value in schema.items() if key != "types"} | {
         "types": [
-            {key: value for key, value in note_type.items() if key != "presentation"}
+            {key: value for key, value in note_type.items() if key not in {"presentation", "name"}}
             | {
                 "properties": [
-                    {key: value for key, value in field.items() if key != "presentation"}
+                    {
+                        key: value
+                        for key, value in field.items()
+                        if key not in {"presentation", "name", "required", "filterable"}
+                    }
                     for field in note_type.get("properties", ())
                 ]
             }
@@ -3531,19 +3534,76 @@ def _forge_model_catalog(schema: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _forge_presentation_metadata(schema: Mapping[str, Any]) -> dict[str, Any]:
-    """Project localized labels separately so Hefesto can discuss visible names safely."""
+def _forge_conversation_history(history: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """Keep earlier dialogue while leaving structured state in the current schema only."""
+    return [
+        {"role": row["role"], "text": row["text"]}
+        for row in history
+        if row.get("role") in {"user", "assistant"} and isinstance(row.get("text"), str)
+    ]
+
+
+def _forge_presentation_metadata(schema: Mapping[str, Any], language: str) -> dict[str, Any]:
+    """Project active-locale names separately; meanings stay in the semantic schema once."""
+
+    def active_name(value: Mapping[str, Any], fallback: str) -> str:
+        presentation = value.get("presentation", {})
+        names = presentation.get("names", {}) if isinstance(presentation, Mapping) else {}
+        return names.get(language, fallback) if isinstance(names, Mapping) else fallback
+
     return {
         "types": {
             note_type["id"]: {
-                "type": note_type.get("presentation", {}),
+                "name": active_name(note_type, str(note_type.get("name", note_type["id"]))),
                 "properties": {
-                    field["id"]: field.get("presentation", {})
+                    field["id"]: active_name(field, str(field["id"]))
                     for field in note_type.get("properties", ())
                 },
             }
             for note_type in schema.get("types", ())
         }
+    }
+
+
+def _forge_capability_summary(
+    schema: Mapping[str, Any], capabilities: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Keep technical limits not already described by the current NoteSchema."""
+    value_types: set[str] = set()
+    constraint_fields: set[str] = set()
+    for note_type in capabilities.get("types", {}).values():
+        for capability_property in note_type.get("properties", {}).values():
+            if isinstance(capability_property.get("value_type"), str):
+                value_types.add(capability_property["value_type"])
+            constraints = capability_property.get("constraints", {})
+            if isinstance(constraints, Mapping):
+                constraint_fields.update(str(key) for key in constraints)
+
+    filter_rules: dict[tuple[str, str], tuple[str, ...]] = {}
+    for note_type in schema.get("types", ()):
+        if note_type.get("managed_by"):
+            continue
+        for property_schema in note_type.get("properties", ()):
+            if property_schema.get("filterable") is not True:
+                continue
+            constraints = property_schema.get("constraints", {})
+            format_name = (
+                str(constraints.get("format", "")) if isinstance(constraints, Mapping) else ""
+            )
+            key = (str(property_schema.get("value_type", "")), format_name)
+            filter_rules[key] = supported_filter_operators(property_schema)
+
+    return {
+        "writable_property_value_types": sorted(value_types),
+        "supported_property_constraint_fields": sorted(constraint_fields),
+        "filter_operator_rules": [
+            {
+                "value_type": value_type,
+                **({"format": format_name} if format_name else {}),
+                "operators": list(operators),
+            }
+            for (value_type, format_name), operators in sorted(filter_rules.items())
+        ],
     }
 
 

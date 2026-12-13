@@ -16,7 +16,11 @@ from odyssey_core.note_queries import NotesQueryService
 from odyssey_core.notes import Note, serialize_note
 from odyssey_core.semantic import SemanticEntityIndex
 from odyssey_core.storage import VaultRepository
-from odyssey_runtime.composition import RuntimeComposition, _load_workspace_schema
+from odyssey_runtime.composition import (
+    RuntimeComposition,
+    _forge_conversation_history,
+    _load_workspace_schema,
+)
 from odyssey_runtime.forge import HefestoDesigner
 from odyssey_runtime.insights import InsightsService
 from odyssey_runtime.write_stages import _schema_for_model
@@ -87,43 +91,79 @@ def test_hefesto_transport_does_not_require_explanation_to_keep_a_useful_draft()
     assert "explanation" not in result
 
 
-def test_hefesto_model_uses_only_explicit_environment_configuration(monkeypatch):
+def test_hefesto_pins_gpt6_luna_low_and_honors_explicit_override(monkeypatch):
     monkeypatch.delenv("ODYSSEY_FORGE_MODEL", raising=False)
-    with pytest.raises(RuntimeError, match="model is not configured"):
-        HefestoDesigner().respond({})
 
-    observed = {}
+    observed = []
 
     class Client:
         def create(self, **payload):
-            observed.update(payload)
+            observed.append(payload)
+            if payload["text"]["format"]["name"] == "hefesto_forge_translations":
+                output_text = json.dumps(
+                    {
+                        "translations_json": json.dumps(
+                            {
+                                "names": {"es": "x", "ca": "x", "fr": "x", "en": "x"},
+                                "short_descriptions": {
+                                    "es": "x",
+                                    "ca": "x",
+                                    "fr": "x",
+                                    "en": "x",
+                                },
+                            }
+                        ),
+                        "explanation": "Presentation fields translated.",
+                    }
+                )
+            else:
+                output_text = json.dumps(
+                    {
+                        "assistant_text": "Proposition synthétique.",
+                        "explanation": "La réponse est synthétique.",
+                        "outcome": "no_change",
+                        "type_proposal": None,
+                        "property_proposals": [],
+                        "selected_property_ids": [],
+                        "filter_examples": [],
+                        "analytics_questions": [],
+                        "visual_example": None,
+                        "unresolved_decision": "",
+                    }
+                )
             return type(
                 "Response",
                 (),
                 {
                     "status": "completed",
-                    "output_text": json.dumps(
-                        {
-                            "assistant_text": "Proposition synthétique.",
-                            "explanation": "La réponse est synthétique.",
-                            "outcome": "no_change",
-                            "type_proposal": None,
-                            "property_proposals": [],
-                            "selected_property_ids": [],
-                            "filter_examples": [],
-                            "analytics_questions": [],
-                            "visual_example": None,
-                            "unresolved_decision": "",
-                        }
-                    ),
+                    "output_text": output_text,
                 },
             )()
 
+    designer = HefestoDesigner(client=Client())
+    result = designer.respond({"synthetic": True})
+    assert observed[0]["model"] == "gpt-6-luna"
+    assert observed[0]["reasoning"] == {"effort": "low"}
+    translated = designer.translate_presentations(
+        {
+            "language": "fr",
+            "name": "Profession",
+            "short_meaning": "Métier.",
+            "semantic_definition": "Métier déclaré.",
+            "requested_locales": ["es", "ca", "fr", "en"],
+        }
+    )
+    assert observed[1]["model"] == "gpt-6-luna"
+    assert observed[1]["reasoning"] == {"effort": "low"}
+    assert "existing_names" not in json.loads(observed[1]["input"][1]["content"])
+    assert translated["explanation"] == "Presentation fields translated."
+
     monkeypatch.setenv("ODYSSEY_FORGE_MODEL", "synthetic-configured-model")
     result = HefestoDesigner(client=Client()).respond({"synthetic": True})
-    assert observed["model"] == "synthetic-configured-model"
+    assert observed[2]["model"] == "synthetic-configured-model"
+    assert observed[2]["reasoning"] == {"effort": "low"}
     assert result["assistant_text"] == "Proposition synthétique."
-    structured = observed["text"]["format"]
+    structured = observed[2]["text"]["format"]
     assert structured["type"] == "json_schema" and structured["strict"] is True
     output_schema = structured["schema"]
     assert "draft_document_json" not in output_schema["properties"]
@@ -141,6 +181,24 @@ def test_hefesto_model_uses_only_explicit_environment_configuration(monkeypatch)
                 assert_strict_objects(child)
 
     assert_strict_objects(output_schema)
+
+
+def test_hefesto_history_projection_keeps_dialogue_without_structured_snapshots():
+    history = [
+        {"role": "user", "text": "Quiero un tipo nuevo."},
+        {
+            "role": "assistant",
+            "text": "Propongo el tipo con tres propiedades.",
+            "property_suggestions": [{"id": "profession", "definition": "..."}],
+            "visual_example": {"rows": [["dato ficticio"]]},
+            "explanation": "Structured output already represented in the current draft.",
+        },
+    ]
+    projected = _forge_conversation_history(history)
+    assert projected == [
+        {"role": "user", "text": "Quiero un tipo nuevo."},
+        {"role": "assistant", "text": "Propongo el tipo con tres propiedades."},
+    ]
 
 
 def test_hefesto_adapter_applies_optional_live_output_cap_and_keeps_usage_receipt():
@@ -563,14 +621,80 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
     person = next(item for item in schema["types"] if item["id"] == "person")
 
     class SyntheticHefesto:
+        def __init__(self):
+            self.contexts = []
+
         def respond(self, context):
+            self.contexts.append(context)
+            if len(self.contexts) > 1:
+                assert context["user_message"] == "Explique les filtres proposés."
+                assert len(context["conversation_history"]) == 2
+                assert all(set(row) == {"role", "text"} for row in context["conversation_history"])
+                assert "property_suggestions" not in json.dumps(context["conversation_history"])
+                person_view = context["note_schema"]["types"][2]
+                assert any(field["id"] == "profession" for field in person_view["properties"])
+                assert "catalog" not in context and "draft_document" not in context
+                return {
+                    "assistant_text": "Le filtre peut rechercher une profession déclarée.",
+                    "explanation": "Le brouillon contient cette propriété filtrable.",
+                    "outcome": "no_change",
+                    "type_proposal": None,
+                    "property_proposals": [],
+                    "selected_property_ids": [],
+                    "filter_examples": [],
+                    "analytics_questions": [],
+                    "visual_example": None,
+                    "unresolved_decision": "",
+                }
             assert context["scope"] == {"kind": "create_property", "type_id": "person"}
-            assert "presentation" not in context["catalog"]["types"][2]
+            assert "draft_document" not in context and "catalog" not in context
+            assert "workspace" not in context
+            assert "base_revision" not in context and "draft_revision" not in context
+            person_view = context["note_schema"]["types"][2]
+            assert "presentation" not in person_view and "name" not in person_view
+            assert person_view["description"] == person["description"]
             assert (
-                context["presentation_metadata"]["types"]["person"]["type"]["names"]["fr"]
-                == "Personne"
+                next(field for field in person_view["properties"] if field["id"] == "birth_date")[
+                    "description"
+                ]
+                == next(field for field in person["properties"] if field["id"] == "birth_date")[
+                    "description"
+                ]
             )
-            assert context["draft_document"]["types"][2] == person
+            birth_date_view = next(
+                field for field in person_view["properties"] if field["id"] == "birth_date"
+            )
+            assert "required" not in birth_date_view and "filterable" not in birth_date_view
+            assert context["presentation_metadata"]["types"]["person"]["name"] == "Personne"
+            assert (
+                context["presentation_metadata"]["types"]["person"]["properties"]["birth_date"]
+                == "Date de naissance"
+            )
+            assert "fr" not in context["presentation_metadata"]["types"]["person"]["properties"]
+            task_view = next(
+                item for item in context["note_schema"]["types"] if item["id"] == "task"
+            )
+            depends_on = next(
+                field for field in task_view["properties"] if field["id"] == "depends_on"
+            )
+            assert depends_on["constraints"] == {
+                "target_types": ["task"],
+                "unique_items": True,
+            }
+            assert any(
+                field["id"] == "type" and field.get("description")
+                for field in context["note_schema"]["metadata_fields"]
+            )
+            assert context["active_language"] == "fr"
+            assert context["conversation_history"] == []
+            capability_text = json.dumps(context["capabilities"], ensure_ascii=False)
+            assert "description" not in context["capabilities"]
+            assert "relationship_to_user" not in capability_text
+            assert "array[note]" in context["capabilities"]["writable_property_value_types"]
+            assert {
+                "value_type": "array[note]",
+                "operators": ["contains"],
+            } in context["capabilities"]["filter_operator_rules"]
             return {
                 "assistant_text": "Une propriété Profession peut représenter le métier.",
                 "explanation": "Le champ exprime une profession connue.",
@@ -593,6 +717,8 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
 
         def translate_presentations(self, context):
             assert context["language"] == "fr"
+            assert "existing_names" not in context
+            assert "existing_short_meanings" not in context
             return {
                 "es": {"name": "Profesión", "short_meaning": "Ocupación conocida."},
                 "ca": {"name": "Professió", "short_meaning": "Ocupació coneguda."},
@@ -656,13 +782,14 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
 
     context_index = ContextIndex(context_path)
     notes_service = NotesQueryService(repository, schema, context_index)
+    designer = SyntheticHefesto()
     runtime = RuntimeComposition(
         core_execute=lambda *args: None,
         refresh_indexes=lambda: None,
         notes_service=notes_service,
         canonical_schema=schema,
         forge_repository=ForgeDraftRepository(tmp_path / "forge.sqlite3"),
-        hefesto_designer=SyntheticHefesto(),
+        hefesto_designer=designer,
         canonical_schema_path=schema_path,
         publish_schema_indexes=publish_indexes,
     )
@@ -680,17 +807,27 @@ def test_synthetic_hefesto_turn_persists_scoped_draft_then_approves_exact_revisi
             "draft_id": "fr-profession",
             "expected_revision": started["revision"],
             "message": "Ajoute Profession à Personne.",
+            "language": "fr",
         },
     )
     assert turn["kind"] == "forge_turn"
     assert turn["explanation"] == "Le champ exprime une profession connue."
     assert turn["draft"]["history"][-2]["text"] == "Ajoute Profession à Personne."
     assert turn["draft"]["history"][-1]["property_suggestions"][0]["proposal_id"]
+    followup = runtime.notes(
+        "forge_turn",
+        {
+            "draft_id": "fr-profession",
+            "expected_revision": turn["draft"]["revision"],
+            "message": "Explique les filtres proposés.",
+            "language": "fr",
+        },
+    )
     translated = runtime.notes(
         "forge_translate",
         {
             "draft_id": "fr-profession",
-            "expected_revision": turn["draft"]["revision"],
+            "expected_revision": followup["draft"]["revision"],
             "language": "fr",
             "target": {"kind": "property", "type_id": "person", "property_id": "profession"},
         },
