@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from odyssey_core.request_planning import PlannerClarification
 from odyssey_core.write_proposals import WriteProposalError, lower_write_proposal
 
 
@@ -144,6 +145,307 @@ def test_lowering_preserves_each_visible_alias_for_repeated_identity_reference()
         (1, "padre"),
         (1, "Juan"),
     ]
+
+
+def test_gaia_shared_new_identity_lowers_to_one_target_and_keeps_each_fact_label() -> None:
+    reference_unit_indexes: dict[str, int] = {}
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "new",
+                "type": "project",
+                "mention": "Un proyecto llamado Odyssey",
+                "name": "Odyssey",
+            },
+            {
+                "ref": "r1",
+                "state": "new",
+                "type": "project",
+                "mention": "crear Odyssey",
+                "name": "Odyssey",
+                "identity_ref": "r0",
+            },
+        ),
+        fact_result={
+            "fact": {
+                "destination": "r0",
+                "text": "{r0|Un proyecto llamado Odyssey} está en curso y tiene prioridad 1.",
+            }
+        },
+        property_result={
+            "properties": [
+                {"target_ref": "r1", "field": "status", "op": "set", "value": "in_progress"},
+                {"target_ref": "r0", "field": "priority", "op": "set", "value": 1},
+            ]
+        },
+        schema={
+            "types": [
+                {
+                    "id": "project",
+                    "properties": [
+                        {"id": "status", "value_type": "string"},
+                        {"id": "priority", "value_type": "integer"},
+                    ],
+                }
+            ]
+        },
+        occurrence_date=None,
+        reference_unit_indexes=reference_unit_indexes,
+    )
+
+    action = plan.actions[0]
+    assert len(action.units) == 1
+    assert action.authorized_new_targets == ((0, "Odyssey", "project"),)
+    assert [change.field for change in action.units[0].properties] == ["status", "priority"]
+    assert action.units[0].facts == ("{{ref:0}} está en curso y tiene prioridad 1.",)
+    assert [(row.target_index, row.mention) for row in action.units[0].references] == [
+        (0, "Un proyecto llamado Odyssey"),
+    ]
+    assert reference_unit_indexes == {"r0": 0, "r1": 0}
+
+
+def test_duplicate_confirmed_stable_id_uses_one_unit_and_keeps_property_updates() -> None:
+    reference_unit_indexes: dict[str, int] = {}
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "project",
+                "mention": "Odyssey",
+                "name": "Odyssey",
+                "stable_id": "project-odyssey",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "type": "project",
+                "mention": "el proyecto que se crea",
+                "name": "Odyssey",
+                "stable_id": "project-odyssey",
+            },
+        ),
+        fact_result={
+            "fact": {
+                "destination": "r0",
+                "text": "{r0|Odyssey} está en curso. La referencia {r1|el proyecto que se crea} "
+                "es la misma identidad.",
+            }
+        },
+        property_result={
+            "properties": [
+                {"target_ref": "r1", "field": "status", "op": "set", "value": "in_progress"},
+                {"target_ref": "r0", "field": "priority", "op": "set", "value": 1},
+            ]
+        },
+        schema={
+            "types": [
+                {
+                    "id": "project",
+                    "properties": [
+                        {"id": "status", "value_type": "string"},
+                        {"id": "priority", "value_type": "integer"},
+                    ],
+                }
+            ]
+        },
+        occurrence_date=None,
+        reference_unit_indexes=reference_unit_indexes,
+    )
+
+    action = plan.actions[0]
+    assert len(action.units) == 1
+    assert action.atlas_bindings == ((0, "project-odyssey"),)
+    assert [change.field for change in action.units[0].properties] == ["status", "priority"]
+    assert [(row.target_index, row.mention) for row in action.units[0].references] == [
+        (0, "Odyssey"),
+        (0, "el proyecto que se crea"),
+    ]
+    assert reference_unit_indexes == {"r0": 0, "r1": 0}
+
+
+def test_collection_owner_fans_out_once_per_canonical_member_without_self_links() -> None:
+    reference_unit_indexes: dict[str, int] = {}
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "person",
+                "mention": "Nora",
+                "name": "Nora",
+                "stable_id": "nora",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "type": "person",
+                "mention": "mi hija",
+                "name": "Nora",
+                "stable_id": "nora",
+            },
+            {
+                "ref": "r2",
+                "state": "collection",
+                "mention": "mis hijos",
+                "members": [
+                    {"stable_id": "nora", "type": "person", "name": "Nora"},
+                    {"stable_id": "alex", "type": "person", "name": "Alex"},
+                ],
+            },
+        ),
+        fact_result={"fact": {"destination": "r2", "text": "{r2|Mis hijos} se apellidan Solís."}},
+        property_result={"properties": []},
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+        reference_unit_indexes=reference_unit_indexes,
+    )
+
+    units = plan.actions[0].units
+    assert len(units) == 2
+    assert [unit.facts for unit in units] == [
+        ("Mis hijos (Nora, {{ref:0}}) se apellidan Solís.",),
+        ("Mis hijos ({{ref:0}}, Alex) se apellidan Solís.",),
+    ]
+    assert [
+        [(reference.target_index, reference.mention) for reference in unit.references]
+        for unit in units
+    ] == [[(1, "Alex")], [(0, "Nora")]]
+    assert all(unit.fact_references_by_fact == ((),) for unit in units)
+    assert reference_unit_indexes == {"r0": 0, "r1": 0, "r3": 1}
+
+
+def test_duplicate_identity_property_conflict_is_not_resolved_by_first_value() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "project",
+                "mention": "Odyssey",
+                "name": "Odyssey",
+                "stable_id": "project-odyssey",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "type": "project",
+                "mention": "el mismo proyecto",
+                "name": "Odyssey",
+                "stable_id": "project-odyssey",
+            },
+        ),
+        fact_result={"fact": None},
+        property_result={
+            "properties": [
+                {"target_ref": "r0", "field": "status", "op": "set", "value": "in_progress"},
+                {"target_ref": "r1", "field": "status", "op": "set", "value": "done"},
+            ]
+        },
+        schema={
+            "types": [
+                {
+                    "id": "project",
+                    "properties": [{"id": "status", "value_type": "string"}],
+                }
+            ]
+        },
+        occurrence_date=None,
+    )
+
+    assert isinstance(plan, PlannerClarification)
+    assert plan.code == "WRITE_HAS_NO_MATERIAL_EFFECT"
+
+
+def test_note_array_property_canonicalizes_alias_references_to_one_stable_id() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "project",
+                "mention": "Odyssey",
+                "name": "Odyssey",
+                "stable_id": "project-odyssey",
+            },
+            {
+                "ref": "r1",
+                "state": "existing",
+                "type": "project",
+                "mention": "the project being created",
+                "name": "Odyssey",
+                "stable_id": "project-odyssey",
+            },
+            {
+                "ref": "r2",
+                "state": "existing",
+                "type": "project",
+                "mention": "Roadmap",
+                "name": "Roadmap",
+                "stable_id": "roadmap",
+            },
+        ),
+        fact_result={"fact": None},
+        property_result={
+            "properties": [
+                {"target_ref": "r2", "field": "related", "op": "set", "value": ["r0", "r1"]}
+            ]
+        },
+        schema={
+            "types": [
+                {
+                    "id": "project",
+                    "properties": [
+                        {
+                            "id": "related",
+                            "value_type": "array[note]",
+                            "constraints": {"target_types": ["project"], "unique_items": True},
+                        }
+                    ],
+                }
+            ]
+        },
+        occurrence_date=None,
+    )
+
+    action = plan.actions[0]
+    assert len(action.units) == 2
+    roadmap_unit = next(unit for unit in action.units if unit.target.entity == "Roadmap")
+    assert roadmap_unit.properties[0].value == ["project-odyssey"]
+    assert action.atlas_bindings == ((0, "project-odyssey"), (1, "roadmap"))
+
+
+def test_same_name_without_atlas_or_gaia_equivalence_remains_two_new_identities() -> None:
+    refs: dict[str, int] = {}
+    plan = lower_write_proposal(
+        bindings=(
+            {
+                "ref": "r0",
+                "state": "new",
+                "type": "project",
+                "mention": "Odyssey",
+                "name": "Odyssey",
+            },
+            {
+                "ref": "r1",
+                "state": "new",
+                "type": "project",
+                "mention": "Odyssey",
+                "name": "Odyssey",
+            },
+        ),
+        fact_result={"fact": {"destination": "r0", "text": "{r0|Odyssey} y {r1|Odyssey}."}},
+        property_result={"properties": []},
+        schema={"types": [{"id": "project", "properties": []}]},
+        occurrence_date=None,
+        reference_unit_indexes=refs,
+    )
+
+    action = plan.actions[0]
+    assert len(action.units) == 2
+    assert action.authorized_new_targets == ((0, "Odyssey", "project"), (1, "Odyssey", "project"))
+    assert refs == {"r0": 0, "r1": 1}
 
 
 def test_lowering_returns_clarification_without_constructing_a_write() -> None:
@@ -293,6 +595,7 @@ def test_ambiguous_fact_destination_returns_clarification_without_a_write() -> N
             {
                 "ref": "r0",
                 "state": "ambiguous",
+                "type": "person",
                 "mention": "Carmen",
                 "candidate_ids": ["carmen-a", "carmen-b"],
                 "evidence": "Dos notas de persona coinciden con este nombre.",
@@ -305,8 +608,10 @@ def test_ambiguous_fact_destination_returns_clarification_without_a_write() -> N
     )
 
     assert result.code == "WRITE_CLARIFICATION"
-    assert "Carmen" in result.message
-    assert "Dos notas" in result.message
+    assert result.resume_plan is not None
+    assert result.resume_plan.actions[0].units[0].facts == ("Carmen llamó por la tarde.",)
+    assert result.requested_reference == "Carmen"
+    assert result.candidates[0]["candidate_ids"] == ("carmen-a", "carmen-b")
 
 
 def test_unbound_fact_destination_returns_clarification_instead_of_operational_error() -> None:

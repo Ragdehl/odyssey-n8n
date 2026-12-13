@@ -188,6 +188,7 @@ function createPage() {
     threadView: new FakeElement("section"),
     backToFeed: new FakeElement("button"),
     newRequest: new FakeElement("button"),
+    cancelRequest: new FakeElement("button"),
     feedStatus: new FakeElement("p"),
     sheet: new FakeElement("dialog"),
     detailTitle: new FakeElement("h2"),
@@ -224,6 +225,7 @@ function createPage() {
     ["#thread-view", elements.threadView],
     ["#back-to-feed", elements.backToFeed],
     ["#new-request", elements.newRequest],
+    ["#cancel-request", elements.cancelRequest],
     ["#feed-status", elements.feedStatus],
     ["#request-detail-sheet", elements.sheet],
     ["#request-detail-title", elements.detailTitle],
@@ -312,7 +314,8 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
         before: olderTurns.length > 0 ? "older-page" : null,
       };
       if (operation === "progress") { progressRequests.push(payload); return {...progressSnapshot, request_id: payload.request_id}; }
-      persisted.push(payload);
+      persisted.push({operation, ...payload});
+      if (operation === "cancel") return {outcome: "requested"};
       return {};
     },
     renderProductResultWithContinuity: async ({result, renderResult, persistAssistantTurn}) => {
@@ -726,7 +729,6 @@ test("thread keeps the group's original wording and exposes only observed member
     createSubmission: (request, _crypto, conversationId) => ({request, requestId: "group-write", conversationId}),
     requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
   });
-  await openConversation(page, "thread-group");
   page.elements.input.value = "Ari vino con mis amigos";
   page.elements.form.emit("submit", {preventDefault() {}});
   await flush();
@@ -752,6 +754,211 @@ test("thread keeps the group's original wording and exposes only observed member
   assert.match(pendingGroup.className, /is-pending/);
   assert.match(pendingGroup.className, /collection-member/);
   assert.equal(result.querySelector(".message-note-effect-facts").textContent.includes("("), false);
+});
+
+test("cancelled no-effect request edits into a new thread only after explicit submit", async () => {
+  const originalTurn = {
+    request_id: "cancelled-original", role: "user", text: "Texto original que no se modifica",
+    saved_result: {
+      request_id: "cancelled-original", status: "cancelled", kind: "cancelled",
+      product_reason: "CANCELLED_NO_EFFECTS", message: "Cancelada sin efectos.",
+      affected_stable_note_ids: [], actions: [],
+    },
+  };
+  const submissions = [];
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "cancelled-thread"}],
+    turnsByConversation: {"cancelled-thread": [
+      originalTurn,
+      {request_id: "cancelled-original", role: "assistant", text: "Cancelada sin efectos.", status: "cancelled"},
+    ]},
+    createSubmission: (request, _crypto, conversationId) => {
+      const submission = {request, requestId: `resend-${submissions.length + 1}`, conversationId};
+      submissions.push(submission);
+      return submission;
+    },
+    requestProductResult: () => new Promise(() => {}),
+  });
+  await openConversation(page, "cancelled-thread");
+  const edit = page.elements.conversation.querySelector(".cancelled-edit-resend");
+  assert.ok(edit);
+  assert.equal(page.elements.conversation.querySelectorAll(".cancelled-edit-resend").length, 1);
+  edit.click();
+  assert.equal(page.elements.input.value, originalTurn.text);
+  assert.equal(submissions.length, 0, "opening the editor does not send automatically");
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].request, originalTurn.text);
+  assert.notEqual(submissions[0].requestId, originalTurn.request_id);
+  assert.notEqual(submissions[0].conversationId, "cancelled-thread");
+  assert.equal(originalTurn.text, "Texto original que no se modifica");
+});
+
+test("persisted assistant uses the bounded durable progress projection after reload", async () => {
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "durable-cancel-thread"}],
+    turnsByConversation: {"durable-cancel-thread": [
+      {request_id: "durable-cancel", role: "user", text: "Durable original"},
+      {request_id: "durable-cancel", role: "assistant", text: "Cancelada sin efectos.", status: "cancelled"},
+    ]},
+    progressSnapshot: {
+      available: true, complete: true, terminal_status: "cancelled",
+      product_reason: "CANCELLED_NO_EFFECTS", queue_status: "cancelled", thread_mode: "WRITE",
+    },
+  });
+  await openConversation(page, "durable-cancel-thread");
+  assert.equal(page.progressRequests.at(-1)?.request_id, "durable-cancel");
+  assert.ok(page.elements.conversation.querySelector(".cancelled-edit-resend"));
+});
+
+test("partial or uncertain cancellation never offers edit and resend", async () => {
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "partial-thread"}],
+    turnsByConversation: {"partial-thread": [
+      {request_id: "partial", role: "user", text: "Petición parcial", saved_result: {
+        request_id: "partial", status: "partial", kind: "cancelled", product_reason: "CANCELLED_WITH_EFFECTS",
+      }},
+      {request_id: "partial", role: "assistant", text: "Se conservó un efecto.", status: "partial"},
+    ]},
+    progressSnapshot: {available: true, complete: true, terminal_status: "cancelled", product_reason: "CANCELLED_WITH_EFFECTS"},
+  });
+  await openConversation(page, "partial-thread");
+  assert.equal(page.elements.conversation.querySelector(".cancelled-edit-resend"), null);
+});
+
+test("edit and resend label exists in all four interface languages", () => {
+  const labels = ["es", "ca", "fr", "en"].map((lang) =>
+    uiText("thread.editResend", {}, {documentElement: {lang}}));
+  assert.deepEqual(labels, ["Editar y reenviar", "Edita i torna a enviar", "Modifier et renvoyer", "Edit and resend"]);
+});
+
+test("active thread sends a durable cancel control bound to its request and conversation", async () => {
+  let resolveResult;
+  const page = await mountApp({
+    turns: [], conversations: [],
+    progressSnapshot: {available: true, complete: false, queue_status: "executing", thread_mode: "WRITE"},
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "cancel-ui-request", conversationId}),
+    requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
+  });
+  page.elements.input.value = "Petición sintética";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  const threadId = page.createdThreads[0];
+  await openConversation(page, threadId);
+  assert.equal(page.elements.cancelRequest.hidden, false);
+  page.elements.cancelRequest.click();
+  await flush();
+  assert.deepEqual(page.persisted.find((item) => item.operation === "cancel"), {
+    operation: "cancel", conversation_id: threadId, request_id: "cancel-ui-request",
+  });
+  assert.equal(page.elements.cancelRequest.disabled, true);
+  resolveResult({request_id: "cancel-ui-request", status: "cancelled", kind: "cancelled", product_reason: "CANCELLED_NO_EFFECTS", message: "Cancelada sin efectos.", affected_stable_note_ids: [], actions: []});
+  await flush();
+});
+
+test("persisting cancellation with product_reason only does not report a continuity warning", async () => {
+  let resolveResult;
+  const page = await mountApp({
+    turns: [], conversations: [],
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "cancel-detail-free", conversationId}),
+    requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
+  });
+  page.elements.input.value = "Petición sintética";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  resolveResult({
+    request_id: "cancel-detail-free", status: "cancelled", kind: "cancelled",
+    product_reason: "CANCELLED_NO_EFFECTS", message: "Cancelada sin efectos.",
+    affected_stable_note_ids: [], actions: [],
+  });
+  await flush();
+  const saved = page.persisted.find((item) => item.operation === "turn" && item.role === "assistant");
+  assert.deepEqual(saved.request_detail, {product_reason: "CANCELLED_NO_EFFECTS"});
+  assert.equal(page.elements.conversation.querySelector(".continuity-warning"), null);
+});
+
+test("completed READ thread permits same-thread continuation while legacy unknown stays feed-only", async () => {
+  const readPage = await mountApp({
+    turns: [], conversations: [{conversation_id: "read-thread"}],
+    turnsByConversation: {"read-thread": [
+      {request_id: "read-1", role: "user", text: "Pregunta sintética"},
+      {request_id: "read-1", role: "assistant", text: "Respuesta sintética", status: "completed"},
+    ]},
+    progressSnapshot: {available: true, complete: true, terminal_status: "completed", thread_mode: "READ"},
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "read-2", conversationId}),
+    requestProductResult: () => new Promise(() => {}),
+  });
+  await openConversation(readPage, "read-thread");
+  assert.equal(readPage.elements.form.hidden, false);
+  readPage.elements.input.value = "Otra pregunta";
+  readPage.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.deepEqual(readPage.createdThreads, ["read-thread"]);
+  assert.equal(readPage.progressRequests.at(-1)?.request_id, "read-1");
+
+  const unknownPage = await mountApp({
+    turns: [], conversations: [{conversation_id: "legacy-thread"}],
+    turnsByConversation: {"legacy-thread": [
+      {request_id: "legacy-1", role: "user", text: "Petición previa"},
+      {request_id: "legacy-1", role: "assistant", text: "Respuesta previa", status: "completed"},
+    ]},
+    progressSnapshot: {available: true, complete: true, terminal_status: "completed", thread_mode: "unknown"},
+  });
+  await openConversation(unknownPage, "legacy-thread");
+  assert.equal(unknownPage.elements.form.hidden, true);
+});
+
+test("terminal mode controls the composer even when progress is stale", async () => {
+  for (const [mode, staleMode] of [["READ", "unknown"], ["WRITE", "READ"], ["mixed", "READ"]]) {
+    let resolveResult;
+    const requestId = `fast-${mode}`;
+    const page = await mountApp({
+      turns: [], conversations: [],
+      progressSnapshot: {available: true, complete: false, queue_status: "preparing", thread_mode: staleMode},
+      createSubmission: (request, _crypto, conversationId) => ({request, requestId, conversationId}),
+      requestProductResult: () => new Promise(resolve => {resolveResult = resolve;}),
+    });
+    page.elements.input.value = "Consulta sintética";
+    page.elements.form.emit("submit", {preventDefault() {}});
+    await flush();
+    await openConversation(page, page.createdThreads[0]);
+    resolveResult(validateProductResponse({request_id: requestId, status: "completed", kind: "answer", message: "Respuesta sintética", thread_mode: mode}));
+    await flush();
+    assert.equal(page.elements.form.hidden, mode !== "READ", `${mode} terminal result controls the composer without reopening`);
+  }
+});
+
+test("Apolo clarification continues in the same thread; WRITE and mixed threads hide composer", async () => {
+  const clarificationPage = await mountApp({
+    turns: [], conversations: [{conversation_id: "clarify-thread"}],
+    turnsByConversation: {"clarify-thread": [
+      {request_id: "clarify-1", role: "user", text: "Petición por aclarar"},
+      {request_id: "clarify-1", role: "assistant", text: "¿Cuál?", status: "needs_attention"},
+    ]},
+    progressSnapshot: {available: true, complete: true, terminal_status: "clarification", thread_mode: "WRITE"},
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "clarify-2", conversationId}),
+    requestProductResult: () => new Promise(() => {}),
+  });
+  await openConversation(clarificationPage, "clarify-thread");
+  assert.equal(clarificationPage.elements.form.hidden, false);
+  clarificationPage.elements.input.value = "Respuesta editada";
+  clarificationPage.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.deepEqual(clarificationPage.createdThreads, ["clarify-thread"]);
+
+  for (const mode of ["WRITE", "mixed"]) {
+    const page = await mountApp({
+      turns: [], conversations: [{conversation_id: `${mode}-thread`}],
+      turnsByConversation: {[`${mode}-thread`]: [
+        {request_id: `${mode}-1`, role: "user", text: "Solicitud previa"},
+        {request_id: `${mode}-1`, role: "assistant", text: "Hecho", status: "completed"},
+      ]},
+      progressSnapshot: {available: true, complete: true, terminal_status: "completed", thread_mode: mode},
+    });
+    await openConversation(page, `${mode}-thread`);
+    assert.equal(page.elements.form.hidden, true, `${mode} thread does not show general composer`);
+  }
 });
 
 test("five messages keep distinct threads across out-of-order replies and reload", async () => {

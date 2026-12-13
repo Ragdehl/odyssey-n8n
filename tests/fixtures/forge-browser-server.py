@@ -41,7 +41,9 @@ class SyntheticHefesto:
                 "en": {"name": name, "short_meaning": short},
             }
         scope = context["scope"]
-        candidate = json.loads(json.dumps(context["draft_document"]))
+        # Hefesto receives the bounded current catalog, not the full draft document.
+        # This fixture only needs that catalog to avoid suggesting an existing type.
+        candidate = {"types": json.loads(json.dumps(context["note_schema"]["types"]))}
         if scope["kind"] == "create_property":
             text = "La propuesta Profession queda como propiedad opcional de Personne."
             explanation = (

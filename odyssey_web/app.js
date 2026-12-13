@@ -26,6 +26,7 @@ const threadView = document.querySelector("#thread-view");
 const feedStatusElement = document.querySelector("#feed-status");
 const backToFeedButton = document.querySelector("#back-to-feed");
 const newRequestButton = document.querySelector("#new-request");
+const cancelRequestButton = document.querySelector("#cancel-request");
 const endpoint = document.querySelector('meta[name="odyssey-api-endpoint"]')?.content ?? "/api/request";
 const requestDetailSheet = document.querySelector("#request-detail-sheet");
 const requestDetailTitle = document.querySelector("#request-detail-title");
@@ -66,6 +67,7 @@ for (const [button, icon, label] of [
 for (const [button, icon, label] of [
   [backToFeedButton, "chevron-left", t("ui.backFeed")],
   [newRequestButton, "plus", t("ui.newMessage")],
+  [cancelRequestButton, "close", t("thread.cancel")],
   [document.querySelector("#notes-filter-clear"), "close", t("ui.clear")],
   [document.querySelector("#notes-filter-form button[type=submit]"), "check", t("ui.apply")],
 ]) {
@@ -111,6 +113,8 @@ const activeSubmissionsByConversation = new Map();
 const progressViewsByRequest = new Map();
 const journeyViewsByRequest = new Map();
 const submissionErrors = new Map();
+const threadStates = new Map();
+let resendDraft = null;
 let archiveTargetId = null;
 let archiveReturnFocus = null;
 let feedLongPress = null;
@@ -125,6 +129,7 @@ function showFeed() {
   if (chatSurface) chatSurface.dataset.chatView = "feed";
   if (clarificationStatus) clarificationStatus.hidden = true;
   renderFeed(feedConversations);
+  updateThreadComposer();
 }
 
 function showThread() {
@@ -132,6 +137,29 @@ function showThread() {
   if (threadView) threadView.hidden = false;
   if (feed) feed.hidden = true;
   if (chatSurface) chatSurface.dataset.chatView = "thread";
+  updateThreadComposer();
+}
+
+function updateThreadComposer() {
+  if (!form) return;
+  const active = conversationId ? activeSubmissionsByConversation.get(conversationId) : null;
+  const state = conversationId ? threadStates.get(conversationId) : null;
+  const activeSubmission = active ? [...active.values()].at(-1) : null;
+  const currentRequestId = activeSubmission?.requestId ?? (state?.active ? state.requestId : null);
+  const editingCancelled = resendDraft?.sourceConversationId === conversationId;
+  const mayContinue = state?.terminal === "clarification" ||
+    (state?.terminal === "completed" && state?.mode === "READ");
+  const inThread = chatView === "thread";
+  form.hidden = inThread && !editingCancelled && !(mayContinue && state?.requireNewThread !== true);
+  if (cancelRequestButton) {
+    cancelRequestButton.hidden = !inThread || !currentRequestId;
+    cancelRequestButton.disabled = state?.cancelRequested === true;
+    cancelRequestButton.setAttribute("aria-label", state?.cancelRequested ? t("thread.cancelRequested") : t("thread.cancel"));
+    cancelRequestButton.title = state?.cancelRequested ? t("thread.cancelRequested") : t("thread.cancel");
+    cancelRequestButton.replaceChildren(createIcon(state?.cancelRequested ? "check" : "close"));
+    if (currentRequestId) cancelRequestButton.dataset.requestId = currentRequestId;
+  }
+  if (newRequestButton) newRequestButton.hidden = inThread;
 }
 
 function renderFeedStatus(message = "") {
@@ -439,6 +467,7 @@ async function displayConversation(requestedId) {
   }
   if (version !== conversationLoadVersion || data.conversation_id !== requestedId) return;
   conversationId = requestedId;
+  updateThreadComposer();
   localConversations.delete(requestedId);
   olderCursor = data.before ?? null;
   hasOlder = data.has_older === true;
@@ -449,7 +478,7 @@ async function displayConversation(requestedId) {
   const recoveredIds = new Set();
   const answeredIds = new Set((data.turns ?? []).filter(turn => turn.role === "assistant").map(turn => turn.request_id));
   for (const turn of data.turns ?? []) {
-    const message = appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status);
+    const message = appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {conversationId: requestedId, requestId: turn.request_id});
     if (turn.role === "user" && typeof turn.request_id === "string") {
       userMessages.set(turn.request_id, message);
       if (turn.saved_result) recoveredIds.add(turn.request_id);
@@ -459,7 +488,33 @@ async function displayConversation(requestedId) {
       appendDetailButton(message, turn.request_detail);
       attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
       appendNoteSetAffordance(message, turn.note_result_snapshot);
+      const sourceTurn = (data.turns ?? []).find(item => item.role === "user" && item.request_id === turn.request_id);
+      if (sourceTurn?.saved_result?.product_reason === "CANCELLED_NO_EFFECTS") {
+        renderCancelledEditResend(turn.request_id, requestedId, message);
+      }
     }
+  }
+  const latestUserTurn = [...(data.turns ?? [])].reverse().find(turn => turn.role === "user" && typeof turn.request_id === "string");
+  if (latestUserTurn && answeredIds.has(latestUserTurn.request_id)) {
+    try {
+      const progress = await requestConversation({endpoint: conversationEndpoint, operation: "progress", payload: {request_id: latestUserTurn.request_id}});
+      if (version === conversationLoadVersion && progress?.available) {
+        const assistant = (data.turns ?? []).find(turn => turn.role === "assistant" && turn.request_id === latestUserTurn.request_id);
+        const terminal = progress.terminal_status ?? (assistant?.status === "needs_attention" ? "clarification" : assistant?.status);
+        threadStates.set(requestedId, {
+          requestId: latestUserTurn.request_id, mode: progress.thread_mode ?? "unknown", terminal,
+          active: false, cancelRequested: false,
+          requireNewThread: progress.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD" || latestUserTurn.saved_result?.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD",
+        });
+        if (assistant && progress.product_reason === "CANCELLED_NO_EFFECTS") {
+          const assistantMessage = [...conversation.children].find(
+            node => node.dataset.requestId === assistant.request_id && node.className.includes("message-odyssey"),
+          );
+          if (assistantMessage) renderCancelledEditResend(assistant.request_id, requestedId, assistantMessage);
+        }
+        updateThreadComposer();
+      }
+    } catch { /* Legacy history remains without inferred READ/WRITE controls. */ }
   }
   const active = activeSubmissionsByConversation.get(requestedId);
   if (active) for (const submission of active.values()) appendLoading(requestedId, submission.requestId);
@@ -467,6 +522,14 @@ async function displayConversation(requestedId) {
   if (recoverable && !active?.has(recoverable.requestId)) {
     try {
       const progress = await requestConversation({endpoint: conversationEndpoint, operation: "progress", payload: {request_id: recoverable.requestId}});
+      if (version === conversationLoadVersion && progress?.available) {
+        threadStates.set(requestedId, {
+          requestId: recoverable.requestId, mode: progress.thread_mode ?? "unknown",
+          terminal: progress.terminal_status, active: ["received", "preparing", "prepared", "executing"].includes(progress.queue_status),
+          cancelRequested: progress.cancel_requested === true, requireNewThread: false,
+        });
+        updateThreadComposer();
+      }
       if (version === conversationLoadVersion && progress?.request_id === recoverable.requestId && progress.complete === true) {
         retrySubmissions.set(recoverable.requestId, recoverable);
         const userMessage = userMessages.get(recoverable.requestId);
@@ -527,6 +590,41 @@ newRequestButton?.addEventListener("click", () => {
   input.focus();
 });
 
+cancelRequestButton?.addEventListener("click", () => {
+  const id = cancelRequestButton.dataset.requestId;
+  if (!id || !conversationId) return;
+  void cancelThreadRequest(conversationId, id);
+});
+
+async function cancelThreadRequest(threadId, requestId) {
+  const state = threadStates.get(threadId) ?? {requestId, mode: "unknown", terminal: null, active: true};
+  state.cancelRequested = true;
+  threadStates.set(threadId, state);
+  updateThreadComposer();
+  let received = false;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      const result = await requestConversation({
+        endpoint: conversationEndpoint, operation: "cancel",
+        payload: {conversation_id: threadId, request_id: requestId},
+      });
+      if (result.outcome === "not_received") {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        continue;
+      }
+      received = result.outcome !== "not_found" && result.outcome !== "unsupported";
+      if (result.outcome === "cancelled") { state.terminal = "cancelled"; state.active = false; }
+      if (result.outcome === "too_late") state.active = false;
+      break;
+    } catch {
+      if (attempt < 4) await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  }
+  state.cancelRequested = received && state.active;
+  threadStates.set(threadId, state);
+  updateThreadComposer();
+}
+
 let activeRequestCount = 0;
 function setBusy(isBusy) {
   activeRequestCount = Math.max(0, activeRequestCount + (isBusy ? 1 : -1));
@@ -534,10 +632,11 @@ function setBusy(isBusy) {
   sendButton.setAttribute("aria-busy", activeRequestCount ? "true" : "false");
 }
 
-function appendMessage(role, message, status = "", {prepend = false, scroll = true, conversationId: threadId = null} = {}) {
+function appendMessage(role, message, status = "", {prepend = false, scroll = true, conversationId: threadId = null, requestId = null} = {}) {
   const article = document.createElement("article");
   article.className = "message message-" + role;
   if (threadId) article.dataset.conversationId = threadId;
+  if (requestId) article.dataset.requestId = requestId;
   const label = document.createElement("p");
   label.className = "eyebrow";
   label.textContent = role === "user" ? t("feed.you") : "Odyssey";
@@ -606,6 +705,7 @@ function appendDetailButton(article, detail) {
 }
 
 function journeyTerminalForStatus(status) {
+  if (status === "cancelled") return {kind: "cancelled", message: t("journey.terminal.cancelled")};
   if (["clarification", "needs_attention"].includes(status)) return {kind: "clarification", message: t("journey.terminal.clarification")};
   if (["failed", "error", "cannot_answer"].includes(status)) return {kind: "error", message: t("journey.terminal.error")};
   if (status === "partial") return {kind: "partial", message: t("journey.terminal.partial")};
@@ -1097,7 +1197,9 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
   const message = existingMessage ?? appendMessage("odyssey", result.message, result.status, {conversationId: threadId});
   message.classList.remove("message-loading", "message-error");
   const body = message.querySelector(".message-text");
-  if (body) body.textContent = result.message;
+  const displayMessage = result.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD"
+    ? t("thread.newThreadRequired") : result.message;
+  if (body) body.textContent = displayMessage;
   const oldEyebrow = message.querySelector(".eyebrow");
   if (oldEyebrow) oldEyebrow.textContent = "Odyssey";
   message.querySelector(".eyebrow").textContent = resultLabel(result);
@@ -1107,7 +1209,8 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
   }
   appendCollectionMembers(message, result.collection_members);
   appendDetailButton(message, result.request_detail);
-  const resultTerminal = result.kind === "clarification" ? {kind: "clarification", message: t("journey.terminal.clarification")}
+  const resultTerminal = result.kind === "cancelled" ? {kind: "cancelled", message: t("journey.terminal.cancelled")}
+    : result.kind === "clarification" ? {kind: "clarification", message: t("journey.terminal.clarification")}
     : result.status === "partial" ? {kind: "partial", message: t("journey.terminal.partial")}
       : result.status !== "completed" ? {kind: "error", message: t("journey.terminal.error")} : null;
   const journeyRecord = attachJourney(message, result.request_id, result.request_detail, {
@@ -1122,6 +1225,16 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
   }
   appendNoteSetAffordance(message, result.note_result_snapshot);
   appendClarificationCard(message, result.clarification);
+  const mode = result.thread_mode ?? progress?.thread_mode ?? threadStates.get(threadId)?.mode ?? "unknown";
+  const terminal = result.kind === "clarification" || result.status === "needs_attention"
+    ? "clarification" : result.product_reason?.startsWith("CANCELLED") ? "cancelled" : result.status;
+  threadStates.set(threadId, {requestId: result.request_id, mode, terminal, active: false, cancelRequested: false});
+  if (result.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD") {
+    threadStates.get(threadId).requireNewThread = true;
+  }
+  if (result.kind === "cancelled" && result.product_reason === "CANCELLED_NO_EFFECTS") {
+    renderCancelledEditResend(result.request_id, threadId, message);
+  }
   if (clarificationStatus) {
     clarificationStatus.hidden = result.kind !== "clarification";
     if (result.kind === "clarification") {
@@ -1130,6 +1243,27 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
         : result.clarification?.options?.length ? t("feed.clarifyNew") : t("feed.clarifyEmpty");
     }
   }
+  updateThreadComposer();
+}
+
+function renderCancelledEditResend(requestId, threadId, assistantMessage) {
+  if (assistantMessage.querySelector(".cancelled-edit-resend")) return;
+  const userMessage = [...conversation.querySelectorAll(".message-user")]
+    .find(node => node.dataset.requestId === requestId);
+  const source = userMessage?.querySelector(".message-text");
+  if (!source) return;
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "cancelled-edit-resend";
+  edit.textContent = t("thread.editResend");
+  edit.addEventListener("click", () => {
+    if (conversationId !== threadId || chatView !== "thread") return;
+    resendDraft = {sourceConversationId: threadId, targetConversationId: createConversationId(globalThis.crypto)};
+    input.value = source.textContent ?? "";
+    updateThreadComposer();
+    input.focus();
+  });
+  assistantMessage.append(edit);
 }
 
 function appendCollectionMembers(article, members) {
@@ -1213,6 +1347,7 @@ function resultLabel(result) {
   return {
     acknowledgement: result.note_result_snapshot?.kind === "affected_notes" ? t("feed.resultSaved") : t("feed.resultDone"),
     clarification: t("feed.resultClarify"),
+    cancelled: t("feed.cancelled"),
     note_set: t("feed.resultNotes"),
     cannot_answer: t("feed.resultCannotAnswer"),
     empty: t("feed.resultEmpty"),
@@ -1234,12 +1369,18 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     progress?.delete(submission.requestId);
     if (progress && !progress.size) activeProgressByConversation.delete(targetConversationId);
     progressViewsByRequest.delete(submission.requestId);
+    updateThreadComposer();
   };
   if (targetConversationId) {
     const active = activeSubmissionsByConversation.get(targetConversationId) ?? new Map();
     active.set(submission.requestId, submission);
     activeSubmissionsByConversation.set(targetConversationId, active);
+    threadStates.set(targetConversationId, {
+      requestId: submission.requestId, mode: threadStates.get(targetConversationId)?.mode ?? "unknown",
+      terminal: null, active: true, cancelRequested: false,
+    });
   }
+  updateThreadComposer();
   if (!localConversations.has(targetConversationId)) {
     localConversations.set(targetConversationId, {
       conversation_id: targetConversationId,
@@ -1250,7 +1391,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     });
   }
   renderFeed(feedConversations);
-  if (!isRetry && isVisibleThread()) appendMessage("user", submission.request, "", {conversationId: targetConversationId});
+  if (!isRetry && isVisibleThread()) appendMessage("user", submission.request, "", {conversationId: targetConversationId, requestId: submission.requestId});
   const loading = isVisibleThread() ? appendLoading(targetConversationId, submission.requestId) : null;
   setBusy(true);
   try {
@@ -1274,6 +1415,16 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
           if (Number.isSafeInteger(snapshot.sequence) && Number.isSafeInteger(previous?.sequence) && snapshot.sequence <= previous.sequence) return;
           progress.set(submission.requestId, snapshot);
           activeProgressByConversation.set(targetConversationId, progress);
+          threadStates.set(targetConversationId, {
+            requestId: submission.requestId, mode: snapshot.thread_mode ?? "unknown",
+            terminal: snapshot.terminal_status,
+            active: ["received", "preparing", "prepared", "executing"].includes(snapshot.queue_status),
+            cancelRequested: snapshot.cancel_requested === true ||
+              threadStates.get(targetConversationId)?.cancelRequested === true,
+            requireNewThread: snapshot.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD" ||
+              threadStates.get(targetConversationId)?.requireNewThread === true,
+          });
+          updateThreadComposer();
           progressViewsByRequest.get(submission.requestId)?.update(snapshot);
           const journey = journeyViewsByRequest.get(submission.requestId);
           if (journey) {
@@ -1320,6 +1471,11 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
       if (notesSurface && !notesSurface.hidden) notesController?.refreshIfStale?.();
       if (insightsSurface && !insightsSurface.hidden) void insightsController?.refresh();
     }
+    threadStates.set(targetConversationId, {
+      requestId: submission.requestId, mode: result.thread_mode ?? finalProgress?.thread_mode ?? threadStates.get(targetConversationId)?.mode ?? "unknown",
+      terminal: result.kind === "clarification" ? "clarification" : result.product_reason?.startsWith("CANCELLED") ? "cancelled" : result.status,
+      active: false, cancelRequested: false,
+    });
     localConversations.set(targetConversationId, {
       ...(localConversations.get(targetConversationId) ?? {}),
       conversation_id: targetConversationId,
@@ -1338,10 +1494,11 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
       persistAssistantTurn: async () => {
         if (!targetConversationId || alreadyPersisted) return;
         // Browser elapsed time is local presentation data, not part of the idempotent stored turn.
-        const requestDetail = result.request_detail && {
+        const requestDetail = result.request_detail ? {
           ...result.request_detail, operational: {...result.request_detail.operational},
-        };
-        if (requestDetail) delete requestDetail.operational.browser_product_duration_ms;
+        } : (result.product_reason ? {product_reason: result.product_reason} : null);
+        if (result.product_reason && requestDetail) requestDetail.product_reason = result.product_reason;
+        if (requestDetail?.operational) delete requestDetail.operational.browser_product_duration_ms;
         await requestConversation({
           endpoint: conversationEndpoint,
           operation: "turn",
@@ -1420,13 +1577,24 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   let submission;
   try {
-    submission = createSubmission(input.value, globalThis.crypto, createConversationId(globalThis.crypto));
+    const editing = resendDraft?.sourceConversationId === conversationId ? resendDraft : null;
+    const targetConversationId = editing?.targetConversationId ??
+      (chatView === "thread" && conversationId ? conversationId : createConversationId(globalThis.crypto));
+    submission = createSubmission(input.value, globalThis.crypto, targetConversationId);
+    if (editing) {
+      resendDraft = null;
+      conversationId = targetConversationId;
+      conversation.replaceChildren();
+      olderCursor = null;
+      hasOlder = false;
+      threadStates.delete(targetConversationId);
+      showThread();
+    }
   } catch {
     input.focus();
     return;
   }
   input.value = "";
-  showFeed();
   void sendSubmission(submission);
 });
 

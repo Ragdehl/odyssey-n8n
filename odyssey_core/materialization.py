@@ -159,6 +159,7 @@ def materialize_create(
     rendered_facts: tuple[str, ...] | None = None,
     request_id: str | None = None,
     fact_ordinals: tuple[int, ...] | None = None,
+    before_effect: Callable[[], bool] | None = None,
 ) -> EntityPersistenceResult:
     """Materialize one preflight-authorized CREATE without semantic rendering.
 
@@ -238,6 +239,8 @@ def materialize_create(
     _validate_create_candidate(
         metadata, content, preflight.stable_id or "", actor, now, schema, repository
     )
+    if before_effect is not None and not before_effect():
+        raise MaterializationCancelled("cancelled before canonical mutation")
     _materialize_new_calendar_links(
         content, repository=repository, schema=schema, actor=actor, now=now
     )
@@ -531,6 +534,7 @@ def materialize_update(
     fact_ordinals: tuple[int, ...] | None = None,
     fact_selector: AtomicFactSelector | None = None,
     writer_output_observer: Callable[[str], None] | None = None,
+    before_effect: Callable[[], bool] | None = None,
 ) -> EntityPersistenceResult:
     """Materialize one resolved existing-note UPDATE with one guarded persistence operation.
 
@@ -697,6 +701,10 @@ def materialize_update(
             _validate_request_atomic_facts_preserved(existing.content, content, request_id)
         _validate_bound_wikilinks(existing.content, content, remaining_facts, unit.intent)
     _validate_staged_note(existing, schema, set_metadata, remove_metadata, content, repository)
+    # All selectors and writer calls are complete. This is the last safe boundary
+    # before the canonical mutation (including any managed linked-note batch).
+    if before_effect is not None and not before_effect():
+        raise MaterializationCancelled("cancelled before canonical mutation")
     if not set_metadata and not remove_metadata and content == existing.content:
         return EntityPersistenceResult(
             PersistenceOperation.NO_CHANGE,
@@ -725,6 +733,10 @@ def materialize_update(
         actor=actor,
         now=now,
     )
+
+
+class MaterializationCancelled(MaterializationError):
+    """Cooperative cancellation observed before a canonical mutation starts."""
 
 
 def materialize_delete(

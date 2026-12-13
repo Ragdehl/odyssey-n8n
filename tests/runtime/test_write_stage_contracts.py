@@ -1207,6 +1207,111 @@ def test_write_adapter_calls_frozen_gaia_e_for_only_unresolved_references() -> N
     assert updated[2]["type"] == "vehicle"
 
 
+@pytest.mark.parametrize("target_state", ["existing", "new"])
+def test_typed_gaia_can_link_an_unresolved_local_ref_to_an_approved_identity(target_state):
+    adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
+    adapter.schema = _TEST_SCHEMA
+    adapter.last_usage = None
+    adapter.authenticated_self_binding = lambda: None
+    captured = {}
+    if target_state == "existing":
+        rows = [
+            {
+                "ref": "r0",
+                "state": "existing",
+                "type": "project",
+                "mention": "Odyssey",
+                "name": "Odyssey canonical",
+                "stable_id": "project-odyssey",
+            },
+            {"ref": "r1", "state": "unresolved", "type": "project", "mention": "el proyecto"},
+        ]
+        decisions = [
+            {
+                "reference_index": 1,
+                "decision": "same_identity",
+                "name": None,
+                "note_type": None,
+                "same_identity_ref": 0,
+                "explanation": "Ambas referencias señalan la identidad confirmada.",
+            }
+        ]
+    else:
+        rows = [
+            {"ref": "r0", "state": "unresolved", "type": "project", "mention": "Odyssey"},
+            {"ref": "r1", "state": "unresolved", "type": "project", "mention": "crear Odyssey"},
+        ]
+        decisions = [
+            {
+                "reference_index": 0,
+                "decision": "create",
+                "name": "Odyssey",
+                "note_type": "project",
+                "same_identity_ref": None,
+                "explanation": "El fact establece un proyecto Odyssey.",
+            },
+            {
+                "reference_index": 1,
+                "decision": "same_identity",
+                "name": None,
+                "note_type": None,
+                "same_identity_ref": 0,
+                "explanation": "La instrucción crea el proyecto afirmado.",
+            },
+        ]
+
+    def stage(stage_name, prompt_path, input_value, schema_name, output_schema):
+        captured.update(
+            stage=stage_name,
+            prompt=Path(prompt_path).read_text(encoding="utf-8"),
+            input=input_value,
+            schema_name=schema_name,
+            schema=output_schema,
+        )
+        return {"decisions": decisions, "explanation": "Decisión conjunta."}
+
+    adapter._structured_stage = stage
+    updated = adapter.gaia_typed(
+        {"proposition": "Un proyecto llamado Odyssey está en curso.", "references": []},
+        rows,
+        "Crea Odyssey y registra su estado.",
+        {"fact": "Un proyecto llamado Odyssey está en curso.", "instructions": ["Crea Odyssey."]},
+    )
+
+    decision_item = captured["schema"]["properties"]["decisions"]["items"]
+    assert decision_item["properties"]["decision"]["enum"] == [
+        "create",
+        "same_identity",
+        "no_independent_note",
+        "clarify",
+    ]
+    assert decision_item["properties"]["same_identity_ref"]["anyOf"][0]["enum"] == list(
+        range(len(rows))
+    )
+    assert captured["input"]["original_user_message"] == "Crea Odyssey y registra su estado."
+    assert captured["input"]["unit"] == {
+        "fact": "Un proyecto llamado Odyssey está en curso.",
+        "instructions": ["Crea Odyssey."],
+    }
+    assert "Hermes's explanation is diagnostic, not proof" in captured["prompt"]
+    assert (
+        "Do not equate references merely because their names or types match" in captured["prompt"]
+    )
+    if target_state == "existing":
+        assert updated[0]["stable_id"] == "project-odyssey"
+        assert updated[0]["state"] == "existing"
+        assert updated[1]["state"] == "existing"
+        assert updated[1]["stable_id"] == "project-odyssey"
+        assert updated[1]["identity_ref"] == "r0"
+        assert updated[1]["name"] == "Odyssey canonical"
+    else:
+        assert updated[0]["state"] == "new"
+        assert updated[1]["state"] == "new"
+        assert updated[1]["identity_ref"] == "r0"
+        assert updated[1]["type"] == "project"
+        assert updated[1]["name"] == "Odyssey"
+
+
 def test_deep_guarded_call_retains_exact_payload_and_complete_raw_output(
     monkeypatch,
     tmp_path: Path,

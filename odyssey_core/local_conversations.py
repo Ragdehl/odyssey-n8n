@@ -392,12 +392,24 @@ class LocalConversationStore:
             else:
                 return []
 
+        chunks = self._manifest()["chunks"]
+        cancelled_requests: set[str] = set()
         selected: list[dict[str, str]] = []
         size = 0
-        for entry in reversed(self._manifest()["chunks"]):
-            chunk = self._read_chunk(self._chunk_path(entry["name"]), entry["count"])
-            for turn in reversed(chunk["turns"]):
-                if turn["request_id"] == exclude_request_id:
+        for entry in reversed(chunks):
+            chunk_turns = self._read_chunk(self._chunk_path(entry["name"]), entry["count"])["turns"]
+            for turn in reversed(chunk_turns):
+                detail = turn.get("request_detail")
+                rejected = (
+                    isinstance(detail, dict)
+                    and detail.get("product_reason") == "READ_THREAD_WRITE_REQUIRES_NEW_THREAD"
+                )
+                if turn["role"] == "assistant" and (turn.get("status") == "cancelled" or rejected):
+                    cancelled_requests.add(turn["request_id"])
+                if (
+                    turn["request_id"] == exclude_request_id
+                    or turn["request_id"] in cancelled_requests
+                ):
                     continue
                 item = {"role": turn["role"], "text": turn["text"]}
                 cost = len(
@@ -407,6 +419,8 @@ class LocalConversationStore:
                     return list(reversed(selected))
                 selected.append(item)
                 size += cost
+                if len(selected) >= max_turns:
+                    break
             if len(selected) >= max_turns:
                 break
         return list(reversed(selected))

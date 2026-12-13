@@ -391,7 +391,7 @@ test("request detail retains only validated bounded operational evidence", () =>
 test("the live request_bytes provider-call fixture is allowed through the n8n projection", async () => {
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
   assert.match(workflow, /'structured_output_schema_bytes', 'request_bytes'/);
-  assert.match(workflow, /'turn', 'progress', 'archive'/);
+  assert.match(workflow, /'turn', 'progress', 'cancel', 'archive'/);
   assert.match(workflow, /operation === 'archive' && \(!conversation_id \|\| request_id !== undefined \|\| role !== undefined/);
   assert.match(workflow, /operation === 'progress' && \(!request_id \|\| !safeId\(request_id\)\)/);
   const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)?.[1];
@@ -420,6 +420,83 @@ test("the live request_bytes provider-call fixture is allowed through the n8n pr
   assert.equal(projected.activity[0].summary.explanation, "Una unidad factual observada.");
   assert.deepEqual(projected.activity[1].summary.references[0], {mention: "Mara", status: "resolved"});
   assert.deepEqual(projected.activity[2].summary.properties[0], {property: "birth_date", value: "1995-11-17"});
+});
+
+test("n8n conversation node validates cancel IDs and projects real cancellation/control outcomes", async () => {
+  const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  const validatorSource = workflow.match(/const conversationValidate = node\([\s\S]*?jsCode: `([\s\S]*?)` \}, position: \[240, 700\]/u)?.[1];
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)?.[1];
+  const presentationSource = workflow.match(/const productPresentation = `([\s\S]*?)`;\nconst routeCode =/u)?.[1];
+  const routeSource = workflow.match(/const routeCode = `([\s\S]*?)`;\n\nconst authenticatedActor/u)?.[1];
+  assert.equal(typeof validatorSource, "string");
+  assert.equal(typeof helperSource, "string");
+  assert.equal(typeof presentationSource, "string");
+  assert.equal(typeof routeSource, "string");
+
+  const executableValidator = validatorSource
+    .replace("${conversationIdentity}", 'const authenticated_actor = { stable_user_id: "synthetic-actor" };')
+    .replace("${deploymentEnvironment === 'DEV' ? ', authenticated_actor' : ', external_principal'}", ", authenticated_actor");
+  const validate = new Function("$input", executableValidator);
+  const accepted = validate({first: () => ({json: {body: {operation: "cancel", conversation_id: "thread-synthetic", request_id: "web-synthetic"}}})})[0].json;
+  assert.equal(accepted.operation, "cancel");
+  assert.equal(accepted.conversation_id, "thread-synthetic");
+  assert.equal(accepted.request_id, "web-synthetic");
+  assert.equal(accepted.authenticated_actor.stable_user_id, "synthetic-actor");
+  assert.equal(validate({first: () => ({json: {body: {operation: "cancel", request_id: "web-synthetic"}}})})[0].json.invalid, true);
+
+  const executablePresentation = presentationSource.replace("${detailHelpers}", helperSource);
+  const projectBodyStart = workflow.indexOf("const value = $input.first().json; const payload = value.body || value;");
+  const projectBodyEnd = workflow.indexOf("return [{ json: payload }];", projectBodyStart);
+  const conversationTail = projectBodyStart >= 0 && projectBodyEnd >= 0
+    ? workflow.slice(projectBodyStart, projectBodyEnd + "return [{ json: payload }];".length)
+    : undefined;
+  assert.equal(typeof conversationTail, "string");
+  const conversationProject = new Function("$input", `${executablePresentation}\n${conversationTail}`);
+  const projected = conversationProject({first: () => ({json: {turns: [{request_id: "web-synthetic", role: "user", text: "synthetic original", delivery_result: {
+    request_id: "web-synthetic", status: "cancelled", product_outcome: "CANCELLED", product_reason: "CANCELLED_NO_EFFECTS",
+    message: "Request cancelled before any effects were made.", affected_stable_note_ids: [], actions: [],
+  }}]}})})[0].json;
+  assert.equal(projected.turns[0].saved_result.kind, "cancelled");
+  assert.equal(projected.turns[0].saved_result.product_reason, "CANCELLED_NO_EFFECTS");
+
+  const routeCode = routeSource.replace("${productPresentation}", executablePresentation);
+  const route = new Function("$input", "$", routeCode);
+  for (const [status, reason, expected] of [
+    ["cancelled", "CANCELLED_NO_EFFECTS", "cancelled"],
+    ["partial", "CANCELLED_WITH_EFFECTS", "partial"],
+  ]) {
+    const response = route(
+      {first: () => ({json: {request_id: "web-synthetic", status, product_outcome: "CANCELLED", product_reason: reason,
+        message: "Synthetic cancellation", affected_stable_note_ids: []}})},
+      () => ({item: {json: {body: {request: "original synthetic text", request_id: "web-synthetic"}}}}),
+    )[0].json;
+    assert.equal(response.status, expected);
+    assert.equal(response.product_reason, reason);
+    assert.equal(response.kind, "cancelled");
+  }
+});
+
+test("final thread mode survives n8n live and saved-result projections and browser validation", async () => {
+  const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)[1];
+  const presentationSource = workflow.match(/const productPresentation = `([\s\S]*?)`;\nconst routeCode =/u)[1];
+  const executablePresentation = presentationSource.replace("${detailHelpers}", helperSource);
+  const present = new Function(`${executablePresentation}; return presentProduct;`)();
+  const directSource = workflow.match(/name: 'Return product response', parameters: \{[^\n]*?jsCode: ("[^"\n]*")/u)[1];
+  const direct = new Function("$input", "$", JSON.parse(directSource));
+  const projectStart = workflow.indexOf("const value = $input.first().json; const payload = value.body || value;");
+  const projectEnd = workflow.indexOf("return [{ json: payload }];", projectStart) + "return [{ json: payload }];".length;
+  const conversationProject = new Function("$input", `${executablePresentation}\n${workflow.slice(projectStart, projectEnd)}`);
+  for (const mode of ["READ", "WRITE", "mixed", "unknown", "invalid", undefined]) {
+    const raw = {request_id: "web-mode", status: "completed", product_outcome: "ANSWER", message: "Synthetic result", thread_mode: mode,
+      actions: [{retrieval: {items: [{id: "n", type: "person", path: "n.md", content: "synthetic", primary_name: "N"}]}}]};
+    const projected = present(raw, "synthetic", raw.request_id)[0].json;
+    const live = direct({first: () => ({json: {}})}, () => ({item: {json: projected}}))[0].json;
+    const saved = conversationProject({first: () => ({json: {turns: [{request_id: raw.request_id, role: "user", text: "synthetic", delivery_result: raw}]}})})[0].json.turns[0].saved_result;
+    const expected = ["READ", "WRITE", "mixed", "unknown"].includes(mode) ? mode : undefined;
+    assert.equal(validateProductResponse(live).thread_mode, expected);
+    assert.equal(validateProductResponse(saved).thread_mode, expected);
+  }
 });
 
 test("n8n Notes transport admits and forwards revision-bound metadata edits", async () => {

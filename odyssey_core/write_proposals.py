@@ -229,6 +229,66 @@ def lower_write_proposal(
             raise WriteProposalError("Existing Atlas binding requires its stable ID")
         binding_by_ref[ref] = binding
 
+    # Local references may resolve to the same Atlas identity, or Gaia may explicitly
+    # point one approved new identity at another local ref. Keep every local ref for
+    # labels and metadata while compiling one canonical Core target per identity.
+    stable_id_refs: dict[str, str] = {}
+    for ref, binding in binding_by_ref.items():
+        if binding.get("state") not in {"existing", "self"}:
+            continue
+        stable_id = binding["stable_id"]
+        prior_ref = stable_id_refs.get(stable_id)
+        if prior_ref is not None:
+            prior = binding_by_ref[prior_ref]
+            if prior.get("type") != binding.get("type"):
+                raise WriteProposalError("Atlas stable ID has inconsistent NoteSchema types")
+            if binding.get("state") == "self" and prior.get("state") != "self":
+                stable_id_refs[stable_id] = ref
+        else:
+            stable_id_refs[stable_id] = ref
+
+    canonical_refs: dict[str, str] = {}
+
+    def canonical_ref(ref: str, trail: frozenset[str] = frozenset()) -> str:
+        if ref in canonical_refs:
+            return canonical_refs[ref]
+        if ref not in binding_by_ref:
+            raise WriteProposalError("Identity correspondence refers to an unknown local ref")
+        if ref in trail:
+            raise WriteProposalError("Identity correspondence contains a cycle")
+        binding = binding_by_ref[ref]
+        explicit_ref = binding.get("identity_ref")
+        if explicit_ref is not None:
+            if (
+                not isinstance(explicit_ref, str)
+                or explicit_ref == ref
+                or explicit_ref not in binding_by_ref
+            ):
+                raise WriteProposalError("Identity correspondence has an invalid local ref")
+            target = binding_by_ref[explicit_ref]
+            if target.get("state") not in {"existing", "new"}:
+                raise WriteProposalError("Identity correspondence target is not approved")
+            result_ref = canonical_ref(explicit_ref, trail | {ref})
+            if binding.get("type") != binding_by_ref[result_ref].get("type"):
+                raise WriteProposalError(
+                    "Identity correspondence has incompatible NoteSchema types"
+                )
+        elif binding.get("state") in {"existing", "self"}:
+            result_ref = stable_id_refs[binding["stable_id"]]
+        else:
+            result_ref = ref
+        canonical_refs[ref] = result_ref
+        return result_ref
+
+    for ref in binding_by_ref:
+        canonical_ref(ref)
+    # Collections retain local refs from Hermes; reduce members through the same
+    # identity map used by facts and properties so aliases do not fan out twice.
+    collections = {
+        ref: tuple(dict.fromkeys(canonical_refs.get(member, member) for member in members))
+        for ref, members in collections.items()
+    }
+
     fact = fact_result.get("fact")
     if fact is not None and (
         not isinstance(fact, Mapping)
@@ -314,6 +374,9 @@ def lower_write_proposal(
             raise WriteProposalError("Fact contains an unrecognized reference marker")
 
     owner_ref = fact.get("destination") if fact is not None else None
+    if isinstance(owner_ref, str) and owner_ref in canonical_refs:
+        owner_ref = canonical_refs[owner_ref]
+        fact = {**fact, "destination": owner_ref}
     collection_owner_refs = collections.get(owner_ref, ()) if isinstance(owner_ref, str) else ()
     owner_refs = set(collection_owner_refs or ((owner_ref,) if owner_ref is not None else ()))
     calendar_destination = owner_ref == "calendar"
@@ -340,6 +403,9 @@ def lower_write_proposal(
                     "name": unresolved.get("name") or unresolved["mention"],
                 }
                 ambiguous_required_refs.append(owner_ref)
+                # The ambiguous destination is a required resume-plan target even
+                # though it is not an approved identity binding.
+                canonical_refs[owner_ref] = owner_ref
             else:
                 mention = unresolved.get("mention")
                 evidence = unresolved.get("evidence")
@@ -351,10 +417,11 @@ def lower_write_proposal(
                 if isinstance(evidence, str) and evidence.strip():
                     message += " " + evidence.strip()
                 return PlannerClarification("WRITE_CLARIFICATION", message)
-        return PlannerClarification(
-            "WRITE_DESTINATION_UNRESOLVED",
-            "No se ha podido confirmar una nota de destino para este hecho. ¿Qué nota quieres actualizar?",
-        )
+        if owner_ref not in binding_by_ref:
+            return PlannerClarification(
+                "WRITE_DESTINATION_UNRESOLVED",
+                "No se ha podido confirmar una nota de destino para este hecho. ¿Qué nota quieres actualizar?",
+            )
     if calendar_destination:
         try:
             # Polaris supplies the destination day, not necessarily the event day.
@@ -368,12 +435,13 @@ def lower_write_proposal(
     property_rows: dict[str, list[PropertyChange]] = {}
     property_operation_kinds: dict[tuple[str, str], str] = {}
     conflicted_property_fields: set[tuple[str, str]] = set()
-    seen_property_fields: set[tuple[str, str]] = set()
     for row in property_changes:
         if not isinstance(row, Mapping) or set(row) != {"target_ref", "field", "op", "value"}:
             property_not_applied = True
             continue
         ref, field, op, value = row["target_ref"], row["field"], row["op"], row["value"]
+        if isinstance(ref, str):
+            ref = canonical_refs.get(ref, ref)
         if ref in collections:
             property_not_applied = True
             continue
@@ -395,6 +463,7 @@ def lower_write_proposal(
                     "name": unresolved.get("name") or unresolved["mention"],
                 }
                 ambiguous_required_refs.append(ref)
+                canonical_refs[ref] = ref
             else:
                 property_not_applied = True
                 continue
@@ -418,11 +487,6 @@ def lower_write_proposal(
             conflicted_property_fields.add(property_key)
             continue
         property_operation_kinds[property_key] = operation_kind
-        if (ref, field) in seen_property_fields and op not in {"add_member", "remove_member"}:
-            property_not_applied = True
-            continue
-        if op not in {"add_member", "remove_member"}:
-            seen_property_fields.add((ref, field))
         note_type = definitions[binding["type"]]
         prop = next(
             (
@@ -450,6 +514,8 @@ def lower_write_proposal(
             allowed_target_types = prop.get("constraints", {}).get("target_types")
             unresolved_value = False
             for target_ref in requested_refs:
+                if isinstance(target_ref, str):
+                    target_ref = canonical_refs.get(target_ref, target_ref)
                 target_binding = (
                     binding_by_ref.get(target_ref) if isinstance(target_ref, str) else None
                 )
@@ -466,6 +532,8 @@ def lower_write_proposal(
             if unresolved_value:
                 property_not_applied = True
                 continue
+            if op == "set" and value_type == "array[note]":
+                resolved_ids = list(dict.fromkeys(resolved_ids))
             value = resolved_ids if op == "set" and value_type == "array[note]" else resolved_ids[0]
         elif op in {"add_member", "remove_member"}:
             property_not_applied = True
@@ -483,7 +551,25 @@ def lower_write_proposal(
             except NoteValidationError:
                 property_not_applied = True
                 continue
-        property_rows.setdefault(ref, []).append(PropertyChange(field, op, value))
+        proposed_change = PropertyChange(field, op, value)
+        prior_changes = property_rows.setdefault(ref, [])
+        same_field_changes = [change for change in prior_changes if change.field == field]
+        duplicate = next(
+            (change for change in same_field_changes if change == proposed_change), None
+        )
+        if duplicate is not None:
+            continue
+        if operation_kind == "whole" and same_field_changes:
+            property_not_applied = True
+            conflicted_property_fields.add(property_key)
+            continue
+        if operation_kind == "member" and any(
+            change.value == value and change.op != op for change in same_field_changes
+        ):
+            property_not_applied = True
+            conflicted_property_fields.add(property_key)
+            continue
+        prior_changes.append(proposed_change)
 
     if conflicted_property_fields:
         for ref, field in conflicted_property_fields:
@@ -491,8 +577,24 @@ def lower_write_proposal(
                 change for change in property_rows.get(ref, ()) if change.field != field
             ]
 
-    refs = list(binding_by_ref)
+    root_refs = tuple(dict.fromkeys(canonical_refs.values()))
+    canonical_bindings = {ref: binding_by_ref[ref] for ref in root_refs}
+    for ref, root_ref in canonical_refs.items():
+        if ref == root_ref:
+            continue
+        alias = binding_by_ref[ref]
+        binding_by_ref[ref] = {
+            **canonical_bindings[root_ref],
+            "ref": ref,
+            "mention": alias.get("mention", canonical_bindings[root_ref].get("mention")),
+            "description": alias.get(
+                "description", canonical_bindings[root_ref].get("description")
+            ),
+            "identity_ref": root_ref,
+        }
+    refs = list(root_refs)
     unit_index = {ref: index for index, ref in enumerate(refs)}
+    unit_index.update({ref: unit_index[root] for ref, root in canonical_refs.items()})
     units: list[KnowledgeUnit] = []
     atlas_bindings: list[tuple[int, str]] = []
     authorized_new_targets: list[tuple[int, str, str]] = []
@@ -538,7 +640,7 @@ def lower_write_proposal(
             link_rows: list[KnowledgeReference] = []
 
             def lower_marker(match: re.Match[str], owner_ref_for_link: str = ref) -> str:
-                linked_ref = match.group(1)
+                linked_ref = canonical_refs.get(match.group(1), match.group(1))
                 # The owning note already supplies its identity in a fact fanned out
                 # across all resolved members; preserve its mention without a self-link.
                 if collection_owner_refs and linked_ref == owner_ref_for_link:

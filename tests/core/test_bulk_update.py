@@ -153,6 +153,93 @@ def test_property_only_bulk_update_uses_deterministic_materialization(
         assert 'origin: "friend"' in repository.read_text(path)
 
 
+def test_bulk_cancellation_stops_before_next_target_and_keeps_partial_effects(repository):
+    schema = deepcopy(SCHEMA)
+    next(item for item in schema["types"] if item["id"] == "person")["properties"] = [
+        {
+            "id": "origin",
+            "value_type": "string",
+            "required": False,
+            "description": "Synthetic property.",
+        }
+    ]
+    checks = iter((True, False))
+    unit = KnowledgeUnit(
+        SelectionCriteria(None, "all matching people", "person", (), None),
+        "amend",
+        (PropertyChange("origin", "set", "friend"),),
+        (),
+        (),
+        (),
+        "all_matching",
+    )
+    result = execute_bulk_update(
+        unit,
+        repository=repository,
+        schema=schema,
+        actor="pytest",
+        now=NOW,
+        before_effect=lambda: next(checks),
+    )
+    assert result.status == "CANCELLED_PARTIAL"
+    assert tuple(item.stable_id for item in result.succeeded) == ("a-person",)
+    assert 'origin: "friend"' in repository.read_text("ana.md")
+    assert 'origin: "friend"' not in repository.read_text("other.md")
+    assert 'origin: "friend"' not in repository.read_text("zoe.md")
+
+
+def test_core_bulk_cancellation_boundary_controls_each_physical_target(repository):
+    """The application bulk caller passes cancellation through to each materialization."""
+    from odyssey_core.application import ActionStatus, WriteAction, _affected_ids, _execute_bulk
+
+    checks = iter((True, False))
+    action = _execute_bulk(
+        0,
+        WriteAction((bulk_unit(tags=(TagChange("add", "review"),)),)),
+        repository,
+        SCHEMA,
+        "pytest",
+        NOW,
+        None,
+        "request-bulk-cancel",
+        (),
+        before_effect=lambda: next(checks),
+    )
+
+    assert action.status is ActionStatus.DEFERRED
+    assert action.bulk_result.status == "CANCELLED_PARTIAL"
+    assert _affected_ids(action) == ("a-person",)
+    assert "review" in repository.read_text("ana.md")
+    assert "review" not in repository.read_text("other.md")
+    assert "review" not in repository.read_text("zoe.md")
+
+
+def test_core_bulk_cancel_before_first_target_has_no_effect_or_failure(repository):
+    """A false first physical boundary is cancellation, with no affected targets."""
+    from odyssey_core.application import ActionStatus, WriteAction, _affected_ids, _execute_bulk
+
+    action = _execute_bulk(
+        0,
+        WriteAction((bulk_unit(tags=(TagChange("add", "review"),)),)),
+        repository,
+        SCHEMA,
+        "pytest",
+        NOW,
+        None,
+        "request-bulk-cancel-before-first",
+        (),
+        before_effect=lambda: False,
+    )
+
+    assert action.status is ActionStatus.DEFERRED
+    assert action.bulk_result.status == "CANCELLED"
+    assert not action.bulk_result.failed
+    assert not _affected_ids(action)
+    assert all(
+        "review" not in repository.read_text(path) for path in ("ana.md", "other.md", "zoe.md")
+    )
+
+
 def test_free_text_bulk_update_uses_one_writer_request_per_note(
     repository: VaultRepository,
 ) -> None:

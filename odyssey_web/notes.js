@@ -641,7 +641,10 @@ export function mountNotes(root, {
       } catch (error) { status.textContent=error.message; send.disabled=false; }
     });
     const actions = document.createElement("div"); actions.className="forge-publication-actions";
-    const approve = button(scope.kind === "create_type" ? `${languageText({es:"Crear",ca:"Crear",fr:"Créer",en:"Create"})} ${target?.presentation?.names?.[document.documentElement.lang] || target?.name || forgeText("newType")} · ${target?.properties?.length || 0} ${forgeText("properties")}` : forgeText("apply"), async () => {
+    const createLabel = target
+      ? `${languageText({es:"Crear",ca:"Crear",fr:"Créer",en:"Create"})} ${target.presentation?.names?.[document.documentElement.lang] || target.name} · ${target.properties?.length || 0} ${forgeText("properties")}`
+      : forgeText("newType");
+    const approve = button(scope.kind === "create_type" ? createLabel : forgeText("apply"), async () => {
       approve.disabled=true;
       try {
         if (!window.confirm(scope.kind === "create_type" ? `${forgeText("confirmCreate")} ${approve.textContent.replace(/^Crear\s|^Créer\s|^Create\s/, "")} ?` : `${forgeText("apply")} ?`)) { approve.disabled=false; return; }
