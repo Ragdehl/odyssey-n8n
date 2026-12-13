@@ -29,7 +29,7 @@ export async function requestNotes({endpoint = "/api/notes", operation, payload 
   }
   let value;
   try { value = await response.json(); } catch { throw new NotesRequestError("Odyssey devolvió notas inválidas."); }
-  if (!response.ok) {
+  if (!response.ok || (typeof value?.error === "string" && typeof value?.kind !== "string")) {
     throw new NotesRequestError("No se ha podido completar la consulta.", typeof value?.error === "string" ? value.error : null);
   }
   const result = validateNotesResponse(value);

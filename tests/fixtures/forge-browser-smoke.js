@@ -26,7 +26,7 @@ const syntheticFetch = async (_url, options) => {
     case "forge_begin":
       state.draft={kind:"forge_begin",draft_id:request.draft_id,workspace:"synthetic-workspace",actor:"synthetic-reviewer",base_revision:"fixture-r1",scope:request.scope,document:clone(baseSchema),revision:1,approved_revision:null,approved_by:null,history:[]};
       return response(clone(state.draft));
-    case "forge_load": return response({...clone(state.draft),kind:"forge_load"});
+    case "forge_load": return state.draft ? response({...clone(state.draft),kind:"forge_load"}) : response({error:"draft unavailable"},false);
     case "forge_update":
       if (request.expected_revision!==state.draft.revision) return response({error:"stale draft revision"},false);
       state.draft.document=clone(request.document); state.draft.revision++;

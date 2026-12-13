@@ -30,7 +30,7 @@ export function mountNotes(root, {
     snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false, metadataEditing: false,
     groups: new Map(), typeFilters: new Map(), openTypeFilter: null, expandedTypes: new Set(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false, detailRefreshNeeded: false,
     backlinks: new Map(), backlinkGeneration: 0, detailRequestVersion: 0,
-    forgeDraft: null, forgeScope: null, forgeEditorTarget: null, forgeSourceType: null, forgePage: null, forgeRouteActive: false, forgeSave: Promise.resolve(),
+    forgeDraft: null, forgeScope: null, forgeEditorTarget: null, forgeSourceType: null, forgePage: null, forgeRouteActive: false, forgeOpening: false, forgeSave: Promise.resolve(),
   };
   const search = root.querySelector("#notes-search");
   const searchForm = root.querySelector("#notes-search-form");
@@ -136,6 +136,11 @@ export function mountNotes(root, {
         content.prepend(resume);
       }
     }
+    const feedback = document.createElement("p");
+    feedback.className = "forge-open-status";
+    feedback.setAttribute("role", "status");
+    feedback.hidden = true;
+    content.prepend(feedback);
     dialog.append(heading, content);
     dialog.addEventListener("close", () => {
       dialog.remove();
@@ -164,29 +169,51 @@ export function mountNotes(root, {
   }
 
   async function startForge(scope, sourceType = null) {
-    if (definitionDialog?.open) definitionDialog.close();
-    if (state.forgeDraft && JSON.stringify(state.forgeScope) === JSON.stringify(scope)) return drawForgePage(sourceType);
-    let response;
-    try { response = await requestNotes({endpoint, operation:"forge_load", payload:{scope}}); }
-    catch { /* no saved draft for this authenticated actor and scope */ }
-    if (!response) {
-      const draftId = `forge-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
-      response = await requestNotes({endpoint, operation:"forge_begin", payload:{draft_id:draftId, scope}});
+    if (state.forgeOpening) return;
+    const dialog = definitionDialog?.open ? definitionDialog : null;
+    const feedback = dialog?.querySelector(".forge-open-status") || status;
+    const controls = dialog?.querySelectorAll(".forge-inline-action, .forge-catalog-actions button") || [];
+    state.forgeOpening = true;
+    if (feedback) {
+      feedback.hidden = false;
+      feedback.textContent = languageText({es:"Abriendo La Forja…",ca:"Obrint la Forja…",fr:"Ouverture de la Forge…",en:"Opening Forge…"});
     }
-    state.forgeDraft = response;
-    state.forgeScope = scope;
-    state.forgeEditorTarget = scope.kind === "edit_property" || scope.kind === "create_property"
-      ? {kind:"property", type_id:scope.type_id, property_id:scope.property_id || response.scope?._created_property_id || null}
-      : {kind:"type", type_id:scope.type_id || response.scope?._created_type_id || null};
-    state.forgeSourceType = sourceType;
-    enterForgeRoute();
-    drawForgePage(sourceType);
+    for (const control of controls) control.disabled = true;
+    try {
+      let response = state.forgeDraft && JSON.stringify(state.forgeScope) === JSON.stringify(scope) ? state.forgeDraft : null;
+      if (!response) {
+        try { response = await requestNotes({endpoint, operation:"forge_load", payload:{scope}}); }
+        catch (error) {
+          if (!(error instanceof NotesRequestError) || error.code !== "draft unavailable") throw error;
+          const draftId = `forge-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
+          response = await requestNotes({endpoint, operation:"forge_begin", payload:{draft_id:draftId, scope}});
+        }
+      }
+      if (dialog && (!dialog.open || definitionDialog !== dialog)) return;
+      state.forgeDraft = response;
+      state.forgeScope = scope;
+      state.forgeEditorTarget = scope.kind === "edit_property" || scope.kind === "create_property"
+        ? {kind:"property", type_id:scope.type_id, property_id:scope.property_id || response.scope?._created_property_id || null}
+        : {kind:"type", type_id:scope.type_id || response.scope?._created_type_id || null};
+      state.forgeSourceType = sourceType;
+      enterForgeRoute();
+      drawForgePage(sourceType);
+      if (dialog?.open) dialog.close();
+      if (feedback) feedback.textContent = "";
+    } catch (error) {
+      if (feedback) {
+        feedback.textContent = languageText({es:"No se ha podido abrir La Forja. Vuelve a intentarlo.",ca:"No s'ha pogut obrir la Forja. Torna-ho a provar.",fr:"Impossible d’ouvrir la Forge. Réessayez.",en:"Could not open Forge. Please try again."});
+        feedback.scrollIntoView?.({block:"nearest"});
+      }
+    } finally {
+      state.forgeOpening = false;
+      for (const control of controls) control.disabled = false;
+    }
   }
 
   async function resumeForge() {
-    if (!state.forgeDraft) return;
-    enterForgeRoute();
-    drawForgePage(state.forgeSourceType);
+    if (!state.forgeDraft || !state.forgeScope) return;
+    await startForge(state.forgeScope, state.forgeSourceType);
   }
 
   function enterForgeRoute() {

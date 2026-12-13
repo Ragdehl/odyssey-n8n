@@ -974,3 +974,43 @@ test("Notes capability transport preserves canonical definitions and optional di
   const type = {id: "person", name: "Person", description: "Full type.", short_description: "Brief type.", presentation: {}, properties: [property]};
   assert.deepEqual(validateNotesResponse({kind: "capabilities", types: [type], fields: []}).types, [type]);
 });
+
+
+test("Forge transport preserves errors returned by the n8n JSON response envelope", async () => {
+  for (const [status, error] of [[200, "draft unavailable"], [409, "draft unavailable"], [200, "invalid notes request"]]) {
+    await assert.rejects(requestNotes({operation:"forge_load", payload:{scope:{kind:"edit_type",type_id:"person"}},
+      fetchImpl:async()=>response({ok:status===200,status,payload:{error}})}),
+      caught=>caught instanceof NotesRequestError && caught.code===error);
+  }
+});
+
+test("the actual Notes workflow forwards all Forge envelopes with transport-owned identity", async () => {
+  const source = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  const identity = source.split("const conversationIdentity = ")[1].split(";\nconst conversationValidate")[0];
+  const template = source.split("const notesValidate = ")[1].split("jsCode: ")[1].split(" }, position: [240, 1000]")[0];
+  const render = new Function("conversationIdentity", "deploymentEnvironment", `return ${template}`);
+  const identityFor = new Function("deploymentEnvironment", "devStableUserId", `return ${identity}`);
+  const draft_id="forge-synthetic", expected_revision=1, scope={kind:"edit_property",type_id:"person",property_id:"birth_date"};
+  const operations = [
+    {operation:"forge_begin",draft_id,scope}, {operation:"forge_load",scope}, {operation:"forge_load",draft_id},
+    {operation:"forge_update",draft_id,expected_revision,document:{types:[]},entry:{role:"user",text:"Synthetic edit"}},
+    {operation:"forge_approve",draft_id,expected_revision},{operation:"forge_publish",draft_id,expected_revision},
+    {operation:"forge_turn",draft_id,expected_revision,message:"Synthetic prompt",language:"es"},
+    {operation:"forge_translate",draft_id,expected_revision,language:"es",target:{kind:"property",type_id:"person",property_id:"birth_date"}},
+  ];
+  for(const env of ["DEV", "PROD"]) {
+    const run = new Function("$input", render(identityFor(env,"synthetic-user"),env));
+    const assertion = [Buffer.from('{}').toString('base64url'),Buffer.from(JSON.stringify({iss:"synthetic-issuer",sub:"synthetic-subject"})).toString('base64url'),"test"].join(".");
+    const headers={"cf-access-jwt-assertion":assertion};
+    const invoke=(body,h=headers)=>run({first:()=>({json:{body,headers:h}})})[0].json;
+    const actor=env==="DEV"?{authenticated_actor:{stable_user_id:"synthetic-user"}}:{external_principal:{issuer:"synthetic-issuer",subject:"synthetic-subject"}};
+    for (const body of operations) {
+      assert.deepEqual(invoke(body),{...body,...actor});
+      assert.equal(invoke({...body,authenticated_actor:{stable_user_id:"forged"}}).invalid,true);
+      assert.equal(invoke({...body,external_principal:{issuer:"forged",subject:"forged"}}).invalid,true);
+    }
+    assert.deepEqual(invoke({operation:"capabilities"}),{operation:"capabilities",...actor});
+    assert.equal(invoke({operation:"forge_unknown"}).invalid,true);
+    if(env==="PROD") assert.equal(invoke(operations[0],{}).invalid,true);
+  }
+});

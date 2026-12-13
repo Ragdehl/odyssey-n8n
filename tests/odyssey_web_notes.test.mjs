@@ -1302,3 +1302,22 @@ test("Hades opens canonical schema definitions independently of note expansion a
   const documentDialog = mounted.document.body.querySelector(".notes-definition-sheet");
   assert.match(documentDialog.textContent, /No hay propiedades específicas/);
 });
+
+
+test("Hades keeps its type dialog open on a Forge transport failure and does not create a draft", async () => {
+  const types=[{id:"person",name:"Person",description:"Type definition.",properties:[{id:"birth_date",value_type:"date",description:"Birth date."}]}];
+  const calls=[];
+  const mounted=await mountNotes({requestNotes:async ({operation,payload})=>{
+    calls.push({operation,payload});
+    if(operation==="capabilities") return {types,fields:[]};
+    if(operation==="forge_load") throw new NotesRequestError("Transport error", "invalid notes request");
+    return page({items:[],total:0});
+  }});
+  mounted.elements.list.children[0].querySelector(".notes-type-toggle").click();
+  const dialog=mounted.document.body.querySelector(".notes-definition-sheet");
+  dialog.querySelector(".forge-inline-action").click();
+  await flush(); await flush();
+  assert.equal(dialog.open,true);
+  assert.match(dialog.querySelector(".forge-open-status").textContent,/No se ha podido abrir La Forja/);
+  assert.deepEqual(calls.filter(item=>item.operation.startsWith("forge_")),[{operation:"forge_load",payload:{scope:{kind:"edit_property",type_id:"person",property_id:"birth_date"}}}]);
+});
