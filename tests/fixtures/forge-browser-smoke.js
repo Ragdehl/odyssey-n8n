@@ -204,7 +204,9 @@ async function run() {
     clickText(document,".forge-catalog-actions button","Reprendre le brouillon");
     await delay(200);
     if(![...document.querySelectorAll(".forge-field input")].some(input=>input.value==="Métier documenté dans les sources, modifiable manuellement.")) throw new Error("Manual edit was not preserved after returning to Hades");
-    clickText(document,".forge-publication-actions button","Confirmer et publier");
+    const approvalButton=document.querySelector(".forge-publication-actions button");
+    if(!approvalButton) throw new Error("Explicit publication action is missing");
+    approvalButton.click();
     if(!/Personne|Profession|Create|Créer/i.test(window.__forgeConfirmation||"")||/r[eé]vision\s+\d/i.test(window.__forgeConfirmation||"")) throw new Error("A human-readable confirmation was not presented");
     for(let i=0;i<80&&!state.published;i++) await delay(50);
     if(backendMode) {

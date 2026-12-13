@@ -421,9 +421,7 @@ class SyntheticHefesto:
             outcome = "change"
         elif scope["kind"] == "create_property":
             original_type = next(
-                item
-                for item in context["draft_document"]["types"]
-                if item["id"] == scope["type_id"]
+                item for item in context["note_schema"]["types"] if item["id"] == scope["type_id"]
             )
             updated_type = next(
                 item for item in candidate["types"] if item["id"] == scope["type_id"]
