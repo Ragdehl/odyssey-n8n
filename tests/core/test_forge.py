@@ -334,6 +334,59 @@ def test_composer_supports_type_and_isolated_property_edits():
     assert edited_person["properties"][-1]["description"] == "Occupation actuelle."
 
 
+def test_semantic_property_edits_preserve_absent_and_existing_storage_constraints():
+    current = _schema()
+    birth_date = _property_proposal(
+        "birth_date", "Date de naissance", "Date de naissance vérifiée.", "date"
+    )
+    birth_candidate = compose_hefesto_proposal(
+        current,
+        {"kind": "edit_property", "type_id": "person", "property_id": "birth_date"},
+        _hefesto_proposal(property_proposals=[birth_date]),
+    )
+    old_birth = next(
+        p
+        for t in current["types"]
+        if t["id"] == "person"
+        for p in t["properties"]
+        if p["id"] == "birth_date"
+    )
+    new_birth = next(
+        p
+        for t in birth_candidate["types"]
+        if t["id"] == "person"
+        for p in t["properties"]
+        if p["id"] == "birth_date"
+    )
+    assert new_birth["description"] == "Date de naissance vérifiée."
+    assert ("constraints" in new_birth) == ("constraints" in old_birth)
+    validate_publish_compatibility(current, birth_candidate)
+
+    current_with_constraints = json.loads(json.dumps(current))
+    task = next(item for item in current_with_constraints["types"] if item["id"] == "task")
+    restricted = next(item for item in task["properties"] if item["id"] == "depends_on")
+    original_constraints = json.loads(json.dumps(restricted["constraints"]))
+    proposal = _property_proposal(
+        "depends_on", "Dépend de", "Tâches dont celle-ci dépend.", "array[note]"
+    )
+    edited = compose_hefesto_proposal(
+        current_with_constraints,
+        {"kind": "edit_property", "type_id": "task", "property_id": "depends_on"},
+        _hefesto_proposal(property_proposals=[proposal]),
+    )
+    edited_task = next(item for item in edited["types"] if item["id"] == "task")
+    edited_restricted = next(
+        item for item in edited_task["properties"] if item["id"] == "depends_on"
+    )
+    assert edited_restricted["constraints"] == original_constraints
+    assert edited_restricted["required"] == restricted["required"]
+    assert edited_restricted["filterable"] == restricted["filterable"]
+    assert [item for item in edited_task["properties"] if item["id"] != "depends_on"] == [
+        item for item in task["properties"] if item["id"] != "depends_on"
+    ]
+    validate_publish_compatibility(current_with_constraints, edited)
+
+
 @pytest.mark.parametrize("outcome", ["no_change", "clarification", "reuse_existing"])
 def test_non_mutating_outcomes_preserve_the_schema(outcome):
     current = _schema()

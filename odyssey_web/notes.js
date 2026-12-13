@@ -507,6 +507,27 @@ export function mountNotes(root, {
         typeCard.append(pencil);
         if (scope.kind !== "create_type") messages.append(typeCard);
       }
+      const propertyChoices = new Map();
+      for (const item of history) {
+        if (item?.role === "assistant" && Array.isArray(item.property_suggestions)) {
+          for (const property of item.property_suggestions) {
+            if (typeof property?.id === "string") {
+              propertyChoices.set(property.id, {property, source:"proposal"});
+            }
+          }
+        }
+      }
+      for (const item of history) {
+        const snapshot = item?.property_snapshot;
+        if (snapshot?.type_id === currentType?.id && typeof snapshot.property?.id === "string") {
+          propertyChoices.set(snapshot.property.id, {property:snapshot.property, source:"snapshot"});
+        }
+      }
+      for (const property of currentType?.properties || []) {
+        if (typeof property?.id === "string") {
+          propertyChoices.set(property.id, {property, source:"document"});
+        }
+      }
       for (const entry of history) {
         if (!entry || !["user","assistant"].includes(entry.role)) continue;
         const bubble=document.createElement("article"); bubble.className=`forge-message forge-${entry.role}`;
@@ -549,23 +570,22 @@ export function mountNotes(root, {
           }
           bubble.append(preview);
         }
-        if (scope.kind === "create_type" && entry.role === "assistant" && entry === history.filter(item=>item?.role==="assistant").at(-1) && Array.isArray(entry.property_suggestions) && entry.property_suggestions.length) {
+        if (scope.kind === "create_type" && entry.role === "assistant" && entry === history.filter(item=>item?.role==="assistant").at(-1) && propertyChoices.size) {
           const suggestions = document.createElement("div");
           suggestions.className = "forge-suggestions";
           const label = document.createElement("strong");
-          label.textContent = languageText({es:"Propiedades sugeridas",ca:"Propietats suggerides",fr:"Propriétés suggérées",en:"Suggested properties"});
+          label.textContent = languageText({es:"Propiedades del borrador",ca:"Propietats de l’esborrany",fr:"Propriétés du brouillon",en:"Draft properties"});
           suggestions.append(label);
-          for (const suggestion of entry.property_suggestions) {
-            if (!suggestion || typeof suggestion.name !== "string") continue;
-            const latestSnapshot=(history||[]).map(item=>item?.property_snapshot).filter(snapshot=>snapshot?.type_id===currentType?.id&&snapshot.property?.id===suggestion.id).at(-1)?.property;
-            const proposal=latestSnapshot || suggestion;
+          for (const {property:proposal, source} of propertyChoices.values()) {
+            if (!proposal || typeof proposal.id !== "string") continue;
             const card = document.createElement("section"); card.className = "forge-suggestion";
             const labelControl = document.createElement("label"); labelControl.className="forge-property-choice";
-            const choice=document.createElement("input"); choice.type="checkbox"; choice.checked=selectedNames.has(suggestion.id);
-            const name = document.createElement("strong"); name.textContent = proposal.presentation?.names?.[document.documentElement.lang] || proposal.name;
+            const choice=document.createElement("input"); choice.type="checkbox"; choice.checked=selectedNames.has(proposal.id);
+            const proposalName = proposal.presentation?.names?.[document.documentElement.lang] || proposal.name || uiPropertyLabel(proposal.id);
+            const name = document.createElement("strong"); name.textContent = proposalName;
             const meaning = document.createElement("p"); meaning.textContent = proposal.presentation?.short_descriptions?.[document.documentElement.lang] || proposal.meaning || proposal.description || "";
             const format = document.createElement("small"); format.textContent = `${humanFormat({value_type:proposal.value_type,constraints:proposal.constraints||{}})||languageText({es:"Formato no disponible",ca:"Format no disponible",fr:"Format non disponible",en:"Format unavailable"})}${humanConstraintSummary(proposal.constraints||{})}`;
-            const pencil=button(forgeText("manual"),()=>{state.forgeEditorTarget={kind:"property",type_id:currentType?.id||scope.type_id,property_id:suggestion.id};drawForgePage(sourceType);state.forgePage.classList.add("forge-manual-open");});
+            const pencil=button(forgeText("manual"),()=>{state.forgeEditorTarget={kind:"property",type_id:currentType?.id||scope.type_id,property_id:proposal.id};drawForgePage(sourceType);state.forgePage.classList.add("forge-manual-open");});
             pencil.className="forge-pencil"; pencil.replaceChildren(createIcon("edit")); pencil.setAttribute("aria-label",forgeText("manual"));
             pencil.disabled=!choice.checked;
             pencil.title=choice.checked?forgeText("manual"):forgeText("selectBeforeEdit");
@@ -576,13 +596,17 @@ export function mountNotes(root, {
                 const current = JSON.parse(JSON.stringify(state.forgeDraft.document));
                 const type = current.types.find(item => item.id === scope.type_id) || current.types.find(item => !activeTypeIds.has(item.id) && !item.managed_by);
                 if (!type) throw new Error("El tipo aún no está en el borrador.");
-                const index=type.properties.findIndex(item=>item.id===suggestion.id);
+                const index=type.properties.findIndex(item=>item.id===proposal.id);
                 if (choice.checked && index<0) {
-                  const language = document.documentElement.lang || "en";
-                  const constraints = Object.fromEntries(Object.entries(proposal.constraints || {}).filter(([, value]) => value !== null && value !== undefined && value !== ""));
-                  const presentation = {...(proposal.presentation || {names:{[language]:proposal.name},short_descriptions:{[language]:proposal.meaning||""}})};
-                  presentation.short_description = proposal.meaning || presentation.short_descriptions?.[language] || "";
-                  type.properties.push({id:suggestion.id,value_type:proposal.value_type,required:false,filterable:true,description:proposal.definition,constraints,presentation});
+                  if (source !== "proposal") {
+                    type.properties.push(JSON.parse(JSON.stringify(proposal)));
+                  } else {
+                    const language = document.documentElement.lang || "en";
+                    const constraints = Object.fromEntries(Object.entries(proposal.constraints || {}).filter(([, value]) => value !== null && value !== undefined && value !== ""));
+                    const presentation = JSON.parse(JSON.stringify(proposal.presentation || {names:{[language]:proposalName},short_descriptions:{[language]:proposal.meaning||""}}));
+                    presentation.short_description = proposal.meaning || presentation.short_descriptions?.[language] || "";
+                    type.properties.push({id:proposal.id,value_type:proposal.value_type,required:false,filterable:true,description:proposal.definition||proposal.description||"",constraints,presentation});
+                  }
                 }
                 if (!choice.checked && index>=0) type.properties.splice(index,1);
                 state.forgeDraft = await requestNotes({endpoint,operation:"forge_update",payload:{draft_id:state.forgeDraft.draft_id,expected_revision:state.forgeDraft.revision,document:current}});

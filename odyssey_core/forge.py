@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -387,7 +388,9 @@ def compose_hefesto_proposal(
         if "examples" in value:
             target["examples"] = list(value["examples"])
 
-    def apply_property(value: Mapping[str, Any]) -> dict[str, Any]:
+    def apply_property(
+        value: Mapping[str, Any], existing: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
         presentation = dict(value["presentation"])
         presentation["short_description"] = value["meaning"]
         # Unit/precision remain in Hefesto's human definition and chart metadata; they are
@@ -401,19 +404,27 @@ def compose_hefesto_proposal(
             "unique_items",
             "hierarchy",
         }
-        return {
+        constraints = {
+            key: item
+            for key, item in value["constraints"].items()
+            if key in supported_constraints and item is not None and item != []
+        }
+        field = {
             "id": value["id"],
             "value_type": value["value_type"],
             "required": False,
             "filterable": True,
             "description": value["definition"],
-            "constraints": {
-                key: item
-                for key, item in value["constraints"].items()
-                if key in supported_constraints and item is not None and item != []
-            },
             "presentation": presentation,
         }
+        if existing is not None and not constraints:
+            # An empty semantic proposal does not mean “remove the stored constraints”. Keep
+            # the existing representation, including an absent key vs explicit null.
+            if "constraints" in existing:
+                field["constraints"] = deepcopy(existing["constraints"])
+        else:
+            field["constraints"] = constraints
+        return field
 
     def get_type(type_id: str) -> dict[str, Any]:
         target = next((item for item in types if item.get("id") == type_id), None)
@@ -468,11 +479,11 @@ def compose_hefesto_proposal(
             raise ForgeError("selected property proposal is unavailable")
         if existing_id:
             for property_id in selected:
-                field = apply_property(suggestions[property_id])
                 old = next(
                     (item for item in target["properties"] if item.get("id") == property_id),
                     None,
                 )
+                field = apply_property(suggestions[property_id], old)
                 if old is None:
                     target["properties"].append(field)
                 else:
@@ -501,17 +512,18 @@ def compose_hefesto_proposal(
     if kind == "create_property":
         if len(property_proposals) != 1:
             raise ForgeError("one property proposal is required for this operation")
-        field = apply_property(property_proposals[0])
         created_id = scope.get("_created_property_id")
         if created_id:
+            old = get_property(target_type, str(created_id))
+            field = apply_property(property_proposals[0], old)
             if field["id"] != created_id:
                 raise ForgeError("property proposal exceeds the selected property scope")
-            old = get_property(target_type, str(created_id))
             field["required"] = old["required"]
             field["filterable"] = old.get("filterable", True)
             old.clear()
             old.update(field)
         else:
+            field = apply_property(property_proposals[0])
             if any(item.get("id") == field["id"] for item in target_type["properties"]):
                 raise ForgeError("property id already exists")
             target_type["properties"].append(field)
@@ -525,7 +537,7 @@ def compose_hefesto_proposal(
         if value["id"] != property_id:
             raise ForgeError("property proposal exceeds the selected property scope")
         old = get_property(target_type, property_id)
-        field = apply_property(value)
+        field = apply_property(value, old)
         field["required"] = old["required"]
         field["filterable"] = old.get("filterable", True)
         old.clear()

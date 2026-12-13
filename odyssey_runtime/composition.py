@@ -1891,33 +1891,6 @@ class RuntimeComposition:
 
                 visual_example = response["visual_example"]
                 if response["outcome"] == "change" and isinstance(visual_example, Mapping):
-                    columns = visual_example["columns"]
-                    rows = [
-                        dict(
-                            zip(
-                                (item["property_id"] for item in columns),
-                                row["values"],
-                                strict=True,
-                            )
-                        )
-                        for row in visual_example["rows"]
-                    ]
-                    table = {"columns": columns, "rows": rows}
-                    dependencies = visual_example["depends_on"]
-                    type_id = draft["scope"].get("_created_type_id") or draft["scope"].get(
-                        "type_id"
-                    )
-                    if type_id is None and isinstance(response["type_proposal"], Mapping):
-                        type_id = response["type_proposal"]["id"]
-                    preview_type = next(
-                        (item for item in candidate["types"] if item.get("id") == type_id), None
-                    )
-                    selected_ids = (
-                        {item.get("id") for item in preview_type.get("properties", [])}
-                        if preview_type
-                        else set()
-                    )
-                    dependencies_available = set(dependencies).issubset(selected_ids)
                     preview = {
                         "state": "unavailable",
                         "synthetic": True,
@@ -1931,10 +1904,37 @@ class RuntimeComposition:
                             str(payload.get("language", "en"))[:2],
                             "The chart example is unavailable right now; the draft remains saved.",
                         ),
-                        "depends_on": dependencies,
                     }
-                    if dependencies_available:
-                        try:
+                    try:
+                        columns = visual_example["columns"]
+                        rows = [
+                            dict(
+                                zip(
+                                    (item["property_id"] for item in columns),
+                                    row["values"],
+                                    strict=True,
+                                )
+                            )
+                            for row in visual_example["rows"]
+                        ]
+                        table = {"columns": columns, "rows": rows}
+                        dependencies = visual_example["depends_on"]
+                        preview["depends_on"] = dependencies
+                        type_id = draft["scope"].get("_created_type_id") or draft["scope"].get(
+                            "type_id"
+                        )
+                        if type_id is None and isinstance(response["type_proposal"], Mapping):
+                            type_id = response["type_proposal"]["id"]
+                        preview_type = next(
+                            (item for item in candidate["types"] if item.get("id") == type_id),
+                            None,
+                        )
+                        selected_ids = (
+                            {item.get("id") for item in preview_type.get("properties", [])}
+                            if preview_type
+                            else set()
+                        )
+                        if set(dependencies).issubset(selected_ids):
                             if self.insights_service is None:
                                 raise ValueError("Iris chart adapter is unavailable")
                             column_semantics = _forge_chart_column_semantics(
@@ -1959,10 +1959,11 @@ class RuntimeComposition:
                                 raise ValueError(
                                     "Iris produced no chart rows for the synthetic sample"
                                 )
-                        except Exception:
-                            # The optional example never blocks the persisted design proposal.
-                            preview["state"] = "unavailable"
-                    assistant_entry["visual_example"] = {**visual_example, "table": table}
+                        assistant_entry["visual_example"] = {**visual_example, "table": table}
+                    except Exception:
+                        # Sample preparation and rendering are optional; malformed sample rows
+                        # must not discard Hefesto's valid conversational draft.
+                        preview["state"] = "unavailable"
                     assistant_entry["chart_preview"] = preview
 
                 updated = self.forge_repository.update(

@@ -38,7 +38,9 @@ PRICE_INPUT = 0.40
 PRICE_CACHED_INPUT = 0.04
 PRICE_CACHE_WRITE = 1.00
 PRICE_OUTPUT = 2.40
-PRICE_SOURCE = "https://developers.openai.com/api/docs/pricing"
+PRIOR_PILOT_SPEND_USD = 0.0197232
+AUTHORIZED_CAMPAIGN_BUDGET_USD = 2.0
+PRICE_SOURCE = "https://developers.openai.com/api/docs/pricing?context-length=long"
 MODEL_SOURCE = "https://developers.openai.com/api/docs/models/gpt-5.6-luna"
 SPEND_SOURCE = "https://developers.openai.com/api/docs/guides/spend-limits"
 
@@ -253,6 +255,7 @@ def _campaign_upper_bound(hefesto_sizes: dict[str, int]) -> dict[str, object]:
     input_cost = max_input_tokens * PRICE_CACHE_WRITE / 1_000_000
     output_cost = max_output_tokens * PRICE_OUTPUT / 1_000_000
     total = input_cost + output_cost
+    total_including_prior = PRIOR_PILOT_SPEND_USD + total
     return {
         "assumptions": {
             "hefesto_cases": len(CASES),
@@ -262,10 +265,11 @@ def _campaign_upper_bound(hefesto_sizes: dict[str, int]) -> dict[str, object]:
             "request_payload_byte_limit_each": REQUEST_BYTE_LIMIT,
             "token_framing_allowance_each": TOKEN_FRAMING_ALLOWANCE,
             "input_price_upper_usd_per_million": PRICE_CACHE_WRITE,
-            "input_price_basis": "12h cache write, conservative long-context Standard rate",
+            "input_price_basis": "12h cache write, long-context Standard rate used conservatively",
             "output_price_usd_per_million": PRICE_OUTPUT,
             "output_limit_includes_reasoning_tokens": True,
             "cacheable_input_assumed": "all input at 12h cache-write maximum; no cache discount",
+            "prior_pilot_spend_usd": PRIOR_PILOT_SPEND_USD,
         },
         "hefesto_input_token_upper_bound": hefesto_input_tokens,
         "iris_input_token_upper_bound": iris_input_tokens,
@@ -274,8 +278,12 @@ def _campaign_upper_bound(hefesto_sizes: dict[str, int]) -> dict[str, object]:
         "input_cost_upper_usd": round(input_cost, 6),
         "output_cost_upper_usd": round(output_cost, 6),
         "campaign_cost_upper_usd": round(total, 6),
-        "authorized_campaign_ceiling_usd": 2.0,
-        "within_authorized_ceiling": total <= 2.0,
+        "total_spend_upper_usd_including_prior_pilot": round(total_including_prior, 6),
+        "remaining_authorized_budget_usd_before_campaign": round(
+            AUTHORIZED_CAMPAIGN_BUDGET_USD - PRIOR_PILOT_SPEND_USD, 7
+        ),
+        "authorized_campaign_ceiling_usd": AUTHORIZED_CAMPAIGN_BUDGET_USD,
+        "within_authorized_ceiling": total_including_prior <= AUTHORIZED_CAMPAIGN_BUDGET_USD,
         "pricing_checked_date": datetime.now(UTC).date().isoformat(),
         "pricing_source": PRICE_SOURCE,
         "model_source": MODEL_SOURCE,

@@ -411,6 +411,63 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
     assert failed["draft"]["history"][-1]["chart_preview"]["state"] == "unavailable"
 
 
+def test_malformed_visual_sample_degrades_preview_without_discarding_the_forge_turn(tmp_path):
+    schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
+    proposal = json.loads(
+        Path("tests/fixtures/forge-live-piso-normalized.json").read_text(encoding="utf-8")
+    )
+    proposal["visual_example"]["rows"][0]["values"].pop()
+
+    class SyntheticHefesto:
+        def respond(self, _context):
+            return proposal
+
+    class IrisMustNotRun:
+        def __init__(self):
+            self.calls = 0
+
+        def preview_synthetic(self, *_args, **_kwargs):
+            self.calls += 1
+            raise AssertionError("Malformed sample data must not reach Iris")
+
+    iris = IrisMustNotRun()
+    runtime = RuntimeComposition(
+        core_execute=lambda *_args: None,
+        refresh_indexes=lambda: None,
+        notes_service=object(),
+        canonical_schema=schema,
+        forge_repository=ForgeDraftRepository(tmp_path / "forge.sqlite3"),
+        hefesto_designer=SyntheticHefesto(),
+        insights_service=iris,
+    )
+    actor = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
+    draft = runtime.notes(
+        "forge_begin", {"draft_id": "malformed-chart", "scope": {"kind": "create_type"}}, actor
+    )
+
+    turn = runtime.notes(
+        "forge_turn",
+        {
+            "draft_id": "malformed-chart",
+            "expected_revision": draft["revision"],
+            "message": "Quiero comparar apartamentos ficticios.",
+            "language": "es",
+        },
+        actor,
+    )
+
+    apartment = next(
+        item for item in turn["draft"]["document"]["types"] if item["id"] == "apartment"
+    )
+    assistant_entry = turn["draft"]["history"][-1]
+    assert len(apartment["properties"]) == 7
+    assert assistant_entry["outcome"] == "change"
+    assert len(assistant_entry["property_suggestions"]) == 7
+    assert assistant_entry["chart_preview"]["state"] == "unavailable"
+    assert "chart_preview" in turn
+    assert iris.calls == 0
+
+
 def test_workspace_schema_is_persistent_separate_from_template_and_isolated(tmp_path):
     template = tmp_path / "source-schema.json"
     source = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))

@@ -126,7 +126,7 @@ async function run() {
     for(let i=0;i<80&&backendEvidence.filter(item=>item.operation==="forge_turn").length<2;i++) await delay(50);
     const updatedDraft=backendEvidence.filter(item=>item.operation==="forge_turn").at(-1)?.result?.draft;
     if(updatedDraft?.scope?.kind!=="create_type") throw new Error("Next chat turn did not retain create_type scope");
-    if(document.querySelectorAll(".forge-suggestions").length!==1||document.querySelectorAll(".forge-suggestion").length!==4) throw new Error("Property list retained stale proposals from an earlier Hefesto turn");
+    if(document.querySelectorAll(".forge-suggestions").length!==1||document.querySelectorAll(".forge-suggestion").length!==4) throw new Error("Current draft properties disappeared or duplicated after a turn without suggestions");
     const propertyIds=updatedDraft.document.types.find(item=>item.id==="personnage")?.properties.map(item=>item.id).sort();
     if(JSON.stringify(propertyIds)!==JSON.stringify(["auteur_createur","espece","oeuvre_origine","univers"].sort())) throw new Error("Next turn did not preserve the exact selected property set");
     document.querySelector(".forge-publication-actions button").click();
@@ -268,7 +268,9 @@ async function run() {
     if(![...document.querySelectorAll(".forge-suggestion")].find(item=>item.textContent.includes("Univers narratif"))?.querySelector("input[type=checkbox]")?.checked) throw new Error("Selection reversal lost the property edit");
     const restoredDraft=backendEvidence.filter(item=>item.operation==="forge_update").at(-1)?.result;
     const restoredProperty=restoredDraft?.document?.types.find(item=>item.id==="personnage")?.properties.find(item=>item.id==="univers");
-    if(restoredProperty?.presentation?.names?.fr!=="Univers narratif"||restoredProperty?.presentation?.names?.en!=="Univers narratif"||restoredProperty?.description!=="Univers narratif explicitement associé au personnage représenté.") throw new Error("Selection reversal lost translated or semantic property metadata");
+    if(JSON.stringify(restoredProperty)!==JSON.stringify(edited)) throw new Error("Selection reversal did not restore the complete property snapshot");
+    const restoredNeighbor=restoredDraft?.document?.types.find(item=>item.id==="personnage")?.properties.find(item=>item.id==="oeuvre_origine");
+    if(JSON.stringify(restoredNeighbor)!==JSON.stringify(untouched)) throw new Error("Selection reversal changed a neighboring property");
     const chat=document.querySelector(".forge-chat-form textarea"); chat.value="Conserva la propiedad editada en este tipo."; chat.dispatchEvent(new Event("input",{bubbles:true}));
     document.querySelector(".forge-chat-form button[type=submit]").click();
     for(let i=0;i<80&&backendEvidence.filter(item=>item.operation==="forge_turn").length<2;i++) await delay(50);
