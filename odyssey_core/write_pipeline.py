@@ -1152,6 +1152,8 @@ class SequentialWritePlanner:
                     completed_requests = set()
                     cached_recovery_results: dict[tuple[Any, ...], Mapping[str, Any]] = {}
                     recovered_results = []
+                    circe_atlas_bindings: tuple[Mapping[str, Any], ...] | None = None
+                    circe_gaia_input_key: str | None = None
                     confirmed_note_ids = {
                         note_id
                         for row in result.get("reference_results", ())
@@ -1332,8 +1334,12 @@ class SequentialWritePlanner:
                         request = self._unit_request(unit, user_request, use_unified, operation)  # noqa: B023
                         return unit, request
 
-                    def prepare_identity() -> Mapping[str, Any]:
-                        nonlocal recovery_bindings
+                    def prepare_identity(
+                        arguments: Mapping[str, Any] | None = None,
+                    ) -> Mapping[str, Any]:
+                        nonlocal recovery_bindings, circe_atlas_bindings, circe_gaia_input_key
+                        nonlocal circe_destination, polaris_selected_self, circe_properties
+                        nonlocal circe_vesta_output, circe_nova, circe_atenea
                         if recovery_bindings is None:
                             recovery_bindings = invoke(
                                 "atlas.bindings",
@@ -1341,27 +1347,63 @@ class SequentialWritePlanner:
                                 hermes,  # noqa: B023
                                 result,  # noqa: B023
                             )
-                        if any(row.get("state") == "unresolved" for row in recovery_bindings):
+                        if circe_atlas_bindings is None:
+                            circe_atlas_bindings = tuple(
+                                dict(row)
+                                for row in recovery_bindings  # noqa: B023
+                            )
+                        gaia_unit, _request = supplemental_unit(arguments or {})
+                        gaia_input_key = json.dumps(
+                            {
+                                "unit": gaia_unit,
+                                "request": user_request,  # noqa: B023
+                                "hermes": hermes,  # noqa: B023
+                                "atlas_result": result,  # noqa: B023
+                                "atlas_bindings": circe_atlas_bindings,
+                            },
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            default=str,
+                        )
+                        if gaia_input_key != circe_gaia_input_key and any(
+                            row.get("state") == "unresolved" for row in circe_atlas_bindings
+                        ):
+                            previous_bindings = recovery_bindings
                             recovery_bindings = invoke(
                                 "gaia",
                                 typed_gaia,  # noqa: B023
                                 hermes,  # noqa: B023
-                                recovery_bindings,
-                                unit_request,  # noqa: B023
-                                selected_unit,  # noqa: B023
+                                [dict(row) for row in circe_atlas_bindings],
+                                user_request,  # noqa: B023
+                                gaia_unit,
                             )
+                            circe_gaia_input_key = gaia_input_key
+                            if recovery_bindings != previous_bindings:
+                                # Prepared consumers depend on Atlas/Gaia bindings. Let
+                                # the normal downstream preparation recalculate them.
+                                circe_destination = None
+                                polaris_selected_self = False
+                                circe_properties = None
+                                circe_vesta_output = None
+                                circe_nova = None
+                                circe_atenea = None
                         output = {"bindings": list(recovery_bindings)}
                         circe_prepared_outputs["gaia"] = output  # noqa: B023
                         return output
 
                     def prepare_identity_bindings() -> None:
-                        nonlocal recovery_bindings
+                        nonlocal recovery_bindings, circe_atlas_bindings
                         if recovery_bindings is None:
                             recovery_bindings = invoke(
                                 "atlas.bindings",
                                 bindings_call,  # noqa: B023
                                 hermes,  # noqa: B023
                                 result,  # noqa: B023
+                            )
+                        if circe_atlas_bindings is None:
+                            circe_atlas_bindings = tuple(
+                                dict(row)
+                                for row in recovery_bindings  # noqa: B023
                             )
 
                     def prepare_destination(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -1476,7 +1518,7 @@ class SequentialWritePlanner:
                         "read_atomic_facts": lambda args: atlas_tool("read_atomic_facts", args),
                     }
                     if unresolved_bindings and callable(typed_gaia):
-                        function_handlers["prepare_gaia"] = lambda _args: prepare_identity()
+                        function_handlers["prepare_gaia"] = lambda args: prepare_identity(args)
                     if "prepare_polaris" in available_tools:
                         function_handlers["prepare_polaris"] = prepare_destination
                     if "prepare_vesta" in available_tools:
@@ -1816,9 +1858,14 @@ class SequentialWritePlanner:
                                 circe_supplemental.setdefault(capability, []).extend(
                                     action.get("instructions", ())
                                 )
-                recovery_bindings = invoke(
-                    "atlas.bindings", self.adapters.atlas_write_bindings, hermes, result
-                )
+                        if circe_supplemental.get("gaia") and callable(typed_gaia):
+                            prepare_identity({"instructions": circe_supplemental["gaia"]})
+                        if circe_supplemental.get("polaris"):
+                            prepare_destination({"instructions": circe_supplemental["polaris"]})
+                        if circe_supplemental.get("vesta"):
+                            prepare_properties({"instructions": circe_supplemental["vesta"]})
+                        if circe_supplemental.get("nova"):
+                            prepare_facts({"instructions": circe_supplemental["nova"]})
             typed_gaia = getattr(self.adapters, "gaia_typed", None)
             if recovery_bindings is None and combined_write:
                 recovery_bindings = invoke(
@@ -1832,18 +1879,13 @@ class SequentialWritePlanner:
             )
             if used_typed_gaia:
                 if "gaia" not in circe_prepared_outputs:
-                    gaia_unit = dict(selected_unit)
-                    gaia_request = unit_request
-                    if circe_supplemental.get("gaia"):
-                        gaia_unit["instructions"] = [
-                            *selected_unit.get("instructions", ()),
-                            *circe_supplemental["gaia"],
-                        ]
-                        gaia_request = self._unit_request(
-                            gaia_unit, user_request, use_unified, operation
-                        )
                     recovery_bindings = invoke(
-                        "gaia", typed_gaia, hermes, recovery_bindings, gaia_request, gaia_unit
+                        "gaia",
+                        typed_gaia,
+                        hermes,
+                        recovery_bindings,
+                        user_request,
+                        selected_unit,
                     )
             needs_type = not combined_write or any(
                 row["state"] == "unresolved" for row in recovery_bindings
@@ -2105,7 +2147,7 @@ class SequentialWritePlanner:
             if operation != "WRITE":
                 self._record_skipped_after("atlas", "ORFEO_NOT_WRITE")
                 return PlannerClarification("WRITE_STAGE_NOT_WRITE")
-            if any(item.get("state") == "unresolved" for item in bindings):
+            if any(item.get("state") == "unresolved" for item in bindings) and not used_typed_gaia:
                 gaia_prepared = getattr(self.adapters, "gaia_prepared", None)
                 if callable(gaia_prepared):
                     bindings = invoke(
@@ -2486,9 +2528,10 @@ class SequentialWritePlanner:
                         and not reference.get("self_claim")
                         and reference.get("cardinality") != "set"
                     ):
-                        candidate_targets.setdefault(group_index, []).append(
-                            (action_index, lowered_unit_index)
-                        )
+                        target = (action_index, lowered_unit_index)
+                        group_targets = candidate_targets.setdefault(group_index, [])
+                        if target not in group_targets:
+                            group_targets.append(target)
                 self.last_shared_targets.update(
                     {
                         group_index: targets[0]

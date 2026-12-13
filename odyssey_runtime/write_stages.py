@@ -2638,6 +2638,7 @@ class GuardedWriteStageAdapters:
         targets = [i for i, row in enumerate(bindings) if row.get("state") == "unresolved"]
         if not targets:
             return bindings
+        reference_indexes = list(range(len(bindings)))
         input_value = {
             "original_user_message": message,
             "unit": unit,
@@ -2667,9 +2668,20 @@ class GuardedWriteStageAdapters:
                                 "reference_index": {"type": "integer", "enum": targets},
                                 "decision": {
                                     "type": "string",
-                                    "enum": ["create", "no_independent_note", "clarify"],
+                                    "enum": [
+                                        "create",
+                                        "same_identity",
+                                        "no_independent_note",
+                                        "clarify",
+                                    ],
                                 },
                                 "name": {"type": ["string", "null"]},
+                                "same_identity_ref": {
+                                    "anyOf": [
+                                        {"type": "integer", "enum": reference_indexes},
+                                        {"type": "null"},
+                                    ]
+                                },
                                 "note_type": {
                                     "anyOf": [
                                         {"type": "string", "enum": [t["id"] for t in types]},
@@ -2682,6 +2694,7 @@ class GuardedWriteStageAdapters:
                                 "reference_index",
                                 "decision",
                                 "name",
+                                "same_identity_ref",
                                 "note_type",
                                 "explanation",
                             ],
@@ -2693,18 +2706,48 @@ class GuardedWriteStageAdapters:
             },
         )
         decisions = {row["reference_index"]: row for row in result["decisions"]}
-        updated = []
-        for i, binding in enumerate(bindings):
-            row = dict(binding)
-            if i in targets and i in decisions:
+        updated = [dict(binding) for binding in bindings]
+        same_identity_decisions = {}
+        for i in targets:
+            if i in decisions:
                 decision = decisions[i]
                 if decision["decision"] == "create":
-                    row.update(state="new", name=decision["name"], type=decision["note_type"])
+                    updated[i].update(
+                        state="new", name=decision["name"], type=decision["note_type"]
+                    )
+                elif decision["decision"] == "same_identity":
+                    same_identity_decisions[i] = decision.get("same_identity_ref")
                 elif decision["decision"] == "no_independent_note":
-                    row.update(state="plain")
+                    updated[i].update(state="plain")
                 else:
-                    row.update(state="clarify")
-            updated.append(row)
+                    updated[i].update(state="clarify")
+
+        for source_index, target_index in same_identity_decisions.items():
+            if (
+                not isinstance(target_index, int)
+                or isinstance(target_index, bool)
+                or not 0 <= target_index < len(updated)
+                or target_index == source_index
+            ):
+                continue
+            target = updated[target_index]
+            if target.get("state") not in {"existing", "new"}:
+                continue
+            if target.get("state") == "existing" and not isinstance(target.get("stable_id"), str):
+                continue
+            source = updated[source_index]
+            if source.get("state") != "unresolved" or source.get("self_claim"):
+                continue
+            if source.get("type") not in (None, target.get("type")):
+                continue
+            source.update(
+                state=target["state"],
+                type=target["type"],
+                name=target["name"],
+                identity_ref=target.get("identity_ref", target.get("ref", f"r{target_index}")),
+            )
+            if target.get("state") == "existing":
+                source["stable_id"] = target["stable_id"]
         return tuple(updated)
 
     def gaia_prepared(

@@ -2114,7 +2114,7 @@ def test_circe_after_atlas_consumes_only_resolved_components(mode):
     def gaia(hermes, rows, request, supplied_unit):
         stages.calls.append("gaia")
         assert supplied_unit == {"fact": fact, "instructions": unit["instructions"] + extra["gaia"]}
-        assert json.loads(request) == supplied_unit
+        assert request == message
         return [rows[0], {**rows[1], "state": "plain"}]
 
     stages.gaia_typed = gaia
@@ -2192,6 +2192,338 @@ def test_circe_after_atlas_consumes_only_resolved_components(mode):
         assert isinstance(result, PlannerClarification)
     if mode in {"complement", "repeat"}:
         assert stages.calls.count("atlas-READ") == 1 and stages.calls.count("circe") == 2
+
+
+def test_circe_default_reuses_prepared_typed_gaia_vesta_nova_and_polaris():
+    stages = Stages()
+    stages.context_index = object()
+    unit = {
+        "fact": "Un proyecto llamado Odyssey está en curso y tiene prioridad 1.",
+        "instructions": ["Crea un proyecto llamado Odyssey."],
+    }
+    stages.orfeo_unified = lambda *_: {
+        "units": [unit],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
+        "explanation": "WRITE",
+    }
+    stages.kronos = lambda *_: {"expressions": []}
+    stages.luna = lambda *_: {
+        "proposition": unit["fact"],
+        "references": [
+            {
+                "mention": "Un proyecto llamado Odyssey",
+                "description": "project Odyssey",
+                "self_claim": None,
+            },
+            {
+                "mention": "un proyecto Odyssey",
+                "description": "project Odyssey",
+                "self_claim": None,
+            },
+        ],
+    }
+    atlas_result = {
+        "status": "incomplete",
+        "reference_results": [
+            {"ref": "r0", "status": "not_found", "member_ids": [], "candidate_ids": []},
+            {"ref": "r1", "status": "not_found", "member_ids": [], "candidate_ids": []},
+        ],
+    }
+
+    def atlas(question, context):
+        stages.calls.append("atlas-" + context["operation"])
+        stages.last_atlas_evidence = []
+        return atlas_result
+
+    stages.atlas_recovery = atlas
+    unresolved = [
+        {
+            "ref": "r0",
+            "state": "unresolved",
+            "type": "project",
+            "mention": "Un proyecto llamado Odyssey",
+        },
+        {"ref": "r1", "state": "unresolved", "type": "project", "mention": "un proyecto Odyssey"},
+    ]
+
+    def atlas_bindings(hermes, result):
+        stages.calls.append("atlas-bindings")
+        assert result is atlas_result
+        return [dict(row) for row in unresolved]
+
+    stages.atlas_write_bindings = atlas_bindings
+
+    def typed_gaia(hermes, bindings, request, supplied_unit):
+        stages.calls.append("gaia-typed")
+        assert request == "Solicitud sintética"
+        assert supplied_unit == unit
+        return [
+            {**bindings[0], "state": "new", "name": "Odyssey", "type": "project"},
+            {
+                **bindings[1],
+                "state": "new",
+                "name": "Odyssey",
+                "type": "project",
+                "identity_ref": "r0",
+            },
+        ]
+
+    stages.gaia_typed = typed_gaia
+    stages.gaia_prepared = lambda *_: (_ for _ in ()).throw(
+        AssertionError("Legacy Gaia must not rerun after prepared typed Gaia")
+    )
+
+    def circe(**kwargs):
+        stages.calls.append("circe")
+        assert (
+            kwargs["function_dispatch"]("prepare_gaia", {"instructions": []})["bindings"][1][
+                "identity_ref"
+            ]
+            == "r0"
+        )
+        assert kwargs["function_dispatch"]("prepare_vesta", {"instructions": []}) == {
+            "properties": [
+                {"target_ref": "r0", "field": "status", "op": "set", "value": "in_progress"},
+                {"target_ref": "r1", "field": "priority", "op": "set", "value": 1},
+            ]
+        }
+        assert kwargs["function_dispatch"]("prepare_nova", {"instructions": []}) == {
+            "fact": {
+                "destination": "r0",
+                "text": "{r0|Un proyecto llamado Odyssey} está en curso y tiene prioridad 1.",
+            }
+        }
+        return {"status": "default", "actions": [], "explanation": "Continue normally."}
+
+    stages.circe_after_atlas = circe
+
+    def polaris(*_args):
+        stages.calls.append("polaris")
+        return {"destination": "r0", "calendar_date": None}
+
+    def vesta(*_args):
+        stages.calls.append("vesta")
+        return {
+            "properties": [
+                {"target_ref": "r0", "field": "status", "op": "set", "value": "in_progress"},
+                {"target_ref": "r1", "field": "priority", "op": "set", "value": 1},
+            ]
+        }
+
+    def nova(_hermes, _unit, _temporal, destination, bindings):
+        stages.calls.append("nova")
+        assert destination == {"destination": "r0", "calendar_date": None}
+        assert bindings[1]["identity_ref"] == "r0"
+        return {
+            "fact": {
+                "destination": "r0",
+                "text": "{r0|Un proyecto llamado Odyssey} está en curso y tiene prioridad 1.",
+            }
+        }
+
+    stages.polaris = polaris
+    stages.vesta_prepared = vesta
+    stages.nova_facts_prepared = nova
+    planner = SequentialWritePlanner(
+        stages,
+        schema={
+            "types": [
+                {
+                    "id": "project",
+                    "properties": [
+                        {"id": "status", "value_type": "string"},
+                        {"id": "priority", "value_type": "integer"},
+                    ],
+                }
+            ]
+        },
+        reference_time={},
+    )
+
+    plan = planner.plan_prepared_unit(planner.prepare_request("Solicitud sintética"), 0)
+
+    assert isinstance(plan, RequestPlan)
+    write_action = plan.actions[0]
+    assert len(write_action.units) == 1
+    assert write_action.authorized_new_targets == ((0, "Odyssey", "project"),)
+    assert write_action.units[0].facts == ("{{ref:0}} está en curso y tiene prioridad 1.",)
+    assert {row.field: row.value for row in write_action.units[0].properties} == {
+        "status": "in_progress",
+        "priority": 1,
+    }
+    assert stages.calls.count("gaia-typed") == 1
+    assert stages.calls.count("atlas-bindings") == 1
+    assert "gaia" not in stages.calls
+    assert (
+        stages.calls.count("vesta")
+        == stages.calls.count("nova")
+        == stages.calls.count("polaris")
+        == 1
+    )
+
+
+def test_circe_reprepares_gaia_when_new_instruction_evidence_changes_its_inputs():
+    stages = Stages()
+    stages.context_index = object()
+    unit = {"fact": "Un proyecto llamado Odyssey está en curso.", "instructions": ["Crea Odyssey."]}
+    stages.orfeo_unified = lambda *_: {
+        "units": [unit],
+        "operations": [
+            {
+                "operation": "WRITE",
+                "unit_index": 0,
+                "depends_on": [],
+                "requires_prior_result": False,
+            }
+        ],
+        "explanation": "WRITE",
+    }
+    stages.kronos = lambda *_: {"expressions": []}
+    stages.luna = lambda *_: {
+        "proposition": unit["fact"],
+        "references": [
+            {"mention": "Odyssey", "description": "project Odyssey", "self_claim": None},
+            {"mention": "crear Odyssey", "description": "project Odyssey", "self_claim": None},
+        ],
+    }
+    atlas_result = {
+        "status": "incomplete",
+        "reference_results": [
+            {"ref": "r0", "status": "not_found", "member_ids": [], "candidate_ids": []},
+            {"ref": "r1", "status": "not_found", "member_ids": [], "candidate_ids": []},
+        ],
+    }
+    stages.atlas_recovery = lambda *_: atlas_result
+    unresolved = [
+        {"ref": "r0", "state": "unresolved", "type": "project", "mention": "Odyssey"},
+        {"ref": "r1", "state": "unresolved", "type": "project", "mention": "crear Odyssey"},
+    ]
+    atlas_bindings_calls = []
+
+    def atlas_bindings(*_args):
+        atlas_bindings_calls.append(1)
+        return [dict(row) for row in unresolved]
+
+    stages.atlas_write_bindings = atlas_bindings
+    gaia_inputs = []
+
+    def typed_gaia(_hermes, bindings, request, supplied_unit):
+        stages.calls.append("gaia-typed")
+        gaia_inputs.append((request, dict(supplied_unit), tuple(dict(row) for row in bindings)))
+        if len(gaia_inputs) == 1:
+            return [
+                {**row, "state": "new", "name": "Odyssey", "type": "project"} for row in bindings
+            ]
+        if len(gaia_inputs) == 2:
+            return [
+                {**row, "state": "new", "name": "Odyssey", "type": "project"} for row in bindings
+            ]
+        return [
+            {**bindings[0], "state": "new", "name": "Odyssey", "type": "project"},
+            {
+                **bindings[1],
+                "state": "new",
+                "name": "Odyssey",
+                "type": "project",
+                "identity_ref": "r0",
+            },
+        ]
+
+    stages.gaia_typed = typed_gaia
+    stages.gaia_prepared = lambda *_: (_ for _ in ()).throw(
+        AssertionError("A prepared typed Gaia result must not fall through to legacy Gaia")
+    )
+    vesta_inputs = []
+
+    def vesta(_hermes, _unit, atenea, _request, _temporal, _operation, bindings):
+        vesta_inputs.append((atenea, tuple(dict(row) for row in bindings)))
+        return {"properties": []}
+
+    stages.vesta_prepared = vesta
+
+    def polaris(*_args):
+        stages.calls.append("polaris")
+        return {"destination": "r0", "calendar_date": None}
+
+    def nova_facts_prepared(*_args):
+        stages.calls.append("nova-facts")
+        return {"fact": {"destination": "r0", "text": "{r0|Odyssey} está en curso."}}
+
+    stages.polaris = polaris
+    stages.nova_facts_prepared = nova_facts_prepared
+
+    circe_calls = []
+
+    def circe(**kwargs):
+        circe_calls.append(1)
+        dispatch = kwargs["function_dispatch"]
+        dispatch("prepare_gaia", {"instructions": []})
+        dispatch("prepare_gaia", {"instructions": []})
+        dispatch("prepare_vesta", {"instructions": []})
+        dispatch(
+            "prepare_gaia",
+            {"instructions": ["La herramienta aporta evidencia adicional para Gaia."]},
+        )
+        dispatch("prepare_vesta", {"instructions": []})
+        return {
+            "status": "plan",
+            "actions": [
+                {
+                    "capability": "gaia",
+                    "instructions": [
+                        "La evidencia nueva del plan confirma que es el mismo proyecto."
+                    ],
+                },
+                {"capability": "core_record", "instructions": []},
+            ],
+            "explanation": "Continue with additional evidence.",
+        }
+
+    stages.circe_after_atlas = circe
+    planner = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "project", "properties": []}]},
+        reference_time={},
+    )
+
+    result = planner.plan_prepared_unit(planner.prepare_request("synthetic request"), 0)
+
+    assert isinstance(result, RequestPlan)
+    write_action = result.actions[0]
+    assert write_action.authorized_new_targets == ((0, "Odyssey", "project"),)
+    assert len(write_action.units) == 1
+    assert write_action.units[0].facts == ("{{ref:0}} está en curso.",)
+    assert len(gaia_inputs) == 3
+    assert gaia_inputs[0][0] == gaia_inputs[1][0] == gaia_inputs[2][0] == "synthetic request"
+    assert gaia_inputs[0][1] == unit
+    assert gaia_inputs[1][1]["instructions"] == [
+        *unit["instructions"],
+        "La herramienta aporta evidencia adicional para Gaia.",
+    ]
+    assert gaia_inputs[2][1]["instructions"] == [
+        *unit["instructions"],
+        "La evidencia nueva del plan confirma que es el mismo proyecto.",
+    ]
+    assert gaia_inputs[0][2] == gaia_inputs[1][2] == gaia_inputs[2][2] == tuple(unresolved)
+    assert len(atlas_bindings_calls) == 1
+    assert len(circe_calls) == 1
+    assert len(vesta_inputs) == 3
+    assert vesta_inputs[0][1] == tuple(
+        {**row, "state": "new", "name": "Odyssey", "type": "project"} for row in unresolved
+    )
+    assert vesta_inputs[1][1][1].get("identity_ref") is None
+    assert vesta_inputs[2][1][1]["identity_ref"] == "r0"
+    assert stages.calls.count("gaia-typed") == 3
+    assert stages.calls.count("gaia") == 0
+    assert stages.calls.count("polaris") == 1
+    assert stages.calls.count("nova-facts") == 1
 
 
 @pytest.mark.parametrize(
