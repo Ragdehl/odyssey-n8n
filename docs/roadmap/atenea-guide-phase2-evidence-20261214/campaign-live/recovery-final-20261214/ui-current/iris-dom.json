@@ -1,0 +1,366 @@
+{
+  "feed": {
+    "threadHidden": true,
+    "welcomeCards": 0,
+    "cards": [
+      {
+        "id": "main",
+        "text": "¿Cuántas notas hay de cada tipo en este espacio? Muéstrame la distribución en un gráfico de barras.\n\n14/11/2026, 12:00:00 · Completada · 1 respuesta\n\nEstimación de finalización no disponible · 6 etapa"
+      }
+    ]
+  },
+  "mobile": {
+    "threadHidden": false,
+    "messages": [
+      {
+        "class": "message message-user",
+        "text": "Tú\n\n¿Cuántas notas hay de cada tipo en este espacio? Muéstrame la distribución en un gráfico de barras."
+      },
+      {
+        "class": "message message-odyssey",
+        "text": "Atlas\n\nDistribución de notas por tipo (9 en total):\n\n```text\nbook         █ 1\ncalendar_day █ 1\ndocument     █ 1\nperson       ███ 3\nplace        █ 1\nproject      █ 1\nvehicle      █ 1\n```\n\nEstimación de finalización no disponible · 6 etapas observadas\n"
+      },
+      {
+        "class": "message message-odyssey",
+        "text": "Iris\n\nLa evidencia de Atlas contiene el recuento reproducible de notas agrupadas por tipo, con 7 categorías y 9 notas en total.\n\n1\nbook\n1\ncalendar_day\n1\ndocument\n3\nperson\n1\nplace\n1\nproject\n1\nvehicle\nTipo de nota · Número de notas (notas)\n\nbook: 1; ca"
+      }
+    ],
+    "charts": 1,
+    "bars": 7,
+    "provenance": "Atlas READ evidence · rows materialized by this READ · 2026-11-14T12:00:00+01:00",
+    "width": 309.140625
+  },
+  "mobileReload": {
+    "charts": 1,
+    "bars": 7,
+    "messages": 3
+  },
+  "desktop": {
+    "charts": 1,
+    "bars": 7,
+    "messages": 3,
+    "width": 608,
+    "provenance": "Atlas READ evidence · rows materialized by this READ · 2026-11-14T12:00:00+01:00"
+  },
+  "network": [
+    {
+      "url": "http://127.0.0.1:18878/api/odyssey",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/styles.css",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/environment.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/app.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes-client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/insights-chart.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/insights.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/icons.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/speaker-identities.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/progress.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/preferences.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/ui-text.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar-client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/conversation",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/conversation",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/conversation",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/odyssey",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/styles.css",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/environment.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/app.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes-client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/insights-chart.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/insights.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/icons.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/speaker-identities.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/progress.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/preferences.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/ui-text.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar-client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/conversation",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/conversation",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/odyssey",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/styles.css",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/environment.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/app.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes-client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/insights.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/insights-chart.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/icons.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/speaker-identities.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/progress.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/preferences.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/ui-text.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar-client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/calendar",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/conversation",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/notes",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/api/conversation",
+      "status": 200
+    }
+  ],
+  "errors": [
+    "requestfailed:http://127.0.0.1:18878/api/conversation:net::ERR_ABORTED"
+  ]
+}
