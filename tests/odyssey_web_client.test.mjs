@@ -256,6 +256,35 @@ test("product response validation accepts only the narrow browser contract", () 
   );
 });
 
+test("product response keeps optional speaker identity presentation metadata", () => {
+  const value = {
+    request_id: "web-apolo",
+    status: "completed",
+    kind: "answer",
+    message: "Respuesta observada.",
+    speaker_id: "apolo",
+  };
+  assert.deepEqual(validateProductResponse(value), value);
+  assert.equal(validateProductResponse({...value, speaker_id: "not a valid id"}).speaker_id, undefined);
+  const mixed = {...value, presentations: [
+    {unit_id: "0", text: "READ result", speaker_id: "atlas"},
+    {unit_id: "1", text: "SUPPORT result", speaker_id: "athena_guide"},
+  ]};
+  assert.deepEqual(validateProductResponse(mixed).presentations, mixed.presentations);
+  const forge = {...value, presentations: [{unit_id: "2", text: "Diseñemos un tipo.", speaker_id: "athena_guide", forge_proposal: {scope: {kind: "edit_property", type_id: "person", property_id: "birth_date"}}}]};
+  assert.deepEqual(validateProductResponse(forge).presentations, forge.presentations);
+  const visualization = {state: "ready", chart: {type: "kpi", title: "Observed", x_column: null,
+    value_column: "value", series_column: null, x_label: "", value_label: "Notes", unit: ""},
+    columns: ["value"], rows: [[7]], origin: "Atlas READ", scope: "current workspace index",
+    workspace: "workspace-fixture", observed_at: "2026-12-14T12:00:00+01:00", explanation: "Observed."};
+  const chartTurn = {...value, presentations: [{text: "Observed.", speaker_id: "iris", visualization}]};
+  assert.deepEqual(validateProductResponse(chartTurn).presentations[0].visualization, visualization);
+  assert.equal(validateProductResponse({...value, presentations: [{text: "Invalid chart", speaker_id: "iris",
+    visualization: {...visualization, chart: {...visualization.chart, type: "tree"}}}]}).presentations, undefined);
+  assert.equal(validateProductResponse({...value, presentations: [{text: "Invalid scope", forge_proposal: {scope: {kind: "edit_property", type_id: "person", property_id: "https://bad"}}}]}).presentations, undefined);
+  assert.equal(validateProductResponse({...value, presentations: [{text: "Forged", speaker_id: "bad id"}]}).presentations, undefined);
+});
+
 test("invalid optional request detail does not invalidate a functional product response", () => {
   const result = validateProductResponse({
     request_id: "web-cost",
@@ -391,7 +420,7 @@ test("request detail retains only validated bounded operational evidence", () =>
 test("the live request_bytes provider-call fixture is allowed through the n8n projection", async () => {
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
   assert.match(workflow, /'structured_output_schema_bytes', 'request_bytes'/);
-  assert.match(workflow, /'turn', 'progress', 'cancel', 'archive'/);
+  assert.match(workflow, /'turn', 'feedback', 'progress', 'cancel', 'archive'/);
   assert.match(workflow, /operation === 'archive' && \(!conversation_id \|\| request_id !== undefined \|\| role !== undefined/);
   assert.match(workflow, /operation === 'progress' && \(!request_id \|\| !safeId\(request_id\)\)/);
   const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)?.[1];
@@ -435,7 +464,8 @@ test("n8n conversation node validates cancel IDs and projects real cancellation/
 
   const executableValidator = validatorSource
     .replace("${conversationIdentity}", 'const authenticated_actor = { stable_user_id: "synthetic-actor" };')
-    .replace("${deploymentEnvironment === 'DEV' ? ', authenticated_actor' : ', external_principal'}", ", authenticated_actor");
+    .replace("${deploymentEnvironment === 'DEV' ? ', authenticated_actor' : ', external_principal'}", ", authenticated_actor")
+    .replace(/\$\{deploymentEnvironment === 'DEV' && devExistingAccountWelcome \? ".*?" : ''\}/u, ", ...(operation === 'list' && welcome_language !== undefined ? { allow_existing_account_welcome: true } : {})");
   const validate = new Function("$input", executableValidator);
   const accepted = validate({first: () => ({json: {body: {operation: "cancel", conversation_id: "thread-synthetic", request_id: "web-synthetic"}}})})[0].json;
   assert.equal(accepted.operation, "cancel");
@@ -443,6 +473,19 @@ test("n8n conversation node validates cancel IDs and projects real cancellation/
   assert.equal(accepted.request_id, "web-synthetic");
   assert.equal(accepted.authenticated_actor.stable_user_id, "synthetic-actor");
   assert.equal(validate({first: () => ({json: {body: {operation: "cancel", request_id: "web-synthetic"}}})})[0].json.invalid, true);
+  const feedback = validate({first: () => ({json: {body: {
+    operation: "feedback", conversation_id: "thread-synthetic", request_id: "web-synthetic",
+    feedback_report: "Synthetic edit", unit_id: "support-unit",
+  }}})})[0].json;
+  assert.equal(feedback.operation, "feedback");
+  assert.equal(feedback.feedback_report, "Synthetic edit");
+  assert.equal(feedback.unit_id, "support-unit");
+  const welcome = validate({first: () => ({json: {body: {operation: "list", welcome_language: "en"}}})})[0].json;
+  assert.equal(welcome.allow_existing_account_welcome, true);
+  const browserCannotEnableWelcome = validate({first: () => ({json: {body: {
+    operation: "list", welcome_language: "en", allow_existing_account_welcome: false,
+  }}})})[0].json;
+  assert.equal(browserCannotEnableWelcome.allow_existing_account_welcome, true);
 
   const executablePresentation = presentationSource.replace("${detailHelpers}", helperSource);
   const projectBodyStart = workflow.indexOf("const value = $input.first().json; const payload = value.body || value;");
@@ -499,6 +542,36 @@ test("final thread mode survives n8n live and saved-result projections and brows
   }
 });
 
+test("n8n keeps an explicit speaker through live delivery, transcript persistence, and recovery", async () => {
+  const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)[1];
+  const presentationSource = workflow.match(/const productPresentation = `([\s\S]*?)`;\nconst routeCode =/u)[1];
+  const routeSource = workflow.match(/const routeCode = `([\s\S]*?)`;\n\nconst authenticatedActor/u)[1];
+  const directSource = workflow.match(/name: 'Return product response', parameters: \{[^\n]*?jsCode: ("[^"\n]*")/u)[1];
+  const executablePresentation = presentationSource.replace("${detailHelpers}", helperSource);
+  const route = new Function("$input", "$", routeSource.replace("${productPresentation}", executablePresentation));
+  const direct = new Function("$input", "$", JSON.parse(directSource));
+  const raw = {
+    request_id: "web-apolo",
+    status: "completed",
+    product_outcome: "ANSWER",
+    message: "Respuesta escrita por Apolo.",
+    speaker_id: "apolo",
+    actions: [{retrieval: {items: [{id: "note-1", type: "document", path: "note.md", content: "synthetic", primary_name: "Nota"}]}}],
+  };
+  const route$ = () => ({item: {json: {body: {request: "Pregunta sintética", request_id: "web-apolo"}}}});
+  const liveResult = route({first: () => ({json: raw})}, route$)[0].json;
+  assert.equal(liveResult.speaker_id, "apolo");
+  assert.equal(direct({first: () => ({json: liveResult})}, route$)[0].json.speaker_id, "apolo");
+
+  const projectStart = workflow.indexOf("const value = $input.first().json; const payload = value.body || value;");
+  const projectEnd = workflow.indexOf("return [{ json: payload }];", projectStart) + "return [{ json: payload }];".length;
+  const conversationProject = new Function("$input", `${executablePresentation}\n${workflow.slice(projectStart, projectEnd)}`);
+  const saved = conversationProject({first: () => ({json: {turns: [{request_id: raw.request_id, role: "user", text: "Pregunta sintética", delivery_result: raw}]}})})[0].json.turns[0].saved_result;
+  assert.equal(saved.speaker_id, "apolo");
+  assert.match(workflow, /speaker_id: \$\('Route bounded product result'\)\.item\.json\.speaker_id/u);
+});
+
 test("n8n Notes transport admits and forwards revision-bound metadata edits", async () => {
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
   assert.match(workflow, /reference_atlas_search: new Set\(\['operation', 'note_id', 'mention', 'query', 'fact'\]\)/);
@@ -522,10 +595,11 @@ test("clarification route keeps the runtime message and separates resumable choi
   const route = new Function("$input", "$", executable);
   const request = {request: "original", request_id: "web-clarification"};
   const result = route(
-    {first: () => ({json: {request_id: "web-clarification", product_outcome: "CLARIFY", message: "No se pudo confirmar la referencia.", clarification: {options: [], pending_record_id: "private-pending-id"}}})},
+    {first: () => ({json: {request_id: "web-clarification", product_outcome: "CLARIFY", message: "No se pudo confirmar la referencia.", speaker_id: "apolo", clarification: {options: [], pending_record_id: "private-pending-id"}}})},
     (name) => ({item: {json: {body: request}}}),
   )[0].json;
   assert.equal(result.message, "No se pudo confirmar la referencia.");
+  assert.equal(result.speaker_id, "apolo");
   assert.deepEqual(result.clarification.options, []);
   assert.equal(result.clarification.continuation, "new_request");
   assert.equal(Object.hasOwn(result.clarification, "pending_record_id"), false);
@@ -1013,4 +1087,30 @@ test("the actual Notes workflow forwards all Forge envelopes with transport-owne
     assert.equal(invoke({operation:"forge_unknown"}).invalid,true);
     if(env==="PROD") assert.equal(invoke(operations[0],{}).invalid,true);
   }
+});
+
+test("n8n presents a completed guide response as an answer and preserves its report on recovery", async () => {
+  const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)[1];
+  const presentationSource = workflow.match(/const productPresentation = `([\s\S]*?)`;\nconst routeCode =/u)[1];
+  const routeSource = workflow.match(/const routeCode = `([\s\S]*?)`;\n\nconst authenticatedActor/u)[1];
+  const executable = presentationSource.replace("${detailHelpers}", helperSource);
+  const route = new Function("$input", "$", routeSource.replace("${productPresentation}", executable));
+  const raw = {request_id: "web-guide", status: "completed", product_outcome: "ANSWER", message: "Guide answer",
+    speaker_id: "athena_guide", feedback_report: "Bug draft", actions: [{kind: "guide", status: "completed"}],
+    presentations: [{unit_id: "support-unit", text: "Guide answer", speaker_id: "athena_guide", feedback_report: "Bug draft", feedback_report_original: "Bug draft"}]};
+  const route$ = () => ({item: {json: {body: {request: "Help", request_id: "web-guide"}}}});
+  const live = route({first: () => ({json: raw})}, route$)[0].json;
+  assert.equal(live.kind, "answer");
+  assert.equal(live.speaker_id, "athena_guide");
+  assert.equal(live.feedback_report, "Bug draft");
+  assert.deepEqual(live.presentations, raw.presentations);
+  const start = workflow.indexOf("const value = $input.first().json; const payload = value.body || value;");
+  const end = workflow.indexOf("return [{ json: payload }];", start) + "return [{ json: payload }];".length;
+  const project = new Function("$input", executable + "\n" + workflow.slice(start, end));
+  const saved = project({first: () => ({json: {turns: [{request_id: raw.request_id, role: "user", text: "Help", delivery_result: raw}]}})})[0].json.turns[0].saved_result;
+  assert.equal(saved.kind, "answer");
+  assert.equal(saved.speaker_id, "athena_guide");
+  assert.equal(saved.feedback_report, "Bug draft");
+  assert.deepEqual(saved.presentations, raw.presentations);
 });

@@ -76,6 +76,95 @@ _VESTA_PRE_ATLAS_PROMPT = _ROOT / "odyssey_runtime/prompts/vesta-pre-atlas.txt"
 _GAIA_PRE_ATLAS_PROMPT = _ROOT / "odyssey_runtime/prompts/gaia-identity.txt"
 
 
+class PublicAthenaGuide:
+    """Answer only planner-selected product-help requests using public product context."""
+
+    MODEL = "gpt-6-luna"
+
+    def __init__(self, schema: Mapping[str, Any], client: Any | None = None) -> None:
+        self.schema = schema  # Read the active schema, including later Forge publications.
+        if client is None:
+            from openai import OpenAI
+
+            client = OpenAI(max_retries=0)
+        self.client = client
+        self.last_usage: dict[str, Any] | None = None
+
+    def respond(
+        self,
+        request: str,
+        conversation_context: Sequence[Mapping[str, str]],
+        authorized_read_context: Sequence[Mapping[str, Any]] = (),
+    ) -> Mapping[str, Any]:
+        prompt = (_ROOT / "odyssey_runtime/prompts/athena-guide.txt").read_text(encoding="utf-8")
+        documentation = (_ROOT / "docs/product/athena-guide-capabilities.md").read_text(
+            encoding="utf-8"
+        )
+        response = self.client.responses.create(
+            model=self.MODEL,
+            reasoning={"effort": "low"},
+            store=False,
+            max_output_tokens=2048,
+            instructions=prompt,
+            input=json.dumps(
+                {
+                    "support_request": request,
+                    "conversation_context": list(conversation_context),
+                    "authorized_read_context": list(authorized_read_context),
+                    "public_product_documentation": documentation,
+                    "active_note_schema": self.schema,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "athena_guide_response",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "message": {"type": "string"},
+                            "feedback_report": {"type": ["string", "null"]},
+                            "explanation": {"type": "string"},
+                            "forge_proposal": {
+                                "type": ["object", "null"],
+                                "additionalProperties": False,
+                                "properties": {
+                                    "scope": {
+                                        "type": ["object", "null"],
+                                        "additionalProperties": False,
+                                        "properties": {
+                                            "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                    "create_type",
+                                                    "edit_type",
+                                                    "create_property",
+                                                    "edit_property",
+                                                ],
+                                            },
+                                            "type_id": {"type": ["string", "null"]},
+                                            "property_id": {"type": ["string", "null"]},
+                                        },
+                                        "required": ["kind", "type_id", "property_id"],
+                                    }
+                                },
+                                "required": ["scope"],
+                            },
+                        },
+                        "required": ["message", "feedback_report", "explanation", "forge_proposal"],
+                    },
+                }
+            },
+        )
+        result = _parse_response(response)
+        self.last_usage = _usage(response)
+        return result
+
+
 def authenticated_self_reference(
     hermes: Mapping[str, Any],
     bindings: Sequence[Mapping[str, Any]],
@@ -380,17 +469,19 @@ class GuardedWriteStageAdapters:
                         "properties": {
                             "operation": {
                                 "type": "string",
-                                "enum": ["WRITE", "READ", "CLARIFY", "UNSUPPORTED"],
+                                "enum": ["WRITE", "READ", "SUPPORT", "CLARIFY", "UNSUPPORTED"],
                             },
                             "unit_index": {"type": "integer"},
                             "depends_on": {"type": "array", "items": {"type": "integer"}},
                             "requires_prior_result": {"type": "boolean"},
+                            "visualization_question": {"type": ["string", "null"]},
                         },
                         "required": [
                             "operation",
                             "unit_index",
                             "depends_on",
                             "requires_prior_result",
+                            "visualization_question",
                         ],
                     },
                 },
@@ -453,17 +544,19 @@ class GuardedWriteStageAdapters:
                         "properties": {
                             "operation": {
                                 "type": "string",
-                                "enum": ["WRITE", "READ", "CLARIFY", "UNSUPPORTED"],
+                                "enum": ["WRITE", "READ", "SUPPORT", "CLARIFY", "UNSUPPORTED"],
                             },
                             "unit_index": {"type": "integer"},
                             "depends_on": {"type": "array", "items": {"type": "integer"}},
                             "requires_prior_result": {"type": "boolean"},
+                            "visualization_question": {"type": ["string", "null"]},
                         },
                         "required": [
                             "operation",
                             "unit_index",
                             "depends_on",
                             "requires_prior_result",
+                            "visualization_question",
                         ],
                     },
                 },

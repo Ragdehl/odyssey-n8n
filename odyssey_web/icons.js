@@ -38,6 +38,16 @@ const ICON_PATHS = Object.freeze({
   sun: ["M12 3v2M12 19v2M3 12h2M19 12h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42m0-12.72-1.42 1.42m-9.88 9.88-1.42 1.42", "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"],
 });
 
+const SPEAKER_MARKS = Object.freeze({
+  atlas: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z", "M3.5 12h17M12 3.5c-5 5-5 12 0 17m0-17c5 5 5 12 0 17", "M5.2 7.8h13.6M5.2 16.2h13.6"],
+  athena_guide: ["M12 3.1c-4.4 0-7.5 3.1-7.5 7.2 0 1.5.5 2.8 1.3 3.9L5 20l5.2-1.6c.6.2 1.2.3 1.8.3 4.4 0 7.5-3.1 7.5-7.2S16.4 3.1 12 3.1Z", "M8 10.1a1.2 1.2 0 1 0 0 .01M16 10.1a1.2 1.2 0 1 0 0 .01", "M8.2 14c1.1 1.1 2.3 1.6 3.8 1.6s2.7-.5 3.8-1.6", "M4.6 7.3 12 4.4l7.4 2.9"],
+  odyssey: ["M12 3.5 14.3 9.7 20.5 12l-6.2 2.3L12 20.5l-2.3-6.2L3.5 12l6.2-2.3L12 3.5Z", "M17.5 4.5v3M16 6h3"],
+  apolo: ["M12 4.2a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4Z", "M5.2 20v-1.6a6.8 6.8 0 0 1 13.6 0V20", "M19 5v3M17.5 6.5h3"],
+  hefesto: ["M4 19h16M6 16h12l-1.5-5h-9L6 16Z", "m9 10 5-6 2 1-4 5", "M8 16v3M16 16v3"],
+  iris: ["M3.3 12s3-5.3 8.7-5.3 8.7 5.3 8.7 5.3-3 5.3-8.7 5.3S3.3 12 3.3 12Z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "M18.5 5.5l1-1"],
+  user: ["M12 12a3.7 3.7 0 1 0 0-7.4 3.7 3.7 0 0 0 0 7.4Z", "M4.5 20a7.5 7.5 0 0 1 15 0"],
+});
+
 /** Build a small, decorative Odyssey SVG from the shared action icon set. */
 export function createIcon(name, documentImpl = globalThis.document) {
   const paths = ICON_PATHS[name];
@@ -50,6 +60,30 @@ export function createIcon(name, documentImpl = globalThis.document) {
   for (const data of paths) {
     const path = documentImpl.createElementNS(SVG_NS, "path");
     path.setAttribute("d", data);
+    svg.append(path);
+  }
+  return svg;
+}
+
+/** Build a small original SVG portrait using the same local SVG mechanism as Odyssey icons. */
+export function createSpeakerAvatar(name, documentImpl = globalThis.document) {
+  const paths = SPEAKER_MARKS[name] ?? SPEAKER_MARKS.odyssey;
+  if (!documentImpl) throw new TypeError("A document is required to build a speaker avatar.");
+  const svg = documentImpl.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", `speaker-avatar speaker-avatar-${name in SPEAKER_MARKS ? name : "odyssey"}`);
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const disc = documentImpl.createElementNS(SVG_NS, "circle");
+  disc.setAttribute("cx", "12");
+  disc.setAttribute("cy", "12");
+  disc.setAttribute("r", "11.25");
+  disc.setAttribute("class", "speaker-avatar-disc");
+  svg.append(disc);
+  for (const data of paths) {
+    const path = documentImpl.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", data);
+    path.setAttribute("class", "speaker-avatar-mark");
     svg.append(path);
   }
   return svg;

@@ -8,7 +8,9 @@ import {
   validateProductResponse,
 } from "../odyssey_web/client.js";
 import {createIcon} from "../odyssey_web/icons.js";
+import {createSpeakerAvatarFor, speakerIdentity} from "../odyssey_web/speaker-identities.js";
 import {renderJourneyFlow} from "../odyssey_web/progress.js";
+import {renderInsightsChart} from "../odyssey_web/insights-chart.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
 let fixtureNumber = 0;
@@ -291,7 +293,22 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     validateProductResponse,
     requestProductResult,
     requestConversation: async ({operation, payload}) => {
-      if (operation === "list") return {conversations: conversationRows};
+      if (operation === "list") {
+        // Simulate server-owned initialization, not client-side assistant writes.
+        if (payload?.welcome_language && !conversationRows.length) {
+          const id = "athena-welcome-v1";
+          const messages = ["Hola, soy Atenea.", "Notes te ayuda a revisar lo guardado.",
+            "Ejemplo ficticio: esta demostración no crea ni guarda ninguna nota.",
+            "Puedes preguntarme cómo funciona Odyssey."];
+          turnsByConversation[id] = messages.map((text, i) => ({
+            request_id: `athena-welcome-v1-0${i + 1}`, role: "assistant", text,
+            status: "completed", speaker_id: "athena_guide",
+          }));
+          conversationRows = [{conversation_id: id, initial_message: messages[0], status: "completed", response_count: 4}];
+          return {conversations: conversationRows, open_welcome: true};
+        }
+        return {conversations: conversationRows, open_welcome: false};
+      }
       if (operation === "archive") {
         persisted.push({operation, ...payload});
         conversationRows = conversationRows.filter((item) => item.conversation_id !== payload.conversation_id);
@@ -299,6 +316,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
       }
       if (operation === "create") {
         createdThreads.push(payload.conversation_id);
+        turnsByConversation[payload.conversation_id] ??= [];
         if (!conversationRows.some((item) => item.conversation_id === payload.conversation_id)) {
           conversationRows = [{conversation_id: payload.conversation_id, initial_message: "Nueva solicitud", status: null, response_count: 0}, ...conversationRows];
         }
@@ -315,6 +333,22 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
       };
       if (operation === "progress") { progressRequests.push(payload); return {...progressSnapshot, request_id: payload.request_id}; }
       persisted.push({operation, ...payload});
+      if (operation === "turn") {
+        turnsByConversation[payload.conversation_id] ??= [];
+        if (!turnsByConversation[payload.conversation_id].some((turn) => turn.request_id === payload.request_id && turn.role === payload.role)) {
+          turnsByConversation[payload.conversation_id].push(payload);
+        }
+        return {conversation_id: payload.conversation_id, turn: payload};
+      }
+      if (operation === "feedback") {
+        const turn = (turnsByConversation[payload.conversation_id] ?? []).find(item =>
+          item.role === "assistant" && item.request_id === payload.request_id);
+        if (turn && payload.unit_id) {
+          const item = turn.presentations?.find(value => value.unit_id === payload.unit_id);
+          if (item) item.feedback_report = payload.feedback_report;
+        } else if (turn) turn.feedback_report = payload.feedback_report;
+        return {conversation_id: payload.conversation_id, request_id: payload.request_id};
+      }
       if (operation === "cancel") return {outcome: "requested"};
       return {};
     },
@@ -366,8 +400,10 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   };
   globalThis.__odysseyTestCalendar = {mountCalendar() {}};
   globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
+  globalThis.__odysseyTestInsightsChart = {renderInsightsChart};
   globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
   globalThis.__odysseyTestIcons = {createIcon};
+  globalThis.__odysseyTestSpeakerIdentities = {createSpeakerAvatarFor, speakerIdentity};
   globalThis.__odysseyTestPreferences = {mountPreferences() {}};
   globalThis.__odysseyTestUiText = {uiText};
   globalThis.__odysseyTestProgress = {
@@ -387,15 +423,17 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     .replace('import {createProcessingIndicator, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
+    .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestInsightsChart;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
+    .replace('import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";', "const {createSpeakerAvatarFor, speakerIdentity} = globalThis.__odysseyTestSpeakerIdentities;")
     .replace('import {mountPreferences} from "./preferences.js";', "const {mountPreferences} = globalThis.__odysseyTestPreferences;")
     .replace('import {uiText as t} from "./ui-text.js";', "const {uiText: t} = globalThis.__odysseyTestUiText;")
     .replace("void (async () => {", "globalThis.__odysseyAppReady = (async () => {");
   const fixtureSource = `${testable}\n// fixture ${fixtureNumber += 1}`;
   await import(`data:text/javascript;base64,${Buffer.from(fixtureSource).toString("base64")}`);
   await globalThis.__odysseyAppReady;
-  return {document, elements, persisted, progressRequests, createdThreads, insightsCalls, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
+  return {document, elements, persisted, progressRequests, createdThreads, insightsCalls, turnsByConversation, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
 }
 
 async function flush() {
@@ -410,6 +448,29 @@ async function openConversation(page, conversationId = "main") {
   card.querySelector(".feed-open").click();
   await flush();
 }
+
+test("new actor gets one durable localized Atenea welcome with no user turn or product call", async () => {
+  let productCalls = 0;
+  const page = await mountApp({
+    turns: [], conversations: [],
+    requestProductResult: async () => { productCalls += 1; throw new Error("welcome must not call product runtime"); },
+  });
+  assert.deepEqual(page.createdThreads, []);
+  const turns = page.elements.conversation.children;
+  assert.equal(turns.length, 4);
+  assert.ok([...turns].every((turn) => turn.dataset.speakerId === "athena_guide"));
+  assert.match(page.elements.conversation.textContent, /Ejemplo ficticio/);
+  assert.match(page.elements.conversation.textContent, /no crea ni guarda ninguna nota/);
+  assert.equal(page.persisted.filter((item) => item.operation === "turn").length, 0);
+  assert.equal(productCalls, 0);
+  const reloaded = await mountApp({
+    turns: [], conversations: [{conversation_id: "athena-welcome-v1"}],
+    turnsByConversation: page.turnsByConversation,
+  });
+  assert.deepEqual(reloaded.createdThreads, []);
+  await openConversation(reloaded, "athena-welcome-v1");
+  assert.equal(reloaded.elements.conversation.children.length, 4);
+});
 
 test("feed archive asks for confirmation and removes only the feed entry through the server operation", async () => {
   const page = await mountApp({
@@ -561,7 +622,7 @@ test("persisted preparing, prepared, and executing states keep an active donut",
       status, created_at: `2026-12-0${index + 1}T10:00:00Z`, response_count: 0,
     })),
   });
-  for (const card of page.elements.feed.children) {
+  for (const card of page.elements.feed.children.filter((item) => item.dataset.conversationId !== "existing-thread")) {
     assert.equal(card.querySelector(".feed-donut").className.includes("is-indeterminate"), true);
   }
 });
@@ -676,7 +737,7 @@ test("Journey keeps one live bubble and preserves its open state after the produ
     {name: "hermes", outcome: "completed", model: "private-model-name"},
   ]}], observed_activity: [{name: "hermes", outcome: "observed", summary: {references: [{mention: "Ada", cardinality: "single"}]}}]};
   const page = await mountApp({
-    turns: [], conversations: [],
+    turns: [], conversations: [{conversation_id: "existing-thread"}],
     createSubmission: (request) => ({request, requestId: "live-journey", conversationId: "thread-live-journey"}),
     requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
     progressSnapshot: liveEvidence,
@@ -701,6 +762,104 @@ test("Journey keeps one live bubble and preserves its open state after the produ
   assert.equal(finalMessage, loading);
   assert.equal(Boolean(finalMessage.querySelector(".message-journey").open), true);
   assert.equal(finalMessage.querySelector(".message-journey").querySelector(".message-journey"), null);
+});
+
+test("mixed WRITE and SUPPORT keeps the saved result and Atenea voice in live delivery and reload", async () => {
+  const snapshot = {version: 2, kind: "affected_notes", executed_at: "2026-12-14T10:00:00Z", note_ids: ["alex"], total: 1, truncated: false};
+  const presentations = [
+    {unit_id: "write", text: "Core: el dato quedó guardado.", feedback_report: undefined},
+    {unit_id: "support", text: "En Notes, abre el detalle para revisar los datos entrantes.", speaker_id: "athena_guide", forge_proposal: {scope: {kind: "create_property", type_id: "person"}}},
+  ];
+  const forgeCalls = [];
+  let resolveResult;
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "existing-thread"}],
+    createSubmission: request => ({request, requestId: "write-support", conversationId: "thread-write-support"}),
+    requestProductResult: () => new Promise(resolve => {resolveResult = resolve;}),
+    notesController: {openForgeFromGuide: async scope => forgeCalls.push(scope)},
+  });
+  page.elements.input.value = "Guardar y explicar";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  await openConversation(page, "thread-write-support");
+  resolveResult({request_id: "write-support", status: "completed", kind: "acknowledgement",
+    message: presentations.map(item => item.text).join("\\n\\n"), presentations, note_result_snapshot: snapshot});
+  await flush();
+  const live = page.elements.conversation.children.filter(node => node.className.includes("message-odyssey"));
+  assert.deepEqual(live.map(node => node.querySelector(".message-text").textContent), presentations.map(item => item.text));
+  assert.equal(live[0].querySelector(".message-text").textContent, "Core: el dato quedó guardado.");
+  assert.equal(live[1].dataset.speakerId, "athena_guide");
+  assert.equal(live[1].querySelector(".speaker-name").textContent, "Athena");
+  assert.ok(live[1].querySelector(".athena-forge-action"));
+  assert.equal(live[0].querySelector(".athena-forge-action"), null);
+  assert.deepEqual(forgeCalls, []);
+  live[1].querySelector(".athena-forge-action").click();
+  await flush();
+  assert.deepEqual(forgeCalls, [{kind: "create_property", type_id: "person"}]);
+  assert.equal(page.document.documentElement.dataset.activeView, "notes");
+  page.document.dispatchEvent(new CustomEvent("odyssey:forge-return-to-chat"));
+  assert.equal(page.document.documentElement.dataset.activeView, "chat");
+  assert.ok(live[0].querySelector(".note-set-button"));
+  assert.equal(page.persisted.find(turn => turn.role === "assistant").presentations.length, 2);
+
+  const reloaded = await mountApp({
+    turns: [], conversations: [{conversation_id: "thread-write-support"}],
+    turnsByConversation: {"thread-write-support": [
+      {request_id: "write-support", role: "user", text: "Guardar y explicar"},
+      {request_id: "write-support", role: "assistant", text: presentations.map(item => item.text).join("\\n\\n"),
+        status: "completed", kind: "acknowledgement", presentations, note_result_snapshot: snapshot},
+    ]},
+    notesController: {openForgeFromGuide: async scope => forgeCalls.push(scope)},
+  });
+  await openConversation(reloaded, "thread-write-support");
+  const restored = reloaded.elements.conversation.children.filter(node => node.className.includes("message-odyssey"));
+  assert.deepEqual(restored.map(node => node.querySelector(".message-text").textContent), presentations.map(item => item.text));
+  assert.equal(restored[1].dataset.speakerId, "athena_guide");
+  assert.ok(restored[1].querySelector(".athena-forge-action"));
+  assert.ok(restored[0].querySelector(".note-set-button"));
+});
+
+test("thread visualizations reuse the chart renderer and restore observed provenance", async () => {
+  const visualization = {
+    state: "ready",
+    chart: {type: "kpi", title: "Observed notes", x_column: null, value_column: "value", series_column: null,
+      x_label: "", value_label: "Notes", unit: ""},
+    columns: ["value"], rows: [[7]], origin: "Atlas READ / Insights read-only query",
+    scope: "current workspace index", workspace: "workspace-fixture", observed_at: "2026-12-14T12:00:00+01:00",
+    explanation: "Seven notes were observed in the workspace index.",
+  };
+  const assistant = {request_id: "chart-request", role: "assistant", text: "Seven notes were found.", status: "completed",
+    presentations: [{unit_id: "read", speaker_id: "atlas", text: "Seven notes were found."},
+      {unit_id: "read", speaker_id: "iris", text: visualization.explanation, visualization}]};
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "thread-chart"}],
+    turnsByConversation: {"thread-chart": [
+      {request_id: "chart-request", role: "user", text: "Show the count."}, assistant,
+    ]},
+  });
+  await openConversation(page, "thread-chart");
+  const irisMessage = page.elements.conversation.children.find(node => node.dataset.speakerId === "iris");
+  assert.ok(irisMessage);
+  assert.equal(irisMessage.querySelector(".thread-visualization").querySelector("svg").getAttribute("role"), "img");
+  assert.match(irisMessage.textContent, /Atlas READ \/ Insights read-only query/);
+  assert.match(irisMessage.textContent, /current workspace index/);
+  assert.match(irisMessage.textContent, /2026-12-14T12:00:00\+01:00/);
+  assert.equal(irisMessage.querySelector(".thread-visualization").querySelector("svg").children.find(node => node.getAttribute("class") === "insight-kpi-value").textContent, "7");
+
+  const failed = await mountApp({
+    turns: [], conversations: [{conversation_id: "thread-chart-failure"}],
+    turnsByConversation: {"thread-chart-failure": [
+      {request_id: "chart-failure", role: "user", text: "Show it."},
+      {request_id: "chart-failure", role: "assistant", text: "Read answer kept.", status: "completed",
+        presentations: [{unit_id: "read", speaker_id: "atlas", text: "Read answer kept."},
+          {unit_id: "read", text: "Visualization unavailable.", visualization: {state: "unavailable"}}]},
+    ]},
+  });
+  await openConversation(failed, "thread-chart-failure");
+  const unavailableMessage = failed.elements.conversation.children.find(node => node.querySelector(".message-text")?.textContent.includes("visualización completa"));
+  assert.ok(unavailableMessage);
+  assert.match(unavailableMessage.querySelector(".message-text").textContent, /respuesta de lectura se conserva/i);
+  assert.equal(unavailableMessage.querySelector(".thread-visualization"), null);
 });
 
 test("Journey falls back to structured activity stored with the assistant turn", async () => {
@@ -836,7 +995,7 @@ test("edit and resend label exists in all four interface languages", () => {
 test("active thread sends a durable cancel control bound to its request and conversation", async () => {
   let resolveResult;
   const page = await mountApp({
-    turns: [], conversations: [],
+    turns: [], conversations: [{conversation_id: "existing-thread"}],
     progressSnapshot: {available: true, complete: false, queue_status: "executing", thread_mode: "WRITE"},
     createSubmission: (request, _crypto, conversationId) => ({request, requestId: "cancel-ui-request", conversationId}),
     requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
@@ -860,7 +1019,7 @@ test("active thread sends a durable cancel control bound to its request and conv
 test("persisting cancellation with product_reason only does not report a continuity warning", async () => {
   let resolveResult;
   const page = await mountApp({
-    turns: [], conversations: [],
+    turns: [], conversations: [{conversation_id: "existing-thread"}],
     createSubmission: (request, _crypto, conversationId) => ({request, requestId: "cancel-detail-free", conversationId}),
     requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
   });
@@ -914,7 +1073,7 @@ test("terminal mode controls the composer even when progress is stale", async ()
     let resolveResult;
     const requestId = `fast-${mode}`;
     const page = await mountApp({
-      turns: [], conversations: [],
+      turns: [], conversations: [{conversation_id: "existing-thread"}],
       progressSnapshot: {available: true, complete: false, queue_status: "preparing", thread_mode: staleMode},
       createSubmission: (request, _crypto, conversationId) => ({request, requestId, conversationId}),
       requestProductResult: () => new Promise(resolve => {resolveResult = resolve;}),
@@ -966,7 +1125,7 @@ test("five messages keep distinct threads across out-of-order replies and reload
   let requestSequence = 0;
   const page = await mountApp({
     turns: [],
-    conversations: [],
+    conversations: [{conversation_id: "existing-thread"}],
     createSubmission: (request, _crypto, conversationId) => ({
       request, requestId: `request-${++requestSequence}`, conversationId,
     }),
@@ -986,21 +1145,22 @@ test("five messages keep distinct threads across out-of-order replies and reload
   assert.equal(new Set(requests.map(({conversationId}) => conversationId)).size, 5);
   for (const {submission, conversationId} of requests) assert.notEqual(submission.requestId, conversationId);
   assert.equal(page.elements.input.disabled, false);
-  for (const card of page.elements.feed.children) {
+  for (const card of page.elements.feed.children.filter((item) => item.dataset.conversationId !== "existing-thread")) {
     assert.equal(card.textContent.includes("En curso"), true);
     assert.equal(card.querySelector(".feed-donut").className.includes("is-indeterminate"), true);
   }
 
   for (const index of [3, 0, 4, 1, 2]) {
     const request = requests[index];
-    request.resolve({request_id: request.submission.requestId, status: "completed", kind: "acknowledgement", message: `Respuesta ${index + 1}`});
+    request.resolve({request_id: request.submission.requestId, status: "completed", kind: "answer", message: `Respuesta ${index + 1}`, ...(index === 0 ? {speaker_id: "apolo"} : {})});
     await flush();
   }
   const assistantTurns = page.persisted.filter((turn) => turn.role === "assistant");
   assert.equal(assistantTurns.length, 5);
+  assert.equal(assistantTurns.find((turn) => turn.request_id === "request-1").speaker_id, "apolo");
   assert.deepEqual(new Set(assistantTurns.map((turn) => turn.conversation_id)), new Set(page.createdThreads));
   assert.equal(page.elements.conversation.children.length, 0, "out-of-order responses stay off unrelated open threads while feed is active");
-  assert.equal(page.elements.feed.children.length, 5);
+  assert.equal(page.elements.feed.children.length, 6, "the existing thread remains in the feed beside the five new requests");
 
   const conversations = page.createdThreads.map((conversation_id, index) => ({
     conversation_id, initial_message: `Mensaje ${index + 1}`, status: "completed", response_count: 1,
@@ -1054,7 +1214,7 @@ test("lost product response recovers the exact saved result without resending or
   const turnsByConversation = {"thread-delivery": []};
   const saved = {request_id: "delivery-exact", status: "completed", kind: "acknowledgement", message: "Respuesta aceptada."};
   const page = await mountApp({
-    turns: [], conversations: [], turnsByConversation,
+    turns: [], conversations: [{conversation_id: "existing-thread"}], turnsByConversation,
     createSubmission: (request, _crypto, conversationId) => ({request, requestId: "delivery-exact", conversationId}),
     requestProductResult: async ({conversationId}) => {
       turnsByConversation[conversationId] = [
@@ -1383,7 +1543,7 @@ test("a successful write refreshes Insights when its dashboard is visible", asyn
 test("older conversation pagination preserves an affected-note affordance", async () => {
   const page = await mountApp({
     turns: [{request_id: "web-current", role: "user", text: "Actual"}],
-    olderTurns: [{request_id: "web-old", role: "assistant", text: "Guardado.", note_result_snapshot: {
+    olderTurns: [{request_id: "web-old", role: "assistant", text: "Guardado.", speaker_id: "apolo", note_result_snapshot: {
       version: 2, kind: "affected_notes", executed_at: "2026-09-21T10:00:00Z",
       note_ids: ["only"], total: 1, truncated: false,
     }}],
@@ -1399,6 +1559,8 @@ test("older conversation pagination preserves an affected-note affordance", asyn
   assert.equal(affordance.textContent, "");
   assert.equal(affordance.getAttribute("aria-label"), "Ver nota afectada");
   assert.equal(affordance.children[0].tagName, "svg");
+  assert.equal(page.elements.conversation.children[0].dataset.speakerId, "apolo");
+  assert.equal(page.elements.conversation.children[0].querySelector(".speaker-name").textContent, "Apollo");
 });
 
 test("Calendar and Notes events switch only the visible application surface", async () => {
@@ -1437,4 +1599,76 @@ test("reload renders every saved delivery directly without sending a product req
   assert.match(page.elements.conversation.textContent, /Explicación conservada/);
   assert.equal(page.elements.conversation.querySelector(".recovery-control"), null);
   assert.equal(page.persisted.length, 0);
+});
+
+test("conversation reload keeps explicit Apolo identity and legacy assistant turns use Odyssey", async () => {
+  const page = await mountApp({
+    turns: [
+      {request_id: "author-1", role: "user", text: "Pregunta"},
+      {request_id: "author-1", role: "assistant", text: "Respuesta Apolo", status: "completed", speaker_id: "apolo"},
+      {request_id: "legacy-1", role: "user", text: "Petición previa"},
+      {request_id: "legacy-1", role: "assistant", text: "Respuesta antigua", status: "completed"},
+    ],
+    conversations: [{conversation_id: "main"}],
+  });
+  await openConversation(page);
+  const messages = page.elements.conversation.querySelectorAll(".message-odyssey");
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0].dataset.speakerId, "apolo");
+  assert.equal(messages[0].querySelector(".speaker-name").textContent, "Apollo");
+  assert.equal(messages[0].querySelector(".message-identity").children[0].getAttribute("class"), "speaker-avatar speaker-avatar-apolo");
+  assert.equal(messages[1].dataset.speakerId, "odyssey");
+  assert.equal(messages[1].querySelector(".speaker-name").textContent, "Odyssey");
+});
+
+test("mixed assistant units render in order with their real authors and feedback edits survive reload", async () => {
+  const turns = [
+    {request_id: "web-mixed", role: "user", text: "Synthetic mixed request"},
+    {request_id: "web-mixed", role: "assistant", text: "READ result\n\nSUPPORT result", status: "completed",
+      presentations: [
+        {unit_id: "0", text: "READ result", speaker_id: "atlas"},
+        {unit_id: "1", text: "SUPPORT result", speaker_id: "athena_guide", feedback_report: "Original fictional draft", feedback_report_original: "Original fictional draft"},
+      ], feedback_report: "Original fictional draft", feedback_report_original: "Original fictional draft"},
+  ];
+  const turnsByConversation = {"thread-mixed": turns};
+  const conversations = [{conversation_id: "thread-mixed", initial_message: turns[0].text, status: "completed", response_count: 1}];
+  const page = await mountApp({turns: [], conversations, turnsByConversation});
+  await openConversation(page, "thread-mixed");
+  const assistant = page.elements.conversation.children.filter(node => node.className.includes("message-odyssey"));
+  assert.equal(assistant.length, 2);
+  assert.deepEqual(assistant.map(node => node.dataset.speakerId), ["atlas", "athena_guide"]);
+  assert.deepEqual(assistant.map(node => node.dataset.unitId), ["0", "1"]);
+  assert.ok(assistant.every(node => node.dataset.requestId === "web-mixed"));
+  const editor = assistant[1].querySelector(".feedback-report-editor");
+  editor.value = "Edited fictional draft";
+  assistant[1].querySelector(".feedback-report-save").click();
+  await flush();
+  assert.deepEqual(page.persisted.find(item => item.operation === "feedback"), {
+    operation: "feedback", conversation_id: "thread-mixed", request_id: "web-mixed", feedback_report: "Edited fictional draft", unit_id: "1",
+  });
+  const reloaded = await mountApp({turns: [], conversations, turnsByConversation});
+  await openConversation(reloaded, "thread-mixed");
+  const restored = reloaded.elements.conversation.children.find(node => node.dataset.speakerId === "athena_guide");
+  assert.equal(restored.querySelector(".feedback-report-editor").value, "Edited fictional draft");
+  assert.equal(restored.querySelector(".feedback-report-original").textContent, "Original fictional draft");
+});
+
+test("speaker registry localizes declared identities and leaves historical Atenea neutral", () => {
+  assert.equal(speakerIdentity("atlas", "es").name, "Atlas");
+  assert.equal(speakerIdentity("atlas", "ca").name, "Atles");
+  assert.equal(speakerIdentity("apolo", "es").name, "Apolo");
+  assert.equal(speakerIdentity("apolo", "ca").name, "Apol·lo");
+  assert.equal(speakerIdentity("hefesto", "fr").name, "Héphaïstos");
+  assert.equal(speakerIdentity("iris", "en").name, "Iris");
+  assert.equal(speakerIdentity("atenea", "es").id, "odyssey");
+  for (const id of ["unknown", "constructor", "__proto__", "toString"]) {
+    assert.equal(speakerIdentity(id, "es").id, "odyssey");
+    assert.equal(speakerIdentity(id, "es").name, "Odyssey");
+  }
+});
+
+test("chat bubbles keep user-right and assistant-left alignment in the flex transcript", async () => {
+  const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
+  assert.match(styles, /\.message-user\s*\{[^}]*align-self:\s*flex-end/u);
+  assert.match(styles, /\.message-odyssey\s*\{[^}]*align-self:\s*flex-start/u);
 });

@@ -5,6 +5,7 @@ GET	/api/environment.js	static
 GET	/api/app.js	static
 GET	/api/client.js	static
 GET	/api/icons.js	static
+GET	/api/speaker-identities.js	static
 GET	/api/notes.js	static
 GET	/api/notes-client.js	static
 GET	/api/calendar.js	static

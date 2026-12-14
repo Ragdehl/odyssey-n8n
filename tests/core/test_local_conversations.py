@@ -95,6 +95,141 @@ def test_recent_context_is_empty_when_actor_has_no_transcript(tmp_path: Path) ->
     assert store.recent_context() == []
 
 
+def test_feedback_edits_persist_in_the_same_assistant_turn_and_keep_original(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    store.append_turn(
+        request_id="feedback-request", role="user", text="A fictional report", created_at=NOW
+    )
+    store.append_turn(
+        request_id="feedback-request",
+        role="assistant",
+        text="Draft prepared",
+        created_at=NOW,
+        feedback_report="Original synthetic draft",
+    )
+
+    edited = store.update_feedback_report(
+        "feedback-request", "Edited synthetic draft", updated_at="2026-09-16T10:01:00+00:00"
+    )
+    reloaded = _store(tmp_path).load_main_page()
+
+    assistant_turns = [turn for turn in reloaded["turns"] if turn["role"] == "assistant"]
+    assert len(assistant_turns) == 1
+    assert assistant_turns[0]["feedback_report"] == "Edited synthetic draft"
+    assert assistant_turns[0]["feedback_report_original"] == "Original synthetic draft"
+    assert edited["turns"] == reloaded["turns"]
+    assert (
+        _store(tmp_path).append_turn(
+            request_id="feedback-request",
+            role="assistant",
+            text="Draft prepared",
+            created_at=NOW,
+            feedback_report="Original synthetic draft",
+        )["turns"]
+        == reloaded["turns"]
+    )
+
+
+def test_presentations_keep_order_and_authorship_without_adding_turns(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    presentations = [
+        {"unit_id": "unit-read", "text": "Synthetic READ", "speaker_id": "atlas"},
+        {
+            "unit_id": "unit-support",
+            "text": "Synthetic SUPPORT",
+            "speaker_id": "athena_guide",
+            "feedback_report": "Original draft",
+            "feedback_report_original": "Original draft",
+        },
+        {
+            "unit_id": "unit-guide",
+            "text": "Second synthetic SUPPORT",
+            "speaker_id": "apolo",
+            "feedback_report": "Second draft",
+            "feedback_report_original": "Second draft",
+        },
+    ]
+    store.append_turn(
+        request_id="mixed-request",
+        role="assistant",
+        text="Synthetic READ\n\nSynthetic SUPPORT",
+        created_at=NOW,
+        presentations=presentations,
+    )
+    edited = store.update_feedback_report(
+        "mixed-request",
+        "Edited draft",
+        unit_id="unit-support",
+        updated_at="2026-09-16T10:01:00+00:00",
+    )
+    loaded = _store(tmp_path).load_main_page()
+
+    assistant_turns = [turn for turn in loaded["turns"] if turn["role"] == "assistant"]
+    assert len(assistant_turns) == 1
+    assert assistant_turns[0]["presentations"][0] == presentations[0]
+    assert assistant_turns[0]["presentations"][1]["feedback_report"] == "Edited draft"
+    assert assistant_turns[0]["presentations"][1]["feedback_report_original"] == "Original draft"
+    assert assistant_turns[0]["presentations"][2] == presentations[2]
+    assert "feedback_report" not in assistant_turns[0]
+    assert (
+        store._request_entry("mixed-request", "assistant")["presentations"]
+        == assistant_turns[0]["presentations"]
+    )
+    assert edited["turns"] == loaded["turns"]
+
+
+def test_edited_presentation_replay_compares_immutable_original_identity(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    original = [
+        {"unit_id": "write", "text": "Core confirms the saved fact."},
+        {
+            "unit_id": "support",
+            "text": "Guide answer",
+            "speaker_id": "athena_guide",
+            "feedback_report": "Original draft",
+            "feedback_report_original": "Original draft",
+            "forge_proposal": {"scope": {"kind": "create_property", "type_id": "person"}},
+        },
+    ]
+    kwargs = dict(
+        request_id="mixed-replay",
+        role="assistant",
+        text="Combined response",
+        created_at=NOW,
+        presentations=original,
+    )
+    store.append_turn(**kwargs)
+    store.update_feedback_report("mixed-replay", "Edited draft", unit_id="support", updated_at=NOW)
+
+    replay = _store(tmp_path).append_turn(**kwargs)
+    saved = next(turn for turn in replay["turns"] if turn["role"] == "assistant")
+    assert saved["presentations"][0] == original[0]
+    assert saved["presentations"][1]["text"] == original[1]["text"]
+    assert saved["presentations"][1]["speaker_id"] == "athena_guide"
+    assert saved["presentations"][1]["forge_proposal"] == original[1]["forge_proposal"]
+    assert saved["presentations"][1]["feedback_report"] == "Edited draft"
+    assert saved["presentations"][1]["feedback_report_original"] == "Original draft"
+
+    for changed in (
+        [{**original[0], "text": "Changed confirmation"}, original[1]],
+        [original[0], {**original[1], "speaker_id": "apolo"}],
+        [original[1], original[0]],
+        [original[0], {**original[1], "unit_id": "other-unit"}],
+    ):
+        with pytest.raises(ConversationError, match="already bound"):
+            _store(tmp_path).append_turn(**{**kwargs, "presentations": changed})
+
+
+def test_feedback_edit_for_missing_thread_does_not_create_storage(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    with pytest.raises(ConversationError, match="unavailable"):
+        store.update_feedback_report("missing-request", "Edited", updated_at=NOW)
+    assert not store._root.exists()
+    assert not store._main_directory().exists()
+
+
 def test_only_cancelled_request_turns_are_not_reused_as_planner_context(
     tmp_path: Path,
 ) -> None:
@@ -605,3 +740,31 @@ def test_detailed_affected_note_snapshot_is_durable_across_reload(tmp_path: Path
     )
 
     assert store.load_main_page()["turns"][0]["note_result_snapshot"] == snapshot
+
+
+def test_speaker_identity_is_durable_and_does_not_change_planner_context(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.append_turn(
+        request_id="apolo-answer",
+        role="assistant",
+        text="Respuesta visible de Apolo.",
+        created_at=NOW,
+        speaker_id="apolo",
+    )
+
+    reloaded = LocalConversationStore(store._root)
+    turn = reloaded.load_main_page()["turns"][0]
+    assert turn["speaker_id"] == "apolo"
+    assert turn["text"] == "Respuesta visible de Apolo."
+    assert reloaded.recent_context() == [
+        {"role": "assistant", "text": "Respuesta visible de Apolo."}
+    ]
+
+    with pytest.raises(ConversationError, match="request ID is already bound"):
+        reloaded.append_turn(
+            request_id="apolo-answer",
+            role="assistant",
+            text="Respuesta visible de Apolo.",
+            created_at=NOW,
+            speaker_id="odyssey",
+        )

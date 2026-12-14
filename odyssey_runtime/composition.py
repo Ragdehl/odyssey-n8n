@@ -90,6 +90,7 @@ from odyssey_core.observability import (
     OperationalStage,
     ProviderCallEvidence,
     deep_write_trace_enabled,
+    normalize_provider_usage,
 )
 from odyssey_core.operation_queue import (
     OperationQueue,
@@ -708,6 +709,11 @@ class RuntimeComposition:
                     receipt["message"], unit_request_id, actor, None, **core_kwargs
                 )
                 result = self._complete_execution(result, started, started)
+                result = _present_read_visualizations(
+                    result,
+                    self.insights_service,
+                    actor_id=str(receipt["actor"]),
+                )
                 response = application_result_to_response(result)
                 dirty = any(
                     stage.name == "index_refresh" and stage.outcome is OperationalOutcome.FAILED
@@ -1071,6 +1077,54 @@ class RuntimeComposition:
         if len(operations) == 1 and len(results) == 1:
             response = dict(results[0][1])
             response.pop("_shared_identity_ids", None)
+            proposal = next(
+                (
+                    action.get("apolo", {}).get("forge_proposal")
+                    for action in response.get("actions", ())
+                    if isinstance(action, Mapping)
+                    and isinstance(action.get("apolo"), Mapping)
+                    and isinstance(action["apolo"].get("forge_proposal"), Mapping)
+                ),
+                None,
+            )
+            if proposal is not None and isinstance(response.get("message"), str):
+                response["presentations"] = [
+                    {
+                        "text": response["message"],
+                        "unit_id": operations[0]["unit_id"],
+                        **(
+                            {"speaker_id": response["speaker_id"]}
+                            if isinstance(response.get("speaker_id"), str)
+                            else {}
+                        ),
+                        **(
+                            {
+                                "feedback_report": response["feedback_report"],
+                                "feedback_report_original": response["feedback_report"],
+                            }
+                            if isinstance(response.get("feedback_report"), str)
+                            else {}
+                        ),
+                        "forge_proposal": proposal,
+                    }
+                ]
+            if not isinstance(response.get("presentations"), list):
+                visualizations = _thread_visualization_presentations(
+                    response, operations[0]["unit_id"]
+                )
+                if visualizations:
+                    base = {
+                        "text": response["message"],
+                        "unit_id": operations[0]["unit_id"],
+                        **(
+                            {"speaker_id": response["speaker_id"]}
+                            if isinstance(response.get("speaker_id"), str)
+                            else {}
+                        ),
+                    }
+                    response["presentations"] = [base, *visualizations]
+            response["actions"] = [dict(action) for action in response.get("actions", ())]
+            _strip_thread_visualizations(response["actions"])
         else:
             response = application_result_to_response(
                 ApplicationResult(request_id, ApplicationStatus.COMPLETED, (), ())
@@ -1082,6 +1136,7 @@ class RuntimeComposition:
                     actions.append({**action, "action_index": len(actions)})
                 affected.extend(result["affected_stable_note_ids"])
             response["actions"] = actions
+            _strip_thread_visualizations(response["actions"])
             response["affected_stable_note_ids"] = list(dict.fromkeys(affected))
             if affected:
                 try:
@@ -1093,6 +1148,46 @@ class RuntimeComposition:
             messages = [result["message"] for _, result in results if result.get("message")]
             if messages:
                 response["message"] = "\n\n".join(messages)
+                presentations = []
+                for op, result in results:
+                    message = result.get("message")
+                    if not isinstance(message, str) or not message.strip():
+                        continue
+                    presentation = {"text": message, "unit_id": op["unit_id"]}
+                    if isinstance(result.get("speaker_id"), str):
+                        presentation["speaker_id"] = result["speaker_id"]
+                    if isinstance(result.get("feedback_report"), str):
+                        presentation["feedback_report"] = result["feedback_report"]
+                        presentation["feedback_report_original"] = result["feedback_report"]
+                    proposal = next(
+                        (
+                            action.get("apolo", {}).get("forge_proposal")
+                            for action in result.get("actions", ())
+                            if isinstance(action, Mapping)
+                            and isinstance(action.get("apolo"), Mapping)
+                            and isinstance(action["apolo"].get("forge_proposal"), Mapping)
+                        ),
+                        None,
+                    )
+                    if proposal is not None:
+                        presentation["forge_proposal"] = proposal
+                    presentations.append(presentation)
+                    presentations.extend(_thread_visualization_presentations(result, op["unit_id"]))
+                if len(presentations) > 1 or len(operations) > 1:
+                    response["presentations"] = presentations
+                authors = {r.get("speaker_id") for _, r in results}
+                if len(authors) == 1 and None not in authors and len(results) == len(operations):
+                    response["speaker_id"] = next(iter(authors))
+            reports = [r["feedback_report"] for _, r in results if r.get("feedback_report")]
+            if reports:
+                report = "\n\n".join(reports)
+                if len(presentations if messages else []) > 1 and len(reports) > 1:
+                    response.pop("feedback_report", None)
+                elif len(report.encode("utf-8")) <= 8192:
+                    response["feedback_report"] = report
+                else:
+                    response["message"] = "\n\n".join([*messages, *reports])
+                    response.pop("speaker_id", None)
             if any(result.get("product_outcome") == "CANNOT_ANSWER" for _, result in results):
                 response.update(
                     product_outcome="CANNOT_ANSWER", product_reason="INCOMPLETE_EVIDENCE"
@@ -1247,6 +1342,11 @@ class RuntimeComposition:
                 )
                 or "WRITE_STAGE_NOT_WRITE",
             )
+        if state["status"] == QueueStatus.CANCELLED or (
+            state["status"] == QueueStatus.CLARIFICATION
+            and response.get("product_reason") == "READ_THREAD_WRITE_REQUIRES_NEW_THREAD"
+        ):
+            response.pop("speaker_id", None)
         response["queue_operations"] = [
             {
                 "unit_id": op["unit_id"],
@@ -2724,6 +2824,45 @@ class RuntimeComposition:
             ),
         )
 
+    def list_conversations_with_welcome(
+        self,
+        language: str,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+        *,
+        allow_existing_account: bool = False,
+    ) -> dict[str, object]:
+        """Initialize an empty actor's welcome or resume an interrupted one."""
+        from .athena_welcome import ATHENA_WELCOME_ID, ATHENA_WELCOME_MESSAGES
+
+        if not isinstance(language, str) or language not in ATHENA_WELCOME_MESSAGES:
+            raise ValueError("welcome language is invalid")
+        if allow_existing_account and authenticated_actor is None:
+            raise ValueError("existing-account welcome requires a trusted DEV actor")
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        with self._conversation_lock:
+            state_root = self.conversation_root_resolver.resolve(actor)
+            had_existing_history = bool(
+                LocalConversationStore.list_conversations(
+                    state_root, workspace=self.queue_workspace, include_archived=True
+                )
+            )
+            opened = LocalConversationStore.ensure_welcome(
+                state_root,
+                conversation_id=ATHENA_WELCOME_ID,
+                language=language,
+                messages=ATHENA_WELCOME_MESSAGES,
+                now=_current_time()["timestamp"],
+                workspace=self.queue_workspace,
+                allow_existing_history=allow_existing_account,
+            )
+            return {
+                "conversations": self.list_conversations(authenticated_actor, external_principal),
+                "open_welcome": opened and not (allow_existing_account and had_existing_history),
+            }
+
     def list_conversations(
         self,
         authenticated_actor: AuthenticatedActorContext | None = None,
@@ -2917,6 +3056,9 @@ class RuntimeComposition:
         note_result_snapshot: dict[str, object] | None = None,
         authenticated_actor: AuthenticatedActorContext | None = None,
         external_principal: ExternalPrincipal | None = None,
+        speaker_id: str | None = None,
+        feedback_report: str | None = None,
+        presentations: list[dict[str, Any]] | None = None,
     ) -> dict[str, object]:
         """Persist one visible turn idempotently for the trusted actor."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
@@ -2929,6 +3071,25 @@ class RuntimeComposition:
                 status=status,
                 request_detail=request_detail,
                 note_result_snapshot=note_result_snapshot,
+                speaker_id=speaker_id,
+                feedback_report=feedback_report,
+                presentations=presentations,
+            )
+
+    def update_conversation_feedback(
+        self,
+        conversation_id: str,
+        request_id: str,
+        report: str,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+        unit_id: str | None = None,
+    ) -> dict[str, object]:
+        """Persist a user's edit to an existing actor-owned feedback draft."""
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        with self._conversation_lock:
+            return self._conversation_store(actor, conversation_id).update_feedback_report(
+                request_id, report, updated_at=_current_time()["timestamp"], unit_id=unit_id
             )
 
     def recent_conversation_context(
@@ -3158,6 +3319,20 @@ def build_runtime_from_environment() -> RuntimeComposition:
         if isinstance(repository, _VAULT_REPOSITORY_TYPE)
         else None
     )
+    athena_guide_stage: Any | None = None
+
+    def public_athena_guide(
+        request: str,
+        conversation_context: Sequence[Mapping[str, str]],
+        authorized_read_context: Sequence[Mapping[str, Any]] = (),
+    ) -> Mapping[str, Any]:
+        nonlocal athena_guide_stage
+        if athena_guide_stage is None:
+            from .write_stages import PublicAthenaGuide
+
+            athena_guide_stage = PublicAthenaGuide(schema)
+        return athena_guide_stage.respond(request, conversation_context, authorized_read_context)
+
     identity_mapping_repository = IdentityMappingRepository(state_root)
     history_recorder = GitHistoryRecorder(vault_root)
     actor = os.environ.get("ODYSSEY_ACTOR", "odyssey-runtime")
@@ -3313,6 +3488,16 @@ def build_runtime_from_environment() -> RuntimeComposition:
         ):
             raise ValueError("authenticated actor context is invalid")
         persistence_actor = _persistence_actor(actor, authenticated_actor)
+        conversation_context = (
+            LocalConversationStore(
+                conversation_root_resolver.resolve(
+                    authenticated_actor.stable_user_id if authenticated_actor is not None else actor
+                ),
+                conversation_id or MAIN_CONVERSATION_ID,
+            ).recent_context(exclude_request_id=request_id)
+            if conversation_id is not None and request_id is not None
+            else ()
+        )
         result = execute_request(
             user_request,
             planner=planner,
@@ -3333,22 +3518,175 @@ def build_runtime_from_environment() -> RuntimeComposition:
             request_id_factory=request_id_factory,
             authenticated_actor=authenticated_actor,
             self_binding_repository=self_binding_repository,
-            conversation_context=(
-                LocalConversationStore(
-                    conversation_root_resolver.resolve(
-                        authenticated_actor.stable_user_id
-                        if authenticated_actor is not None
-                        else actor
-                    ),
-                    conversation_id or MAIN_CONVERSATION_ID,
-                ).recent_context(exclude_request_id=request_id)
-                if conversation_id is not None and request_id is not None
-                else ()
-            ),
+            conversation_context=conversation_context,
             clarification_choice=clarification_choice,
             managed_resource_reader=managed_resource_reader,
             before_effect=before_effect,
         )
+        guide_action = next(
+            (action for action in result.action_results if action.kind == "guide"), None
+        )
+        if guide_action is not None:
+            guide_started = perf_counter()
+            try:
+                guide_context = (
+                    prepared_execution[0].get("conversation_context", conversation_context)
+                    if prepared_execution is not None
+                    else conversation_context
+                )
+                # Atenea may use only knowledge already returned by a successful ordinary READ
+                # in this same request. This does not perform retrieval or expose WRITE effects.
+                authorized_read_context = []
+                if prepared_execution is not None and len(prepared_execution) >= 3:
+                    # Durable dependency results are scoped by OperationQueue to this request
+                    # and workspace; the queue consumer derives actor from the authenticated
+                    # receipt. Only serialized, completed READ retrievals are eligible here.
+                    for dependency in prepared_execution[2].values():
+                        authorized_read_context.extend(
+                            _authorized_read_context_from_result(dependency)
+                        )
+                for action in result.action_results:
+                    if (
+                        action.kind != "retrieve"
+                        or action.status.value != "completed"
+                        or action.retrieval is None
+                    ):
+                        continue
+                    authorized_read_context.extend(
+                        _authorized_read_context_from_retrieval(action.retrieval)
+                    )
+                guide_output = public_athena_guide(
+                    guide_action.delegated_request or user_request,
+                    guide_context,
+                    authorized_read_context,
+                )
+                guide_message = guide_output.get("message")
+                if not isinstance(guide_message, str) or not guide_message.strip():
+                    raise ValueError("guide response has no user-facing message")
+                forge_proposal = (
+                    _validated_forge_proposal(guide_output.get("forge_proposal"), schema)
+                    if isinstance(guide_output.get("forge_proposal"), Mapping)
+                    else None
+                )
+                updated_actions = tuple(
+                    replace(
+                        action,
+                        status=(
+                            type(action.status).COMPLETED
+                            if action is guide_action
+                            else action.status
+                        ),
+                        reason=None if action is guide_action else action.reason,
+                        apolo=(
+                            {
+                                "answer": guide_message.strip(),
+                                "explanation": guide_output.get("explanation", ""),
+                                "source": "athena_guide",
+                                **(
+                                    {"forge_proposal": forge_proposal}
+                                    if forge_proposal is not None
+                                    else {}
+                                ),
+                            }
+                            if action is guide_action
+                            else action.apolo
+                        ),
+                    )
+                    for action in result.action_results
+                )
+                completed = all(action.status.value == "completed" for action in updated_actions)
+                response_message = guide_message.strip()
+                # Preserve an independently requested READ result alongside the guidance.
+                read_content = []
+                for action in updated_actions:
+                    if action.kind == "guide":
+                        continue
+                    if action.apolo and action.apolo.get("answer"):
+                        read_content.append(action.apolo["answer"])
+                        continue
+                    if action.retrieval is None:
+                        continue
+                    read_content.extend(
+                        "\n".join(value for value in (item.primary_name, item.content) if value)
+                        for item in action.retrieval.items
+                    )
+                    read_content.extend(item.content for item in action.retrieval.related_items)
+                if read_content:
+                    response_message += "\n\n" + "\n\n".join(read_content)
+                guide_duration = max(0.0, (perf_counter() - guide_started) * 1000)
+                guide_call = ProviderCallEvidence(
+                    "athena_guide",
+                    OperationalOutcome.COMPLETED,
+                    duration_ms=guide_duration,
+                    model=getattr(athena_guide_stage, "MODEL", "gpt-6-luna"),
+                    reasoning_effort="low",
+                    usage=normalize_provider_usage(athena_guide_stage.last_usage),
+                    attempt_count=1,
+                )
+                guide_stage = OperationalStage(
+                    "athena_guide",
+                    OperationalOutcome.COMPLETED,
+                    duration_ms=guide_duration,
+                    model=getattr(athena_guide_stage, "MODEL", "gpt-6-luna"),
+                    reasoning_effort="low",
+                    usage=guide_call.usage,
+                    provider_calls=(guide_call,),
+                )
+                result = replace(
+                    result,
+                    status=(ApplicationStatus.COMPLETED if completed else result.status),
+                    action_results=updated_actions,
+                    message=response_message,
+                    speaker_id="athena_guide" if len(updated_actions) == 1 else None,
+                    feedback_report=(
+                        guide_output.get("feedback_report")
+                        if isinstance(guide_output.get("feedback_report"), str)
+                        and guide_output.get("feedback_report").strip()
+                        else None
+                    ),
+                    operational=replace(
+                        result.operational,
+                        total_duration_ms=(result.operational.total_duration_ms or 0)
+                        + guide_duration,
+                        stages=(*result.operational.stages, guide_stage),
+                    ),
+                )
+            except Exception as error:
+                failed_action = replace(
+                    guide_action,
+                    reason="GUIDE_UNAVAILABLE",
+                )
+                result = replace(
+                    result,
+                    action_results=tuple(
+                        failed_action if action is guide_action else action
+                        for action in result.action_results
+                    ),
+                    operational=replace(
+                        result.operational,
+                        stages=(
+                            *result.operational.stages,
+                            OperationalStage(
+                                "athena_guide",
+                                OperationalOutcome.FAILED,
+                                duration_ms=max(0.0, (perf_counter() - guide_started) * 1000),
+                                model=getattr(athena_guide_stage, "MODEL", None),
+                                reasoning_effort="low",
+                                error_category=type(error).__name__,
+                                provider_calls=(
+                                    ProviderCallEvidence(
+                                        "athena_guide",
+                                        OperationalOutcome.FAILED,
+                                        model=getattr(athena_guide_stage, "MODEL", None),
+                                        reasoning_effort="low",
+                                        error_category=type(error).__name__,
+                                        attempt_count=1,
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
         if (
             result.status is ApplicationStatus.COMPLETED
             and isinstance(planner, SequentialWritePlanner)
@@ -3379,7 +3717,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
                     confirmed_shared_ids.append((group_index, unit_result.stable_note_id))
             if confirmed_shared_ids:
                 result = replace(result, _shared_identity_ids=tuple(confirmed_shared_ids))
-        if isinstance(planner, SequentialWritePlanner):
+        if isinstance(planner, SequentialWritePlanner) and guide_action is None:
             result = planner.communicate_result(user_request, result)
         calls = getattr(planner, "last_provider_calls", ())
         return _replace_planner_provider_calls(
@@ -4320,6 +4658,353 @@ def _replace_planner_provider_calls(
             ),
         ),
     )
+
+
+def _authorized_read_context_from_retrieval(retrieval: Any) -> list[dict[str, Any]]:
+    """Project already materialized READ evidence into Atenea's bounded context."""
+    result = [
+        {
+            "id": item.id,
+            "name": item.primary_name,
+            "type": item.type,
+            "tags": list(item.tags),
+            "properties": dict(item.metadata),
+            "content": item.content,
+        }
+        for item in retrieval.items
+    ]
+    result.extend(
+        {
+            "id": item.id,
+            "source_id": item.source_id,
+            "target_id": item.target_id,
+            "direction": item.direction,
+            "name": item.source_name,
+            "type": item.source_type,
+            "content": item.content,
+            "related_to": item.target_name,
+        }
+        for item in retrieval.related_items
+    )
+    return result
+
+
+def _authorized_read_context_from_result(value: Any) -> list[dict[str, Any]]:
+    """Read only completed retrieve actions from one durable queue dependency result."""
+    if not isinstance(value, Mapping) or value.get("status") != "completed":
+        return []
+    actions = value.get("actions")
+    if not isinstance(actions, list):
+        return []
+    evidence: list[dict[str, Any]] = []
+    for action in actions:
+        if (
+            not isinstance(action, Mapping)
+            or action.get("kind") != "retrieve"
+            or action.get("status") != "completed"
+        ):
+            continue
+        retrieval = action.get("retrieval")
+        if not isinstance(retrieval, Mapping):
+            continue
+        items = retrieval.get("items")
+        if isinstance(items, list):
+            for item in items:
+                if (
+                    isinstance(item, Mapping)
+                    and isinstance(item.get("primary_name"), str)
+                    and isinstance(item.get("content"), str)
+                ):
+                    evidence.append(
+                        {
+                            "id": item.get("id"),
+                            "name": item["primary_name"],
+                            "type": item.get("type"),
+                            "tags": list(item.get("tags", ()))
+                            if isinstance(item.get("tags", ()), (list, tuple))
+                            else [],
+                            "properties": dict(item.get("metadata", {}))
+                            if isinstance(item.get("metadata"), Mapping)
+                            else {},
+                            "content": item["content"],
+                        }
+                    )
+        related = retrieval.get("related_items")
+        if isinstance(related, list):
+            for item in related:
+                if (
+                    isinstance(item, Mapping)
+                    and isinstance(item.get("source_name"), str)
+                    and isinstance(item.get("content"), str)
+                ):
+                    evidence.append(
+                        {
+                            "id": item.get("id"),
+                            "source_id": item.get("source_id"),
+                            "target_id": item.get("target_id"),
+                            "direction": item.get("direction"),
+                            "name": item["source_name"],
+                            "type": item.get("source_type"),
+                            "content": item["content"],
+                            "related_to": item.get("target_name"),
+                        }
+                    )
+    return evidence
+
+
+def _thread_visualization_presentations(
+    result: Mapping[str, Any], unit_id: str
+) -> list[dict[str, Any]]:
+    """Project a completed READ's optional Iris result into its own authored bubble."""
+    output: list[dict[str, Any]] = []
+    for action in result.get("actions", ()):
+        if not isinstance(action, Mapping) or action.get("kind") != "retrieve":
+            continue
+        apolo = action.get("apolo")
+        visualization = apolo.get("thread_visualization") if isinstance(apolo, Mapping) else None
+        if not isinstance(visualization, Mapping):
+            continue
+        if visualization.get("state") == "ready":
+            chart = visualization.get("chart")
+            text = visualization.get("explanation")
+            if not isinstance(text, str) or not text.strip():
+                text = chart.get("title") if isinstance(chart, Mapping) else None
+            if not isinstance(text, str) or not text.strip():
+                text = "Visualización de la evidencia recuperada."
+            output.append(
+                {
+                    "text": text,
+                    "unit_id": unit_id,
+                    "speaker_id": "iris",
+                    "visualization": dict(visualization),
+                }
+            )
+        elif visualization.get("state") == "unavailable":
+            output.append(
+                {
+                    "text": "Visualization unavailable.",
+                    "unit_id": unit_id,
+                    "visualization": {"state": "unavailable"},
+                }
+            )
+    return output
+
+
+def _present_read_visualizations(
+    result: ApplicationResult, insights_service: Any, *, actor_id: str
+) -> ApplicationResult:
+    """Attach optional Iris work and its real provider evidence before result serialization."""
+    overall_started = perf_counter()
+    updated = []
+    stages = list(result.operational.stages)
+    for action in result.action_results:
+        apolo = dict(action.apolo) if isinstance(action.apolo, Mapping) else None
+        question = apolo.pop("visualization_question", None) if apolo is not None else None
+        evidence = apolo.pop("visualization_sql_evidence", None) if apolo is not None else None
+        atlas_result = apolo.pop("visualization_atlas_result", None) if apolo is not None else None
+        if apolo is None:
+            updated.append(action)
+            continue
+        if action.kind != "retrieve" or not isinstance(question, str) or not question.strip():
+            updated.append(replace(action, apolo=apolo))
+            continue
+        if action.status.value != "completed":
+            stages.append(OperationalStage("iris", OperationalOutcome.NOT_CALLED))
+            updated.append(replace(action, apolo=apolo))
+            continue
+
+        # The existing Insights lock also covers its dashboard/Forge interpreter calls.
+        # Keep mutable adapter diagnostics together with the call that produced them.
+        with insights_service._lock if insights_service is not None else nullcontext():
+            interpreter = getattr(insights_service, "iris_interpreter", None)
+            if hasattr(interpreter, "last_usage"):
+                interpreter.last_usage = None
+            if hasattr(interpreter, "last_latency_ms"):
+                interpreter.last_latency_ms = None
+            if hasattr(interpreter, "last_request"):
+                interpreter.last_request = None
+            if hasattr(interpreter, "last_response"):
+                interpreter.last_response = None
+            if hasattr(interpreter, "last_error"):
+                interpreter.last_error = None
+            if insights_service is not None:
+                insights_service.last_thread_iris_attempted = False
+                insights_service.last_thread_iris_completed = False
+            failure: Exception | None = None
+            try:
+                if insights_service is None:
+                    raise RuntimeError("Insights service is unavailable")
+                apolo["thread_visualization"] = {
+                    "state": "ready",
+                    **insights_service.present_existing_read(
+                        question,
+                        atlas_result if isinstance(atlas_result, Mapping) else {},
+                        evidence if isinstance(evidence, list) else (),
+                        actor_id=actor_id,
+                    ),
+                }
+            except Exception as error:
+                failure = error
+                apolo["thread_visualization"] = {"state": "unavailable"}
+
+            provider_called = getattr(interpreter, "last_request", None) is not None
+            stage_attempted = bool(
+                insights_service is not None
+                and getattr(insights_service, "last_thread_iris_attempted", False)
+            )
+            if stage_attempted:
+                duration = getattr(interpreter, "last_latency_ms", None)
+                duration = duration if isinstance(duration, (int, float)) else None
+                model = None
+                effort = None
+                request = getattr(interpreter, "last_request", None)
+                if isinstance(request, Mapping):
+                    model = request.get("model") if isinstance(request.get("model"), str) else None
+                    reasoning = request.get("reasoning")
+                    effort = reasoning.get("effort") if isinstance(reasoning, Mapping) else None
+                provider_outcome = (
+                    OperationalOutcome.COMPLETED
+                    if getattr(insights_service, "last_thread_iris_completed", False)
+                    else OperationalOutcome.FAILED
+                )
+                stage_outcome = (
+                    OperationalOutcome.FAILED
+                    if failure is not None
+                    else OperationalOutcome.COMPLETED
+                )
+                usage = normalize_provider_usage(getattr(interpreter, "last_usage", None))
+                provider_error = getattr(interpreter, "last_error", None)
+                provider_error_category = (
+                    provider_error.get("type")
+                    if isinstance(provider_error, Mapping)
+                    and isinstance(provider_error.get("type"), str)
+                    else type(failure).__name__
+                    if provider_outcome is OperationalOutcome.FAILED and failure is not None
+                    else None
+                )
+                call = ProviderCallEvidence(
+                    "iris",
+                    provider_outcome,
+                    duration_ms=duration,
+                    model=model,
+                    reasoning_effort=effort,
+                    usage=usage,
+                    error_category=provider_error_category,
+                    attempt_count=1,
+                )
+                stages.append(
+                    OperationalStage(
+                        "iris",
+                        stage_outcome,
+                        duration_ms=duration,
+                        model=model,
+                        reasoning_effort=effort,
+                        usage=usage,
+                        error_category=type(failure).__name__ if failure is not None else None,
+                        provider_calls=(call,) if provider_called else (),
+                    )
+                )
+            else:
+                stages.append(
+                    OperationalStage(
+                        "iris",
+                        OperationalOutcome.NOT_CALLED,
+                        error_category=type(failure).__name__ if failure is not None else None,
+                    )
+                )
+        updated.append(replace(action, apolo=apolo))
+    if len(updated) == len(result.action_results) and stages != list(result.operational.stages):
+        return replace(
+            result,
+            action_results=tuple(updated),
+            operational=replace(
+                result.operational,
+                total_duration_ms=(result.operational.total_duration_ms or 0)
+                + max(0.0, (perf_counter() - overall_started) * 1000),
+                stages=tuple(stages),
+            ),
+        )
+    return result
+
+
+def _strip_thread_visualizations(actions: Any) -> None:
+    """Keep chart payloads only in the durable presentation channel."""
+    if not isinstance(actions, list):
+        return
+    for action in actions:
+        apolo = action.get("apolo") if isinstance(action, dict) else None
+        if isinstance(apolo, dict):
+            # Response actions are shallow copies; never erase the durable unit's evidence.
+            action["apolo"] = {
+                key: value
+                for key, value in apolo.items()
+                if key
+                not in {
+                    "thread_visualization",
+                    "visualization_question",
+                    "visualization_sql_evidence",
+                    "visualization_atlas_result",
+                }
+            }
+
+
+def _validated_forge_proposal(value: Any, schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep a bounded Forge scope only when its IDs exist in the active schema."""
+    scope = value.get("scope") if isinstance(value, Mapping) else None
+    invalid = {"scope": None}
+    if not isinstance(scope, Mapping):
+        return invalid
+    types = schema.get("types", ())
+    if not isinstance(types, list):
+        return invalid
+    type_id = scope.get("type_id")
+    kind = scope.get("kind")
+    if (
+        kind == "create_type"
+        and set(scope) == {"kind", "type_id", "property_id"}
+        and type_id is None
+        and scope.get("property_id") is None
+    ):
+        return {"scope": {"kind": kind}}
+    if not isinstance(type_id, str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", type_id
+    ):
+        return invalid
+    note_type = next(
+        (
+            row
+            for row in types
+            if isinstance(row, Mapping) and row.get("id") == type_id and not row.get("managed_by")
+        ),
+        None,
+    )
+    if note_type is None:
+        return invalid
+    if (
+        kind == "edit_type"
+        and set(scope) == {"kind", "type_id", "property_id"}
+        and scope.get("property_id") is None
+    ):
+        return {"scope": {"kind": kind, "type_id": type_id}}
+    if (
+        kind == "create_property"
+        and set(scope) == {"kind", "type_id", "property_id"}
+        and scope.get("property_id") is None
+    ):
+        return {"scope": {"kind": kind, "type_id": type_id}}
+    property_id = scope.get("property_id")
+    if (
+        kind == "edit_property"
+        and set(scope) == {"kind", "type_id", "property_id"}
+        and isinstance(property_id, str)
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", property_id)
+    ):
+        properties = note_type.get("properties", ())
+        if isinstance(properties, list) and any(
+            isinstance(row, Mapping) and row.get("id") == property_id for row in properties
+        ):
+            return {"scope": {"kind": kind, "type_id": type_id, "property_id": property_id}}
+    return invalid
 
 
 def _has_provider_attempts(result: ApplicationResult) -> bool:

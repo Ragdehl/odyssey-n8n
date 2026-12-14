@@ -134,13 +134,29 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     allowed = {"operation", "authenticated_actor", "external_principal"}
                     if parsed.path == "/conversation/create":
                         allowed.add("conversation_id")
+                    else:
+                        allowed.add("welcome_language")
+                        allowed.add("allow_existing_account_welcome")
                     if set(payload) - allowed:
                         raise ValueError("conversation payload is invalid")
+                    existing_welcome = payload.get("allow_existing_account_welcome", False)
+                    if not isinstance(existing_welcome, bool):
+                        raise ValueError("existing-account welcome flag is invalid")
+                    if existing_welcome and (
+                        parsed.path != "/conversation/list" or "welcome_language" not in payload
+                    ):
+                        raise ValueError("existing-account welcome flag is invalid")
                     response = (
                         runtime.create_conversation(
                             *actor, conversation_id=payload.get("conversation_id")
                         )
                         if parsed.path == "/conversation/create"
+                        else runtime.list_conversations_with_welcome(
+                            payload["welcome_language"],
+                            *actor,
+                            allow_existing_account=existing_welcome,
+                        )
+                        if "welcome_language" in payload
                         else {"conversations": runtime.list_conversations(*actor)}
                     )
                     self._write_json(HTTPStatus.OK, response)
@@ -242,6 +258,9 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "status",
                         "request_detail",
                         "note_result_snapshot",
+                        "speaker_id",
+                        "feedback_report",
+                        "presentations",
                         "authenticated_actor",
                         "external_principal",
                     }
@@ -260,6 +279,55 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                             payload.get("request_detail"),
                             payload.get("note_result_snapshot"),
                             *self._identity_from_payload(payload),
+                            speaker_id=payload.get("speaker_id"),
+                            feedback_report=payload.get("feedback_report"),
+                            presentations=payload.get("presentations"),
+                        ),
+                    )
+                except (ConversationError, IdentityBoundaryError, TypeError, ValueError):
+                    self._write_json(
+                        HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}
+                    )
+                return
+            if parsed.path == "/conversation/feedback":
+                try:
+                    payload = self._read_payload()
+                    allowed = {
+                        "operation",
+                        "conversation_id",
+                        "request_id",
+                        "feedback_report",
+                        "unit_id",
+                        "authenticated_actor",
+                        "external_principal",
+                    }
+                    conversation_id = payload.get("conversation_id")
+                    request_id = payload.get("request_id")
+                    report = payload.get("feedback_report")
+                    if (
+                        set(payload) - allowed
+                        or not isinstance(conversation_id, str)
+                        or _REQUEST_ID_PATTERN.fullmatch(conversation_id) is None
+                        or not isinstance(request_id, str)
+                        or _REQUEST_ID_PATTERN.fullmatch(request_id) is None
+                        or not isinstance(report, str)
+                        or len(report.encode("utf-8")) > 8192
+                    ):
+                        raise ValueError("feedback payload is invalid")
+                    unit_id = payload.get("unit_id")
+                    if unit_id is not None and (
+                        not isinstance(unit_id, str)
+                        or _REQUEST_ID_PATTERN.fullmatch(unit_id) is None
+                    ):
+                        raise ValueError("feedback unit_id is invalid")
+                    self._write_json(
+                        HTTPStatus.OK,
+                        runtime.update_conversation_feedback(
+                            conversation_id,
+                            request_id,
+                            report,
+                            *self._identity_from_payload(payload),
+                            unit_id=unit_id,
                         ),
                     )
                 except (ConversationError, IdentityBoundaryError, TypeError, ValueError):

@@ -74,6 +74,7 @@ def test_inventory_is_the_complete_explicit_ui2_product_surface() -> None:
         ("GET", "/api/app.js", "static"),
         ("GET", "/api/client.js", "static"),
         ("GET", "/api/icons.js", "static"),
+        ("GET", "/api/speaker-identities.js", "static"),
         ("GET", "/api/notes.js", "static"),
         ("GET", "/api/notes-client.js", "static"),
         ("GET", "/api/calendar.js", "static"),

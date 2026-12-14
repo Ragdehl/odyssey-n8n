@@ -25,6 +25,7 @@ from .request_planning import (
     DirectDeleteAction,
     DirectMoveAction,
     DirectReplaceAction,
+    GuideAction,
     PlannerClarification,
     RequestPlan,
     RetrieveAction,
@@ -645,9 +646,16 @@ class SequentialWritePlanner:
             return result
         if not isinstance(answer, Mapping) or not isinstance(answer.get("answer"), str):
             return result
-        message = answer["answer"].strip() or result.message
+        message = answer["answer"].strip()
+        if not message:
+            return result
         return PlannerClarification(
-            result.code, message, result.resume_plan, result.candidates, result.requested_reference
+            result.code,
+            message,
+            result.resume_plan,
+            result.candidates,
+            result.requested_reference,
+            speaker_id="apolo",
         )
 
     def communicate_result(self, question: str, result: Any) -> Any:
@@ -760,7 +768,7 @@ class SequentialWritePlanner:
         message = answer["answer"].strip()
         if not message:
             return result
-        return replace(result, message=message)
+        return replace(result, message=message, speaker_id="apolo")
 
     def _plan(
         self,
@@ -953,7 +961,7 @@ class SequentialWritePlanner:
                 code = "ORFEO_CLARIFY" if operation == "CLARIFY" else "ORFEO_UNSUPPORTED"
                 message = decision.get("explanation") if isinstance(decision, Mapping) else None
                 return PlannerClarification(code, message)
-            if operation not in {"WRITE", "READ"}:
+            if operation not in {"WRITE", "READ", "SUPPORT"}:
                 self._record_skipped_after(
                     "orfeo" if callable(orfeo_call) and callable(atom_call) else "luna",
                     "OUTSIDE_READ_WRITE_SCOPE"
@@ -963,6 +971,30 @@ class SequentialWritePlanner:
                 return PlannerClarification("WRITE_STAGE_NOT_WRITE")
             unit_index = operation_row["unit_index"]
             selected_unit = unit_rows[unit_index]
+            if operation == "SUPPORT":
+                self._record_trace(
+                    "orfeo.operation",
+                    "scheduled",
+                    {"unit_index": unit_index, "operation": "SUPPORT"},
+                )
+                support_request = self._unit_request(
+                    selected_unit, user_request, use_unified, operation
+                )
+                existing_guide = next(
+                    (
+                        i
+                        for i, action in enumerate(planned_actions)
+                        if isinstance(action, GuideAction)
+                    ),
+                    None,
+                )
+                if existing_guide is None:
+                    planned_actions.append(GuideAction(support_request))
+                else:
+                    planned_actions[existing_guide] = GuideAction(
+                        planned_actions[existing_guide].request + "\n" + support_request
+                    )
+                continue
             if use_unified or (callable(orfeo_call) and callable(atom_call)):
                 self._record_trace(
                     "orfeo.operation",
@@ -1089,6 +1121,12 @@ class SequentialWritePlanner:
                 knowledge = invoke(
                     "atlas.knowledge", self.adapters.atlas_read_selected, question, result
                 )
+                visualization_question = operation_row.get("visualization_question")
+                visualization_evidence = (
+                    list(getattr(self.adapters, "last_atlas_evidence", ()))
+                    if isinstance(visualization_question, str) and visualization_question.strip()
+                    else None
+                )
                 planned_actions.append(
                     RetrieveAction(
                         SelectionCriteria(None, question, None, (), None),
@@ -1100,6 +1138,15 @@ class SequentialWritePlanner:
                             "status": result["status"],
                             "candidate_ids": result["candidate_ids"],
                             "source": "atlas",
+                            **(
+                                {
+                                    "visualization_question": visualization_question.strip(),
+                                    "visualization_sql_evidence": visualization_evidence,
+                                    "visualization_atlas_result": dict(result),
+                                }
+                                if visualization_evidence is not None
+                                else {}
+                            ),
                         },
                     )
                 )

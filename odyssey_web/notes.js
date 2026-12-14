@@ -30,7 +30,7 @@ export function mountNotes(root, {
     snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false, metadataEditing: false,
     groups: new Map(), typeFilters: new Map(), openTypeFilter: null, expandedTypes: new Set(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false, detailRefreshNeeded: false,
     backlinks: new Map(), backlinkGeneration: 0, detailRequestVersion: 0,
-    forgeDraft: null, forgeScope: null, forgeEditorTarget: null, forgeSourceType: null, forgePage: null, forgeRouteActive: false, forgeOpening: false, forgeSave: Promise.resolve(),
+    forgeDraft: null, forgeScope: null, forgeEditorTarget: null, forgeSourceType: null, forgePage: null, forgeRouteActive: false, forgeOpening: false, forgeReturnToChat: false, forgeSave: Promise.resolve(),
   };
   const search = root.querySelector("#notes-search");
   const searchForm = root.querySelector("#notes-search-form");
@@ -168,7 +168,7 @@ export function mountNotes(root, {
     return values[language] || values.en;
   }
 
-  async function startForge(scope, sourceType = null) {
+  async function startForge(scope, sourceType = null, returnToChat = false) {
     if (state.forgeOpening) return;
     const dialog = definitionDialog?.open ? definitionDialog : null;
     const feedback = dialog?.querySelector(".forge-open-status") || status;
@@ -192,6 +192,7 @@ export function mountNotes(root, {
       if (dialog && (!dialog.open || definitionDialog !== dialog)) return;
       state.forgeDraft = response;
       state.forgeScope = scope;
+      state.forgeReturnToChat = returnToChat;
       state.forgeEditorTarget = scope.kind === "edit_property" || scope.kind === "create_property"
         ? {kind:"property", type_id:scope.type_id, property_id:scope.property_id || response.scope?._created_property_id || null}
         : {kind:"type", type_id:scope.type_id || response.scope?._created_type_id || null};
@@ -318,7 +319,10 @@ export function mountNotes(root, {
       state.forgeRouteActive = false;
       state.forgeEditorTarget = null;
       window.removeEventListener("popstate", onPop);
-      if (sourceType) openDefinition(state.capabilities.types.find(item => item.id === sourceType) || null);
+      if (state.forgeReturnToChat) {
+        state.forgeReturnToChat = false;
+        document.dispatchEvent(new CustomEvent("odyssey:forge-return-to-chat"));
+      } else if (sourceType) openDefinition(state.capabilities.types.find(item => item.id === sourceType) || null);
       else openDefinition();
     };
     state.forgePopHandler = onPop;
@@ -1880,6 +1884,21 @@ export function mountNotes(root, {
     refresh: () => refreshCurrentList(),
     markStale: invalidateNoteData,
     refreshIfStale,
+    async openForgeFromGuide(scope) {
+      await loadCapabilities();
+      const typeId = scope && typeof scope.type_id === "string" ? scope.type_id : null;
+      const type = typeId ? state.capabilities.types.find(row => row.id === typeId && !row.managed_by) : null;
+      const property = scope?.kind === "edit_property"
+        ? type?.properties?.find(row => row.id === scope.property_id) : null;
+      const valid = scope?.kind === "create_type" && Object.keys(scope).length === 1
+        || ["edit_type", "create_property"].includes(scope?.kind) && type && Object.keys(scope).length === 2
+        || scope?.kind === "edit_property" && type && property && Object.keys(scope).length === 3;
+      if (!valid) {
+        openDefinition();
+        return;
+      }
+      await startForge(scope, typeId, true);
+    },
   };
 }
 

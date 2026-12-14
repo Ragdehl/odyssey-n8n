@@ -111,7 +111,9 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     styles = (WEB_ROOT / "styles.css").read_text(encoding="utf-8")
     assert ".app-view { display: grid; min-height: 0;" in styles
     assert ".conversation { display: flex; flex-direction: column;" in styles
-    assert ".message-header { display: flex; align-items: center;" in styles
+    assert re.search(
+        r"\.message-header\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;", styles
+    )
     assert (
         ".detail-button { display: inline-grid; flex: 0 0 2.75rem; min-height: 2.75rem;" in styles
     )
@@ -351,6 +353,7 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
         "app.js",
         "client.js",
         "icons.js",
+        "speaker-identities.js",
         "notes.js",
         "notes-client.js",
         "calendar.js",

@@ -70,6 +70,7 @@ from .request_planning import (
     DirectDeleteAction,
     DirectMoveAction,
     DirectReplaceAction,
+    GuideAction,
     KnowledgeUnit,
     PlannerClarification,
     PlannerResult,
@@ -228,6 +229,8 @@ class ApplicationResult:
     clarification_reference: str | None = None
     message: str | None = None
     limitations: tuple[str, ...] = ()
+    speaker_id: str | None = None
+    feedback_report: str | None = None
     _shared_identity_ids: tuple[tuple[int, str], ...] = ()
 
 
@@ -405,6 +408,7 @@ def execute_request(
                 clarification_options=plan.candidates,
                 clarification_resume_plan=plan.resume_plan,
                 clarification_reference=plan.requested_reference,
+                speaker_id=plan.speaker_id,
                 history=(
                     GitHistoryResult(HistoryStatus.NOT_ATTEMPTED, reason="clarification requested")
                     if history_recorder is not None
@@ -877,6 +881,14 @@ def execute_request(
                 delegated_selection=action.selection,
                 reason="DELEGATED_CAPABILITY",
             )
+        elif isinstance(action, GuideAction):
+            result = ActionResult(
+                action_index,
+                action.kind,
+                ActionStatus.DEFERRED,
+                delegated_request=action.request,
+                reason="GUIDE_RESPONSE_PENDING",
+            )
         else:  # RequestPlan validation should make this unreachable.
             raise TypeError("RequestPlan contains an unsupported action type")
         actions.append(result)
@@ -1037,7 +1049,14 @@ def execute_request(
             )
         )
         result = replace(result, history=history)
-    if not any(action.status is not ActionStatus.COMPLETED for action in actions):
+    unresolved_for_pending = tuple(
+        action
+        for action in actions
+        if action.status is not ActionStatus.COMPLETED and action.kind != "guide"
+    )
+    if not unresolved_for_pending:
+        # GuideAction is a Runtime-owned handoff completed immediately after Core returns;
+        # it is not durable pending work and the pending repository does not execute guides.
         stages.append(OperationalStage("pending", OperationalOutcome.SKIPPED))
         return _with_operational(result, stages, started, monotonic, decisions)
     if pending_recorder is None:

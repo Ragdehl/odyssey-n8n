@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "product_fixture",
+    "request_id": "web-f1cd57e9-779a-4535-b4b9-35c0be7a7c6f",
+    "conversation_id": "thread-78f9a1bf-012c-4d68-ba52-22d50ebdb2de",
+    "context_turns_before_request": 0
+  },
+  {
+    "kind": "product_fixture",
+    "request_id": "web-e3c58e22-a2dc-4b8e-9ff9-c5363c8a6e36",
+    "conversation_id": "thread-78f9a1bf-012c-4d68-ba52-22d50ebdb2de",
+    "context_turns_before_request": 2
+  }
+]

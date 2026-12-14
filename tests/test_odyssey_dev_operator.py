@@ -64,6 +64,13 @@ def test_dev_operator_defaults_to_the_existing_dev_vault_and_allows_only_the_app
     assert "DEV vault must be the default vault or the approved synthetic vault" in source
 
 
+def test_dev_workflow_render_has_an_explicit_existing_account_welcome_opt_in() -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert "existing_account_welcome=${ODYSSEY_DEV_EXISTING_ACCOUNT_WELCOME:-0}" in source
+    assert "0|1) ;;" in source
+    assert '-e ODYSSEY_DEV_EXISTING_ACCOUNT_WELCOME="$existing_account_welcome"' in source
+
+
 def test_dev_operator_rejects_an_unapproved_vault_override() -> None:
     command = f"source {shlex.quote(str(SCRIPT))}; DEV_VAULT=/data/odyssey/vault; guard"
     result = subprocess.run(["bash", "-c", command], check=False, capture_output=True, text=True)
@@ -330,6 +337,7 @@ def valid_publication_rows() -> list[dict[str, object]]:
                 ("GET", "app.js"),
                 ("GET", "client.js"),
                 ("GET", "icons.js"),
+                ("GET", "speaker-identities.js"),
                 ("GET", "progress.js"),
                 ("GET", "notes.js"),
                 ("GET", "notes-client.js"),

@@ -31,7 +31,7 @@ from odyssey_core import (
     WriteAction,
 )
 from odyssey_core.persistence import EntityPersistenceResult, PersistenceOperation
-from odyssey_core.request_planning import RelationalReference
+from odyssey_core.request_planning import GuideAction, RelationalReference
 
 
 def selection(name: str | None = "Laura") -> SelectionCriteria:
@@ -102,7 +102,6 @@ def test_record_round_trip_preserves_whole_action_and_all_dependencies(tmp_path:
         )
         == "request-17b"
     )
-
     record = repository.read("request-17b")
     assert repository.list_ids() == ("request-17b",)
     assert record["user_request"] == "Remember Laura's employer."
@@ -124,6 +123,35 @@ def test_record_round_trip_preserves_whole_action_and_all_dependencies(tmp_path:
             "candidate_stable_ids": ["airbus-1"],
         },
     ]
+
+
+def test_pending_projection_excludes_runtime_guide_but_keeps_real_action_indexes() -> None:
+    action = write_action()
+    result = incomplete_result(action)
+    guide_result = ActionResult(0, "guide", ActionStatus.DEFERRED, reason="runtime handoff")
+    write_result = result.action_results[0]
+    combined = ApplicationResult(
+        "request-17b",
+        ApplicationStatus.PARTIAL,
+        (
+            guide_result,
+            ActionResult(
+                1, write_result.kind, write_result.status, unit_results=write_result.unit_results
+            ),
+        ),
+        result.affected_stable_note_ids,
+    )
+    plan = RequestPlan((GuideAction("How does Notes work?"), action), ())
+
+    payload = pending_work.project_pending_work(
+        user_request="Help and remember this",
+        plan=plan,
+        result=combined,
+        created_at="2026-09-16T10:00:00+00:00",
+    )
+
+    assert [item["action_index"] for item in payload["incomplete_actions"]] == [1]
+    assert payload["incomplete_actions"][0]["planned_action"]["kind"] == "write"
 
 
 @pytest.mark.parametrize("type_explicit", [True, False, None])

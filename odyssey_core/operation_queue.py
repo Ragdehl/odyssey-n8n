@@ -362,6 +362,8 @@ class OperationQueue:
             modes = set()
             for operation in operations:
                 name = operation.operation.upper()
+                if name == "SUPPORT":
+                    continue  # Product help does not change the note thread mode.
                 modes.add(
                     "READ"
                     if name in {"READ", "RETRIEVE", "SEARCH"}

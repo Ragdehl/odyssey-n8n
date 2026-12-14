@@ -681,16 +681,29 @@ def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:
     }
     if result.message is not None:
         response["message"] = result.message
-    elif result.action_results and all(
-        action.apolo is not None for action in result.action_results
+        if result.speaker_id is not None:
+            response["speaker_id"] = result.speaker_id
+    if result.feedback_report is not None:
+        response["feedback_report"] = result.feedback_report
+    if (
+        result.message is None
+        and result.action_results
+        and all(action.apolo is not None for action in result.action_results)
     ):
         response["message"] = "\n\n".join(
             action.apolo["answer"] for action in result.action_results
         )
-    elif result.no_op_message is not None:
+        sources = {action.apolo.get("source", "apolo") for action in result.action_results}
+        if sources == {"apolo"}:
+            response["speaker_id"] = "apolo"
+        elif sources == {"atlas"}:
+            response["speaker_id"] = "atlas"
+    elif result.message is None and result.no_op_message is not None:
         response["message"] = result.no_op_message
-    elif result.clarification_message is not None:
+    elif result.message is None and result.clarification_message is not None:
         response["message"] = result.clarification_message
+        if result.speaker_id is not None:
+            response["speaker_id"] = result.speaker_id
     operational = response["operational"]
     if operational.get("decisions"):
         # Use the receipt store's actual envelope and indentation so optional observability

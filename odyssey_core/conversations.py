@@ -176,12 +176,14 @@ class ConversationRepository:
         created_at: str,
         status: str | None = None,
         request_detail: dict[str, Any] | None = None,
+        speaker_id: str | None = None,
     ) -> dict[str, Any]:
         """Append one visible turn idempotently by request ID and role."""
         actor = _validate_actor(actor_id)
         _validate_id(request_id, "request_id")
         if role not in {"user", "assistant"} or not isinstance(text, str) or not text.strip():
             raise ConversationError("turn is invalid")
+        _validate_speaker_id(speaker_id, role)
         if conversation_id == MAIN_CONVERSATION_ID:
             return self._append_main(
                 actor,
@@ -191,6 +193,7 @@ class ConversationRepository:
                 created_at=created_at,
                 status=status,
                 request_detail=request_detail,
+                speaker_id=speaker_id,
             )
         if request_detail is not None:
             raise ConversationError("request detail is supported only for main assistant turns")
@@ -199,20 +202,21 @@ class ConversationRepository:
         internal = self._read_internal(path)
         for turn in internal["turns"]:
             if turn["request_id"] == request_id and turn["role"] == role:
-                if turn["text"] != text:
+                if turn["text"] != text or turn.get("speaker_id") != speaker_id:
                     raise ConversationError("request ID is already bound to another turn")
                 return record
         if len(internal["turns"]) >= _MAX_TURNS:
             raise ConversationError("conversation turn limit reached")
-        internal["turns"].append(
-            {
-                "request_id": request_id,
-                "role": role,
-                "text": text,
-                "created_at": _timestamp(created_at),
-                "status": status,
-            }
-        )
+        turn = {
+            "request_id": request_id,
+            "role": role,
+            "text": text,
+            "created_at": _timestamp(created_at),
+            "status": status,
+        }
+        if speaker_id is not None:
+            turn["speaker_id"] = speaker_id
+        internal["turns"].append(turn)
         internal["updated_at"] = _timestamp(created_at)
         self._write(path, internal)
         return self._public(internal)
@@ -227,6 +231,7 @@ class ConversationRepository:
         created_at: str,
         status: str | None,
         request_detail: dict[str, Any] | None,
+        speaker_id: str | None,
     ) -> dict[str, Any]:
         """Append one main turn to its bounded tail chunk with lifetime idempotency."""
         self.load_or_create_main(actor, now=created_at)
@@ -235,7 +240,11 @@ class ConversationRepository:
         identity = f"{request_id}:{role}"
         existing = manifest["request_index"].get(identity)
         if existing is not None:
-            if existing["text"] != text or existing.get("request_detail") != detail:
+            if (
+                existing["text"] != text
+                or existing.get("request_detail") != detail
+                or existing.get("speaker_id") != speaker_id
+            ):
                 raise ConversationError("request ID is already bound to another turn")
             return self.load_main_page(actor)
         turn = {
@@ -247,6 +256,8 @@ class ConversationRepository:
         }
         if detail is not None:
             turn["request_detail"] = detail
+        if speaker_id is not None:
+            turn["speaker_id"] = speaker_id
         directory = self._main_directory(actor) / "chunks"
         chunks = manifest["chunks"]
         target = directory / (chunks[-1]["name"] if chunks else "000001.json")
@@ -261,7 +272,11 @@ class ConversationRepository:
         else:
             chunks.append({"name": target.name, "count": 1})
         manifest["turn_count"] += 1
-        manifest["request_index"][identity] = {"text": text, "request_detail": detail}
+        manifest["request_index"][identity] = {
+            "text": text,
+            "request_detail": detail,
+            "speaker_id": speaker_id,
+        }
         self._write(self._main_directory(actor) / "manifest.json", manifest)
         return self.load_main_page(actor)
 
@@ -292,6 +307,7 @@ class ConversationRepository:
             request_index[f"{turn['request_id']}:{turn['role']}"] = {
                 "text": turn["text"],
                 "request_detail": turn.get("request_detail"),
+                "speaker_id": turn.get("speaker_id"),
             }
         self._write(
             staging / "manifest.json",
@@ -487,6 +503,10 @@ def _validate_turn(turn: Any) -> None:
         "status",
         "request_detail",
         "note_result_snapshot",
+        "speaker_id",
+        "feedback_report",
+        "feedback_report_original",
+        "presentations",
     }
     if (
         not isinstance(turn, dict)
@@ -497,18 +517,191 @@ def _validate_turn(turn: Any) -> None:
     _validate_id(turn["request_id"], "request_id")
     if turn["role"] not in {"user", "assistant"} or not isinstance(turn["text"], str):
         raise ConversationError("conversation turn is invalid")
+    _validate_speaker_id(turn.get("speaker_id"), turn["role"])
+    feedback_report = turn.get("feedback_report")
+    if feedback_report is not None and (
+        turn["role"] != "assistant"
+        or not isinstance(feedback_report, str)
+        or len(feedback_report.encode("utf-8")) > 8192
+    ):
+        raise ConversationError("conversation feedback report is invalid")
+    original_report = turn.get("feedback_report_original")
+    if original_report is not None and (
+        turn["role"] != "assistant"
+        or not isinstance(original_report, str)
+        or len(original_report.encode("utf-8")) > 8192
+    ):
+        raise ConversationError("conversation feedback report is invalid")
+    presentations = turn.get("presentations")
+    if presentations is not None:
+        if (
+            turn["role"] != "assistant"
+            or not isinstance(presentations, list)
+            or not 1 <= len(presentations) <= 64
+        ):
+            raise ConversationError("conversation presentations are invalid")
+        for item in presentations:
+            if not isinstance(item, dict) or set(item) - {
+                "text",
+                "speaker_id",
+                "unit_id",
+                "feedback_report",
+                "feedback_report_original",
+                "forge_proposal",
+                "visualization",
+            }:
+                raise ConversationError("conversation presentations are invalid")
+            if (
+                not isinstance(item.get("text"), str)
+                or not item["text"].strip()
+                or len(item["text"].encode("utf-8")) > 65536
+            ):
+                raise ConversationError("conversation presentations are invalid")
+            _validate_speaker_id(item.get("speaker_id"), "assistant")
+            if item.get("unit_id") is not None:
+                _validate_id(item["unit_id"], "unit_id")
+            report = item.get("feedback_report")
+            if report is not None and (
+                not isinstance(report, str) or len(report.encode("utf-8")) > 8192
+            ):
+                raise ConversationError("conversation presentations are invalid")
+            original = item.get("feedback_report_original")
+            if original is not None and (
+                not isinstance(original, str) or len(original.encode("utf-8")) > 8192
+            ):
+                raise ConversationError("conversation presentations are invalid")
+            proposal = item.get("forge_proposal")
+            if proposal is not None:
+                scope = (
+                    proposal.get("scope")
+                    if isinstance(proposal, dict) and set(proposal) == {"scope"}
+                    else object()
+                )
+                valid_scope = scope is None
+                if isinstance(scope, dict):
+                    kind = scope.get("kind")
+                    if kind == "create_type":
+                        valid_scope = set(scope) == {"kind"}
+                    elif kind in {"edit_type", "create_property"}:
+                        valid_scope = set(scope) == {"kind", "type_id"} and _safe_presentation_id(
+                            scope.get("type_id")
+                        )
+                    elif kind == "edit_property":
+                        valid_scope = (
+                            set(scope) == {"kind", "type_id", "property_id"}
+                            and _safe_presentation_id(scope.get("type_id"))
+                            and _safe_presentation_id(scope.get("property_id"))
+                        )
+                if not isinstance(proposal, dict) or set(proposal) != {"scope"} or not valid_scope:
+                    raise ConversationError("conversation presentations are invalid")
+            if item.get("visualization") is not None:
+                _validate_thread_visualization(item["visualization"])
     _timestamp(turn["created_at"])
     detail = _safe_request_detail(turn.get("request_detail"), turn["request_id"], turn["role"])
     if detail is None:
         turn.pop("request_detail", None)
     else:
         turn["request_detail"] = detail
+
     try:
         if turn.get("note_result_snapshot") is not None and turn["role"] != "assistant":
             raise NoteResultSnapshotError("Snapshot belongs only to an assistant turn")
         validate_note_result_snapshot(turn.get("note_result_snapshot"))
     except NoteResultSnapshotError as error:
         raise ConversationError("conversation turn is invalid") from error
+
+
+def _safe_presentation_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value))
+
+
+def _validate_thread_visualization(value: Any) -> None:
+    """Validate the bounded chart data contract used by the shared renderer."""
+    if not isinstance(value, dict) or value.get("state") not in {"ready", "unavailable"}:
+        raise ConversationError("conversation visualization is invalid")
+    if value["state"] == "unavailable":
+        if set(value) != {"state"}:
+            raise ConversationError("conversation visualization is invalid")
+        return
+    required = {
+        "state",
+        "chart",
+        "columns",
+        "rows",
+        "origin",
+        "scope",
+        "workspace",
+        "observed_at",
+        "explanation",
+    }
+    chart_fields = {
+        "type",
+        "title",
+        "x_column",
+        "value_column",
+        "series_column",
+        "x_label",
+        "value_label",
+        "unit",
+    }
+    chart = value.get("chart")
+    columns = value.get("columns")
+    rows = value.get("rows")
+    if (
+        set(value) != required
+        or not isinstance(chart, dict)
+        or set(chart) != chart_fields
+        or chart.get("type") not in {"kpi", "bar", "donut", "line"}
+        or not all(
+            isinstance(chart.get(key), str)
+            for key in ("title", "value_column", "x_label", "value_label", "unit")
+        )
+        or (chart.get("x_column") is not None and not isinstance(chart.get("x_column"), str))
+        or chart.get("series_column") is not None
+        or not isinstance(columns, list)
+        or not 1 <= len(columns) <= 32
+        or not all(isinstance(column, str) and 0 < len(column) <= 128 for column in columns)
+        or len(set(columns)) != len(columns)
+        or chart.get("value_column") not in columns
+        or (chart.get("type") != "kpi" and chart.get("x_column") not in columns)
+        or not isinstance(rows, list)
+        or len(rows) > 200
+        or not all(isinstance(row, list) and len(row) == len(columns) for row in rows)
+    ):
+        raise ConversationError("conversation visualization is invalid")
+    value_index = columns.index(chart["value_column"])
+    for row in rows:
+        if (
+            any(
+                item is not None
+                and (
+                    not isinstance(item, (str, int, float, bool))
+                    or isinstance(item, float)
+                    and not math.isfinite(item)
+                )
+                for item in row
+            )
+            or not isinstance(row[value_index], (int, float))
+            or isinstance(row[value_index], bool)
+        ):
+            raise ConversationError("conversation visualization is invalid")
+    for key in ("origin", "scope", "workspace", "observed_at", "explanation"):
+        if not isinstance(value.get(key), str) or len(value[key].encode("utf-8")) > 4096:
+            raise ConversationError("conversation visualization is invalid")
+    _timestamp(value["observed_at"])
+    if (
+        len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        > 48 * 1024
+    ):
+        raise ConversationError("conversation visualization is invalid")
+
+
+def _validate_speaker_id(value: Any, role: str) -> None:
+    """Keep optional presentation authors bounded and attached only to assistant turns."""
+    if value is None:
+        return
+    if role != "assistant" or not isinstance(value, str) or _SAFE_ID.fullmatch(value) is None:
+        raise ConversationError("turn speaker is invalid")
 
 
 def _safe_request_detail(value: Any, request_id: str, role: str) -> dict[str, Any] | None:

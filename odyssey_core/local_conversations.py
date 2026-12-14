@@ -26,12 +26,30 @@ from .conversations import (
     _timestamp,
     _validate_actor,
     _validate_id,
+    _validate_speaker_id,
     _validate_turn,
 )
 from .note_result_snapshots import NoteResultSnapshotError, validate_note_result_snapshot
 
 _MAX_RECORD_BYTES = 256 * 1024
 _MAX_TURN_TEXT_BYTES = 64 * 1024
+
+
+def _original_presentations(value: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """Return presentation identities as originally committed, ignoring editable drafts only."""
+    if value is None:
+        return None
+    original = []
+    for presentation in value:
+        item = dict(presentation)
+        report = item.get("feedback_report_original", item.get("feedback_report"))
+        item.pop("feedback_report", None)
+        item.pop("feedback_report_original", None)
+        if report is not None:
+            item["feedback_report"] = report
+            item["feedback_report_original"] = report
+        original.append(item)
+    return original
 
 
 class ConversationRootResolver:
@@ -102,7 +120,9 @@ class LocalConversationStore:
         return store.load_or_create_main(now=now)
 
     @classmethod
-    def list_conversations(cls, root: Path, *, workspace: str = "default") -> list[dict[str, Any]]:
+    def list_conversations(
+        cls, root: Path, *, workspace: str = "default", include_archived: bool = False
+    ) -> list[dict[str, Any]]:
         """Return actor-owned main and thread summaries, newest activity first."""
         identifiers: list[str] = []
         main = cls(root, MAIN_CONVERSATION_ID)
@@ -130,7 +150,7 @@ class LocalConversationStore:
 
         summaries: list[dict[str, Any]] = []
         for identifier in identifiers:
-            if cls._is_archived(root, identifier, workspace):
+            if not include_archived and cls._is_archived(root, identifier, workspace):
                 continue
             store = cls(root, identifier)
             manifest = store._manifest()
@@ -139,6 +159,9 @@ class LocalConversationStore:
                 manifest, max(0, manifest["turn_count"] - 40), manifest["turn_count"]
             )
             first_user = next((turn["text"] for turn in first if turn["role"] == "user"), "")
+            first_message = first_user or (
+                first[0]["text"] if first and first[0]["role"] == "assistant" else ""
+            )
             last_user_turn = next(
                 (turn for turn in reversed(latest) if turn["role"] == "user"), None
             )
@@ -167,11 +190,23 @@ class LocalConversationStore:
                     "created_at": manifest["created_at"],
                     "updated_at": manifest["updated_at"],
                     "turn_count": manifest["turn_count"],
-                    "initial_message": first_user,
+                    "initial_message": first_message,
                     "latest_message": last_user,
                     "response_count": response_count,
-                    "status": last_assistant.get("status") if last_assistant else None,
-                    "summary": last_assistant["text"][:240] if last_assistant else "",
+                    "status": (
+                        last_assistant.get("status")
+                        if last_assistant
+                        else latest[-1].get("status")
+                        if not last_user_turn and latest and latest[-1]["role"] == "assistant"
+                        else None
+                    ),
+                    "summary": last_assistant["text"][:240]
+                    if last_assistant
+                    else (
+                        latest[-1]["text"][:240]
+                        if not last_user_turn and latest and latest[-1]["role"] == "assistant"
+                        else ""
+                    ),
                     "request_detail": last_assistant.get("request_detail")
                     if last_assistant
                     else None,
@@ -191,6 +226,57 @@ class LocalConversationStore:
         return sorted(
             summaries, key=lambda item: (item["updated_at"], item["conversation_id"]), reverse=True
         )
+
+    @classmethod
+    def ensure_welcome(
+        cls,
+        root: Path,
+        *,
+        conversation_id: str,
+        language: str,
+        messages: dict[str, tuple[str, ...]],
+        now: str,
+        workspace: str,
+        allow_existing_history: bool = False,
+    ) -> bool:
+        """Seed or repair one actor-owned welcome using durable turn IDs, under the runtime lock."""
+        store = cls(root, conversation_id)
+        if cls._is_archived(root, conversation_id, workspace):
+            return False
+        if not store._main_directory().exists():
+            if not allow_existing_history and cls.list_conversations(
+                root, workspace=workspace, include_archived=True
+            ):
+                return False
+            store.load_or_create_main(now=now)
+        page = store.load_main_page()
+        turns = page["turns"]
+        if page["has_older"] or len(turns) >= len(messages[language]):
+            return False
+        # A previously interrupted write can have an idempotency record before its
+        # manifest commit. Reuse its original language, even from a different device.
+        first = store._request_entry(f"{conversation_id}-01", "assistant")
+        if first is not None:
+            language = next(
+                (locale for locale, rows in messages.items() if rows[0] == first["text"]), language
+            )
+        if any(
+            turn["role"] != "assistant"
+            or turn.get("speaker_id") != "athena_guide"
+            or turn["request_id"] != f"{conversation_id}-{i + 1:02d}"
+            for i, turn in enumerate(turns)
+        ):
+            return False  # Never rewrite or insert messages in a conversation already in use.
+        for index, text in enumerate(messages[language], 1):
+            store.append_turn(
+                request_id=f"{conversation_id}-{index:02d}",
+                role="assistant",
+                text=text,
+                status="completed",
+                speaker_id="athena_guide",
+                created_at=now,
+            )
+        return True
 
     @classmethod
     def archive_conversation(
@@ -279,6 +365,9 @@ class LocalConversationStore:
         status: str | None = None,
         request_detail: dict[str, Any] | None = None,
         note_result_snapshot: dict[str, Any] | None = None,
+        speaker_id: str | None = None,
+        feedback_report: str | None = None,
+        presentations: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Append one turn using a constant-time operational request-id lookup."""
         _validate_id(request_id, "request_id")
@@ -291,6 +380,28 @@ class LocalConversationStore:
             raise ConversationError("turn is invalid")
         if status is not None and (not isinstance(status, str) or len(status) > 80):
             raise ConversationError("turn is invalid")
+        _validate_speaker_id(speaker_id, role)
+        if feedback_report is not None and (
+            role != "assistant"
+            or not isinstance(feedback_report, str)
+            or len(feedback_report.encode("utf-8")) > 8192
+        ):
+            raise ConversationError("conversation feedback report is invalid")
+        candidate = {
+            "request_id": request_id,
+            "role": role,
+            "text": text,
+            "created_at": _timestamp(created_at),
+            "status": status,
+        }
+        if speaker_id is not None:
+            candidate["speaker_id"] = speaker_id
+        if feedback_report is not None:
+            candidate["feedback_report"] = feedback_report
+            candidate["feedback_report_original"] = feedback_report
+        if presentations is not None:
+            candidate["presentations"] = presentations
+        _validate_turn(candidate)
         # Inspector detail is optional telemetry. Keep its existing safe projection when valid,
         # but never let a bad/mismatched detail object veto the visible product turn.
         detail = _safe_request_detail(request_detail, request_id, role)
@@ -303,7 +414,15 @@ class LocalConversationStore:
         self.load_or_create_main(now=created_at)
         existing = self._request_entry(request_id, role)
         if existing is not None:
-            if existing["text"] != text or ("status" in existing and existing["status"] != status):
+            if (
+                existing["text"] != text
+                or ("status" in existing and existing["status"] != status)
+                or existing.get("speaker_id") != speaker_id
+                or existing.get("feedback_report_original", existing.get("feedback_report"))
+                != feedback_report
+                or _original_presentations(existing.get("presentations"))
+                != _original_presentations(presentations)
+            ):
                 raise ConversationError("request ID is already bound to another turn")
             committed = self._find_committed_turn(request_id, role)
             recorded_snapshot = (
@@ -321,6 +440,11 @@ class LocalConversationStore:
                     or committed.get("status") != status
                     or committed.get("note_result_snapshot")
                     != (snapshot.to_payload() if snapshot else None)
+                    or committed.get("speaker_id") != speaker_id
+                    or committed.get("feedback_report_original", committed.get("feedback_report"))
+                    != feedback_report
+                    or _original_presentations(committed.get("presentations"))
+                    != _original_presentations(presentations)
                 ):
                     raise ConversationError("request ID index does not match its committed turn")
                 return self.load_main_page()
@@ -347,6 +471,13 @@ class LocalConversationStore:
             turn["request_detail"] = detail
         if snapshot is not None:
             turn["note_result_snapshot"] = snapshot.to_payload()
+        if speaker_id is not None:
+            turn["speaker_id"] = speaker_id
+        if feedback_report is not None:
+            turn["feedback_report"] = feedback_report
+            turn["feedback_report_original"] = feedback_report
+        if presentations is not None:
+            turn["presentations"] = presentations
         chunk["turns"].append(turn)
         self._write(target, chunk)
         # The manifest is the visibility/commit point. Chunk and idempotency records
@@ -359,6 +490,10 @@ class LocalConversationStore:
             detail,
             snapshot.to_payload() if snapshot else None,
             status=status,
+            speaker_id=speaker_id,
+            feedback_report=feedback_report,
+            feedback_report_original=feedback_report,
+            presentations=presentations,
         )
         if chunks and target.name == chunks[-1]["name"]:
             chunks[-1]["count"] += 1
@@ -366,6 +501,66 @@ class LocalConversationStore:
             chunks.append({"name": target.name, "count": 1})
         manifest["turn_count"] += 1
         manifest["updated_at"] = _timestamp(created_at)
+        self._write(self._main_directory() / "manifest.json", manifest)
+        return self.load_main_page()
+
+    def update_feedback_report(
+        self, request_id: str, report: str, *, updated_at: str, unit_id: str | None = None
+    ) -> dict[str, Any]:
+        """Edit only an assistant turn's reviewable feedback draft for this actor/thread."""
+        _validate_id(request_id, "request_id")
+        if unit_id is not None:
+            _validate_id(unit_id, "unit_id")
+        if not isinstance(report, str) or len(report.encode("utf-8")) > 8192:
+            raise ConversationError("conversation feedback report is invalid")
+        if not self._main_directory().exists() and not self._legacy_main_path().exists():
+            raise ConversationError("assistant turn is unavailable")
+        self.load_or_create_main(now=updated_at)
+        entry = self._request_entry(request_id, "assistant")
+        committed = self._find_committed_turn(request_id, "assistant")
+        if entry is None or committed is None:
+            raise ConversationError("assistant turn is unavailable")
+        if unit_id is None:
+            if "feedback_report" not in committed and "feedback_report_original" not in committed:
+                raise ConversationError("assistant turn has no feedback draft")
+            if "feedback_report_original" not in committed:
+                committed["feedback_report_original"] = committed.get("feedback_report", "")
+            committed["feedback_report"] = report
+        else:
+            presentations = committed.get("presentations", [])
+            item = next((value for value in presentations if value.get("unit_id") == unit_id), None)
+            if item is None or (
+                "feedback_report" not in item and "feedback_report_original" not in item
+            ):
+                raise ConversationError("presentation has no feedback draft")
+            if "feedback_report_original" not in item:
+                item["feedback_report_original"] = item.get("feedback_report", "")
+            item["feedback_report"] = report
+            if committed.get("feedback_report") == item["feedback_report_original"]:
+                if "feedback_report_original" not in committed:
+                    committed["feedback_report_original"] = committed["feedback_report"]
+                committed["feedback_report"] = report
+        _validate_turn(committed)
+        manifest = self._manifest()
+        for descriptor in manifest["chunks"]:
+            path = self._chunk_path(descriptor["name"])
+            chunk = self._read_chunk(path, descriptor["count"])
+            found = False
+            for index, turn in enumerate(chunk["turns"]):
+                if turn["request_id"] == request_id and turn["role"] == "assistant":
+                    chunk["turns"][index] = committed
+                    found = True
+                    break
+            if found:
+                self._write(path, chunk)
+                break
+        for key in ("feedback_report", "feedback_report_original", "presentations"):
+            if key in committed:
+                entry[key] = committed[key]
+            else:
+                entry.pop(key, None)
+        self._write(self._request_path(request_id, "assistant"), entry)
+        manifest["updated_at"] = _timestamp(updated_at)
         self._write(self._main_directory() / "manifest.json", manifest)
         return self.load_main_page()
 
@@ -457,6 +652,10 @@ class LocalConversationStore:
                 _safe_request_detail(turn.get("request_detail"), turn["request_id"], turn["role"]),
                 turn.get("note_result_snapshot"),
                 status=turn.get("status"),
+                speaker_id=turn.get("speaker_id"),
+                feedback_report=turn.get("feedback_report"),
+                feedback_report_original=turn.get("feedback_report_original"),
+                presentations=turn.get("presentations"),
                 root=staging,
             )
         self._write(
@@ -585,7 +784,18 @@ class LocalConversationStore:
         if (
             not {"request_id", "role", "text"} <= set(entry)
             or set(entry)
-            - {"request_id", "role", "text", "request_detail", "status", "note_result_snapshot"}
+            - {
+                "request_id",
+                "role",
+                "text",
+                "request_detail",
+                "status",
+                "note_result_snapshot",
+                "speaker_id",
+                "feedback_report",
+                "feedback_report_original",
+                "presentations",
+            }
             or entry.get("request_id") != request_id
             or entry.get("role") != role
             or not isinstance(entry.get("text"), str)
@@ -593,6 +803,25 @@ class LocalConversationStore:
             raise ConversationError("conversation request index is invalid")
         if entry.get("status") is not None and not isinstance(entry["status"], str):
             raise ConversationError("conversation request index is invalid")
+        _validate_speaker_id(entry.get("speaker_id"), role)
+        feedback_report = entry.get("feedback_report")
+        if feedback_report is not None and (
+            role != "assistant"
+            or not isinstance(feedback_report, str)
+            or len(feedback_report.encode("utf-8")) > 8192
+        ):
+            raise ConversationError("conversation request index is invalid")
+        candidate = {
+            "request_id": request_id,
+            "role": role,
+            "text": entry["text"],
+            "created_at": "2000-01-01T00:00:00+00:00",
+            "status": entry.get("status"),
+        }
+        for key in ("speaker_id", "feedback_report", "feedback_report_original", "presentations"):
+            if entry.get(key) is not None:
+                candidate[key] = entry[key]
+        _validate_turn(candidate)
         entry["request_detail"] = _safe_request_detail(
             entry.get("request_detail"), request_id, role
         )
@@ -611,6 +840,10 @@ class LocalConversationStore:
         snapshot: dict[str, Any] | None = None,
         *,
         status: str | None = None,
+        speaker_id: str | None = None,
+        feedback_report: str | None = None,
+        feedback_report_original: str | None = None,
+        presentations: list[dict[str, Any]] | None = None,
         root: Path | None = None,
     ) -> None:
         self._write(
@@ -622,6 +855,14 @@ class LocalConversationStore:
                 "request_detail": detail,
                 "status": status,
                 "note_result_snapshot": snapshot,
+                **({"speaker_id": speaker_id} if speaker_id is not None else {}),
+                **({"feedback_report": feedback_report} if feedback_report is not None else {}),
+                **(
+                    {"feedback_report_original": feedback_report_original}
+                    if feedback_report_original is not None
+                    else {}
+                ),
+                **({"presentations": presentations} if presentations is not None else {}),
             },
         )
 

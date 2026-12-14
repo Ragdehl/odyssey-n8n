@@ -948,9 +948,12 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
           {kind: "list_item", segments: [{text: "Hecho anterior"}]},
         ]);
       }
-      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 1, items: [{
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 2, items: [{
         source: {id: "date-source", name: "2026-10-01", type: "calendar_day"}, occurrences: 1,
         snippets: [{heading: [{text: "Added 01-10-2026"}], block: {segments: [{text: "Hecho entrante"}]}}],
+      }, {
+        source: {id: "property-source", name: "Ana", type: "person"}, occurrences: 1,
+        property_links: ["ciudad"], snippets: [],
       }]};
       return page({items: [pageItem("marta", "Marta")]});
     },
@@ -961,7 +964,7 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   assert.equal(group.dataset.date, "2026-10-01");
   assert.equal(group.querySelector(".note-fact-list").children.length, 2);
   assert.deepEqual(mounted.elements.detail.querySelectorAll(".note-fact-group").map((section) => section.dataset.date), [
-    "2026-10-01", "2026-09-30",
+    "2026-10-01", "2026-09-30", "undated",
   ]);
   assert.equal(mounted.elements.detail.querySelector(".note-backlinks"), null);
   const incoming = group.querySelector(".note-fact-incoming");
@@ -978,6 +981,13 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
   assert.equal(mounted.elements.detail.querySelector(".note-fact-delete")["aria-label"], "Eliminar esta información");
   assert.equal(operations.includes("backlinks"), true);
+  const incomingProperty = mounted.elements.detail.querySelector(".note-property-incoming");
+  assert.match(incomingProperty.querySelector(".note-fact-content").textContent, /ciudad.*Marta/iu);
+  const propertyOrigin = incomingProperty.querySelector(".note-fact-origin");
+  assert.ok(propertyOrigin);
+  propertyOrigin.click();
+  await flush();
+  assert.equal(openedNotes.at(-1), "property-source");
 });
 
 test("backlink marker dates remain registration dates and property labels react to language changes", async () => {
@@ -1320,4 +1330,29 @@ test("Hades keeps its type dialog open on a Forge transport failure and does not
   assert.equal(dialog.open,true);
   assert.match(dialog.querySelector(".forge-open-status").textContent,/No se ha podido abrir La Forja/);
   assert.deepEqual(calls.filter(item=>item.operation.startsWith("forge_")),[{operation:"forge_load",payload:{scope:{kind:"edit_property",type_id:"person",property_id:"birth_date"}}}]);
+});
+
+test("Atenea Forge handoff validates scope against active Notes schema and falls back to catalog", async () => {
+  const calls=[];
+  const types=[
+    {id:"person",name:"Person",description:"Type definition.",properties:[{id:"birth_date",value_type:"date",description:"Birth date."}]},
+    {id:"calendar_day",name:"Calendar day",description:"Managed type.",managed_by:"calendar",properties:[]},
+  ];
+  const mounted=await mountNotes({requestNotes:async ({operation,payload})=>{
+    calls.push({operation,payload});
+    if(operation==="capabilities") return {types,fields:[]};
+    if(operation==="forge_load") throw new NotesRequestError("Transport error", "invalid notes request");
+    return page({items:[],total:0});
+  }});
+  await mounted.controller.openForgeFromGuide({kind:"edit_type",type_id:"calendar_day"});
+  assert.ok(mounted.document.body.querySelector(".notes-definition-sheet"));
+  assert.deepEqual(calls.filter(item=>item.operation.startsWith("forge_")),[]);
+  await mounted.controller.openForgeFromGuide({kind:"edit_property",type_id:"person",property_id:"missing"});
+  assert.ok(mounted.document.body.querySelector(".notes-definition-sheet"));
+  assert.deepEqual(calls.filter(item=>item.operation.startsWith("forge_")),[]);
+  await mounted.controller.openForgeFromGuide({kind:"edit_property",type_id:"person",property_id:"birth_date"});
+  assert.deepEqual(calls.filter(item=>item.operation.startsWith("forge_")),[
+    {operation:"forge_load",payload:{scope:{kind:"edit_property",type_id:"person",property_id:"birth_date"}}},
+  ]);
+  assert.equal(calls.some(item=>["forge_begin","forge_update","forge_approve","forge_publish"].includes(item.operation)),false);
 });

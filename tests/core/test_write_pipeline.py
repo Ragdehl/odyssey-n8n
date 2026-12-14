@@ -585,7 +585,9 @@ def test_prepared_dependency_result_reaches_only_dependent_circe_unit() -> None:
     result = planner.plan_prepared_unit(preparation, 1)
 
     assert result == PlannerClarification(
-        "UNREPRESENTABLE_REQUEST", "Se guardó el proyecto y también el dato de Iris."
+        "UNREPRESENTABLE_REQUEST",
+        "Se guardó el proyecto y también el dato de Iris.",
+        speaker_id="apolo",
     )
     assert observed_outcome["confirmed_effects"] == [
         {
@@ -766,6 +768,7 @@ def test_write_pipeline_keeps_safe_message_when_apolo_is_unavailable() -> None:
 
     assert isinstance(result, PlannerClarification)
     assert result.message is None
+    assert result.speaker_id is None
 
 
 def test_orfeo_clarification_reason_is_preserved_for_apolo() -> None:
@@ -803,6 +806,7 @@ def test_orfeo_clarification_reason_is_preserved_for_apolo() -> None:
     assert isinstance(result, PlannerClarification)
     assert result.code == "ORFEO_CLARIFY"
     assert result.message == "¿Qué contenido del plan de ventas quieres registrar?"
+    assert result.speaker_id == "apolo"
     assert observed["reason"] == "ORFEO_CLARIFY"
     assert observed["message"] == "Falta el contenido del plan de ventas."
     assert observed["candidates"] == []
@@ -3166,3 +3170,38 @@ def test_planner_and_core_execute_exact_atlas_grounded_fact_move(tmp_path):
     assert destination_after.count(selected.text) == 1
     assert repository.read_text("people/ada.md") != source_before
     assert repository.read_text("people/grace.md") != destination_before
+
+
+def test_support_preparation_only_calls_orfeo_and_preserves_its_unit():
+    from odyssey_core.request_planning import GuideAction
+
+    stages = Stages()
+    stages.context_index = object()
+    stages.orfeo_unified = lambda message, context: (
+        stages.calls.append("orfeo")
+        or {
+            "units": [{"fact": None, "instructions": ["Explain Notes."]}],
+            "operations": [
+                {
+                    "operation": "SUPPORT",
+                    "unit_index": 0,
+                    "depends_on": [],
+                    "requires_prior_result": False,
+                }
+            ],
+            "explanation": "Help.",
+        }
+    )
+    planner = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "person", "properties": []}]},
+        reference_time={"date": "2026-12-14", "time": "12:00:00", "timezone": "Europe/Paris"},
+    )
+    context = [{"role": "assistant", "text": "Welcome!"}]
+    prepared = planner.prepare_request("Could you explain Notes please?", context)
+    assert prepared["conversation_context"] == context
+    assert prepared["interpretations"] == {}
+    plan = planner.plan_prepared_unit(prepared, 0)
+    assert isinstance(plan, RequestPlan)
+    assert plan.actions == (GuideAction("Explain Notes."),)
+    assert stages.calls == ["orfeo"]

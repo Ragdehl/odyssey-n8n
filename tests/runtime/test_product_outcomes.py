@@ -151,6 +151,54 @@ def test_resolved_atlas_answer_can_report_an_empty_exact_collection() -> None:
 
     assert response["product_outcome"] == "ANSWER"
     assert response["message"] == "No hay instrumentos que cumplan el criterio."
+    assert (
+        response["speaker_id"] == "atlas"
+    )  # Actual source, despite the historical transport field.
+
+
+def test_actual_apolo_clarification_keeps_its_author() -> None:
+    result = ApplicationResult(
+        "request",
+        ApplicationStatus.NEEDS_ATTENTION,
+        (),
+        (),
+        clarification_code="AMBIGUOUS_REFERENCE",
+        clarification_message="¿Qué Carlos?",
+        speaker_id="apolo",
+    )
+    response = application_result_to_response(result)
+    assert response["product_outcome"] == "CLARIFY"
+    assert response["message"] == "¿Qué Carlos?"
+    assert response["speaker_id"] == "apolo"
+
+
+def test_actual_apolo_read_answer_keeps_its_author() -> None:
+    response = _result(
+        ActionResult(
+            0,
+            "retrieve",
+            ActionStatus.COMPLETED,
+            apolo={"answer": "Respuesta de Apolo", "note_ids": [], "explanation": "Evidence."},
+        ),
+        ApplicationStatus.COMPLETED,
+    )
+    assert response["message"] == "Respuesta de Apolo"
+    assert response["speaker_id"] == "apolo"
+
+
+def test_core_owned_message_keeps_odyssey_authorship_even_when_apolo_is_in_journey() -> None:
+    result = ApplicationResult(
+        "request",
+        ApplicationStatus.COMPLETED,
+        (ActionResult(0, "retrieve", ActionStatus.COMPLETED, apolo={"answer": "IA evidence"}),),
+        (),
+        message="Core-owned status message.",
+    )
+
+    response = application_result_to_response(result)
+
+    assert response["message"] == "Core-owned status message."
+    assert "speaker_id" not in response
 
 
 def test_ambiguous_write_target_asks_for_clarification_without_writing() -> None:
@@ -210,9 +258,12 @@ def test_static_semantic_compile_diagnostics_survive_the_runtime_boundary() -> N
         ],
     }
     assert _bounded_result_metadata(safe) == safe
-    assert _bounded_result_metadata(
-        {"local_semantic_compile_reasons": ["user supplied content: secret"]}
-    ) is None
+    assert (
+        _bounded_result_metadata(
+            {"local_semantic_compile_reasons": ["user supplied content: secret"]}
+        )
+        is None
+    )
 
 
 def test_understood_but_unrepresentable_planner_result_is_unavailable() -> None:
@@ -274,9 +325,7 @@ def test_all_local_planner_validation_rejections_are_safe_non_answers() -> None:
             (),
             operational=OperationalEvidence(
                 stages=(
-                    OperationalStage(
-                        "planner", OperationalOutcome.FAILED, provider_calls=calls
-                    ),
+                    OperationalStage("planner", OperationalOutcome.FAILED, provider_calls=calls),
                 )
             ),
         )

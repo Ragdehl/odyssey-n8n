@@ -16,6 +16,7 @@ from .request_planning import (
     DelegateAction,
     DirectDeleteAction,
     DirectReplaceAction,
+    GuideAction,
     KnowledgeUnit,
     LinkScope,
     NoteSelector,
@@ -174,7 +175,7 @@ def project_pending_work(
         raise PendingWorkError("pending record action evidence does not match plan")
     incomplete = []
     for action, evidence in zip(plan.actions, result.action_results, strict=True):
-        if evidence.status.value != "completed":
+        if evidence.status.value != "completed" and not isinstance(action, GuideAction):
             incomplete.append(
                 {
                     "action_index": evidence.action_index,

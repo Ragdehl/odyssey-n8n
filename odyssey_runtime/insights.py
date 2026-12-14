@@ -21,6 +21,7 @@ from odyssey_core.local_conversations import ConversationRootResolver
 from odyssey_core.observability import normalize_provider_usage
 
 _MAX_CHART_ROWS = 200
+_MAX_THREAD_CHART_BYTES = 48 * 1024
 _MAX_WIDGETS = 40
 _MAX_QUESTION_LENGTH = 2048
 
@@ -155,6 +156,8 @@ class InsightsService:
             :20
         ]
         self._lock = RLock()
+        self.last_thread_iris_attempted = False
+        self.last_thread_iris_completed = False
 
     def handle(
         self,
@@ -236,10 +239,11 @@ class InsightsService:
 
     def _dashboard(self, state: Mapping[str, Any]) -> dict[str, Any]:
         widgets = sorted(state["widgets"], key=lambda item: (item["layout"]["order"], item["id"]))
-        return {
+        presentation = {
             "workspace": self.workspace_id,
             "widgets": [self._run_widget(widget) for widget in widgets],
         }
+        return presentation
 
     def _run_widget(self, widget: Mapping[str, Any]) -> dict[str, Any]:
         question = widget.get("question")
@@ -339,6 +343,141 @@ class InsightsService:
                 "The chart recipe could not be reproduced against current evidence"
             )
         return widget, rendered
+
+    def present_existing_read(
+        self,
+        question: str,
+        atlas_result: Mapping[str, Any],
+        atlas_evidence: Sequence[Mapping[str, Any]],
+        *,
+        actor_id: str,
+    ) -> dict[str, Any]:
+        """Present a chart using only columns and rows already returned by this READ.
+
+        Iris may describe a recipe, but this thread path never executes that SQL. If the READ did
+        not materialize the requested chart columns and values, the caller preserves the READ and
+        reports the visualization as unavailable. Persistent Insights recipes keep their own
+        existing query behavior through ``_run_widget``.
+        """
+        self.last_thread_iris_attempted = False
+        self.last_thread_iris_completed = False
+        if not isinstance(actor_id, str) or not actor_id.strip():
+            raise InsightsError("A trusted request actor is required")
+        question = question.strip()
+        if not question or len(question) > _MAX_QUESTION_LENGTH:
+            raise InsightsError("The visualization question is empty or too long")
+        clock, _params = self._clock_values()
+        evidence = _bounded_sql_evidence(atlas_evidence)
+        if not evidence or any(item.get("sample_truncated") for item in evidence):
+            raise InsightsProviderUnavailable("The READ produced no executed SQL rows for Iris")
+        try:
+            self.last_thread_iris_attempted = True
+            proposal = self.iris_interpreter(
+                question, atlas_result, evidence, self.context_index.sql_schema(), clock
+            )
+            self.last_thread_iris_completed = True
+        except Exception as error:
+            raise InsightsProviderUnavailable(
+                "Iris could not prepare this visualization"
+            ) from error
+        if proposal.get("status") != "ready":
+            explanation = proposal.get("explanation")
+            raise InsightsProviderUnavailable(
+                explanation
+                if isinstance(explanation, str) and explanation
+                else "Iris could not form a reproducible visualization."
+            )
+        chart = proposal.get("chart")
+        recipe_sql = proposal.get("sql")
+        if (
+            not isinstance(chart, Mapping)
+            or not isinstance(recipe_sql, str)
+            or not recipe_sql.strip()
+        ):
+            raise InsightsProviderUnavailable("Iris did not provide a reproducible chart recipe")
+        x_column = chart.get("x_column")
+        value_column = chart.get("value_column")
+        if chart.get("type") != "kpi" and not x_column:
+            raise InsightsProviderUnavailable("The chart has no category or time column")
+        candidates = []
+        for item in evidence:
+            evidence_columns = item.get("columns")
+            evidence_rows = item.get("rows")
+            if not isinstance(evidence_columns, list) or not isinstance(evidence_rows, list):
+                continue
+            if len(set(evidence_columns)) != len(evidence_columns):
+                continue
+            if value_column in evidence_columns and (not x_column or x_column in evidence_columns):
+                candidates.append(item)
+        if not candidates:
+            raise InsightsProviderUnavailable(
+                "The READ evidence does not contain the columns needed by this visualization"
+            )
+        # Prefer the exact executed query Iris selected. Never execute a new recipe,
+        # or choose between distinct compatible tables merely by their list order.
+        exact = [item for item in candidates if item["sql"].strip() == recipe_sql.strip()]
+        candidates = exact or candidates
+        selected = candidates[0]
+        columns, chart_evidence = selected["columns"], selected["rows"]
+        if any(
+            item["columns"] != columns or item["rows"] != chart_evidence for item in candidates[1:]
+        ):
+            raise InsightsProviderUnavailable(
+                "Several READ tables match the chart columns without a unique source"
+            )
+        if not chart_evidence:
+            raise InsightsProviderUnavailable("The READ contains no rows to visualize")
+        if chart.get("type") not in {"bar", "line", "donut", "kpi"}:
+            raise InsightsProviderUnavailable(
+                "The requested chart format is unsupported by the renderer"
+            )
+        if chart.get("series_column") is not None:
+            raise InsightsProviderUnavailable("The renderer does not support grouped chart series")
+        if (
+            (chart.get("type") == "bar" and len(chart_evidence) > 12)
+            or (chart.get("type") == "line" and len(chart_evidence) > 30)
+            or (chart.get("type") == "kpi" and len(chart_evidence) != 1)
+        ):
+            raise InsightsProviderUnavailable(
+                "The complete READ evidence exceeds this chart format's renderer limit"
+            )
+        value_index = columns.index(chart["value_column"])
+        if any(
+            not isinstance(row, list)
+            or len(row) != len(columns)
+            or not isinstance(row[value_index], (int, float))
+            or isinstance(row[value_index], bool)
+            or not math.isfinite(row[value_index])
+            or row[value_index] < 0
+            or any(value is None or not isinstance(value, (str, int, float, bool)) for value in row)
+            for row in chart_evidence
+        ):
+            raise InsightsProviderUnavailable(
+                "The READ evidence does not contain numeric chart values"
+            )
+        rendered = {
+            "chart": dict(chart),
+            "columns": list(columns),
+            "rows": [list(row) for row in chart_evidence],
+        }
+        presentation = {
+            "chart": dict(rendered["chart"]),
+            "columns": list(rendered["columns"]),
+            "rows": [list(row) for row in rendered["rows"]],
+            "origin": "Atlas READ evidence",
+            "scope": "rows materialized by this READ",
+            "workspace": self.workspace_id,
+            "observed_at": clock.get("timestamp") or f"{clock['date']}T{clock['time']}",
+            "explanation": str(proposal.get("explanation", "")),
+        }
+        if (
+            len(json.dumps(presentation, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            > _MAX_THREAD_CHART_BYTES
+        ):
+            raise InsightsProviderUnavailable(
+                "The complete visualization exceeds the saved presentation size limit"
+            )
+        return presentation
 
     def preview_synthetic(
         self,
@@ -499,14 +638,15 @@ class InsightsService:
                     "Synthetic SQL did not produce bounded Iris evidence."
                 )
             try:
-                proposal = self.iris_interpreter(
-                    chart_question,
-                    None,
-                    bounded_evidence,
-                    sql_schema,
-                    clock,
-                    iris_column_semantics,
-                )
+                with self._lock:
+                    proposal = self.iris_interpreter(
+                        chart_question,
+                        None,
+                        bounded_evidence,
+                        sql_schema,
+                        clock,
+                        iris_column_semantics,
+                    )
             except Exception as error:
                 raise InsightsProviderUnavailable(
                     "Iris could not prepare the synthetic chart."

@@ -12,7 +12,12 @@ from uuid import uuid4
 
 import pytest
 
-from odyssey_core.application import ApplicationResult, ApplicationStatus
+from odyssey_core.application import (
+    ActionResult,
+    ActionStatus,
+    ApplicationResult,
+    ApplicationStatus,
+)
 from odyssey_core.clarification import LocalClarificationStore
 from odyssey_core.context import ContextIndex, ContextItem, ContextPackage
 from odyssey_core.identity_boundary import AuthenticatedActorContext
@@ -1965,7 +1970,6 @@ def test_real_core_failure_after_cancel_is_not_projected_as_cancelled_no_effects
 
 def test_bulk_failure_mixed_with_cancellation_keeps_the_error_terminal(tmp_path):
     """A real bulk failure alongside confirmed prior effects is never relabeled cancelled."""
-    from odyssey_core.application import ActionResult, ActionStatus
     from odyssey_core.bulk_update import BulkUpdateFailure, BulkUpdateResult
 
     entered, release = Event(), Event()
@@ -2129,3 +2133,721 @@ def test_genuine_write_clarification_keeps_its_thread_mode_for_apolo_continuatio
     )
     assert followup["status"] == "completed"
     assert executions == ["write needing Apolo", "Apolo clarification"]
+
+
+def test_queued_mixed_support_preserves_feedback_and_neutral_author(tmp_path):
+    from odyssey_runtime.serialization import application_result_to_response
+
+    runtime = RuntimeComposition(core_execute=lambda *a: None, refresh_indexes=lambda: None)
+    base = application_result_to_response(
+        ApplicationResult("unit", ApplicationStatus.COMPLETED, (), ())
+    )
+    state = {
+        "operations": [
+            {
+                "unit_id": "0",
+                "operation": "SUPPORT",
+                "status": "completed",
+                "error": None,
+                "result": {
+                    **base,
+                    "message": "Help answer",
+                    "speaker_id": "athena_guide",
+                    "feedback_report": "Bug draft",
+                },
+            },
+            {
+                "unit_id": "1",
+                "operation": "READ",
+                "status": "completed",
+                "error": None,
+                "result": {**base, "message": "Read answer", "speaker_id": "atlas"},
+            },
+        ],
+        "status": "completed",
+        "thread_mode": "READ",
+    }
+    result = runtime._queued_response("mixed", state)
+    assert result["message"] == "Help answer\n\nRead answer"
+    assert result["feedback_report"] == "Bug draft"
+    assert "speaker_id" not in result
+    assert result["presentations"] == [
+        {
+            "text": "Help answer",
+            "unit_id": "0",
+            "speaker_id": "athena_guide",
+            "feedback_report": "Bug draft",
+            "feedback_report_original": "Bug draft",
+        },
+        {"text": "Read answer", "unit_id": "1", "speaker_id": "atlas"},
+    ]
+
+
+@pytest.mark.parametrize("support_first", [False, True])
+def test_queued_write_support_preserves_each_real_presentation_and_write_snapshot(
+    tmp_path, support_first
+):
+    from odyssey_runtime.serialization import application_result_to_response
+
+    runtime = RuntimeComposition(core_execute=lambda *a: None, refresh_indexes=lambda: None)
+    base = application_result_to_response(
+        ApplicationResult("unit", ApplicationStatus.COMPLETED, (), ())
+    )
+    write = {**base, "affected_stable_note_ids": ["alex-fixture"]}
+    support = {
+        **base,
+        "message": "Atenea responde sobre Notes.",
+        "speaker_id": "athena_guide",
+        "feedback_report": "Informe sintético revisable.",
+    }
+    entries = [
+        {
+            "unit_id": "write",
+            "operation": "WRITE",
+            "status": "completed",
+            "error": None,
+            "result": write,
+        },
+        {
+            "unit_id": "support",
+            "operation": "SUPPORT",
+            "status": "completed",
+            "error": None,
+            "result": support,
+        },
+    ]
+    if support_first:
+        entries.reverse()
+    result = runtime._queued_response(
+        "mixed-write-support",
+        {"operations": entries, "status": "completed", "thread_mode": "WRITE"},
+    )
+
+    assert result["message"] == "Atenea responde sobre Notes."
+    assert [item["unit_id"] for item in result["presentations"]] == ["support"]
+    assert result["presentations"][0]["text"] == "Atenea responde sobre Notes."
+    guide = next(item for item in result["presentations"] if item["unit_id"] == "support")
+    assert guide["speaker_id"] == "athena_guide"
+    assert guide["feedback_report"] == "Informe sintético revisable."
+    assert [item["unit_id"] for item in result["queue_operations"]] == [
+        item["unit_id"] for item in entries
+    ]
+    assert result["note_result_snapshot"]["note_ids"] == ["alex-fixture"]
+
+
+def test_factory_support_receives_durable_thread_context_without_note_stages(tmp_path, monkeypatch):
+    from odyssey_runtime import composition, write_stages
+
+    schema_path = tmp_path / "schema.json"
+    schema_path.write_bytes(
+        (
+            Path(__file__).resolve().parents[2] / "tests/fixtures/odyssey-test-note-schema.json"
+        ).read_bytes()
+    )
+    root = tmp_path / "vault"
+    root.mkdir()
+    for name, value in {
+        "ODYSSEY_VAULT_ROOT": root,
+        "ODYSSEY_RUNTIME_ROOT": tmp_path / "runtime",
+        "ODYSSEY_STATE_ROOT": tmp_path / "state",
+        "ODYSSEY_PENDING_ROOT": tmp_path / "state/pending",
+        "ODYSSEY_SCHEMA_PATH": schema_path,
+        "ODYSSEY_EMBEDDING_CACHE": tmp_path / "unused",
+    }.items():
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "metadata")
+    observed = []
+
+    class Adapters:
+        def __init__(self, *, context_index, **kwargs):
+            self.context_index = context_index
+            self.provider_calls = ()
+
+        def orfeo_unified(self, message, context):
+            observed.append(("orfeo", message, list(context)))
+            return {
+                "units": [{"fact": None, "instructions": ["Explain that feature."]}],
+                "operations": [
+                    {
+                        "operation": "SUPPORT",
+                        "unit_index": 0,
+                        "depends_on": [],
+                        "requires_prior_result": False,
+                    }
+                ],
+                "explanation": "Product help.",
+            }
+
+    class Guide:
+        MODEL = "gpt-6-luna"
+        last_usage = None
+
+        def __init__(self, schema):
+            self.schema = schema
+
+        def respond(self, request, context, authorized_read_context=()):
+            observed.append(("athena", request, list(context), list(authorized_read_context)))
+            return {
+                "message": "Here is the explanation.",
+                "feedback_report": "Draft",
+                "explanation": "Help.",
+            }
+
+    monkeypatch.setattr(write_stages, "GuardedWriteStageAdapters", Adapters)
+    monkeypatch.setattr(write_stages, "PublicAthenaGuide", Guide)
+    monkeypatch.setattr(composition, "FastEmbedTextEmbedder", lambda **kw: KeywordEmbedder())
+    monkeypatch.setattr(composition, "_build_contextual_reasoner", object)
+    monkeypatch.setattr(composition, "OpenAILunaWriter", object)
+    monkeypatch.setattr(composition, "OpenAILunaFactSelector", object)
+    monkeypatch.setattr(composition, "OpenAILunaSemanticSetSelector", object)
+    monkeypatch.setattr(composition, "GitHistoryRecorder", lambda root: None)
+    runtime = composition.build_runtime_from_environment()
+    actor = AuthenticatedActorContext(USER_A)
+    thread = "thread-support"
+    runtime.create_conversation(actor, conversation_id=thread)
+    runtime.append_conversation_turn(
+        thread,
+        "previous",
+        "assistant",
+        "We were discussing Notes.",
+        authenticated_actor=actor,
+        speaker_id="athena_guide",
+        status="completed",
+    )
+    response = runtime.execute_product("Can you explain it?", "support-followup", thread, actor)
+    assert response["status"] == "completed", response
+    assert response["speaker_id"] == "athena_guide"
+    assert response["message"] == "Here is the explanation."
+    assert response["feedback_report"] == "Draft"
+    assert response["affected_stable_note_ids"] == []
+    assert [row[0] for row in observed] == ["orfeo", "athena"]
+    assert observed[1][1] == "Explain that feature."
+    assert (
+        observed[0][2]
+        == observed[1][2]
+        == [{"role": "assistant", "text": "We were discussing Notes."}]
+    )
+    assert observed[1][3] == []
+    assert not list(root.rglob("*.md"))
+
+
+def test_factory_support_uses_only_completed_same_request_read_evidence(tmp_path, monkeypatch):
+    from odyssey_runtime import composition, write_stages
+    from odyssey_runtime.insights import InsightsService
+
+    schema_path = tmp_path / "schema.json"
+    schema_path.write_bytes(
+        (
+            Path(__file__).resolve().parents[2] / "tests/fixtures/odyssey-test-note-schema.json"
+        ).read_bytes()
+    )
+    root = tmp_path / "vault"
+    root.mkdir()
+    for name, value in {
+        "ODYSSEY_VAULT_ROOT": root,
+        "ODYSSEY_RUNTIME_ROOT": tmp_path / "runtime",
+        "ODYSSEY_STATE_ROOT": tmp_path / "state",
+        "ODYSSEY_PENDING_ROOT": tmp_path / "state/pending",
+        "ODYSSEY_SCHEMA_PATH": schema_path,
+        "ODYSSEY_EMBEDDING_CACHE": tmp_path / "unused",
+    }.items():
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "metadata")
+    observed = []
+    atlas_calls = []
+    iris_calls = []
+
+    class ObservedInsightsService(InsightsService):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs, iris_interpreter=lambda *args: iris_calls.append(args))
+
+    class Adapters:
+        def __init__(self, **kwargs):
+            self.provider_calls = ()
+            self.context_index = kwargs.get("context_index")
+
+        def orfeo_unified(self, message, context):
+            return {
+                "units": [
+                    {"fact": None, "instructions": ["Read the requested note."]},
+                    {"fact": None, "instructions": ["Explain the retrieved note."]},
+                ],
+                "operations": [
+                    {
+                        "operation": "READ",
+                        "unit_index": 0,
+                        "depends_on": [],
+                        "requires_prior_result": False,
+                    },
+                    {
+                        "operation": "SUPPORT",
+                        "unit_index": 1,
+                        "depends_on": [0],
+                        "requires_prior_result": True,
+                    },
+                ],
+                "explanation": "A normal READ precedes dependent support.",
+            }
+
+        def luna(self, message, context, reference_time):
+            return {"references": [], "explanation": "Synthetic interpretation."}
+
+        def atlas_recovery(self, question, preparation):
+            atlas_calls.append(question)
+            assert preparation["operation"] == "READ"
+            return {
+                "status": "resolved",
+                "member_ids": ["read-id"],
+                "candidate_ids": [],
+                "answer": "Synthetic note",
+                "explanation": "Fixture READ.",
+            }
+
+        def atlas_read_selected(self, question, result):
+            assert result["member_ids"] == ["read-id"]
+            return ContextPackage(question, (read_item,))
+
+    class Guide:
+        MODEL = "gpt-6-luna"
+        last_usage = None
+
+        def __init__(self, schema):
+            pass
+
+        def respond(self, request, context, authorized_read_context=()):
+            observed.append(list(authorized_read_context))
+            return {
+                "message": "Here is the requested explanation.",
+                "feedback_report": None,
+                "explanation": "Uses supplied evidence.",
+            }
+
+    read_item = ContextItem(
+        "read-id",
+        "private/path.md",
+        "Synthetic note",
+        "document",
+        (),
+        {"category": "fixture"},
+        "Synthetic READ fact.",
+        1.0,
+    )
+
+    monkeypatch.setattr(write_stages, "GuardedWriteStageAdapters", Adapters)
+    monkeypatch.setattr(write_stages, "PublicAthenaGuide", Guide)
+    monkeypatch.setattr(composition, "InsightsService", ObservedInsightsService)
+    monkeypatch.setattr(composition, "FastEmbedTextEmbedder", lambda **kw: KeywordEmbedder())
+    monkeypatch.setattr(composition, "_build_contextual_reasoner", object)
+    monkeypatch.setattr(composition, "OpenAILunaWriter", object)
+    monkeypatch.setattr(composition, "OpenAILunaFactSelector", object)
+    monkeypatch.setattr(composition, "OpenAILunaSemanticSetSelector", object)
+    monkeypatch.setattr(composition, "GitHistoryRecorder", lambda root: None)
+
+    runtime = composition.build_runtime_from_environment()
+    response = runtime.execute_product(
+        "Read the note, then explain it.",
+        "read-support",
+        "thread",
+        AuthenticatedActorContext(USER_A),
+    )
+
+    assert response["status"] == "completed", response
+    assert observed == [
+        [
+            {
+                "id": "read-id",
+                "name": "Synthetic note",
+                "type": "document",
+                "tags": [],
+                "properties": {"category": "fixture"},
+                "content": "Synthetic READ fact.",
+            }
+        ]
+    ]
+    assert "private/path.md" not in json.dumps(observed)
+    assert response["queue_operations"][0]["status"] == "completed"
+    assert response["queue_operations"][1]["status"] == "completed"
+    assert len([row for row in observed]) == 1
+    assert len(atlas_calls) == 1
+    assert not iris_calls
+    assert not list(root.rglob("*.md"))
+
+
+@pytest.mark.parametrize(
+    ("with_support", "visual_intent", "iris_fails"),
+    [(True, True, False), (False, True, False), (True, False, False), (True, True, True)],
+)
+def test_factory_threads_iris_chart_from_one_read_across_support_and_replay(
+    tmp_path, monkeypatch, with_support, visual_intent, iris_fails
+):
+    from odyssey_runtime import composition, write_stages
+    from odyssey_runtime.insights import InsightsService
+
+    schema_path = tmp_path / "schema.json"
+    schema_path.write_bytes(
+        (
+            Path(__file__).resolve().parents[2] / "tests/fixtures/odyssey-test-note-schema.json"
+        ).read_bytes()
+    )
+    root = tmp_path / "vault"
+    root.mkdir()
+    write_note(
+        root,
+        "docs/guide.md",
+        note("guide-note", "document", "Synthetic guide content.", name="Guide"),
+    )
+    write_note(
+        root,
+        "people/outsider.md",
+        note("outsider", "person", "Outside the authorized READ.", name="Outsider"),
+    )
+    write_note(
+        root,
+        "docs/other.md",
+        note("other-doc", "document", "Also outside the authorized READ.", name="Other"),
+    )
+    for name, value in {
+        "ODYSSEY_VAULT_ROOT": root,
+        "ODYSSEY_RUNTIME_ROOT": tmp_path / "runtime",
+        "ODYSSEY_STATE_ROOT": tmp_path / "state",
+        "ODYSSEY_PENDING_ROOT": tmp_path / "state/pending",
+        "ODYSSEY_SCHEMA_PATH": schema_path,
+        "ODYSSEY_EMBEDDING_CACHE": tmp_path / "unused",
+    }.items():
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
+    monkeypatch.setenv("ODYSSEY_OBSERVABILITY_MODE", "metadata")
+    atlas_calls = []
+    iris_calls = []
+    read_item = ContextItem(
+        "guide-note", "docs/guide.md", "Guide", "document", (), {}, "Synthetic guide content.", 1.0
+    )
+    read_sql = "SELECT type, COUNT(*) AS value FROM notes WHERE id = 'guide-note' GROUP BY type"
+    iris_sql = "SELECT type, COUNT(*) AS value FROM notes GROUP BY type ORDER BY type"
+
+    class Adapters:
+        def __init__(self, *, context_index, **kwargs):
+            self.context_index = context_index
+            self.provider_calls = ()
+            self.last_atlas_evidence = []
+
+        def orfeo_unified(self, message, context):
+            units = [{"fact": None, "instructions": ["Read the Guide note and its type."]}]
+            operations = [
+                {
+                    "operation": "READ",
+                    "unit_index": 0,
+                    "depends_on": [],
+                    "requires_prior_result": False,
+                    "visualization_question": "Show the type of the retrieved Guide note."
+                    if visual_intent
+                    else None,
+                }
+            ]
+            if with_support:
+                units.append({"fact": None, "instructions": ["Explain the retrieved note."]})
+                operations.append(
+                    {
+                        "operation": "SUPPORT",
+                        "unit_index": 1,
+                        "depends_on": [0],
+                        "requires_prior_result": True,
+                        "visualization_question": None,
+                    }
+                )
+            return {
+                "units": units,
+                "operations": operations,
+                "explanation": "The READ scope is limited to the selected Guide note.",
+            }
+
+        def luna(self, message, context, reference_time):
+            return {"references": [], "explanation": "Synthetic interpretation."}
+
+        def atlas_recovery(self, question, preparation):
+            atlas_calls.append(question)
+            output = self.context_index.query_sql(read_sql)
+            self.last_atlas_evidence = [
+                {"tool_name": "execute_sql", "arguments": {"sql": read_sql}, "output": output}
+            ]
+            return {
+                "status": "resolved",
+                "member_ids": ["guide-note"],
+                "candidate_ids": [],
+                "answer": "One synthetic document was found.",
+                "explanation": "Fixture READ.",
+            }
+
+        def atlas_read_selected(self, question, result):
+            return ContextPackage(question, (read_item,))
+
+    class Iris:
+        def __init__(self):
+            self.last_request = None
+            self.last_response = None
+            self.last_usage = None
+            self.last_latency_ms = None
+            self.last_error = None
+
+        def __call__(self, question, atlas_result, evidence, schema, clock):
+            iris_calls.append((question, list(evidence)))
+            self.last_request = {"model": "synthetic-iris-model", "reasoning": {"effort": "low"}}
+            self.last_latency_ms = 1.25
+            if iris_fails:
+                self.last_error = {"type": "SyntheticProviderError"}
+                raise RuntimeError("synthetic Iris failure")
+            output = {
+                "status": "ready",
+                "explanation": "One document appears in the workspace index.",
+                "sql": iris_sql,
+                "chart": {
+                    "type": "bar",
+                    "title": "Notes by type",
+                    "x_column": "type",
+                    "value_column": "value",
+                    "series_column": None,
+                    "x_label": "Type",
+                    "value_label": "Notes",
+                    "unit": "",
+                },
+            }
+            self.last_usage = {"input_tokens": 9, "output_tokens": 3}
+            self.last_response = json.dumps(output)
+            return output
+
+    real_insights_service = InsightsService
+
+    class SyntheticInsightsService(real_insights_service):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs, iris_interpreter=Iris())
+
+    class Guide:
+        MODEL = "gpt-6-luna"
+        last_usage = None
+
+        def __init__(self, schema):
+            pass
+
+        def respond(self, request, context, authorized_read_context=()):
+            assert [item["id"] for item in authorized_read_context] == ["guide-note"]
+            assert authorized_read_context == [
+                {
+                    "id": "guide-note",
+                    "name": "Guide",
+                    "type": "document",
+                    "tags": [],
+                    "properties": {},
+                    "content": "Synthetic guide content.",
+                }
+            ]
+            return {
+                "message": "The notes are all documents.",
+                "feedback_report": None,
+                "explanation": "Uses the completed READ.",
+            }
+
+    monkeypatch.setattr(composition, "InsightsService", SyntheticInsightsService)
+    monkeypatch.setattr(write_stages, "GuardedWriteStageAdapters", Adapters)
+    monkeypatch.setattr(write_stages, "PublicAthenaGuide", Guide)
+    monkeypatch.setattr(composition, "FastEmbedTextEmbedder", lambda **kw: KeywordEmbedder())
+    monkeypatch.setattr(composition, "_build_contextual_reasoner", object)
+    monkeypatch.setattr(composition, "OpenAILunaWriter", object)
+    monkeypatch.setattr(composition, "OpenAILunaFactSelector", object)
+    monkeypatch.setattr(composition, "OpenAILunaSemanticSetSelector", object)
+    monkeypatch.setattr(composition, "GitHistoryRecorder", lambda root: None)
+
+    runtime = composition.build_runtime_from_environment()
+    runtime.refresh_indexes()
+    actor = AuthenticatedActorContext(USER_A)
+    thread = "thread-iris-read"
+    request_id = "read-iris-support" if with_support else "read-iris-only"
+    request_text = (
+        "Read the Guide note and show its type, then explain it."
+        if with_support and visual_intent
+        else "Read the Guide note and show its type."
+        if visual_intent
+        else "Read the Guide note."
+    )
+    runtime.create_conversation(actor, conversation_id=thread)
+    original_notes = {path: path.read_bytes() for path in root.rglob("*.md")}
+    response = runtime.execute_product(request_text, request_id, thread, actor)
+
+    assert response["status"] == "completed", response
+    assert len(atlas_calls) == 1
+    assert len(iris_calls) == int(visual_intent)
+    if visual_intent and not iris_fails:
+        visual_item = next(
+            item for item in response["presentations"] if item.get("speaker_id") == "iris"
+        )
+        visual = visual_item["visualization"]
+        assert visual["rows"] == [["document", 1]]
+        assert visual["origin"] == "Atlas READ evidence"
+        assert visual["scope"] == "rows materialized by this READ"
+        assert visual["workspace"] == runtime.insights_service.workspace_id
+    elif visual_intent:
+        unavailable = next(item for item in response["presentations"] if item.get("visualization"))
+        assert unavailable["visualization"] == {"state": "unavailable"}
+        assert "One synthetic document was found." in response["message"]
+    else:
+        assert all(item.get("speaker_id") != "iris" for item in response.get("presentations", []))
+    iris_stages = [stage for stage in response["operational"]["stages"] if stage["name"] == "iris"]
+    assert len(iris_stages) == int(visual_intent)
+    if visual_intent:
+        assert iris_stages[0]["outcome"] == ("failed" if iris_fails else "completed")
+        provider_call = iris_stages[0]["provider_calls"][0]
+        assert provider_call["outcome"] == ("failed" if iris_fails else "completed")
+        assert provider_call["model"] == "synthetic-iris-model"
+        assert provider_call["reasoning_effort"] == "low"
+        assert provider_call["duration_ms"] == 1.25
+        assert provider_call.get("usage") == (
+            None if iris_fails else {"input_tokens": 9, "output_tokens": 3}
+        )
+        assert iris_stages[0].get("estimated_cost_usd") is None
+        journey = runtime.product_progress(request_id, actor)
+        assert "iris" in journey["details"]
+        assert any(stage["name"] == "iris" for stage in journey["observed_stages"])
+    assert "SELECT type" not in json.dumps(response)
+    assert not list((tmp_path / "state").rglob("insights/*.json"))
+    dashboard = runtime.insights("dashboard", {}, actor)
+    assert {widget["kind"] for widget in dashboard["widgets"]} == {
+        "created_30_days",
+        "by_type",
+        "most_referenced",
+        "total",
+    }
+    assert {path: path.read_bytes() for path in root.rglob("*.md")} == original_notes
+
+    runtime.append_conversation_turn(
+        thread,
+        request_id,
+        "assistant",
+        response["message"],
+        "completed",
+        authenticated_actor=actor,
+        presentations=response["presentations"],
+    )
+    restored = runtime.load_conversation(thread, actor, limit=1)
+    replay = runtime.execute_product(request_text, request_id, thread, actor)
+    if visual_intent:
+        replay_iris = [
+            stage for stage in replay["operational"]["stages"] if stage["name"] == "iris"
+        ]
+        assert replay_iris == iris_stages
+    if visual_intent and not iris_fails:
+        restored_visual = next(
+            item
+            for item in restored["turns"][-1]["presentations"]
+            if item.get("speaker_id") == "iris"
+        )["visualization"]
+        replay_visual = next(
+            item for item in replay["presentations"] if item.get("speaker_id") == "iris"
+        )["visualization"]
+        assert restored_visual == visual == replay_visual
+    assert len(atlas_calls) == 1
+    assert len(iris_calls) == int(visual_intent)
+
+
+def test_athena_dependency_projection_ignores_failed_read_and_write_results():
+    from odyssey_runtime.composition import _authorized_read_context_from_result
+
+    retrieval = {
+        "items": [
+            {
+                "id": "n1",
+                "primary_name": "Note",
+                "type": "document",
+                "tags": [],
+                "metadata": {},
+                "content": "READ fact.",
+            }
+        ],
+        "related_items": [],
+    }
+    completed_read = {
+        "status": "completed",
+        "actions": [{"kind": "retrieve", "status": "completed", "retrieval": retrieval}],
+    }
+    assert _authorized_read_context_from_result(completed_read) == [
+        {
+            "id": "n1",
+            "name": "Note",
+            "type": "document",
+            "tags": [],
+            "properties": {},
+            "content": "READ fact.",
+        }
+    ]
+    failed_read = {
+        "status": "failed",
+        "actions": [{"kind": "retrieve", "status": "completed", "retrieval": retrieval}],
+    }
+    completed_write = {
+        "status": "completed",
+        "actions": [{"kind": "write", "status": "completed", "retrieval": retrieval}],
+    }
+    assert _authorized_read_context_from_result(failed_read) == []
+    assert _authorized_read_context_from_result(completed_write) == []
+
+
+def test_failed_read_strips_internal_iris_sql_and_records_not_called():
+    from odyssey_core.application import ApplicationResult, ApplicationStatus
+    from odyssey_runtime.composition import _present_read_visualizations
+
+    result = ApplicationResult(
+        "failed-read",
+        ApplicationStatus.FAILED,
+        (
+            ActionResult(
+                0,
+                "retrieve",
+                ActionStatus.FAILED,
+                apolo={
+                    "visualization_question": "Show the selected values.",
+                    "visualization_sql_evidence": [{"arguments": {"sql": "SELECT secret"}}],
+                    "visualization_atlas_result": {"answer": "internal"},
+                    "answer": "The READ failed.",
+                },
+            ),
+        ),
+        (),
+    )
+    projected = _present_read_visualizations(result, None, actor_id="synthetic-actor")
+    apolo = projected.action_results[0].apolo
+    assert apolo == {"answer": "The READ failed."}
+    assert projected.operational.stages[-1].name == "iris"
+    assert projected.operational.stages[-1].outcome.value == "not_called"
+
+
+def test_athena_forge_proposal_is_limited_to_active_schema_scopes():
+    from odyssey_runtime.composition import _validated_forge_proposal
+
+    schema = {
+        "types": [
+            {"id": "person", "properties": [{"id": "birth_date"}]},
+            {"id": "calendar_day", "managed_by": "calendar", "properties": []},
+        ]
+    }
+    assert _validated_forge_proposal(
+        {"scope": {"kind": "create_type", "type_id": None, "property_id": None}}, schema
+    ) == {"scope": {"kind": "create_type"}}
+    assert _validated_forge_proposal(
+        {"scope": {"kind": "edit_type", "type_id": "person", "property_id": None}}, schema
+    ) == {"scope": {"kind": "edit_type", "type_id": "person"}}
+    assert _validated_forge_proposal(
+        {"scope": {"kind": "create_property", "type_id": "person", "property_id": None}}, schema
+    ) == {"scope": {"kind": "create_property", "type_id": "person"}}
+    assert _validated_forge_proposal(
+        {"scope": {"kind": "edit_property", "type_id": "person", "property_id": "birth_date"}},
+        schema,
+    ) == {"scope": {"kind": "edit_property", "type_id": "person", "property_id": "birth_date"}}
+    assert _validated_forge_proposal(
+        {"scope": {"kind": "edit_property", "type_id": "person", "property_id": "missing"}}, schema
+    ) == {"scope": None}
+    assert _validated_forge_proposal(
+        {"scope": {"kind": "edit_type", "type_id": "calendar_day", "property_id": None}}, schema
+    ) == {"scope": None}
+    assert _validated_forge_proposal(
+        {"scope": {"kind": "create_type", "actor": "forged"}}, schema
+    ) == {"scope": None}

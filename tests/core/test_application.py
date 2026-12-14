@@ -34,7 +34,7 @@ from odyssey_core.observability import OperationalOutcome, ProviderCallEvidence
 from odyssey_core.persistence import EntityPersistenceResult, PersistenceOperation
 from odyssey_core.reference_binding import PendingReference, ReferenceRenderingResult
 from odyssey_core.reference_preflight import UnitTargetPreflight
-from odyssey_core.request_planning import PropertyChange
+from odyssey_core.request_planning import GuideAction, PropertyChange
 from odyssey_core.resolution import (
     ExistingEntityOutcome,
     ExistingEntityResolution,
@@ -131,6 +131,28 @@ def test_execute_request_defers_semantic_set_without_an_injected_selector(
     assert result.status is ApplicationStatus.NEEDS_ATTENTION
     assert result.action_results[0].status is application.ActionStatus.DEFERRED
     assert result.action_results[0].reason == "semantic_set_selector_unavailable"
+
+
+def test_guide_handoff_is_not_written_as_pending_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FailIfCalled:
+        def record(self, **_kwargs: object) -> None:
+            raise AssertionError("Runtime-owned guide handoff must not enter pending storage")
+
+    result = run(
+        RequestPlan((GuideAction("How do incoming links work?"),), ()),
+        monkeypatch,
+        pending_recorder=FailIfCalled(),
+    )
+
+    assert result.status is ApplicationStatus.NEEDS_ATTENTION
+    assert result.action_results[0].kind == "guide"
+    assert result.action_results[0].status is application.ActionStatus.DEFERRED
+    assert result.pending_work.required is False
+    assert result.pending_work.error is None
+    assert result.operational.stages[-1].name == "pending"
+    assert result.operational.stages[-1].outcome is OperationalOutcome.SKIPPED
 
 
 def test_semantic_clarification_for_compound_intent_has_no_effects(

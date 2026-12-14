@@ -110,11 +110,64 @@ function validateConversationTurn(value) {
   }
   const result = {...value};
   if (value.note_result_snapshot !== undefined) result.note_result_snapshot = validateNoteResultSnapshot(value.note_result_snapshot);
+  if (value.presentations !== undefined) {
+    const presentations = validatePresentations(value.presentations);
+    if (presentations) result.presentations = presentations;
+  }
   if (value.saved_result !== undefined) {
     result.saved_result = validateProductResponse(value.saved_result);
     if (result.saved_result.request_id !== value.request_id) throw new ProductRequestError("Odyssey returned a mismatched request identifier.");
   }
   return result;
+}
+
+function validatePresentations(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 64) return null;
+  const safeId = item => typeof item === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(item);
+  const byteLength = item => new TextEncoder().encode(item).length;
+  const items = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item) ||
+        Object.keys(item).some(key => !["text", "speaker_id", "unit_id", "feedback_report", "feedback_report_original", "forge_proposal", "visualization"].includes(key)) ||
+        typeof item.text !== "string" || !item.text.trim() || byteLength(item.text) > 65536 ||
+        (item.speaker_id !== undefined && !safeId(item.speaker_id)) ||
+        (item.unit_id !== undefined && !safeId(item.unit_id)) ||
+        (item.feedback_report !== undefined && (typeof item.feedback_report !== "string" || byteLength(item.feedback_report) > 8192))) return null;
+    if (item.feedback_report_original !== undefined && (typeof item.feedback_report_original !== "string" || byteLength(item.feedback_report_original) > 8192)) return null;
+    if (item.forge_proposal !== undefined) {
+      const proposal = item.forge_proposal;
+      if (!proposal || typeof proposal !== "object" || Array.isArray(proposal) || Object.keys(proposal).some(key => key !== "scope")) return null;
+      const scope = proposal.scope;
+      const safeId = id => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id);
+      const validScope = scope === null || scope && typeof scope === "object" && !Array.isArray(scope) && (
+        Object.keys(scope).length === 1 && scope.kind === "create_type" ||
+        Object.keys(scope).length === 2 && ["edit_type", "create_property"].includes(scope.kind) && safeId(scope.type_id) ||
+        Object.keys(scope).length === 3 && scope.kind === "edit_property" && safeId(scope.type_id) && safeId(scope.property_id)
+      );
+      if (!validScope) return null;
+    }
+    if (item.visualization !== undefined && !validThreadVisualization(item.visualization)) return null;
+    items.push({...item});
+  }
+  return items;
+}
+
+function validThreadVisualization(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (value.state === "unavailable") return Object.keys(value).length === 1;
+  const chart = value.chart;
+  const columns = value.columns;
+  const rows = value.rows;
+  if (value.state !== "ready" || !chart || typeof chart !== "object" || Array.isArray(chart) ||
+      !["kpi", "bar", "donut", "line"].includes(chart.type) || chart.series_column !== null ||
+      !Array.isArray(columns) || columns.length < 1 || columns.length > 32 || new Set(columns).size !== columns.length ||
+      !Array.isArray(rows) || rows.length > 200 ||
+      !["origin", "scope", "workspace", "observed_at", "explanation"].every(key => typeof value[key] === "string") ||
+      !columns.includes(chart.value_column) || (chart.type !== "kpi" && !columns.includes(chart.x_column)) ||
+      !rows.every(row => Array.isArray(row) && row.length === columns.length && row.every(cell =>
+        cell === null || typeof cell === "string" || typeof cell === "boolean" || Number.isFinite(cell))) ||
+      new TextEncoder().encode(JSON.stringify(value)).length > 48 * 1024) return false;
+  return rows.every(row => typeof row[columns.indexOf(chart.value_column)] === "number");
 }
 
 /**
@@ -159,6 +212,16 @@ export function validateProductResponse(value) {
   }
 
   const result = {request_id, status, kind, message};
+  if (typeof value.speaker_id === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.speaker_id)) {
+    result.speaker_id = value.speaker_id;
+  }
+  if (typeof value.feedback_report === "string" && value.feedback_report.length <= 8192) {
+    result.feedback_report = value.feedback_report;
+  }
+  if (value.presentations !== undefined) {
+    const presentations = validatePresentations(value.presentations);
+    if (presentations) result.presentations = presentations;
+  }
   if (["READ", "WRITE", "mixed", "unknown"].includes(value.thread_mode)) result.thread_mode = value.thread_mode;
   if (value.request_detail !== undefined) {
     try { result.request_detail = validateRequestDetail(value.request_detail, request_id); }

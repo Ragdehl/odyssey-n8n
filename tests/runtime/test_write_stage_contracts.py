@@ -289,6 +289,7 @@ def test_new_global_stage_adapters_build_and_consume_offline_contract_payloads(
         "unit_index",
         "depends_on",
         "requires_prior_result",
+        "visualization_question",
     }
     assert polaris["destination"] == "r0"
     nova_payload = calls[-1][1]
@@ -1754,6 +1755,21 @@ def test_circe_and_opt_in_orfeo_preserve_frozen_default_payload():
     assert base[1] == candidate
     assert set(base[4]["properties"]) == {"units", "operations", "explanation", "shared_entities"}
     assert base[4]["required"] == ["units", "operations", "explanation", "shared_entities"]
+    operation_enum = base[4]["properties"]["operations"]["items"]["properties"]["operation"]["enum"]
+    assert operation_enum == ["WRITE", "READ", "SUPPORT", "CLARIFY", "UNSUPPORTED"]
+    operation_item = base[4]["properties"]["operations"]["items"]
+    assert operation_item["properties"]["visualization_question"] == {"type": ["string", "null"]}
+    assert operation_item["required"] == [
+        "operation",
+        "unit_index",
+        "depends_on",
+        "requires_prior_result",
+        "visualization_question",
+    ]
+    assert set(operation_item["required"]) == set(operation_item["properties"])
+    assert base[4]["additionalProperties"] is False
+    assert operation_item["additionalProperties"] is False
+    assert "A support question is not a fact to store" in base[1]
     shared_schema = base[4]["properties"]["shared_entities"]
     assert "shared_entities" in base[4]["required"]
     assert shared_schema["type"] == "array"
@@ -1776,7 +1792,10 @@ def test_circe_and_opt_in_orfeo_preserve_frozen_default_payload():
     )
     assert variant[4]["properties"]["shared_entities"] == base[4]["properties"]["shared_entities"]
     assert "shared_entities" in variant[4]["required"]
-    assert "resolution_requests" in variant[4]["properties"]["operations"]["items"]["required"]
+    variant_item = variant[4]["properties"]["operations"]["items"]
+    assert "resolution_requests" in variant_item["required"]
+    assert "visualization_question" in variant_item["required"]
+    assert set(variant_item["required"]) == set(variant_item["properties"])
     assert base[5] == variant[5] == {"reasoning_effort": "medium"}
     adapter.circe({"fact": None, "instructions": []}, "message", [], {}, {})
     call = calls[-1]
@@ -2317,3 +2336,86 @@ def test_circe_responses_functions_preserve_call_id_and_return_real_tool_output(
         "call_id": "call-atlas-17",
         "output": json.dumps(actual),
     }
+
+
+def test_athena_reads_active_schema_after_forge_publication():
+    import json
+    from types import SimpleNamespace
+
+    from odyssey_runtime.write_stages import PublicAthenaGuide
+
+    calls = []
+    schemas = []
+
+    def create(**payload):
+        calls.append(json.loads(payload["input"]))
+        schemas.append(payload["text"]["format"]["schema"])
+        return SimpleNamespace(
+            output_text=json.dumps(
+                {
+                    "message": "Hello",
+                    "feedback_report": None,
+                    "explanation": "",
+                    "forge_proposal": None,
+                }
+            ),
+            usage=None,
+        )
+
+    schema = {"types": [{"id": "person"}]}
+    guide = PublicAthenaGuide(
+        schema, client=SimpleNamespace(responses=SimpleNamespace(create=create))
+    )
+    guide.respond("What types are available?", [])
+    schema["types"] = [{"id": "person"}, {"id": "book"}]
+    guide.respond("And now?", [{"role": "assistant", "text": "Hello"}])
+    assert calls[0]["active_note_schema"]["types"] == [{"id": "person"}]
+    assert calls[1]["active_note_schema"]["types"] == schema["types"]
+    assert calls[1]["conversation_context"] == [{"role": "assistant", "text": "Hello"}]
+    assert calls[1]["authorized_read_context"] == []
+
+
+def test_athena_receives_only_explicit_same_request_read_evidence():
+    import json
+    from types import SimpleNamespace
+
+    from odyssey_runtime.write_stages import PublicAthenaGuide
+
+    calls = []
+    schemas = []
+
+    def create(**payload):
+        calls.append(json.loads(payload["input"]))
+        schemas.append(payload["text"]["format"]["schema"])
+        return SimpleNamespace(
+            output_text=json.dumps(
+                {
+                    "message": "Based on the requested note…",
+                    "feedback_report": None,
+                    "explanation": "The answer uses supplied READ evidence.",
+                    "forge_proposal": {
+                        "scope": {
+                            "kind": "create_property",
+                            "type_id": "document",
+                            "property_id": None,
+                        }
+                    },
+                }
+            ),
+            usage=None,
+        )
+
+    guide = PublicAthenaGuide(
+        {"types": []}, client=SimpleNamespace(responses=SimpleNamespace(create=create))
+    )
+    read_evidence = [{"name": "Synthetic note", "type": "document", "content": "Synthetic fact."}]
+    response = guide.respond("Explain this note", [], read_evidence)
+
+    assert calls[0]["authorized_read_context"] == read_evidence
+    assert response["forge_proposal"]["scope"] == {
+        "kind": "create_property",
+        "type_id": "document",
+        "property_id": None,
+    }
+    assert schemas[0]["required"] == ["message", "feedback_report", "explanation", "forge_proposal"]
+    assert schemas[0]["additionalProperties"] is False

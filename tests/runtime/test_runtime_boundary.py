@@ -1560,6 +1560,7 @@ def test_http_boundary_persists_safe_detail_on_conversation_turn(tmp_path: Path)
             "role": "assistant",
             "text": "visible answer",
             "status": "completed",
+            "speaker_id": "apolo",
             "request_detail": {
                 "request_id": "detail-1",
                 "operational": {
@@ -1582,7 +1583,10 @@ def test_http_boundary_persists_safe_detail_on_conversation_turn(tmp_path: Path)
         connection.request("POST", "/conversation/turn", body=json.dumps(body))
         response = connection.getresponse()
         assert response.status == 200
-        assert json.loads(response.read())["turns"][0]["request_detail"] == body["request_detail"]
+        persisted = json.loads(response.read())["turns"][0]
+        assert persisted["request_detail"] == body["request_detail"]
+        assert persisted["role"] == "assistant"
+        assert persisted["speaker_id"] == "apolo"
 
         connection.request(
             "POST", "/conversation/turn", body=json.dumps({**body, "prompt": "secret"})
@@ -1755,3 +1759,221 @@ def test_runtime_prefers_incremental_refresh_for_changed_ids() -> None:
     assert runtime.execute("remember this").request_id == "request-test"
     assert affected == [("note-test",)]
     assert not rebuilt
+
+
+def test_welcome_server_initialization_is_localized_idempotent_and_actor_scoped(tmp_path):
+    from odyssey_core.identity_boundary import OdysseyUser
+    from odyssey_runtime.athena_welcome import ATHENA_WELCOME_ID, ATHENA_WELCOME_MESSAGES
+
+    actor = AuthenticatedActorContext(OdysseyUser.new().stable_user_id)
+    other = AuthenticatedActorContext(OdysseyUser.new().stable_user_id)
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    result = runtime.list_conversations_with_welcome("es", actor)
+    assert result["open_welcome"] is True
+    assert len(result["conversations"]) == 1
+    assert runtime.list_conversations_with_welcome("fr", actor)["open_welcome"] is False
+    store = LocalConversationStore(resolver.resolve(actor.stable_user_id), ATHENA_WELCOME_ID)
+    turns = store.load_main_page()["turns"]
+    assert [turn["text"] for turn in turns] == list(ATHENA_WELCOME_MESSAGES["es"])
+    assert all(t["role"] == "assistant" and t["speaker_id"] == "athena_guide" for t in turns)
+    assert runtime.list_conversations_with_welcome("fr", other)["open_welcome"] is True
+    assert (
+        LocalConversationStore(
+            resolver.resolve(other.stable_user_id), ATHENA_WELCOME_ID
+        ).load_main_page()["turns"][0]["text"]
+        == ATHENA_WELCOME_MESSAGES["fr"][0]
+    )
+    runtime.archive_conversation(ATHENA_WELCOME_ID, actor)
+    assert runtime.list_conversations_with_welcome("es", actor) == {
+        "conversations": [],
+        "open_welcome": False,
+    }
+
+
+def test_welcome_resumes_interrupted_creation_in_original_language(tmp_path):
+    from odyssey_core.identity_boundary import OdysseyUser
+    from odyssey_runtime.athena_welcome import ATHENA_WELCOME_ID, ATHENA_WELCOME_MESSAGES
+
+    actor = AuthenticatedActorContext(OdysseyUser.new().stable_user_id)
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    root = resolver.resolve(actor.stable_user_id)
+    store = LocalConversationStore(root, ATHENA_WELCOME_ID)
+    store.append_turn(
+        request_id=f"{ATHENA_WELCOME_ID}-01",
+        role="assistant",
+        text=ATHENA_WELCOME_MESSAGES["ca"][0],
+        status="completed",
+        speaker_id="athena_guide",
+        created_at="2026-12-14T08:00:00+00:00",
+    )
+    assert runtime.list_conversations_with_welcome("en", actor)["open_welcome"] is True
+    assert [t["text"] for t in store.load_main_page()["turns"]] == list(
+        ATHENA_WELCOME_MESSAGES["ca"]
+    )
+    assert runtime.list_conversations_with_welcome("en", actor)["open_welcome"] is False
+
+
+def test_welcome_does_not_initialize_actor_with_archived_existing_history(tmp_path):
+    from odyssey_core.identity_boundary import OdysseyUser
+
+    actor = AuthenticatedActorContext(OdysseyUser.new().stable_user_id)
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    runtime.create_conversation(actor, conversation_id="old-thread")
+    runtime.archive_conversation("old-thread", actor)
+    assert runtime.list_conversations_with_welcome("es", actor) == {
+        "conversations": [],
+        "open_welcome": False,
+    }
+
+
+def test_dev_opt_in_welcomes_existing_actor_without_opening_or_touching_other_actor(tmp_path):
+    from odyssey_core.identity_boundary import OdysseyUser
+    from odyssey_runtime.athena_welcome import ATHENA_WELCOME_ID, ATHENA_WELCOME_MESSAGES
+
+    actor = AuthenticatedActorContext(OdysseyUser.new().stable_user_id)
+    other = AuthenticatedActorContext(OdysseyUser.new().stable_user_id)
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    runtime.create_conversation(actor, conversation_id="existing-thread")
+    first = runtime.list_conversations_with_welcome("en", actor, allow_existing_account=True)
+    assert first["open_welcome"] is False
+    assert {row["conversation_id"] for row in first["conversations"]} == {
+        "existing-thread",
+        ATHENA_WELCOME_ID,
+    }
+    store = LocalConversationStore(resolver.resolve(actor.stable_user_id), ATHENA_WELCOME_ID)
+    assert [turn["text"] for turn in store.load_main_page()["turns"]] == list(
+        ATHENA_WELCOME_MESSAGES["en"]
+    )
+    assert (
+        len(
+            runtime.list_conversations_with_welcome("fr", actor, allow_existing_account=True)[
+                "conversations"
+            ]
+        )
+        == 2
+    )
+    reloaded_runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    reloaded = reloaded_runtime.list_conversations_with_welcome(
+        "fr", actor, allow_existing_account=True
+    )
+    assert reloaded["open_welcome"] is False
+    assert len(reloaded["conversations"]) == 2
+    assert len(store.load_main_page()["turns"]) == 4
+    assert runtime.list_conversations_with_welcome("fr", other)["open_welcome"] is True
+
+    runtime.archive_conversation(ATHENA_WELCOME_ID, actor)
+    archived = runtime.list_conversations_with_welcome("es", actor, allow_existing_account=True)
+    assert archived["open_welcome"] is False
+    assert all(row["conversation_id"] != ATHENA_WELCOME_ID for row in archived["conversations"])
+
+
+def test_existing_account_welcome_opt_in_requires_authenticated_actor(tmp_path):
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+    )
+    with pytest.raises(ValueError, match="trusted DEV actor"):
+        runtime.list_conversations_with_welcome(
+            "en",
+            external_principal=ExternalPrincipal("issuer", "subject"),
+            allow_existing_account=True,
+        )
+
+
+def test_http_welcome_list_contract_resumes_without_browser_turn_writes(tmp_path):
+    actor = OdysseyUser.new()
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+    )
+    server = _test_server(runtime)
+    try:
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        payload = {
+            "authenticated_actor": {"stable_user_id": actor.stable_user_id},
+            "welcome_language": "en",
+        }
+        conn.request("POST", "/conversation/list", body=json.dumps(payload))
+        res = conn.getresponse()
+        assert res.status == 200
+        data = json.loads(res.read())
+        assert data["open_welcome"] is True
+        assert data["conversations"][0]["response_count"] == 4
+        conn.request("POST", "/conversation/list", body=json.dumps(payload))
+        res = conn.getresponse()
+        assert res.status == 200
+        assert json.loads(res.read())["open_welcome"] is False
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_http_existing_account_welcome_is_opt_in_and_does_not_auto_open(tmp_path):
+    actor = OdysseyUser.new()
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=ConversationRootResolver(tmp_path / "state"),
+    )
+    runtime.create_conversation(
+        AuthenticatedActorContext(actor.stable_user_id), conversation_id="prior-thread"
+    )
+    server = _test_server(runtime)
+    try:
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        payload = {
+            "authenticated_actor": {"stable_user_id": actor.stable_user_id},
+            "welcome_language": "en",
+            "allow_existing_account_welcome": True,
+        }
+        conn.request("POST", "/conversation/list", body=json.dumps(payload))
+        res = conn.getresponse()
+        assert res.status == 200
+        data = json.loads(res.read())
+        assert data["open_welcome"] is False
+        assert {row["conversation_id"] for row in data["conversations"]} == {
+            "prior-thread",
+            "athena-welcome-v1",
+        }
+        conn.request("POST", "/conversation/list", body=json.dumps(payload))
+        res = conn.getresponse()
+        assert res.status == 200
+        reloaded = json.loads(res.read())
+        welcome = next(
+            row
+            for row in reloaded["conversations"]
+            if row["conversation_id"] == "athena-welcome-v1"
+        )
+        assert welcome["turn_count"] == 4
+        assert reloaded["open_welcome"] is False
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()

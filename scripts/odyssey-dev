@@ -276,15 +276,21 @@ prepare_dev_identity() {
 }
 
 render_workflows() {
-  local stable_user_id
+  local stable_user_id existing_account_welcome
   stable_user_id=$(sed -n 's/.*"stable_user_id": "\([^"]*\)".*/\1/p' "$DEV_ACTOR_FILE")
   [ -n "$stable_user_id" ] || fail "DEV synthetic actor state is invalid"
+  existing_account_welcome=${ODYSSEY_DEV_EXISTING_ACCOUNT_WELCOME:-0}
+  case "$existing_account_welcome" in
+    0|1) ;;
+    *) fail "ODYSSEY_DEV_EXISTING_ACCOUNT_WELCOME must be 0 or 1" ;;
+  esac
   install -d -m 750 "$N8N_RENDER"
   rm -f "$N8N_RENDER/odyssey-online.json" "$N8N_RENDER/odyssey-online-static.json"
   docker run --rm --network none \
     -e ODYSSEY_WORKFLOW_ENVIRONMENT=DEV \
     -e ODYSSEY_WORKFLOW_RUNTIME_URL="http://$DEV_HOST:$DEV_PORT/execute" \
     -e ODYSSEY_DEV_STABLE_USER_ID="$stable_user_id" \
+    -e ODYSSEY_DEV_EXISTING_ACCOUNT_WELCOME="$existing_account_welcome" \
     -v "$DEV_SOURCE/workflows:/workspace:ro" \
     -v "$N8N_RENDER:/output" \
     --entrypoint /bin/sh "$N8N_IMAGE" -lc '

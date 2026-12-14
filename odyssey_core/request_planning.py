@@ -96,6 +96,8 @@ Choose numeric comparison operators by the requested truth conditions: equality 
 
 Use DelegateAction only when the requested operation needs a specialized capability that RetrieveAction or WriteAction cannot express, such as aggregate computation (count, sum, average, grouping or comparison), analysis of an external artifact, or translation. DelegateAction.request preserves that specialized operation and its material constraints. DelegateAction.selection preserves the already interpreted Odyssey candidate set, including any representable link_scope, filters, type, or entity; it may be null only when the request has no safely representable Odyssey knowledge candidate set, as may occur for an external artifact. Do not keyword-route: recording an intention to compare is WriteAction, while asking for the comparison now is DelegateAction. DelegateAction never chooses an application, app_id, router, SQL, execution instruction, or result. Preserve independent action order. Do not create cross-action result bindings or placeholders.
 
+Use GuideAction when the user asks how Odyssey works, reports an Odyssey problem, or proposes an Odyssey improvement. Preserve that support request in GuideAction.request; do not convert it to a stored fact. For a mixed request, retain GuideAction alongside every independently requested retrieval or write action, in original order. Do not drop facts or instructions.
+
 A `RetrieveAction` is only for requested reads; write-target evidence does not create one. Keep a shared predicate as one fact on its semantic owner; do not distribute it across participants or infer pairwise relations. Use separate operations only for an admitted correction or required auxiliary identities. Core resolves identity and handles persistence.
 
 Tags are free-form metadata. Emit tag filters or changes only when the user explicitly requests a tag operation; never infer them from note content or subject matter, and never require a registry or controlled vocabulary.
@@ -377,6 +379,14 @@ class DelegateAction:
 
 
 @dataclass(frozen=True, slots=True)
+class GuideAction:
+    """Ask the public Atenea guide to respond to product support intent."""
+
+    request: str
+    kind: str = "guide"
+
+
+@dataclass(frozen=True, slots=True)
 class DirectDeleteAction:
     """Runtime-only exact deletion; never decoded from an ordinary planner response."""
 
@@ -416,6 +426,7 @@ RequestAction = (
     RetrieveAction
     | WriteAction
     | DelegateAction
+    | GuideAction
     | DirectDeleteAction
     | DirectReplaceAction
     | DirectMoveAction
@@ -442,6 +453,7 @@ class PlannerClarification:
     resume_plan: RequestPlan | None = None
     candidates: tuple[Mapping[str, Any], ...] = ()
     requested_reference: str | None = None
+    speaker_id: str | None = None
 
 
 PlannerResult = RequestPlan | PlannerClarification
@@ -721,6 +733,15 @@ def request_plan_json_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
                             "required": ["kind", "request", "selection"],
                             "additionalProperties": False,
                         },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "kind": {"type": "string", "enum": ["guide"]},
+                                "request": {"type": "string", "minLength": 1},
+                            },
+                            "required": ["kind", "request"],
+                            "additionalProperties": False,
+                        },
                     ]
                 },
             },
@@ -822,7 +843,9 @@ def compact_planner_result_json_schema(schema: Mapping[str, Any]) -> dict[str, A
     inline = planner_result_json_schema(schema)
     plan_branch, clarify_branch = deepcopy(inline["properties"]["result"]["anyOf"])
     actions = plan_branch["properties"]["actions"]
-    retrieve_action, collection_action, write_action, delegate_action = actions["items"]["anyOf"]
+    retrieve_action, collection_action, write_action, delegate_action, guide_action = actions[
+        "items"
+    ]["anyOf"]
     collection_selection = collection_action["properties"]["plan"]
     single_retrieval_selection = retrieve_action["properties"]["plan"]
     selection = write_action["properties"]["units"]["items"]["properties"]["target"]
@@ -850,6 +873,7 @@ def compact_planner_result_json_schema(schema: Mapping[str, Any]) -> dict[str, A
         {"$ref": "#/$defs/collection_action"},
         {"$ref": "#/$defs/write_action"},
         {"$ref": "#/$defs/delegate_action"},
+        {"$ref": "#/$defs/guide_action"},
     ]
     plan_branch["properties"]["actions"] = {"$ref": "#/$defs/actions"}
     plan_branch["properties"]["limitations"] = {"$ref": "#/$defs/limitations"}
@@ -865,6 +889,7 @@ def compact_planner_result_json_schema(schema: Mapping[str, Any]) -> dict[str, A
         "collection_action": collection_action,
         "write_action": write_action,
         "delegate_action": delegate_action,
+        "guide_action": guide_action,
         "actions": actions,
         "limitations": inline["properties"]["result"]["anyOf"][0]["properties"]["limitations"],
         "plan_result": plan_branch,
@@ -987,7 +1012,8 @@ def finalize_request_plan(
 ) -> RequestPlan:
     """Apply shared plan-level limitations and presentation invariants to validated actions."""
     if not actions or not all(
-        isinstance(action, (RetrieveAction, WriteAction, DelegateAction)) for action in actions
+        isinstance(action, (RetrieveAction, WriteAction, DelegateAction, GuideAction))
+        for action in actions
     ):
         raise RequestPlanningError("RequestPlan actions must be a non-empty validated sequence")
     if (
@@ -1760,6 +1786,14 @@ def _validate_action(
         return _validate_write_action(action, schema, retrieval_capabilities, write_capabilities)
     if action.get("kind") == "delegate":
         return _validate_delegate_action(action, schema, retrieval_capabilities)
+    if action.get("kind") == "guide":
+        if (
+            set(action) != {"kind", "request"}
+            or not isinstance(action.get("request"), str)
+            or not action["request"].strip()
+        ):
+            raise RequestPlanningError("GuideAction request is invalid")
+        return GuideAction(action["request"].strip())
     if action.get("kind") != "retrieve" or set(action) not in (
         {"kind", "plan"},
         {"kind", "plan", "result_shape"},

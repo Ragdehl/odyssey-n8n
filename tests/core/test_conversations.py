@@ -38,6 +38,36 @@ def test_conversation_round_trip_is_actor_scoped_and_idempotent(tmp_path: Path) 
     assert loaded["conversation_id"] == created["conversation_id"]
     assert len(loaded["turns"]) == 1
     assert repository.list("user@example")[0].turn_count == 1
+
+
+def test_optional_speaker_id_round_trips_without_replacing_assistant_role(tmp_path: Path) -> None:
+    repository = ConversationRepository(tmp_path / "state")
+    repository.create("speaker-user", now="2026-09-16T10:00:00Z", conversation_id="thread-speaker")
+    repository.append_turn(
+        "speaker-user",
+        "thread-speaker",
+        request_id="apolo-1",
+        role="assistant",
+        text="Respuesta visible.",
+        created_at="2026-09-16T10:00:01Z",
+        speaker_id="apolo",
+    )
+
+    turn = repository.load("speaker-user", "thread-speaker")["turns"][0]
+    assert turn["role"] == "assistant"
+    assert turn["speaker_id"] == "apolo"
+    assert (
+        repository.append_turn(
+            "speaker-user",
+            "thread-speaker",
+            request_id="apolo-1",
+            role="assistant",
+            text="Respuesta visible.",
+            created_at="2026-09-16T10:00:02Z",
+            speaker_id="apolo",
+        )["turns"][0]["speaker_id"]
+        == "apolo"
+    )
     with pytest.raises(ConversationError):
         repository.load("other@example", "conv-1")
 
@@ -249,29 +279,40 @@ def test_local_conversations_keep_thread_context_and_pagination_isolated(tmp_pat
     first_store = LocalConversationStore(root, first["conversation_id"])
     second_store = LocalConversationStore(root, second["conversation_id"])
     first_store.append_turn(
-        request_id="req-first", role="user", text="contexto del primer hilo",
+        request_id="req-first",
+        role="user",
+        text="contexto del primer hilo",
         created_at="2026-09-16T10:00:02Z",
     )
     first_store.append_turn(
-        request_id="req-first", role="assistant", text="respuesta del primer hilo",
-        created_at="2026-09-16T10:00:03Z", status="completed",
+        request_id="req-first",
+        role="assistant",
+        text="respuesta del primer hilo",
+        created_at="2026-09-16T10:00:03Z",
+        status="completed",
     )
     second_store.append_turn(
-        request_id="req-second", role="user", text="contexto del segundo hilo",
+        request_id="req-second",
+        role="user",
+        text="contexto del segundo hilo",
         created_at="2026-09-16T10:00:03Z",
     )
 
     assert first_store.recent_context(max_turns=1) == [
         {"role": "assistant", "text": "respuesta del primer hilo"}
     ]
-    assert second_store.recent_context() == [
-        {"role": "user", "text": "contexto del segundo hilo"}
-    ]
+    assert second_store.recent_context() == [{"role": "user", "text": "contexto del segundo hilo"}]
     summaries = LocalConversationStore.list_conversations(root)
     assert {item["conversation_id"] for item in summaries} == {
-        "thread-first", "thread-second",
+        "thread-first",
+        "thread-second",
     }
-    assert next(item for item in summaries if item["conversation_id"] == "thread-first")["initial_message"] == "contexto del primer hilo"
+    assert (
+        next(item for item in summaries if item["conversation_id"] == "thread-first")[
+            "initial_message"
+        ]
+        == "contexto del primer hilo"
+    )
     first_summary = next(item for item in summaries if item["conversation_id"] == "thread-first")
     assert first_summary["response_count"] == 1
     assert first_summary["status"] == "completed"
@@ -279,12 +320,15 @@ def test_local_conversations_keep_thread_context_and_pagination_isolated(tmp_pat
     second_summary = next(item for item in summaries if item["conversation_id"] == "thread-second")
     assert second_summary["status"] is None
     assert second_summary["_pending_request"] == {
-        "request_id": "req-second", "message": "contexto del segundo hilo"
+        "request_id": "req-second",
+        "message": "contexto del segundo hilo",
     }
     reopened = LocalConversationStore(root, "thread-first")
     assert len(reopened.load_main_page()["turns"]) == 2
     reopened.append_turn(
-        request_id="req-first", role="user", text="contexto del primer hilo",
+        request_id="req-first",
+        role="user",
+        text="contexto del primer hilo",
         created_at="2026-09-16T10:00:04Z",
     )
     assert len(reopened.load_main_page()["turns"]) == 2
@@ -304,14 +348,18 @@ def test_five_local_threads_reopen_with_out_of_order_responses(tmp_path: Path) -
         )
         store = stores[thread_id] = LocalConversationStore(root, thread_id)
         store.append_turn(
-            request_id=f"request-{index + 1}", role="user", text=f"Mensaje {index + 1}",
+            request_id=f"request-{index + 1}",
+            role="user",
+            text=f"Mensaje {index + 1}",
             created_at=f"2026-09-16T10:01:0{index}Z",
         )
 
     for index in (3, 0, 4, 1, 2):
         stores[f"thread-{index + 1}"].append_turn(
-            request_id=f"request-{index + 1}-answer", role="assistant",
-            text=f"Respuesta {index + 1}", status="completed",
+            request_id=f"request-{index + 1}-answer",
+            role="assistant",
+            text=f"Respuesta {index + 1}",
+            status="completed",
             created_at=f"2026-09-16T10:02:0{index}Z",
         )
 
@@ -323,7 +371,8 @@ def test_five_local_threads_reopen_with_out_of_order_responses(tmp_path: Path) -
         reopened = LocalConversationStore(root, thread_id)
         page = reopened.load_main_page()
         assert [turn["text"] for turn in page["turns"]] == [
-            f"Mensaje {index + 1}", f"Respuesta {index + 1}"
+            f"Mensaje {index + 1}",
+            f"Respuesta {index + 1}",
         ]
         assert page["conversation_id"] == thread_id
         assert reopened.recent_context() == [
@@ -377,20 +426,28 @@ def test_conversation_normalizes_naive_timestamp_to_utc(tmp_path: Path) -> None:
     assert created["created_at"] == "2026-09-16T10:00:00+00:00"
 
 
-def test_conversation_summary_does_not_match_an_out_of_order_reply_to_newer_request(tmp_path: Path) -> None:
+def test_conversation_summary_does_not_match_an_out_of_order_reply_to_newer_request(
+    tmp_path: Path,
+) -> None:
     root = tmp_path / "actor-state"
     store = LocalConversationStore.create_conversation(
         root, now="2026-09-16T10:00:00Z", conversation_id="thread-out-of-order"
     )
     conversation = LocalConversationStore(root, store["conversation_id"])
     conversation.append_turn(
-        request_id="req-old", role="user", text="Petición antigua", created_at="2026-09-16T10:00:01Z"
+        request_id="req-old",
+        role="user",
+        text="Petición antigua",
+        created_at="2026-09-16T10:00:01Z",
     )
     conversation.append_turn(
         request_id="req-new", role="user", text="Petición nueva", created_at="2026-09-16T10:00:02Z"
     )
     conversation.append_turn(
-        request_id="req-old", role="assistant", text="Respuesta antigua", status="completed",
+        request_id="req-old",
+        role="assistant",
+        text="Respuesta antigua",
+        status="completed",
         created_at="2026-09-16T10:00:03Z",
     )
 

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import json
+
 import pytest
 
 from odyssey_core.operation_queue import OperationQueue, QueuedOperation, QueueStatus
@@ -51,6 +54,36 @@ def test_fifo_ignores_priority_and_dependency_consumes_actual_previous_result(tm
     second = queue.claim_next("space-a")
     assert first.unit_id == "u1" and second.unit_id == "u2"
     assert second.dependency_results == {"u1": {"indexed": True, "note_id": "n-1"}}
+
+
+def test_read_dependencies_are_request_and_workspace_scoped(tmp_path):
+    queue = OperationQueue(tmp_path / "queue.sqlite3")
+    request_ids = [
+        hashlib.sha256(json.dumps([actor, "same"], ensure_ascii=False).encode()).hexdigest()
+        for actor in ("actor-a", "actor-b")
+    ]
+    for request_id in request_ids:
+        _receive(queue, request_id, "READ then SUPPORT")
+        _prepare(
+            queue,
+            request_id,
+            QueuedOperation(request_id, "read", "READ", {}, (), False),
+            QueuedOperation(request_id, "support", "SUPPORT", {}, ("read",), True),
+        )
+    first_read = queue.claim_next("space-a")
+    assert first_read.request_id == request_ids[0] and first_read.unit_id == "read"
+    queue.finish("space-a", first_read.request_id, "read", {"status": "completed", "fact": "A"})
+    first_support = queue.claim_next("space-a")
+    assert first_support.request_id == request_ids[0]
+    assert first_support.dependency_results == {"read": {"status": "completed", "fact": "A"}}
+    queue.finish("space-a", first_support.request_id, "support", {"status": "completed"})
+    second_read = queue.claim_next("space-a")
+    assert second_read.request_id == request_ids[1] and second_read.dependency_results == {}
+    queue.finish("space-a", second_read.request_id, "read", {"status": "completed", "fact": "B"})
+    second_support = queue.claim_next("space-a")
+    assert second_support.request_id == request_ids[1]
+    assert second_support.dependency_results == {"read": {"status": "completed", "fact": "B"}}
+    assert queue.claim_next("other-workspace") is None
 
 
 def test_repeated_search_operation_can_observe_prior_write_result_only_after_completion(tmp_path):
@@ -403,3 +436,36 @@ def test_unsettled_work_reports_only_nonterminal_requests(tmp_path):
     operation = queue.claim_next("space-a")
     queue.finish("space-a", "r1", operation.unit_id, {"ok": True})
     assert queue.has_unsettled_work("space-a") is False
+
+
+@pytest.mark.parametrize(
+    "operations,expected",
+    [
+        (("SUPPORT",), "unknown"),
+        (("READ", "SUPPORT"), "READ"),
+        (("SUPPORT", "WRITE"), "WRITE"),
+        (("READ", "WRITE", "SUPPORT"), "mixed"),
+    ],
+)
+def test_support_is_neutral_for_existing_note_thread_modes(tmp_path, operations, expected):
+    queue = OperationQueue(tmp_path / "queue.sqlite3")
+    _receive(queue, "r1", "request")
+    _prepare(
+        queue, "r1", *(QueuedOperation("r1", str(i), op, {}) for i, op in enumerate(operations))
+    )
+    assert queue.status("space-a", "r1")["thread_mode"] == expected
+
+
+def test_support_cannot_bypass_existing_read_thread_write_boundary(tmp_path):
+    queue = OperationQueue(tmp_path / "queue.sqlite3")
+    receipt = {"actor": "actor-a", "conversation_id": "thread-a"}
+    for rid, names in [("read", ["READ"]), ("help", ["SUPPORT"]), ("mixed", ["WRITE", "SUPPORT"])]:
+        queue.receive("space-a", rid, rid, f"fp-{rid}", receipt=receipt)
+        queue.start_preparation("space-a", rid)
+        _prepare(
+            queue, rid, *(QueuedOperation(rid, str(i), name, {}) for i, name in enumerate(names))
+        )
+    state = queue.status("space-a", "mixed")
+    assert state["thread_mode"] == "WRITE"
+    assert state["status"] == "clarification"
+    assert state["operations"][0]["error"] == "READ_THREAD_WRITE_REQUIRES_NEW_THREAD"

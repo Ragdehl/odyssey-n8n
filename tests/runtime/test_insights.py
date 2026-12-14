@@ -115,6 +115,148 @@ def _service(tmp_path: Path, *, iris=None, atlas=None, today="2026-12-08"):
     return service, iris_impl, index
 
 
+def test_thread_visualization_uses_only_materialized_read_rows_and_does_not_save_widget(
+    tmp_path: Path,
+):
+    def unexpected_atlas(*_args):
+        raise AssertionError("the thread presentation must not open another Atlas search")
+
+    service, iris, index = _service(tmp_path, atlas=unexpected_atlas)
+    evidence = [
+        {
+            "tool_name": "execute_sql",
+            "arguments": {
+                "sql": "SELECT type, COUNT(*) AS value FROM notes WHERE type = 'document' GROUP BY type"
+            },
+            "output": {"columns": ["type", "value"], "rows": [["document", 1]]},
+        }
+    ]
+
+    chart = service.present_existing_read(
+        "Show the distribution by note type",
+        {"status": "resolved", "answer": "Three types were retrieved."},
+        evidence,
+        actor_id="trusted-test-actor",
+    )
+
+    assert chart["chart"]["type"] == "bar"
+    assert chart["columns"] == ["type", "value"]
+    assert chart["rows"] == [["document", 1]]
+    assert chart["origin"] == "Atlas READ evidence"
+    assert chart["scope"] == "rows materialized by this READ"
+    assert chart["observed_at"] == "2026-12-08T12:00:00+01:00"
+    assert len(iris.calls) == 1
+    assert iris.calls[0][2][0]["rows"] == evidence[0]["output"]["rows"]
+    assert index.query_sql("SELECT COUNT(*) FROM notes")["rows"] == [[3]]
+    assert not list((tmp_path / "state").rglob("*.json"))
+
+
+def test_thread_visualization_binds_to_selected_read_table_not_first_matching_columns(
+    tmp_path: Path,
+):
+    service, iris, _index_obj = _service(tmp_path)
+    selected_sql = "SELECT type, COUNT(*) AS value FROM notes GROUP BY type ORDER BY type"
+    evidence = [
+        {
+            "arguments": {"sql": "SELECT type, value FROM earlier_search"},
+            "output": {"columns": ["type", "value"], "rows": [["person", 1]]},
+        },
+        {
+            "arguments": {"sql": selected_sql},
+            "output": {"columns": ["type", "value"], "rows": [["person", 1], ["document", 2]]},
+        },
+    ]
+    chart = service.present_existing_read(
+        "Show the selected counts", {}, evidence, actor_id="actor"
+    )
+    assert chart["rows"] == evidence[1]["output"]["rows"]
+    evidence[1]["arguments"]["sql"] = "SELECT type, value FROM later_search"
+    with pytest.raises(InsightsProviderUnavailable, match="without a unique source"):
+        service.present_existing_read("Show the selected counts", {}, evidence, actor_id="actor")
+
+
+def test_thread_visualization_does_not_call_iris_without_sql_evidence(tmp_path: Path):
+    service, iris, _index_obj = _service(tmp_path)
+    with pytest.raises(InsightsProviderUnavailable, match="no executed SQL rows"):
+        service.present_existing_read("Show this", {"answer": "Observed"}, [], actor_id="actor")
+    assert not iris.calls
+
+
+def test_thread_visualization_does_not_call_iris_for_incomplete_or_truncated_read_evidence(
+    tmp_path: Path,
+):
+    service, iris, _index_obj = _service(tmp_path)
+    with pytest.raises(InsightsProviderUnavailable, match="does not contain the columns"):
+        service.present_existing_read(
+            "Show values by type",
+            {"answer": "Observed"},
+            [
+                {
+                    "arguments": {"sql": "SELECT id FROM notes"},
+                    "output": {"columns": ["id"], "rows": [["d1"]]},
+                }
+            ],
+            actor_id="actor",
+        )
+    assert len(iris.calls) == 1
+    with pytest.raises(InsightsProviderUnavailable, match="no executed SQL rows"):
+        service.present_existing_read(
+            "Show values by type",
+            {"answer": "Observed"},
+            [
+                {
+                    "arguments": {"sql": "SELECT type, value FROM notes"},
+                    "output": {
+                        "columns": ["type", "value"],
+                        "rows": [["document", 1] for _ in range(41)],
+                    },
+                }
+            ],
+            actor_id="actor",
+        )
+    assert len(iris.calls) == 1
+
+
+def test_thread_visualization_explains_renderer_limit_without_truncating(tmp_path: Path):
+    class TooManyBars(FakeIris):
+        def __call__(self, *_args):
+            return {
+                "status": "ready",
+                "explanation": "There are thirteen categories.",
+                "sql": "SELECT type AS label, 1 AS value FROM notes UNION ALL SELECT 'a',1 UNION ALL SELECT 'b',1 UNION ALL SELECT 'c',1 UNION ALL SELECT 'd',1 UNION ALL SELECT 'e',1 UNION ALL SELECT 'f',1 UNION ALL SELECT 'g',1 UNION ALL SELECT 'h',1 UNION ALL SELECT 'i',1 UNION ALL SELECT 'j',1",
+                "chart": {
+                    "type": "bar",
+                    "title": "Categories",
+                    "x_column": "label",
+                    "value_column": "value",
+                    "series_column": None,
+                    "x_label": "Type",
+                    "value_label": "Count",
+                    "unit": "",
+                },
+            }
+
+    service, _iris, _index_obj = _service(tmp_path, iris=TooManyBars())
+    with pytest.raises(
+        InsightsProviderUnavailable, match="exceeds this chart format's renderer limit"
+    ):
+        service.present_existing_read(
+            "Show category counts",
+            {"answer": "Observed"},
+            [
+                {
+                    "tool_name": "execute_sql",
+                    "arguments": {"sql": "SELECT 1"},
+                    "output": {
+                        "columns": ["label", "value"],
+                        "rows": [[str(index), 1] for index in range(13)],
+                    },
+                }
+            ],
+            actor_id="actor",
+        )
+
+
 def _dashboard(service: InsightsService, actor="11111111-1111-4111-8111-111111111111"):
     return service.handle("dashboard", {}, AuthenticatedActorContext(actor))
 

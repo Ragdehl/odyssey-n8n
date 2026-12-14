@@ -12,7 +12,9 @@ import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, cre
 import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {mountInsights} from "./insights.js";
+import {renderInsightsChart} from "./insights-chart.js";
 import {createIcon} from "./icons.js";
+import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";
 import {createProcessingIndicator, renderJourneyFlow, startProgressPolling} from "./progress.js";
 import {mountPreferences} from "./preferences.js";
 import {uiText as t} from "./ui-text.js";
@@ -37,6 +39,8 @@ const archiveDialogMessage = document.querySelector("#conversation-archive-messa
 const archiveDialogCancel = document.querySelector("#conversation-archive-cancel");
 const archiveDialogConfirm = document.querySelector("#conversation-archive-confirm");
 const conversationEndpoint = document.querySelector('meta[name="odyssey-conversation-endpoint"]')?.content ?? "/api/conversation";
+
+const ATHENA_WELCOME_CONVERSATION_ID = "athena-welcome-v1";
 const chatSurface = document.querySelector("#chat-surface");
 const notesSurface = document.querySelector("#notes-surface");
 const calendarSurface = document.querySelector("#calendar-surface");
@@ -422,7 +426,7 @@ document.addEventListener("odyssey:interface-language-change", () => {
     if (button) { button.setAttribute("aria-label", label); button.title = label; }
   }
   renderFeed(feedConversations);
-  for (const label of document.querySelectorAll(".message-user .eyebrow")) label.textContent = t("feed.you");
+  for (const message of document.querySelectorAll(".message")) setMessageSpeaker(message, message.dataset.speakerId);
   for (const notice of document.querySelectorAll(".partial-notice")) notice.textContent = t("feed.partial");
   for (const notice of document.querySelectorAll(".continuity-warning")) notice.textContent = t("feed.continuity");
   for (const card of document.querySelectorAll(".message-clarification")) {
@@ -435,6 +439,11 @@ document.querySelector("#brand-home")?.addEventListener("click", (event) => {
   selectSurface("chat");
 });
 document.addEventListener("odyssey:open-note", () => selectSurface("notes"));
+document.addEventListener("odyssey:open-forge", async (event) => {
+  selectSurface("notes");
+  await notesController?.openForgeFromGuide?.(event.detail?.scope ?? null);
+});
+document.addEventListener("odyssey:forge-return-to-chat", () => selectSurface("chat"));
 document.addEventListener("odyssey:open-calendar-day", () => selectSurface("calendar", {refreshCalendar: false}));
 document.addEventListener("odyssey:notes-mutated", (event) => {
   if (event.detail?.operation === "rename") threadNoteLabelsStale = true;
@@ -478,13 +487,20 @@ async function displayConversation(requestedId) {
   const recoveredIds = new Set();
   const answeredIds = new Set((data.turns ?? []).filter(turn => turn.role === "assistant").map(turn => turn.request_id));
   for (const turn of data.turns ?? []) {
-    const message = appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {conversationId: requestedId, requestId: turn.request_id});
+    const message = turn.role === "assistant" && Array.isArray(turn.presentations)
+      ? appendPresentationMessages(turn.presentations, requestedId, turn.request_id, turn.status)
+      : appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {
+        conversationId: requestedId, requestId: turn.request_id, speakerId: turn.speaker_id,
+      });
     if (turn.role === "user" && typeof turn.request_id === "string") {
       userMessages.set(turn.request_id, message);
       if (turn.saved_result) recoveredIds.add(turn.request_id);
       if (!answeredIds.has(turn.request_id) && renderSavedDelivery(turn, requestedId)) recoveredIds.add(turn.request_id);
     }
     if (turn.role === "assistant") {
+      if (!turn.presentations?.some(item => typeof item.feedback_report === "string")) {
+        appendFeedbackReport(message, turn.feedback_report, turn.feedback_report_original);
+      }
       appendDetailButton(message, turn.request_detail);
       attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
       appendNoteSetAffordance(message, turn.note_result_snapshot);
@@ -562,7 +578,9 @@ function renderSavedDelivery(turn, threadId, prepend = false) {
     result = validateProductResponse(turn.saved_result);
     if (result.request_id !== turn.request_id) return false;
   } catch { return false; }
-  const message = appendMessage("odyssey", result.message, result.status, {prepend, scroll: false, conversationId: threadId});
+  const message = appendMessage("odyssey", result.message, result.status, {
+    prepend, scroll: false, conversationId: threadId, speakerId: result.speaker_id,
+  });
   renderProductResult(result, threadId, {message});
   // The result is already durable. Reading it must not append a late assistant turn
   // or repeat a knowledge mutation, including when restoring an older page.
@@ -570,9 +588,16 @@ function renderSavedDelivery(turn, threadId, prepend = false) {
 }
 
 async function loadMainConversation() {
-  const index = await requestConversation({endpoint: conversationEndpoint, operation: "list"});
-  renderFeed(Array.isArray(index.conversations) ? index.conversations : []);
+  const language = String(document.documentElement.lang || "es").toLowerCase().split("-")[0];
+  const index = await requestConversation({
+    endpoint: conversationEndpoint,
+    operation: "list",
+    payload: {welcome_language: ["es", "ca", "fr", "en"].includes(language) ? language : "es"},
+  });
+  const conversations = Array.isArray(index.conversations) ? index.conversations : [];
+  renderFeed(conversations);
   showFeed();
+  if (index.open_welcome === true) await displayConversation(ATHENA_WELCOME_CONVERSATION_ID);
 }
 
 void (async () => {
@@ -632,20 +657,39 @@ function setBusy(isBusy) {
   sendButton.setAttribute("aria-busy", activeRequestCount ? "true" : "false");
 }
 
-function appendMessage(role, message, status = "", {prepend = false, scroll = true, conversationId: threadId = null, requestId = null} = {}) {
+function setMessageSpeaker(message, speakerId = null) {
+  const isUser = message.className.split(" ").includes("message-user");
+  const identity = speakerIdentity(isUser ? "user" : speakerId ?? "odyssey");
+  message.dataset.speakerId = identity.id;
+  message.style?.setProperty?.("--speaker-color", identity.color);
+  message.style?.setProperty?.("--speaker-ink", identity.darkColor);
+  const header = message.querySelector(".message-header");
+  if (!header) return;
+  header.querySelector(".speaker-avatar")?.replaceWith(createSpeakerAvatarFor(identity.id, document));
+  const name = header.querySelector(".speaker-name");
+  if (name) name.textContent = identity.name;
+}
+
+function appendMessage(role, message, status = "", {prepend = false, scroll = true, conversationId: threadId = null, requestId = null, speakerId = null} = {}) {
   const article = document.createElement("article");
   article.className = "message message-" + role;
   if (threadId) article.dataset.conversationId = threadId;
   if (requestId) article.dataset.requestId = requestId;
-  const label = document.createElement("p");
-  label.className = "eyebrow";
-  label.textContent = role === "user" ? t("feed.you") : "Odyssey";
+  const label = document.createElement("span");
+  label.className = "speaker-name";
+  const resultStatus = document.createElement("span");
+  resultStatus.className = "message-result-label";
+  resultStatus.hidden = true;
+  const avatar = createSpeakerAvatarFor(role === "user" ? "user" : speakerId ?? "odyssey", document);
+  const identity = document.createElement("div");
+  identity.className = "message-identity";
+  identity.append(avatar, label);
   const body = document.createElement("p");
   body.className = "message-text";
   body.textContent = message;
   const header = document.createElement("div");
   header.className = "message-header";
-  header.append(label);
+  header.append(identity, resultStatus);
   article.append(header, body);
   if (status === "partial") {
     const notice = document.createElement("p");
@@ -654,8 +698,134 @@ function appendMessage(role, message, status = "", {prepend = false, scroll = tr
     article.append(notice);
   }
   if (prepend) conversation.prepend(article); else conversation.append(article);
+  setMessageSpeaker(article, speakerId);
   if (scroll) conversation.scrollTop = conversation.scrollHeight;
   return article;
+}
+
+function appendFeedbackReport(article, report, originalReport = report) {
+  if (typeof report !== "string" || !report.trim() || article.querySelector(".feedback-report")) return;
+  const language = String(document.documentElement.lang || "es").toLowerCase().split("-")[0];
+  const labels = {
+    es: {title: "Borrador para revisar", hint: "Editable solo aquí. No se envía ni crea una incidencia."},
+    ca: {title: "Esborrany per revisar", hint: "Editable només aquí. No s’envia ni crea cap incidència."},
+    fr: {title: "Brouillon à relire", hint: "Modifiable ici uniquement. Rien n’est envoyé et aucun ticket n’est créé."},
+    en: {title: "Draft for your review", hint: "Editable here only. It is not sent and no issue is created."},
+  }[language] ?? {title: "Borrador para revisar", hint: "Editable solo aquí. No se envía ni crea una incidencia."};
+  const section = document.createElement("section");
+  section.className = "feedback-report";
+  const label = document.createElement("label");
+  label.className = "feedback-report-title";
+  label.textContent = labels.title;
+  const editor = document.createElement("textarea");
+  editor.className = "feedback-report-editor";
+  editor.value = report;
+  editor.rows = Math.min(12, Math.max(4, report.split("\n").length));
+  editor.maxLength = 8192;
+  editor.setAttribute("aria-label", labels.title);
+  label.append(editor);
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "feedback-report-save";
+  save.textContent = ({es: "Guardar borrador", ca: "Desar borrador", fr: "Enregistrer le brouillon", en: "Save draft"})[language] ?? "Guardar borrador";
+  save.addEventListener("click", async () => {
+    const threadId = article.dataset.conversationId;
+    const requestId = article.dataset.requestId;
+    if (!threadId || !requestId) return;
+    save.disabled = true;
+    try {
+      await requestConversation({endpoint: conversationEndpoint, operation: "feedback", payload: {
+        conversation_id: threadId, request_id: requestId, feedback_report: editor.value,
+        ...(article.dataset.unitId ? {unit_id: article.dataset.unitId} : {}),
+      }});
+      save.textContent = ({es: "Borrador guardado", ca: "Esborrany desat", fr: "Brouillon enregistré", en: "Draft saved"})[language] ?? "Borrador guardado";
+    } catch {
+      save.textContent = ({es: "No se pudo guardar", ca: "No s’ha pogut desar", fr: "Enregistrement impossible", en: "Could not save"})[language] ?? "No se pudo guardar";
+    } finally { save.disabled = false; }
+  });
+  const hint = document.createElement("p");
+  hint.className = "feedback-report-hint";
+  hint.textContent = labels.hint;
+  section.append(label, save, hint);
+  if (typeof originalReport === "string" && originalReport !== report) {
+    const original = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = ({es: "Borrador original", ca: "Esborrany original", fr: "Brouillon original", en: "Original draft"})[language] ?? "Borrador original";
+    const text = document.createElement("p");
+    text.className = "feedback-report-original";
+    text.textContent = originalReport;
+    original.append(summary, text);
+    section.append(original);
+  }
+  article.append(section);
+}
+
+function appendPresentationMessages(presentations, threadId, requestId, status, first = null, {prepend = false} = {}) {
+  const items = presentations.filter(item => item && typeof item.text === "string" && item.text.trim());
+  if (!items.length) return first ?? appendMessage("odyssey", "", status, {conversationId: threadId, requestId});
+  let lead = first;
+  const created = [];
+  for (const [index, item] of items.entries()) {
+    const message = index === 0 && lead ? lead : appendMessage("odyssey", item.text, status, {
+      prepend, scroll: false, conversationId: threadId, requestId, speakerId: item.speaker_id,
+    });
+    if (!first) created.push(message);
+    lead = lead ?? message;
+    message.dataset.unitId = typeof item.unit_id === "string" ? item.unit_id : "";
+    setMessageSpeaker(message, item.speaker_id);
+    const body = message.querySelector(".message-text");
+    if (body) body.textContent = item.visualization?.state === "unavailable"
+      ? visualizationUnavailableText()
+      : item.text;
+    if (item.visualization?.state === "ready") appendThreadVisualization(message, item.visualization);
+    if (typeof item.feedback_report === "string") appendFeedbackReport(message, item.feedback_report, item.feedback_report_original);
+    appendForgeAction(message, item.forge_proposal, threadId);
+    if (message !== lead) continue;
+    // The existing delivery shell owns status, snapshots, request IDs and recovery controls.
+  }
+  if (prepend && created.length) conversation.prepend(...created);
+  return lead;
+}
+
+function visualizationUnavailableText() {
+  const language = String(document.documentElement.lang || "es").toLowerCase().split("-")[0];
+  return ({
+    es: "No pude preparar una visualización completa con la evidencia disponible. La respuesta de lectura se conserva.",
+    ca: "No he pogut preparar una visualització completa amb l’evidència disponible. La resposta de lectura es conserva.",
+    fr: "Je n’ai pas pu préparer une visualisation complète avec les éléments disponibles. La réponse de lecture est conservée.",
+    en: "I could not prepare a complete visualization from the available evidence. The read response is preserved.",
+  })[language] ?? "I could not prepare a complete visualization from the available evidence. The read response is preserved.";
+}
+
+function appendThreadVisualization(message, visualization) {
+  if (message.querySelector(".thread-visualization")) return;
+  const figure = renderInsightsChart({
+    chart: visualization.chart,
+    columns: visualization.columns,
+    rows: visualization.rows,
+    state: "ready",
+  }, t);
+  figure.classList.add("thread-visualization");
+  const provenance = document.createElement("p");
+  provenance.className = "thread-visualization-provenance";
+  provenance.textContent = `${visualization.origin} · ${visualization.scope} · ${visualization.observed_at}`;
+  figure.append(provenance);
+  message.append(figure);
+}
+
+function appendForgeAction(message, proposal, threadId) {
+  if (!proposal || message.querySelector(".athena-forge-action")) return;
+  const action = document.createElement("button");
+  action.type = "button";
+  action.className = "athena-forge-action";
+  action.textContent = ({es:"Abrir Forja",ca:"Obre la Forja",fr:"Ouvrir la Forge",en:"Open Forge"}[document.documentElement.lang] || "Open Forge");
+  action.addEventListener("click", (event) => {
+    event.stopPropagation?.();
+    document.dispatchEvent(new CustomEvent("odyssey:open-forge", {
+      detail: {scope: proposal.scope || null, conversationId: threadId},
+    }));
+  });
+  message.append(action);
 }
 
 async function loadOlderConversation() {
@@ -671,8 +841,15 @@ async function loadOlderConversation() {
     const answeredIds = new Set((data.turns ?? []).filter(turn => turn.role === "assistant").map(turn => turn.request_id));
     for (const turn of [...(data.turns ?? [])].reverse()) {
       if (turn.role === "user" && !answeredIds.has(turn.request_id)) renderSavedDelivery(turn, threadId, true);
-      const message = appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {prepend: true, scroll: false});
+      const message = turn.role === "assistant" && Array.isArray(turn.presentations)
+        ? appendPresentationMessages(turn.presentations, threadId, turn.request_id, turn.status, null, {prepend: true})
+        : appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {
+          prepend: true, scroll: false, speakerId: turn.speaker_id,
+        });
       if (turn.role === "assistant") {
+        if (!turn.presentations?.some(item => typeof item.feedback_report === "string")) {
+          appendFeedbackReport(message, turn.feedback_report, turn.feedback_report_original);
+        }
         appendDetailButton(message, turn.request_detail);
         attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
         appendNoteSetAffordance(message, turn.note_result_snapshot);
@@ -1194,20 +1371,27 @@ function appendContinuityWarning(threadId = conversationId) {
 
 function renderProductResult(result, threadId = conversationId, {journey = null, progress = null, message: existingMessage = null} = {}) {
   if (chatView !== "thread" || conversationId !== threadId) return;
-  const message = existingMessage ?? appendMessage("odyssey", result.message, result.status, {conversationId: threadId});
+  const message = existingMessage ?? appendMessage("odyssey", result.presentations?.[0]?.text ?? result.message, result.status, {
+    conversationId: threadId, speakerId: result.speaker_id,
+  });
+  if (Array.isArray(result.presentations)) appendPresentationMessages(result.presentations, threadId, result.request_id, result.status, message);
+  if (!Array.isArray(result.presentations)) setMessageSpeaker(message, result.speaker_id);
   message.classList.remove("message-loading", "message-error");
   const body = message.querySelector(".message-text");
   const displayMessage = result.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD"
     ? t("thread.newThreadRequired") : result.message;
-  if (body) body.textContent = displayMessage;
-  const oldEyebrow = message.querySelector(".eyebrow");
-  if (oldEyebrow) oldEyebrow.textContent = "Odyssey";
-  message.querySelector(".eyebrow").textContent = resultLabel(result);
-  if (result.kind === "acknowledgement" && result.note_result_snapshot?.kind === "affected_notes") {
+  if (body && !Array.isArray(result.presentations)) body.textContent = displayMessage;
+  const resultStatus = message.querySelector(".message-result-label");
+  if (resultStatus) {
+    resultStatus.textContent = resultLabel(result);
+    resultStatus.hidden = false;
+  }
+  if (!Array.isArray(result.presentations) && result.kind === "acknowledgement" && result.note_result_snapshot?.kind === "affected_notes") {
     message.querySelector(".message-text").textContent = t("feed.resultSaved");
     message.classList.add("message-acknowledgement");
   }
   appendCollectionMembers(message, result.collection_members);
+  if (!result.presentations?.some(item => typeof item.feedback_report === "string")) appendFeedbackReport(message, result.feedback_report);
   appendDetailButton(message, result.request_detail);
   const resultTerminal = result.kind === "cancelled" ? {kind: "cancelled", message: t("journey.terminal.cancelled")}
     : result.kind === "clarification" ? {kind: "clarification", message: t("journey.terminal.clarification")}
@@ -1510,6 +1694,9 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
             status: result.status,
             request_detail: requestDetail,
             note_result_snapshot: result.note_result_snapshot,
+            speaker_id: result.speaker_id,
+            feedback_report: result.feedback_report,
+            presentations: result.presentations,
           },
         });
       },
