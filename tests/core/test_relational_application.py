@@ -2203,7 +2203,11 @@ def test_distributive_collection_fact_persists_on_every_resolved_member(
             },
         ),
         fact_result={
-            "fact": {"destination": "r1", "text": "{r1|Mis hijos} se apellidan Solís Vera."}
+            "fact": {"destination": "r1", "text": "{r1|Mis hijos} se apellidan Solís Vera."},
+            "owner_facts": [
+                {"destination": "r2", "text": "Bruno se apellida Solís Vera."},
+                {"destination": "r3", "text": "Chloe se apellida Solís Vera."},
+            ],
         },
         property_result={"properties": []},
         schema=schema,
@@ -2216,8 +2220,10 @@ def test_distributive_collection_fact_persists_on_every_resolved_member(
     assert set(result.affected_stable_note_ids) == {"bruno", "chloe"}
     bruno = parse_note((vault / "people/bruno.md").read_text()).content
     chloe = parse_note((vault / "people/chloe.md").read_text()).content
-    assert "Mis hijos (Bruno, [[people/chloe|Chloe]]) se apellidan Solís Vera." in bruno
-    assert "Mis hijos ([[people/bruno|Bruno]], Chloe) se apellidan Solís Vera." in chloe
+    assert "Bruno se apellida Solís Vera." in bruno
+    assert "Chloe se apellida Solís Vera." in chloe
+    assert "[[people/chloe|Chloe]]" not in bruno
+    assert "[[people/bruno|Bruno]]" not in chloe
     assert "Solís Vera" not in parse_note((vault / "people/edgar.md").read_text()).content
     assert len(domain_markdown_paths(vault)) == 3
 

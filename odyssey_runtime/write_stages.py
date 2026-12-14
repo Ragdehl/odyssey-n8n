@@ -49,6 +49,7 @@ from odyssey_core.planner_capabilities import build_planner_capabilities
 from odyssey_core.resolution import ExistingEntityOutcome
 from odyssey_core.semantic import find_semantic_entity_candidates
 from odyssey_core.storage import VaultRepository
+from odyssey_core.write_proposals import expand_collection_bindings
 
 _ROOT = Path(__file__).resolve().parents[1]
 _LUNA_B_PROMPT = (
@@ -178,6 +179,13 @@ def authenticated_self_reference(
             and binding.get("state") in {"existing", "self"}
             and isinstance(binding.get("ref"), str)
         ):
+            return binding["ref"]
+    expanded, _collections = expand_collection_bindings(
+        bindings,
+        tuple(f"r{index}" for index, _ in enumerate(hermes.get("references", ()))),
+    )
+    for binding in expanded:
+        if binding.get("stable_id") == stable_id and isinstance(binding.get("ref"), str):
             return binding["ref"]
     used = {f"r{index}" for index, _ in enumerate(hermes.get("references", ()))}
     used.update(binding.get("ref") for binding in bindings if isinstance(binding.get("ref"), str))
@@ -950,10 +958,19 @@ class GuardedWriteStageAdapters:
                 "additionalProperties": False,
                 "properties": {
                     "destination": {"type": ["string", "null"], "enum": destinations + [None]},
+                    "additional_destinations": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": destinations},
+                    },
                     "calendar_date": {"type": ["string", "null"]},
                     "explanation": {"type": "string"},
                 },
-                "required": ["destination", "calendar_date", "explanation"],
+                "required": [
+                    "destination",
+                    "additional_destinations",
+                    "calendar_date",
+                    "explanation",
+                ],
             },
             reasoning_effort="medium",
         )
@@ -1252,17 +1269,118 @@ class GuardedWriteStageAdapters:
             for index, row in enumerate(hermes.get("references", ()))
             if isinstance(row, Mapping)
         )
-        authenticated_self = None
+        collection_refs: dict[str, tuple[str, ...]] = {}
+        distributed_owners: tuple[Mapping[str, Any], ...] = ()
+        authenticated = None
+        self_ref = None
+        bindings_for_expansion = tuple(resolved_bindings or ())
         if resolved_bindings is not None:
             authenticated = self.authenticated_self_binding()
             if authenticated is not None:
-                self_ref = authenticated_self_reference(hermes, resolved_bindings, authenticated)
-                authenticated_self = {
-                    "ref": self_ref,
-                    "name": authenticated["name"],
-                    "state": "self",
-                    "type": "person",
-                }
+                self_ref = authenticated_self_reference(
+                    hermes, bindings_for_expansion, authenticated
+                )
+                self_is_bound = any(
+                    row.get("stable_id") == authenticated.get("stable_id")
+                    and row.get("state") in {"existing", "self"}
+                    for row in bindings_for_expansion
+                )
+                self_is_member = any(
+                    member.get("stable_id") == authenticated.get("stable_id")
+                    for row in bindings_for_expansion
+                    if row.get("state") == "collection"
+                    for member in row.get("members", ())
+                )
+                if not self_is_bound and not self_is_member:
+                    bindings_for_expansion += (
+                        {
+                            "ref": self_ref,
+                            "state": "self",
+                            "stable_id": authenticated["stable_id"],
+                            "type": "person",
+                            "mention": authenticated["name"],
+                            "name": authenticated["name"],
+                        },
+                    )
+        if resolved_bindings is not None:
+            expanded, collection_refs = expand_collection_bindings(
+                bindings_for_expansion,
+                tuple(row["ref"] for row in refs),
+            )
+            destination_ref = (
+                provisional_destination.get("destination")
+                if isinstance(provisional_destination, Mapping)
+                else None
+            )
+            if destination_ref == "self" and self_ref is not None:
+                destination_ref = self_ref
+            member_refs = collection_refs.get(destination_ref, ())
+            extra_refs = (
+                provisional_destination.get("additional_destinations", ())
+                if isinstance(provisional_destination, Mapping)
+                else ()
+            )
+            if member_refs or extra_refs:
+                by_ref = {row.get("ref"): row for row in expanded}
+                canonical_owner_refs: dict[str, str] = {}
+                for row in expanded:
+                    stable_id, ref = row.get("stable_id"), row.get("ref")
+                    if isinstance(stable_id, str) and isinstance(ref, str):
+                        canonical_owner_refs.setdefault(stable_id, ref)
+                if authenticated is not None and isinstance(authenticated.get("stable_id"), str):
+                    if self_ref is not None:
+                        canonical_owner_refs[authenticated["stable_id"]] = self_ref
+
+                def canonical_owner_ref(ref: str) -> str:
+                    binding = by_ref.get(ref)
+                    stable_id = binding.get("stable_id") if isinstance(binding, Mapping) else None
+                    return canonical_owner_refs.get(stable_id, ref)
+
+                resolved_extras = tuple(
+                    self_ref if ref == "self" and self_ref is not None else ref
+                    for ref in extra_refs
+                )
+                selected_owner_refs = (
+                    tuple(member_refs)
+                    if member_refs
+                    else ((destination_ref,) if isinstance(destination_ref, str) else ())
+                )
+                owner_refs = tuple(
+                    dict.fromkeys(
+                        canonical_owner_ref(ref) for ref in (*selected_owner_refs, *resolved_extras)
+                    )
+                )
+                distributed_owners = tuple(
+                    {
+                        "ref": ref,
+                        "name": by_ref[ref]["name"],
+                        "type": by_ref[ref]["type"],
+                    }
+                    for ref in owner_refs
+                    if ref in by_ref and by_ref[ref].get("state") in {"existing", "new", "self"}
+                )
+                refs = refs + tuple(
+                    {
+                        "ref": row["ref"],
+                        "mention": row["name"],
+                        "description": None,
+                        "state": "confirmed",
+                        "name": row["name"],
+                        "type": row["type"],
+                    }
+                    for row in distributed_owners
+                    if row["ref"] not in {item["ref"] for item in refs}
+                )
+        authenticated_self = (
+            {
+                "ref": self_ref,
+                "name": authenticated["name"],
+                "state": "self",
+                "type": "person",
+            }
+            if authenticated is not None and self_ref is not None
+            else None
+        )
         output_schema = {
             "type": "object",
             "additionalProperties": False,
@@ -1272,6 +1390,25 @@ class GuardedWriteStageAdapters:
                     "additionalProperties": False,
                     "properties": {"text": {"type": "string"}},
                     "required": ["text"],
+                },
+                "owner_facts": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "destination": {
+                                "type": "string",
+                                **(
+                                    {"enum": [row["ref"] for row in distributed_owners]}
+                                    if distributed_owners
+                                    else {}
+                                ),
+                            },
+                            "text": {"type": "string"},
+                        },
+                        "required": ["destination", "text"],
+                    },
                 },
                 "clarification": {"type": ["string", "null"]},
                 "explanation": {"type": "string"},
@@ -1288,6 +1425,7 @@ class GuardedWriteStageAdapters:
             },
             "required": [
                 "fact",
+                "owner_facts",
                 "clarification",
                 "explanation",
                 *(["self_role"] if authenticated_self is not None else []),
@@ -1311,6 +1449,7 @@ class GuardedWriteStageAdapters:
                     "interpretation": hermes,
                     "provisional_references": refs,
                     "provisional_destination": provisional_destination,
+                    **({"fact_owners": distributed_owners} if distributed_owners else {}),
                     **temporal,
                 },
                 ensure_ascii=False,
@@ -1342,6 +1481,28 @@ class GuardedWriteStageAdapters:
                     resolved_bindings, hermes.get("references", ()), strict=False
                 )
             ]
+            value["resolved_references"].extend(
+                {
+                    "ref": row["ref"],
+                    "mention": row["name"],
+                    "description": None,
+                    "state": "existing",
+                    "name": row["name"],
+                    "type": row["type"],
+                }
+                for row in distributed_owners
+                if row["ref"] not in {item["ref"] for item in value["resolved_references"]}
+            )
+            if authenticated_self is not None and authenticated_self["ref"] not in {
+                item["ref"] for item in value["resolved_references"]
+            }:
+                value["resolved_references"].append(
+                    {
+                        **authenticated_self,
+                        "mention": authenticated_self["name"],
+                        "description": None,
+                    }
+                )
             if authenticated_self is not None:
                 value["authenticated_self"] = authenticated_self
             payload["input"] = json.dumps(value, ensure_ascii=False, separators=(",", ":"))

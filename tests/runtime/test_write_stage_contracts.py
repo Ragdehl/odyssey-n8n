@@ -540,7 +540,100 @@ def test_pre_atlas_vesta_nova_and_atlas_share_provisional_evidence_without_note_
     assert data["instructions"] == ["Create an empty note."]
 
 
-@pytest.mark.historical_experiment
+def test_nova_receives_confirmed_individual_owners_for_distributive_collection(
+    monkeypatch, tmp_path: Path
+) -> None:
+    _use_synthetic_stage_prompts(monkeypatch, tmp_path)
+    case, schema, repository, _ = _synthetic_resolved_case(tmp_path)
+    adapter = object.__new__(write_stages.GuardedWriteStageAdapters)
+    adapter.schema, adapter.repository = schema, repository
+    adapter.last_usage = adapter.actor = adapter.self_binding_repository = None
+    observed = []
+
+    def fake_call(stage, payload):
+        observed.append(payload)
+        return SimpleNamespace(
+            output_text=json.dumps(
+                {
+                    "fact": {"text": "A fact."},
+                    "owner_facts": [],
+                    "clarification": None,
+                    "explanation": "Prepared.",
+                }
+            ),
+            usage=None,
+        )
+
+    adapter._call = fake_call
+    hermes = {
+        "references": [
+            {"mention": "my children", "description": None},
+            {"mention": "the school", "description": None},
+        ]
+    }
+    bindings = (
+        {
+            "ref": "r0",
+            "state": "collection",
+            "mention": "my children",
+            "members": [
+                {"stable_id": "bruno", "name": "Bruno", "type": "person"},
+                {"stable_id": "chloe", "name": "Chloe", "type": "person"},
+            ],
+        },
+    )
+    adapter.nova_facts_prepared(
+        hermes,
+        {"fact": "Both are teachers.", "instructions": []},
+        None,
+        {"destination": "r0", "calendar_date": None},
+        bindings,
+    )
+    payload = observed[0]
+    value = json.loads(payload["input"])
+    assert value["fact_owners"] == [
+        {"ref": "r2", "name": "Bruno", "type": "person"},
+        {"ref": "r3", "name": "Chloe", "type": "person"},
+    ]
+    assert {row["ref"] for row in value["resolved_references"]} >= {"r2", "r3"}
+    assert "owner_facts" in payload["text"]["format"]["schema"]["required"]
+    multi_hermes = {
+        "references": [
+            {"mention": "Ada", "description": None},
+            {"mention": "Noa", "description": None},
+        ]
+    }
+    multi_bindings = (
+        {
+            "ref": "r0",
+            "state": "existing",
+            "stable_id": "ada",
+            "type": "person",
+            "mention": "Ada",
+            "name": "Ada",
+        },
+        {
+            "ref": "r1",
+            "state": "existing",
+            "stable_id": "noa",
+            "type": "person",
+            "mention": "Noa",
+            "name": "Noa",
+        },
+    )
+    adapter.nova_facts_prepared(
+        multi_hermes,
+        {"fact": "Ada and Noa each teach.", "instructions": []},
+        None,
+        {"destination": "r0", "additional_destinations": ["r1"]},
+        multi_bindings,
+    )
+    assert json.loads(observed[-1]["input"])["fact_owners"] == [
+        {"ref": "r0", "name": "Ada", "type": "person"},
+        {"ref": "r1", "name": "Noa", "type": "person"},
+    ]
+
+
 def test_frozen_first_entity_prompt_keeps_reference_marker_wording() -> None:
     """Keep the old ignored experiment-prompt expectation visible in the historical gate."""
     assert "{rN|visible text}" in write_stages._NOVA_FIRST_ENTITY_PROMPT.read_text(encoding="utf-8")
