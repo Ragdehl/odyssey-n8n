@@ -1,0 +1,83 @@
+{
+  "candidate_head": "70d9e9240117c3a29fbfbab7e549e74b6090f94d",
+  "browser": "/usr/bin/chromium-headless-shell",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "url": "http://127.0.0.1:18878/webhook/odyssey",
+  "errors": [
+    "pageerror: SecurityError: Failed to read the 'localStorage' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag."
+  ],
+  "request_failures": [],
+  "responses": [
+    {
+      "url": "http://127.0.0.1:18878/webhook/odyssey",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/styles.css",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/environment.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/app.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/notes.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/calendar.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/notes-client.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/insights-chart.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/insights.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/icons.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/speaker-identities.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/progress.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/preferences.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/ui-text.js",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:18878/webhook/calendar-client.js",
+      "status": 200
+    }
+  ],
+  "browser_version": "HeadlessChrome/156.0.8078.108",
+  "sandbox_flag_present": false,
+  "ok": false,
+  "error": "TimeoutError: Waiting failed: 45000ms exceeded\n    at new WaitTask (/home/ragdehl/projects/odyssey-semantic-reference-lab-20261126/tests/recovery_real_e2e/node_modules/puppeteer-core/lib/cjs/puppeteer/common/WaitTask.js:49:34)\n    at IsolatedWorld.waitForFunction (/home/ragdehl/projects/odyssey-semantic-reference-lab-20261126/tests/recovery_real_e2e/node_modules/puppeteer-core/lib/cjs/puppeteer/api/Realm.js:25:26)\n    at CdpFrame.waitForFunction (/home/ragdehl/projects/odyssey-semantic-reference-lab-20261126/tests/recovery_real_e2e/node_modules/puppeteer-core/lib/cjs/puppeteer/api/Frame.js:583:43)\n    at CdpFrame.<anonymous> (/home/ragdehl/projects/odyssey-semantic-reference-lab-20261126/tests/recovery_real_e2e/node_modules/puppeteer-core/lib/cjs/puppeteer/util/decorators.js:109:27)\n    at CdpPage.waitForFunction (/home/ragdehl/projects/odyssey-semantic-reference-lab-20261126/tests/recovery_real_e2e/node_modules/puppeteer-core/lib/cjs/puppeteer/api/Page.js:1437:37)\n    at [stdin]:22:16"
+}

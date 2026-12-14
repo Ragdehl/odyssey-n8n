@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+cache-control: no-cache, no-store, must-revalidate
+pragma: no-cache
+expires: 0
+content-type: text/html; charset=utf-8
+Vary: Accept-Encoding
+Date: Mon, 14 Dec 2026 19:41:37 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked

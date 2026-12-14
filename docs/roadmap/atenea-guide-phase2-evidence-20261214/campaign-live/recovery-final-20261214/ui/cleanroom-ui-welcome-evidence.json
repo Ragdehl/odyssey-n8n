@@ -1,0 +1,38 @@
+{
+  "feed": {
+    "welcomeCards": 1,
+    "threadHidden": true,
+    "preseedCards": 1
+  },
+  "opened": {
+    "messages": [
+      {
+        "speaker": "athena_guide",
+        "name": "Atenea",
+        "text": "Hola, soy Atenea. Puedes contarle a Odyssey lo que quieras recordar y encontrarlo después sin elegir carpetas ni notas."
+      },
+      {
+        "speaker": "athena_guide",
+        "name": "Atenea",
+        "text": "Notes te ayuda a revisar lo guardado; Hades muestra cómo quedó una operación. Tú mantienes el control de cada cambio."
+      },
+      {
+        "speaker": "athena_guide",
+        "name": "Atenea",
+        "text": "Ejemplo ficticio: «Hoy he comido con Carlos. Su hija Lucía empieza la universidad en septiembre». Odyssey podría conectar las menciones; esta demostración no crea ni guarda ninguna nota."
+      },
+      {
+        "speaker": "athena_guide",
+        "name": "Atenea",
+        "text": "Puedes preguntarme cómo funciona Odyssey, contarme un problema o proponer una mejora. Si quieres, empezamos con una nota real tuya."
+      }
+    ],
+    "threadVisible": true
+  },
+  "after": {
+    "welcomeCards": 1,
+    "threadHidden": true,
+    "preseedCards": 1
+  },
+  "errors": []
+}

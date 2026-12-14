@@ -1,0 +1,28 @@
+{
+  "candidate_head": "70d9e9240117c3a29fbfbab7e549e74b6090f94d",
+  "actor_id": "00000000-0000-4000-8000-000000000001",
+  "runtime_target": "172.19.0.1:18765",
+  "fixture_note_count": 9,
+  "fixture_note_sha256": {
+    "books/libro-azul.md": "242043b631b31eebebbe7554c934909920bab7863acd98595448edf0839776e9",
+    "calendar/days/2026-11-14.md": "8a327f326014bd77b50dc88933090d625cb1c157a1e532167e0bbc00c37de4aa",
+    "documents/contrato.md": "ca36b37a3b47151d47de98c1fa8c5bb04f07452e0a7a3b8514759a85bdcc2584",
+    "people/alex-test.md": "bb0a9fa3a26cb8fc6c103dc8fc5a593b68c0cab1ada96a942291311b977737b2",
+    "people/ana.md": "08ab95cb8d8711ffd298c9e7d9c0c29564f81a2d9c1fb3e6bb1d22b256ca2e81",
+    "people/sara.md": "314f8f0b5ae746f2fd12eb59165d4597b780b039f099c9a9264d5d19de4e345d",
+    "places/parque-norte.md": "e836bca0ea799e325217bdf3b82e9ae84bfab078da221230cbb80552b5c7d1fa",
+    "projects/faro.md": "dbc11c30a1684932a0c7d025fba9d9bbcc860d407b7eb439b40372554322d322",
+    "vehicles/bicicleta-roja.md": "cb6f970ac0f07a5f9f06f1275048570efed911c25af64e8319cbf21c1af6840b"
+  },
+  "preseed_conversation_id": "thread-155dfbd24c9c4f579981670e54fbe88f",
+  "preseed_turns": [],
+  "preseed_threads": [
+    {
+      "conversation_id": "thread-155dfbd24c9c4f579981670e54fbe88f",
+      "created_at": "2026-11-14T12:00:00+01:00",
+      "updated_at": "2026-11-14T12:00:00+01:00",
+      "turn_count": 0,
+      "chunks": []
+    }
+  ]
+}

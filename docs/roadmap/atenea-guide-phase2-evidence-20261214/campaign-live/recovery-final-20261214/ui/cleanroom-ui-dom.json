@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "url": "http://127.0.0.1:18878/webhook/odyssey",
+  "state": {
+    "title": "Odyssey",
+    "body": "Odyssey\nOdyssey\n×\nPreferencias\nApariencia\nIdioma de interfaz\nOrfeo\n\nEl comienzo de cada viaje\n\nConversación con Odyssey\nHola, soy Atenea. Puedes contarle a Odyssey lo que quieras recordar y encontrarlo después sin elegir carpetas ni notas.\n\n14/11/2026, 12:00:00 · Completada · 4 respuestas\n\nPuedes preguntarme cómo funciona Odyssey, contarme un problema o proponer una mejora. Si quieres, empezamos con una nota real tuya.\n\nNueva solicitud\n\n14/11/2026, 12:00:00 · Sin respuesta registrada · 0 respuestas\n\nPregunta o dile algo a Odyssey\n\nEnter para enviar · Mayús+Enter para nueva línea",
+    "thread": true,
+    "articles": 4,
+    "localStorage": []
+  },
+  "errors": []
+}
