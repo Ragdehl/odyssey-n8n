@@ -878,7 +878,9 @@ def _bounded_sql_evidence(
             continue
         arguments = item.get("arguments") if isinstance(item.get("arguments"), Mapping) else {}
         output = item.get("output") if isinstance(item.get("output"), Mapping) else {}
-        sql = arguments.get("sql")
+        # Atlas records executed SQL at the top level; Forge's synthetic evidence
+        # uses the tool-arguments representation. Both carry actual result rows.
+        sql = item.get("sql", arguments.get("sql"))
         columns = output.get("columns")
         rows = output.get("rows")
         if not isinstance(sql, str) or not isinstance(columns, list) or not isinstance(rows, list):

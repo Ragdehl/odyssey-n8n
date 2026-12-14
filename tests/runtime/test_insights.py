@@ -115,8 +115,10 @@ def _service(tmp_path: Path, *, iris=None, atlas=None, today="2026-12-08"):
     return service, iris_impl, index
 
 
+@pytest.mark.parametrize("atlas_native", [True, False])
 def test_thread_visualization_uses_only_materialized_read_rows_and_does_not_save_widget(
     tmp_path: Path,
+    atlas_native: bool,
 ):
     def unexpected_atlas(*_args):
         raise AssertionError("the thread presentation must not open another Atlas search")
@@ -131,6 +133,11 @@ def test_thread_visualization_uses_only_materialized_read_rows_and_does_not_save
             "output": {"columns": ["type", "value"], "rows": [["document", 1]]},
         }
     ]
+
+    if atlas_native:
+        evidence[0]["sql"] = evidence[0].pop("arguments")["sql"]
+        evidence[0]["tool_output"] = evidence[0]["output"]
+        evidence[0]["call_id"] = "synthetic-sql-call"
 
     chart = service.present_existing_read(
         "Show the distribution by note type",

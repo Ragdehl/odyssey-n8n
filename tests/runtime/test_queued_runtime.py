@@ -2570,7 +2570,13 @@ def test_factory_threads_iris_chart_from_one_read_across_support_and_replay(
             atlas_calls.append(question)
             output = self.context_index.query_sql(read_sql)
             self.last_atlas_evidence = [
-                {"tool_name": "execute_sql", "arguments": {"sql": read_sql}, "output": output}
+                {
+                    "tool_name": "execute_sql",
+                    "sql": read_sql,
+                    "output": output,
+                    "tool_output": output,
+                    "call_id": "synthetic-sql-call",
+                }
             ]
             return {
                 "status": "resolved",
