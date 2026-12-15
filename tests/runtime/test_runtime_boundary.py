@@ -1399,6 +1399,57 @@ def test_http_boundary_supports_actor_scoped_durable_conversations(tmp_path: Pat
         response = connection.getresponse()
         assert response.status == 200
         assert json.loads(response.read()) == {"conversation_id": "thread-http", "archived": True}
+        connection.request(
+            "POST",
+            "/conversation/list",
+            body=json.dumps(
+                {
+                    "include_archived": True,
+                    "authenticated_actor": {"stable_user_id": user.stable_user_id},
+                }
+            ),
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        archived = next(
+            item
+            for item in json.loads(response.read())["conversations"]
+            if item["conversation_id"] == "thread-http"
+        )
+        assert archived["archived"] is True
+        connection.request("POST", "/conversation/restore", body=thread_body)
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read()) == {"conversation_id": "thread-http", "archived": False}
+        connection.request("POST", "/conversation/list", body=body)
+        response = connection.getresponse()
+        assert response.status == 200
+        assert "thread-http" in {
+            item["conversation_id"] for item in json.loads(response.read())["conversations"]
+        }
+        preference_body = json.dumps(
+            {"language": "fr", "authenticated_actor": {"stable_user_id": user.stable_user_id}}
+        )
+        connection.request("POST", "/conversation/preferences", body=preference_body)
+        response = connection.getresponse()
+        assert response.status == 200 and json.loads(response.read()) == {"language": "fr"}
+        connection.request(
+            "POST",
+            "/conversation/preferences",
+            body=json.dumps({"authenticated_actor": {"stable_user_id": user.stable_user_id}}),
+        )
+        response = connection.getresponse()
+        assert response.status == 200 and json.loads(response.read()) == {"language": "fr"}
+        connection.request(
+            "POST",
+            "/conversation/preferences",
+            body=json.dumps({"authenticated_actor": {"stable_user_id": other.stable_user_id}}),
+        )
+        response = connection.getresponse()
+        assert response.status == 200 and json.loads(response.read()) == {"language": None}
+        connection.request("POST", "/conversation/archive", body=thread_body)
+        response = connection.getresponse()
+        assert response.status == 200
         connection.request("POST", "/conversation/list", body=body)
         response = connection.getresponse()
         assert response.status == 200
@@ -1882,7 +1933,7 @@ def test_dev_opt_in_welcomes_existing_actor_without_opening_or_touching_other_ac
     )
     assert reloaded["open_welcome"] is False
     assert len(reloaded["conversations"]) == 2
-    assert len(store.load_main_page()["turns"]) == 4
+    assert len(store.load_main_page()["turns"]) == 5
     assert runtime.list_conversations_with_welcome("fr", other)["open_welcome"] is True
 
     runtime.archive_conversation(ATHENA_WELCOME_ID, actor)
@@ -1924,7 +1975,7 @@ def test_http_welcome_list_contract_resumes_without_browser_turn_writes(tmp_path
         assert res.status == 200
         data = json.loads(res.read())
         assert data["open_welcome"] is True
-        assert data["conversations"][0]["response_count"] == 4
+        assert data["conversations"][0]["response_count"] == 5
         conn.request("POST", "/conversation/list", body=json.dumps(payload))
         res = conn.getresponse()
         assert res.status == 200
@@ -1971,7 +2022,7 @@ def test_http_existing_account_welcome_is_opt_in_and_does_not_auto_open(tmp_path
             for row in reloaded["conversations"]
             if row["conversation_id"] == "athena-welcome-v1"
         )
-        assert welcome["turn_count"] == 4
+        assert welcome["turn_count"] == 5
         assert reloaded["open_welcome"] is False
         conn.close()
     finally:

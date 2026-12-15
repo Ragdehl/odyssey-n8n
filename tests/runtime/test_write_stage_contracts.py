@@ -1723,6 +1723,7 @@ def test_apolo_uses_only_selected_atlas_ids_and_preserves_scoped_criteria(monkey
     adapter.embedder = object()
     adapter.semantic_index = object()
     adapter.context_limit = 10
+    adapter.interface_language = "fr"
     question = "Who uses the yellow scooter?"
     package = ContextPackage(
         question,
@@ -1780,6 +1781,7 @@ def test_apolo_uses_only_selected_atlas_ids_and_preserves_scoped_criteria(monkey
     def fake_call(stage, payload):
         assert stage == "apolo"
         sent = json.loads(payload["input"])
+        assert sent["interface_language"] == "fr"
         assert sent["search_criteria"] == criteria
         assert sent["references"][0]["stable_id"] == "vehicle-id"
         assert "candidate_ids" not in sent["references"][0]
@@ -2461,10 +2463,12 @@ def test_athena_reads_active_schema_after_forge_publication():
     )
     guide.respond("What types are available?", [])
     schema["types"] = [{"id": "person"}, {"id": "book"}]
-    guide.respond("And now?", [{"role": "assistant", "text": "Hello"}])
+    guide.respond("And now?", [{"role": "assistant", "text": "Hello"}], interface_language="ca")
     assert calls[0]["active_note_schema"]["types"] == [{"id": "person"}]
+    assert calls[0]["interface_language"] == "en"
     assert calls[1]["active_note_schema"]["types"] == schema["types"]
     assert calls[1]["conversation_context"] == [{"role": "assistant", "text": "Hello"}]
+    assert calls[1]["interface_language"] == "ca"
     assert calls[1]["authorized_read_context"] == []
 
 

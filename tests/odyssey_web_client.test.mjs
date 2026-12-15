@@ -420,8 +420,8 @@ test("request detail retains only validated bounded operational evidence", () =>
 test("the live request_bytes provider-call fixture is allowed through the n8n projection", async () => {
   const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
   assert.match(workflow, /'structured_output_schema_bytes', 'request_bytes'/);
-  assert.match(workflow, /'turn', 'feedback', 'progress', 'cancel', 'archive'/);
-  assert.match(workflow, /operation === 'archive' && \(!conversation_id \|\| request_id !== undefined \|\| role !== undefined/);
+  assert.match(workflow, /'turn', 'feedback', 'progress', 'cancel', 'archive', 'restore', 'preferences'/);
+  assert.match(workflow, /\(\(operation === 'archive' \|\| operation === 'restore'\) && \(!conversation_id/);
   assert.match(workflow, /operation === 'progress' && \(!request_id \|\| !safeId\(request_id\)\)/);
   const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)?.[1];
   assert.equal(typeof helperSource, "string");
@@ -473,6 +473,13 @@ test("n8n conversation node validates cancel IDs and projects real cancellation/
   assert.equal(accepted.request_id, "web-synthetic");
   assert.equal(accepted.authenticated_actor.stable_user_id, "synthetic-actor");
   assert.equal(validate({first: () => ({json: {body: {operation: "cancel", request_id: "web-synthetic"}}})})[0].json.invalid, true);
+  const restored = validate({first: () => ({json: {body: {operation: "restore", conversation_id: "thread-synthetic"}}})})[0].json;
+  assert.equal(restored.operation, "restore");
+  const preferences = validate({first: () => ({json: {body: {operation: "preferences", language: "fr"}}})})[0].json;
+  assert.equal(preferences.language, "fr");
+  assert.equal(validate({first: () => ({json: {body: {operation: "preferences", language: "de"}}})})[0].json.invalid, true);
+  const archived = validate({first: () => ({json: {body: {operation: "list", include_archived: true}}})})[0].json;
+  assert.equal(archived.include_archived, true);
   const feedback = validate({first: () => ({json: {body: {
     operation: "feedback", conversation_id: "thread-synthetic", request_id: "web-synthetic",
     feedback_report: "Synthetic edit", unit_id: "support-unit",

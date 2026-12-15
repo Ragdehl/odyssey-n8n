@@ -20,15 +20,10 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
   const rangeToday = root.querySelector("#calendar-range-today");
   const expand = root.querySelector("#calendar-expand");
   const viewSwitcher = root.querySelector("#calendar-view-switch");
+  const viewSelect = root.querySelector("#calendar-view-select");
   const zoomOut = root.querySelector("#calendar-zoom-out");
   const zoomIn = root.querySelector("#calendar-zoom-in");
   const zoomValue = root.querySelector("#calendar-zoom-value");
-  const viewButtons = [
-    ["month", root.querySelector("#calendar-view-month")],
-    ["7", root.querySelector("#calendar-view-7")],
-    ["3", root.querySelector("#calendar-view-3")],
-    ["1", root.querySelector("#calendar-view-1")],
-  ];
   setIconOnly(previous, "chevron-left", t("calendar.previousMonth"));
   setIconOnly(next, "chevron-right", t("calendar.nextMonth"));
   setIconOnly(today, "today", t("calendar.today"));
@@ -326,7 +321,9 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
     else if (state.view === "month") renderMonth();
     else void loadRange();
   });
-  viewButtons.forEach(([view, control]) => control?.addEventListener("click", () => {
+  viewSelect?.addEventListener("change", () => {
+    const view = viewSelect.value;
+    if (!["month", "7", "3", "1"].includes(view)) return;
     state.dayValue = null;
     state.editingDay = false;
     state.view = view;
@@ -338,7 +335,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
     } else {
       void loadRange();
     }
-  }));
+  });
   rangePrevious?.addEventListener("click", () => moveRange(-1));
   rangeNext?.addEventListener("click", () => moveRange(1));
   rangeToday?.addEventListener("click", () => { state.rangeStart = localDate(); void loadRange(); });
@@ -488,7 +485,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
   }
 
   function updateViewButtons() {
-    for (const [view, control] of viewButtons) control?.setAttribute("aria-pressed", String(view === state.view));
+    if (viewSelect) viewSelect.value = state.view;
   }
 
   function updateExpandButton() {

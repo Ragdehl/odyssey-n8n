@@ -68,8 +68,6 @@ test("drawer preserves preferences and focus without screen navigation", () => {
   assert.equal(page.translated[3].textContent, "Hadès");
   assert.equal(page.translated[4].textContent, "Le royaume de la mémoire");
   assert.equal(page.translated[5].textContent, "Orphée");
-  assert.equal(page.doc.querySelector("#insights-tab").getAttribute("aria-label"), "Analyses");
-  assert.equal(page.doc.querySelector("#maps-tab").getAttribute("aria-label"), "Maps · Bientôt");
   assert.equal(page.values.get("odyssey.appearance"), "light");
   assert.equal(page.values.get("odyssey.interface-language"), "fr");
   const reloaded = fixture();

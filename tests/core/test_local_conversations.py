@@ -88,6 +88,41 @@ def test_archiving_hides_thread_from_feed_and_keeps_transcript_across_reload(
     }
 
 
+def test_archived_listing_and_restore_preserve_history_and_are_actor_scoped(tmp_path: Path) -> None:
+    resolver = ConversationRootResolver(tmp_path / "state")
+    root = resolver.resolve("actor-a")
+    LocalConversationStore.create_conversation(root, now=NOW, conversation_id="thread-restore")
+    store = LocalConversationStore(root, "thread-restore")
+    store.append_turn(request_id="req", role="assistant", text="Keep this", created_at=NOW)
+    transcript = (store._main_directory() / "manifest.json").read_bytes()
+    LocalConversationStore.archive_conversation(root, "thread-restore", now=NOW)
+
+    archived = LocalConversationStore.list_conversations(root, include_archived=True)
+    row = next(item for item in archived if item["conversation_id"] == "thread-restore")
+    assert row["archived"] is True
+    assert "thread-restore" not in {
+        item["conversation_id"] for item in LocalConversationStore.list_conversations(root)
+    }
+    assert LocalConversationStore.restore_conversation(root, "thread-restore") == {
+        "conversation_id": "thread-restore",
+        "archived": False,
+    }
+    assert (store._main_directory() / "manifest.json").read_bytes() == transcript
+    assert not LocalConversationStore._is_archived(root, "thread-restore", "default")
+    with pytest.raises(ConversationError):
+        LocalConversationStore.restore_conversation(resolver.resolve("actor-b"), "thread-restore")
+
+
+def test_interface_language_persists_without_identity_or_note_changes(tmp_path: Path) -> None:
+    root = _store(tmp_path)._root
+    LocalConversationStore.save_interface_language(root, "fr")
+    assert LocalConversationStore.load_interface_language(root) == "fr"
+    persisted = (root / "preferences.json").read_text(encoding="utf-8")
+    assert "actor-a" not in persisted and "stable_user_id" not in persisted
+    with pytest.raises(ConversationError):
+        LocalConversationStore.save_interface_language(root, "de")
+
+
 def test_recent_context_is_empty_when_actor_has_no_transcript(tmp_path: Path) -> None:
     """A newly authenticated actor can plan without a preexisting UI transcript."""
     store = _store(tmp_path)

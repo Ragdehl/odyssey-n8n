@@ -96,6 +96,7 @@ class PublicAthenaGuide:
         request: str,
         conversation_context: Sequence[Mapping[str, str]],
         authorized_read_context: Sequence[Mapping[str, Any]] = (),
+        interface_language: str = "en",
     ) -> Mapping[str, Any]:
         prompt = (_ROOT / "odyssey_runtime/prompts/athena-guide.txt").read_text(encoding="utf-8")
         documentation = (_ROOT / "docs/product/athena-guide-capabilities.md").read_text(
@@ -114,6 +115,7 @@ class PublicAthenaGuide:
                     "authorized_read_context": list(authorized_read_context),
                     "public_product_documentation": documentation,
                     "active_note_schema": self.schema,
+                    "interface_language": interface_language,
                 },
                 ensure_ascii=False,
                 separators=(",", ":"),
@@ -296,6 +298,7 @@ class GuardedWriteStageAdapters:
         persist_diagnostic_trace: Callable[[Mapping[str, Any]], None] | None = None,
         context_limit: int = 10,
         context_index: ContextIndex | None = None,
+        interface_language: str = "en",
     ) -> None:
         self.context_index = context_index
         self.schema = dict(schema)
@@ -306,6 +309,9 @@ class GuardedWriteStageAdapters:
         self.self_binding_repository = self_binding_repository
         self.persist_diagnostic_trace = persist_diagnostic_trace
         self.context_limit = context_limit
+        self.interface_language = (
+            interface_language if interface_language in {"es", "ca", "fr", "en"} else "en"
+        )
         self._evidence_lock = Lock()
         # Product sequential mode uses the official SDK directly; the historical helper
         # deliberately requires explicit synthetic-lab mode.
@@ -1202,6 +1208,7 @@ class GuardedWriteStageAdapters:
             references.append(row)
         input_value = {
             "question": question,
+            "interface_language": self.interface_language,
             "references": references,
             "search_criteria": search_criteria,
             "temporal_interpretation": temporal_interpretation,

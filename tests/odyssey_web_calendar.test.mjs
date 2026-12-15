@@ -276,8 +276,7 @@ async function mountCalendar(requestCalendar) {
     today: new FakeElement("button"), previous: new FakeElement("button"), next: new FakeElement("button"),
     rangeView: new FakeElement("section"), rangeGrid: new FakeElement("div"), rangeTitle: new FakeElement("h2"),
     rangePrevious: new FakeElement("button"), rangeNext: new FakeElement("button"), rangeToday: new FakeElement("button"),
-    expand: new FakeElement("button"), viewMonth: new FakeElement("button"), view7: new FakeElement("button"),
-    view3: new FakeElement("button"), view1: new FakeElement("button"),
+    expand: new FakeElement("button"), viewSelect: new FakeElement("select"),
     zoomOut: new FakeElement("button"), zoomIn: new FakeElement("button"), zoomValue: new FakeElement("span"),
   };
   elements.dayView.hidden = true;
@@ -290,8 +289,7 @@ async function mountCalendar(requestCalendar) {
     ["#calendar-range-view", elements.rangeView], ["#calendar-range-grid", elements.rangeGrid],
     ["#calendar-range-title", elements.rangeTitle], ["#calendar-range-prev", elements.rangePrevious],
     ["#calendar-range-next", elements.rangeNext], ["#calendar-range-today", elements.rangeToday],
-    ["#calendar-expand", elements.expand], ["#calendar-view-month", elements.viewMonth],
-    ["#calendar-view-7", elements.view7], ["#calendar-view-3", elements.view3], ["#calendar-view-1", elements.view1],
+    ["#calendar-expand", elements.expand], ["#calendar-view-select", elements.viewSelect],
     ["#calendar-zoom-out", elements.zoomOut], ["#calendar-zoom-in", elements.zoomIn], ["#calendar-zoom-value", elements.zoomValue],
   ]);
   root.querySelector = (selector) => map.get(selector) ?? null;
@@ -369,7 +367,7 @@ test("Calendar zoom changes persisted scale and keeps 7-day mode navigable", asy
   assert.equal(mounted.controller.state.zoom, 1.25);
   assert.equal(mounted.preference.get("odyssey.calendar.zoom"), "1.25");
   assert.equal(mounted.elements.zoomValue.textContent, "Zoom del calendario · 125%");
-  mounted.elements.view7.click();
+  mounted.elements.viewSelect.value = "7"; mounted.elements.viewSelect.emit("change");
   await new Promise((resolve) => setTimeout(resolve, 0));
   await flush();
   assert.equal(mounted.controller.state.view, "7");
@@ -567,7 +565,7 @@ test("Calendar 7/3/1 views use month summaries, keep day details on demand, and 
   });
 
   mounted.controller.state.rangeStart = "2026-10-30";
-  mounted.elements.view7.click();
+  mounted.elements.viewSelect.value = "7"; mounted.elements.viewSelect.emit("change");
   await new Promise((resolve) => setImmediate(resolve));
   await flush();
   assert.equal(mounted.elements.rangeView.hidden, false);
@@ -587,11 +585,11 @@ test("Calendar 7/3/1 views use month summaries, keep day details on demand, and 
   assert.equal(mounted.elements.rangeView.hidden, false);
   assert.equal(mounted.elements.rangeGrid.children.length, 7);
 
-  mounted.elements.view3.click();
+  mounted.elements.viewSelect.value = "3"; mounted.elements.viewSelect.emit("change");
   await new Promise((resolve) => setImmediate(resolve));
   await flush();
   assert.equal(mounted.elements.rangeGrid.children.length, 3);
-  mounted.elements.view1.click();
+  mounted.elements.viewSelect.value = "1"; mounted.elements.viewSelect.emit("change");
   await new Promise((resolve) => setImmediate(resolve));
   await flush();
   assert.equal(mounted.elements.rangeGrid.children.length, 1);

@@ -2867,6 +2867,8 @@ class RuntimeComposition:
         self,
         authenticated_actor: AuthenticatedActorContext | None = None,
         external_principal: ExternalPrincipal | None = None,
+        *,
+        include_archived: bool = False,
     ) -> list[dict[str, object]]:
         """List bounded durable conversations owned by the trusted actor."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
@@ -2875,7 +2877,7 @@ class RuntimeComposition:
         with self._conversation_lock:
             state_root = self.conversation_root_resolver.resolve(actor)
             conversations = LocalConversationStore.list_conversations(
-                state_root, workspace=self.queue_workspace
+                state_root, workspace=self.queue_workspace, include_archived=include_archived
             )
             for item in conversations:
                 pending = item.pop("_pending_request", None)
@@ -2922,6 +2924,23 @@ class RuntimeComposition:
                     actor, authenticated_actor is not None or external_principal is not None
                 ),
             )
+
+    def interface_language(
+        self,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+        *,
+        language: str | None = None,
+    ) -> dict[str, str | None]:
+        """Read or set the actor-scoped presentation language in conversation state."""
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        with self._conversation_lock:
+            state_root = self.conversation_root_resolver.resolve(actor)
+            if language is None:
+                return {"language": LocalConversationStore.load_interface_language(state_root)}
+            return LocalConversationStore.save_interface_language(state_root, language)
 
     def archive_conversation(
         self,
@@ -2972,6 +2991,22 @@ class RuntimeComposition:
                 conversation_id,
                 now=_current_time()["timestamp"],
                 workspace=self.queue_workspace,
+            )
+
+    def restore_conversation(
+        self,
+        conversation_id: str,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+    ) -> dict[str, object]:
+        """Restore an actor-owned archived thread while preserving its transcript."""
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        with self._conversation_lock:
+            state_root = self.conversation_root_resolver.resolve(actor)
+            return LocalConversationStore.restore_conversation(
+                state_root, conversation_id, workspace=self.queue_workspace
             )
 
     def load_conversation(
@@ -3325,13 +3360,27 @@ def build_runtime_from_environment() -> RuntimeComposition:
         request: str,
         conversation_context: Sequence[Mapping[str, str]],
         authorized_read_context: Sequence[Mapping[str, Any]] = (),
+        interface_language: str = "en",
     ) -> Mapping[str, Any]:
         nonlocal athena_guide_stage
         if athena_guide_stage is None:
             from .write_stages import PublicAthenaGuide
 
             athena_guide_stage = PublicAthenaGuide(schema)
-        return athena_guide_stage.respond(request, conversation_context, authorized_read_context)
+        return athena_guide_stage.respond(
+            request, conversation_context, authorized_read_context, interface_language
+        )
+
+    def selected_interface_language(authenticated_actor: AuthenticatedActorContext | None) -> str:
+        """Use the authenticated actor's persisted UI preference for user-facing AI text."""
+        if authenticated_actor is None:
+            return "en"
+        return (
+            LocalConversationStore.load_interface_language(
+                conversation_root_resolver.resolve(authenticated_actor.stable_user_id)
+            )
+            or "en"
+        )
 
     identity_mapping_repository = IdentityMappingRepository(state_root)
     history_recorder = GitHistoryRecorder(vault_root)
@@ -3358,6 +3407,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
             self_binding_repository=self_binding_repository,
             context_limit=context_limit,
             context_index=context_index,
+            interface_language=selected_interface_language(authenticated_actor),
             persist_diagnostic_trace=(
                 lambda trace: (
                     LocalDeliveryResultStore(
@@ -3559,6 +3609,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
                     guide_action.delegated_request or user_request,
                     guide_context,
                     authorized_read_context,
+                    selected_interface_language(authenticated_actor),
                 )
                 guide_message = guide_output.get("message")
                 if not isinstance(guide_message, str) or not guide_message.strip():

@@ -86,6 +86,28 @@ class LocalConversationStore:
         self._conversation_id = conversation_id
         self._cursor_key = hashlib.sha256(f"{root.absolute()}:{conversation_id}".encode()).digest()
 
+    @classmethod
+    def load_interface_language(cls, root: Path) -> str | None:
+        """Read the authenticated actor's UI-language preference from the local state root."""
+        path = root / "preferences.json"
+        if not path.exists():
+            return None
+        record = cls._read_json(path)
+        if set(record) != {"version", "interface_language"} or record.get("version") != 1:
+            raise ConversationError("actor preferences are invalid")
+        language = record.get("interface_language")
+        if language not in {"es", "ca", "fr", "en"}:
+            raise ConversationError("actor preferences are invalid")
+        return language
+
+    @classmethod
+    def save_interface_language(cls, root: Path, language: str) -> dict[str, str]:
+        """Persist one supported language without storing actor identity or touching notes."""
+        if language not in {"es", "ca", "fr", "en"}:
+            raise ConversationError("interface language is invalid")
+        cls._write(root / "preferences.json", {"version": 1, "interface_language": language})
+        return {"language": language}
+
     def load_or_create_main(self, *, now: str) -> dict[str, Any]:
         """Return this conversation, creating it once and migrating legacy `main` if needed."""
         if self._main_directory().exists():
@@ -150,7 +172,8 @@ class LocalConversationStore:
 
         summaries: list[dict[str, Any]] = []
         for identifier in identifiers:
-            if not include_archived and cls._is_archived(root, identifier, workspace):
+            archived = cls._is_archived(root, identifier, workspace)
+            if not include_archived and archived:
                 continue
             store = cls(root, identifier)
             manifest = store._manifest()
@@ -177,18 +200,20 @@ class LocalConversationStore:
             )
             last_user = last_user_turn["text"] if last_user_turn else ""
             response_count = 0
+            has_conversational_support = False
             for chunk in manifest["chunks"]:
-                response_count += sum(
-                    turn["role"] == "assistant"
-                    for turn in store._read_chunk(store._chunk_path(chunk["name"]), chunk["count"])[
-                        "turns"
-                    ]
-                )
+                for turn in store._read_chunk(store._chunk_path(chunk["name"]), chunk["count"])[
+                    "turns"
+                ]:
+                    if turn["role"] == "assistant":
+                        response_count += 1
+                        has_conversational_support |= turn.get("speaker_id") == "athena_guide"
             summaries.append(
                 {
                     "conversation_id": identifier,
                     "created_at": manifest["created_at"],
                     "updated_at": manifest["updated_at"],
+                    "archived": archived,
                     "turn_count": manifest["turn_count"],
                     "initial_message": first_message,
                     "latest_message": last_user,
@@ -210,6 +235,8 @@ class LocalConversationStore:
                     "request_detail": last_assistant.get("request_detail")
                     if last_assistant
                     else None,
+                    "last_speaker_id": last_assistant.get("speaker_id") if last_assistant else None,
+                    "has_conversational_support": has_conversational_support,
                     "note_result_snapshot": last_assistant.get("note_result_snapshot")
                     if last_assistant
                     else None,
@@ -301,6 +328,25 @@ class LocalConversationStore:
                 },
             )
         return {"conversation_id": conversation_id, "archived": True}
+
+    @classmethod
+    def restore_conversation(
+        cls, root: Path, conversation_id: str, *, workspace: str = "default"
+    ) -> dict[str, Any]:
+        """Restore one archived actor-owned thread without changing its transcript."""
+        _validate_id(conversation_id, "conversation_id")
+        summaries = cls.list_conversations(root, workspace=workspace, include_archived=True)
+        if conversation_id not in {item["conversation_id"] for item in summaries}:
+            raise ConversationError("conversation is unavailable")
+        marker = cls._archive_path(root, conversation_id, workspace)
+        if cls._is_archived(root, conversation_id, workspace):
+            marker.unlink()
+            directory = os.open(marker.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        return {"conversation_id": conversation_id, "archived": False}
 
     @classmethod
     def _archive_path(cls, root: Path, conversation_id: str, workspace: str) -> Path:

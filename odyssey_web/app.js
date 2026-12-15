@@ -45,22 +45,26 @@ const chatSurface = document.querySelector("#chat-surface");
 const notesSurface = document.querySelector("#notes-surface");
 const calendarSurface = document.querySelector("#calendar-surface");
 const insightsSurface = document.querySelector("#insights-surface");
-const chatTab = document.querySelector("#chat-tab");
 const notesTab = document.querySelector("#notes-tab");
 const calendarTab = document.querySelector("#calendar-tab");
 const insightsTab = document.querySelector("#insights-tab");
-const mapsTab = document.querySelector("#maps-tab");
+const activeRealmIcon = document.querySelector("#active-realm-icon");
+const activeRealmTitle = document.querySelector("#chat-title");
+const activeRealmSubtitle = document.querySelector("#realm-subtitle");
+const conversationSearch = document.querySelector("#conversation-search");
+const conversationFilter = document.querySelector("#conversation-filter");
+const newChatButton = document.querySelector("#new-chat");
 const clarificationStatus = document.querySelector("#clarification-status");
 const devDetailsEnabled = globalThis.ODYSSEY_DEPLOYMENT?.environment === "DEV";
 
-mountPreferences();
+const preferenceController = mountPreferences({
+  saveLanguage: async language => requestConversation({endpoint: conversationEndpoint, operation: "preferences", payload: {language}}),
+});
 
 for (const [button, icon, label] of [
-  [chatTab, "chat", t("ui.feed")],
-  [notesTab, "notes", t("ui.notes")],
-  [calendarTab, "calendar", t("ui.calendar")],
-  [insightsTab, "insights", t("insights.title")],
-  [mapsTab, "map", t("insights.mapsSoon")],
+  [notesTab, "notes", t("journey.ai.hades.name")],
+  [calendarTab, "calendar", t("journey.ai.kronos.name")],
+  [insightsTab, "insights", t("journey.ai.iris.name")],
 ]) {
   if (!button) continue;
   button.replaceChildren(createIcon(icon));
@@ -112,6 +116,8 @@ let feedConversations = [];
 let chatView = "feed";
 let threadNoteLabelsStale = false;
 const localConversations = new Map();
+let feedFilter = "active";
+let feedSearch = "";
 const activeProgressByConversation = new Map();
 const activeSubmissionsByConversation = new Map();
 const progressViewsByRequest = new Map();
@@ -129,17 +135,16 @@ function showFeed() {
   conversationId = null;
   chatView = "feed";
   if (threadView) threadView.hidden = true;
-  if (feed) feed.hidden = false;
   if (chatSurface) chatSurface.dataset.chatView = "feed";
   if (clarificationStatus) clarificationStatus.hidden = true;
   renderFeed(feedConversations);
   updateThreadComposer();
+  selectSurface("notes");
 }
 
 function showThread() {
   chatView = "thread";
   if (threadView) threadView.hidden = false;
-  if (feed) feed.hidden = true;
   if (chatSurface) chatSurface.dataset.chatView = "thread";
   updateThreadComposer();
 }
@@ -154,7 +159,7 @@ function updateThreadComposer() {
   const mayContinue = state?.terminal === "clarification" ||
     (state?.terminal === "completed" && state?.mode === "READ");
   const inThread = chatView === "thread";
-  form.hidden = inThread && !editingCancelled && !(mayContinue && state?.requireNewThread !== true);
+  form.hidden = inThread && conversationId !== null && !editingCancelled && !(mayContinue && state?.requireNewThread !== true);
   if (cancelRequestButton) {
     cancelRequestButton.hidden = !inThread || !currentRequestId;
     cancelRequestButton.disabled = state?.cancelRequested === true;
@@ -163,7 +168,27 @@ function updateThreadComposer() {
     cancelRequestButton.replaceChildren(createIcon(state?.cancelRequested ? "check" : "close"));
     if (currentRequestId) cancelRequestButton.dataset.requestId = currentRequestId;
   }
-  if (newRequestButton) newRequestButton.hidden = inThread;
+  if (newRequestButton) newRequestButton.hidden = !inThread;
+}
+
+function setRealmHeading(surface, speakerId = null) {
+  if (!activeRealmTitle || !activeRealmSubtitle || !activeRealmIcon) return;
+  const headings = {
+    notes: ["notes", "journey.ai.hades.name", "realm.hades.subtitle"],
+    calendar: ["calendar", "journey.ai.kronos.name", "realm.kronos.subtitle"],
+    insights: ["insights", "journey.ai.iris.name", "realm.iris.subtitle"],
+  };
+  if (surface === "chat") {
+    const speaker = speakerIdentity(speakerId ?? "odyssey");
+    activeRealmIcon.replaceChildren(createIcon("chat"));
+    activeRealmTitle.textContent = t("chat.conversation");
+    activeRealmSubtitle.textContent = t("chat.with", {name: speaker.name});
+    return;
+  }
+  const [icon, title, subtitle] = headings[surface] ?? headings.notes;
+  activeRealmIcon.replaceChildren(createIcon(icon));
+  activeRealmTitle.textContent = t(title);
+  activeRealmSubtitle.textContent = t(subtitle);
 }
 
 function renderFeedStatus(message = "") {
@@ -203,11 +228,28 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
   }
   const ordered = [...items.values()].filter((item) => item && typeof item.conversation_id === "string")
     .sort((left, right) => {
-      const leftTime = Date.parse(left.created_at ?? "");
-      const rightTime = Date.parse(right.created_at ?? "");
-      const comparable = (Number.isFinite(leftTime) ? leftTime : 0) - (Number.isFinite(rightTime) ? rightTime : 0);
+      const leftTime = Date.parse(left.updated_at ?? left.created_at ?? "");
+      const rightTime = Date.parse(right.updated_at ?? right.created_at ?? "");
+      const comparable = (Number.isFinite(rightTime) ? rightTime : 0) - (Number.isFinite(leftTime) ? leftTime : 0);
       return comparable || left.conversation_id.localeCompare(right.conversation_id);
+    }).filter((item) => {
+      const archived = item.archived === true;
+      if (feedFilter === "archived" ? !archived : archived) return false;
+      const active = ["pending", "queued", "preparing", "prepared", "executing", "running", "in_progress", "needs_attention", "failed", "partial"].includes(item.status) || item.has_conversational_support === true || item.last_speaker_id === "athena_guide";
+      const completed = ["completed", "cancelled"].includes(item.status);
+      if (feedFilter === "active" && !active) return false;
+      if (feedFilter === "completed" && !completed) return false;
+      const locale = document.documentElement.lang || "es";
+      const needle = feedSearch.trim().toLocaleLowerCase(locale);
+      return !needle || `${item.initial_message ?? ""} ${item.latest_message ?? ""}`.toLocaleLowerCase(locale).includes(needle);
     });
+  if (!ordered.length) {
+    const empty = document.createElement("p");
+    empty.className = "feed-empty";
+    empty.textContent = t("chat.noMatches");
+    feed.append(empty);
+    return;
+  }
   for (const item of ordered) {
     if (!item || typeof item.conversation_id !== "string") continue;
     const card = document.createElement("article");
@@ -215,7 +257,7 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     const state = feedStatus(item.status);
     const stateClass = item.status === "completed" ? "completed"
       : item.status === "failed" || item.status === "cancelled" ? "error"
-        : item.status === "needs_attention" ? "attention"
+        : item.status === "needs_attention" || item.status === "partial" ? "attention"
           : ["pending", "queued", "preparing", "prepared", "executing", "in_progress"].includes(item.status) ? "pending"
             : "unknown";
     card.className = `feed-card feed-${stateClass}`;
@@ -233,7 +275,8 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     donut.setAttribute("aria-label", t("feed.status", {status: state}));
     const meta = document.createElement("p");
     meta.className = "feed-meta";
-    const date = typeof item.created_at === "string" ? new Date(item.created_at) : null;
+    const updatedAt = item.updated_at ?? item.created_at;
+    const date = typeof updatedAt === "string" ? new Date(updatedAt) : null;
     const dateText = date && !Number.isNaN(date.valueOf()) ? date.toLocaleString(document.documentElement.lang || "es") : t("feed.dateUnavailable");
     const responseCount = Number.isInteger(item.response_count) ? item.response_count : 0;
     meta.textContent = `${dateText} · ${state} · ${responseCount} ${t(responseCount === 1 ? "feed.reply" : "feed.replies")}`;
@@ -242,11 +285,13 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     archive.type = "button";
     archive.className = "feed-archive";
     archive.disabled = active || activeSubmissionsByConversation.has(item.conversation_id);
-    const archiveLabel = archive.disabled ? t("feed.archiveActive") : t("feed.archive");
+    const archiveLabel = item.archived === true ? t("chat.restore") : archive.disabled ? t("feed.archiveActive") : t("feed.archive");
     archive.setAttribute("aria-label", archiveLabel);
     archive.title = archiveLabel;
-    archive.append(createIcon("archive"));
-    archive.addEventListener("click", () => openArchiveDialog(item.conversation_id, archive));
+    archive.append(createIcon(item.archived === true ? "refresh" : "archive"));
+    archive.addEventListener("click", () => item.archived === true
+      ? void restoreConversation(item.conversation_id)
+      : openArchiveDialog(item.conversation_id, archive));
     heading.append(archive);
     card.addEventListener("pointerdown", (event) => beginFeedLongPress(event, item.conversation_id, active || archive.disabled));
     card.addEventListener("pointermove", cancelFeedLongPressOnMove);
@@ -288,6 +333,13 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
   }
   if (scrollToBottom || wasAtBottom) feed.scrollTop = feed.scrollHeight;
   else feed.scrollTop = previousTop;
+}
+
+async function restoreConversation(id) {
+  try {
+    await requestConversation({endpoint: conversationEndpoint, operation: "restore", payload: {conversation_id: id}});
+    await refreshFeed();
+  } catch { renderFeedStatus(t("chat.restoreError")); }
 }
 
 function beginFeedLongPress(event, conversationIdToArchive, active) {
@@ -361,7 +413,7 @@ archiveDialogConfirm?.addEventListener("click", async () => {
 async function refreshFeed() {
   const version = ++feedRefreshVersion;
   try {
-    const index = await requestConversation({endpoint: conversationEndpoint, operation: "list"});
+    const index = await requestConversation({endpoint: conversationEndpoint, operation: "list", payload: {include_archived: feedFilter === "archived"}});
     if (version === feedRefreshVersion) {
       const items = Array.isArray(index.conversations) ? index.conversations : [];
       for (const item of items) {
@@ -392,13 +444,14 @@ const insightsController = insightsSurface ? mountInsights(insightsSurface, {
 }) : null;
 function selectSurface(surface, {refreshCalendar = true} = {}) {
   const previous = document.documentElement.dataset.activeView;
-  const active = ["chat", "notes", "calendar", "insights"].includes(surface) ? surface : "chat";
+  const active = ["chat", "notes", "calendar", "insights"].includes(surface) ? surface : "notes";
   if (chatSurface) chatSurface.hidden = active !== "chat";
   if (notesSurface) notesSurface.hidden = active !== "notes";
   if (calendarSurface) calendarSurface.hidden = active !== "calendar";
   if (insightsSurface) insightsSurface.hidden = active !== "insights";
   document.documentElement.dataset.activeView = active;
-  chatTab?.setAttribute("aria-current", active === "chat" ? "page" : "false");
+  setRealmHeading(active);
+  if (active !== "chat") preferenceController.close?.();
   notesTab?.setAttribute("aria-current", active === "notes" ? "page" : "false");
   calendarTab?.setAttribute("aria-current", active === "calendar" ? "page" : "false");
   insightsTab?.setAttribute("aria-current", active === "insights" ? "page" : "false");
@@ -410,13 +463,13 @@ function selectSurface(surface, {refreshCalendar = true} = {}) {
   if (active === "calendar" && previous !== "calendar" && refreshCalendar) void calendarController?.refresh?.();
   if (active === "insights") void insightsController?.refresh();
 }
-chatTab?.addEventListener("click", () => selectSurface("chat"));
 notesTab?.addEventListener("click", () => selectSurface("notes"));
 calendarTab?.addEventListener("click", () => selectSurface("calendar"));
 insightsTab?.addEventListener("click", () => selectSurface("insights"));
 document.addEventListener("odyssey:interface-language-change", () => {
   for (const [button, label] of [[backToFeedButton, t("ui.backFeed")], [newRequestButton, t("ui.newMessage")],
-    [insightsTab, t("insights.title")], [mapsTab, t("insights.mapsSoon")],
+    [notesTab, t("journey.ai.hades.name")], [calendarTab, t("journey.ai.kronos.name")],
+    [insightsTab, t("journey.ai.iris.name")],
     [sendButton, activeRequestCount ? t("feed.sendBusy", {count: activeRequestCount}) : t("feed.send")],
     [document.querySelector("#notes-filter-clear"), t("ui.clear")],
     [document.querySelector("#notes-filter-form button[type=submit]"), t("ui.apply")],
@@ -434,10 +487,6 @@ document.addEventListener("odyssey:interface-language-change", () => {
     if (text) text.textContent = t(card.dataset.continuation === "resume" ? "feed.clarifyResume" : "feed.clarifyNew");
   }
 });
-document.querySelector("#brand-home")?.addEventListener("click", (event) => {
-  event.preventDefault();
-  selectSurface("chat");
-});
 document.addEventListener("odyssey:open-note", () => selectSurface("notes"));
 document.addEventListener("odyssey:open-forge", async (event) => {
   selectSurface("notes");
@@ -451,7 +500,7 @@ document.addEventListener("odyssey:notes-mutated", (event) => {
   if (event.detail?.source !== "calendar") void calendarController?.refresh?.();
 });
 document.addEventListener("odyssey:navigate", (event) => selectSurface(event.detail?.view));
-selectSurface("chat");
+selectSurface("notes");
 
 function conversationPayload() {
   return conversationId ? {conversation_id: conversationId} : {};
@@ -475,7 +524,12 @@ async function displayConversation(requestedId) {
     return;
   }
   if (version !== conversationLoadVersion || data.conversation_id !== requestedId) return;
+  preferenceController.close?.();
+  selectSurface("chat");
   conversationId = requestedId;
+  const lastAssistant = [...(data.turns ?? [])].reverse().find(turn => turn.role === "assistant");
+  const speakerId = lastAssistant?.presentations?.at(-1)?.speaker_id ?? lastAssistant?.speaker_id;
+  setRealmHeading("chat", speakerId);
   updateThreadComposer();
   localConversations.delete(requestedId);
   olderCursor = data.before ?? null;
@@ -498,6 +552,7 @@ async function displayConversation(requestedId) {
       if (!answeredIds.has(turn.request_id) && renderSavedDelivery(turn, requestedId)) recoveredIds.add(turn.request_id);
     }
     if (turn.role === "assistant") {
+      if (requestedId === ATHENA_WELCOME_CONVERSATION_ID && turn.request_id === `${ATHENA_WELCOME_CONVERSATION_ID}-03`) appendWelcomeExample(message);
       if (!turn.presentations?.some(item => typeof item.feedback_report === "string")) {
         appendFeedbackReport(message, turn.feedback_report, turn.feedback_report_original);
       }
@@ -509,6 +564,24 @@ async function displayConversation(requestedId) {
         renderCancelledEditResend(turn.request_id, requestedId, message);
       }
     }
+  }
+  if (requestedId === ATHENA_WELCOME_CONVERSATION_ID && (data.turns ?? []).some(turn => turn.role === "user")) {
+    const language = document.documentElement.lang || "en";
+    const labels = {
+      es: ["Guía renovada de Atenea", "La bienvenida actualizada conserva este hilo y sus mensajes. Puedes explorar aquí el ejemplo ficticio."],
+      ca: ["Guia renovada de l’Atena", "La benvinguda actualitzada conserva aquest fil i els seus missatges. Pots explorar aquí l’exemple fictici."],
+      fr: ["Guide actualisé d’Athéna", "Cette aide conserve le fil et tous ses messages. Découvrez ici l’exemple fictif."],
+      en: ["Athena’s refreshed guide", "This updated help keeps the thread and all its messages. Explore the fictional example here."],
+    }[language] ?? ["Athena’s refreshed guide", "This updated help keeps the thread and all its messages."];
+    const continuation = document.createElement("section");
+    continuation.className = "welcome-demo-continuation";
+    const heading = document.createElement("h2"); heading.textContent = labels[0];
+    const hint = document.createElement("p"); hint.textContent = labels[1];
+    const reveal = document.createElement("button"); reveal.type = "button";
+    reveal.textContent = ({es:"Ver ejemplo",ca:"Mostra l’exemple",fr:"Voir l’exemple",en:"Show example"})[language] || "Show example";
+    reveal.addEventListener("click", () => { reveal.remove(); appendWelcomeExample(continuation); });
+    continuation.append(heading, hint, reveal);
+    conversation.append(continuation);
   }
   const latestUserTurn = [...(data.turns ?? [])].reverse().find(turn => turn.role === "user" && typeof turn.request_id === "string");
   if (latestUserTurn && answeredIds.has(latestUserTurn.request_id)) {
@@ -588,16 +661,36 @@ function renderSavedDelivery(turn, threadId, prepend = false) {
 }
 
 async function loadMainConversation() {
-  const language = String(document.documentElement.lang || "es").toLowerCase().split("-")[0];
+  const saved = await requestConversation({endpoint: conversationEndpoint, operation: "preferences"});
   const index = await requestConversation({
     endpoint: conversationEndpoint,
     operation: "list",
-    payload: {welcome_language: ["es", "ca", "fr", "en"].includes(language) ? language : "es"},
+    payload: {include_archived: true},
   });
-  const conversations = Array.isArray(index.conversations) ? index.conversations : [];
+  let conversations = Array.isArray(index.conversations) ? index.conversations : [];
+  const supported = new Set(["es", "ca", "fr", "en"]);
+  const browserLanguage = String(globalThis.navigator?.language ?? "").toLowerCase().split("-")[0];
+  let language = saved.language;
+  const hadAccountHistory = conversations.length > 0;
+  if (!supported.has(language)) {
+    let browserPreference = null;
+    try { browserPreference = localStorage.getItem("odyssey.interface-language"); } catch { /* Continue with browser locale. */ }
+    const suggested = supported.has(browserPreference) ? browserPreference : supported.has(browserLanguage) ? browserLanguage : "en";
+    if (hadAccountHistory) {
+      language = suggested;
+      await preferenceController.chooseLanguage(language, {persistAccount: true});
+    } else {
+      language = await preferenceController.promptLanguage(suggested);
+    }
+  } else {
+    await preferenceController.chooseLanguage(language, {persistAccount: false});
+  }
+  const initialized = await requestConversation({endpoint: conversationEndpoint, operation: "list", payload: {welcome_language: language}});
+  if (Array.isArray(initialized.conversations)) conversations = initialized.conversations;
+  feedFilter = "active";
+  if (conversationFilter) conversationFilter.value = feedFilter;
   renderFeed(conversations);
   showFeed();
-  if (index.open_welcome === true) await displayConversation(ATHENA_WELCOME_CONVERSATION_ID);
 }
 
 void (async () => {
@@ -609,10 +702,33 @@ void (async () => {
   }
 })();
 
-backToFeedButton?.addEventListener("click", () => showFeed());
-newRequestButton?.addEventListener("click", () => {
-  showFeed();
+backToFeedButton?.addEventListener("click", () => preferenceController.open?.());
+function startNewChat() {
+  conversationLoadVersion += 1;
+  conversationId = createConversationId(globalThis.crypto);
+  chatView = "thread";
+  conversation?.replaceChildren();
+  olderCursor = null;
+  hasOlder = false;
+  resendDraft = null;
+  if (threadView) threadView.hidden = false;
+  if (chatSurface) chatSurface.dataset.chatView = "thread";
+  if (clarificationStatus) clarificationStatus.hidden = true;
+  selectSurface("chat");
+  setRealmHeading("chat");
+  updateThreadComposer();
+  input.value = "";
+  preferenceController.close?.();
   input.focus();
+}
+newRequestButton?.addEventListener("click", startNewChat);
+newChatButton?.replaceChildren(createIcon("plus"));
+newChatButton?.addEventListener("click", startNewChat);
+conversationSearch?.addEventListener("input", () => { feedSearch = conversationSearch.value; renderFeed(feedConversations); });
+conversationFilter?.addEventListener("change", () => {
+  feedFilter = ["active", "completed", "all", "archived"].includes(conversationFilter.value) ? conversationFilter.value : "active";
+  renderFeed(feedConversations);
+  void refreshFeed().catch(() => {});
 });
 
 cancelRequestButton?.addEventListener("click", () => {
@@ -795,6 +911,32 @@ function visualizationUnavailableText() {
     fr: "Je n’ai pas pu préparer une visualisation complète avec les éléments disponibles. La réponse de lecture est conservée.",
     en: "I could not prepare a complete visualization from the available evidence. The read response is preserved.",
   })[language] ?? "I could not prepare a complete visualization from the available evidence. The read response is preserved.";
+}
+
+function appendWelcomeExample(parent) {
+  if (parent.querySelector(".welcome-demo")) return;
+  const language = document.documentElement.lang || "en";
+  const copy = {
+    es: {title:"Ejemplo ficticio · Carlos y Lucía", note:"Notas conectadas", carlos:"Carlos", lucia:"Lucía · universidad", tag1:"persona", tag2:"estudios", chart:"Actividad ficticia", months:["Jun", "Jul", "Ago"], safe:"Datos inventados; no se han consultado ni guardado notas."},
+    ca: {title:"Exemple fictici · Carles i Llúcia", note:"Notes connectades", carlos:"Carles", lucia:"Llúcia · universitat", tag1:"persona", tag2:"estudis", chart:"Activitat fictícia", months:["Jun", "Jul", "Ago"], safe:"Dades inventades; no s’han consultat ni desat notes."},
+    fr: {title:"Exemple fictif · Carlos et Lucía", note:"Notes liées", carlos:"Carlos", lucia:"Lucía · université", tag1:"personne", tag2:"études", chart:"Activité fictive", months:["Juin", "Juil.", "Août"], safe:"Données inventées ; aucune note n’a été consultée ni enregistrée."},
+    en: {title:"Fictional example · Carlos and Lucía", note:"Connected notes", carlos:"Carlos", lucia:"Lucía · university", tag1:"person", tag2:"study", chart:"Fictional activity", months:["Jun", "Jul", "Aug"], safe:"Invented data; no notes were queried or saved."},
+  }[language] ?? {title:"Fictional example", note:"Connected notes", carlos:"Carlos", lucia:"Lucía · university", tag1:"person", tag2:"study", chart:"Fictional activity", months:["Jun", "Jul", "Aug"], safe:"Invented data; no notes were queried or saved."};
+  const demo = document.createElement("section"); demo.className = "welcome-demo";
+  const title = document.createElement("h3"); title.textContent = copy.title;
+  const relation = document.createElement("p"); relation.textContent = `${copy.note}: ${copy.carlos} ↔ ${copy.lucia}`;
+  const notes = document.createElement("div"); notes.className = "welcome-demo-notes";
+  for (const [name, tag] of [[copy.carlos, copy.tag1], [copy.lucia, copy.tag2]]) {
+    const card = document.createElement("article"); card.className = "welcome-demo-note";
+    const heading = document.createElement("strong"); heading.textContent = name;
+    const badge = document.createElement("span"); badge.textContent = tag;
+    card.append(heading, badge); notes.append(card);
+  }
+  const chartTitle = document.createElement("h3"); chartTitle.textContent = copy.chart;
+  const figure = renderInsightsChart({chart:{type:"bar", title:copy.chart, x_column:"month", value_column:"count", x_label:"Month", value_label:"Fictional count"}, columns:["month","count"], rows:copy.months.map((month,index)=>[month,[2,4,3][index]])}, t);
+  figure.classList.add("welcome-demo-chart"); figure.setAttribute("aria-label", copy.chart);
+  const safety = document.createElement("p"); safety.textContent = copy.safe;
+  demo.append(title, relation, notes, chartTitle, figure, safety); parent.append(demo);
 }
 
 function appendThreadVisualization(message, visualization) {

@@ -105,7 +105,7 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
 
     index = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
     assert 'enterkeyhint="enter"' in index
-    assert "Nuevo chat" not in index
+    assert re.search(r'<button id="new-chat" class="new-chat-button"[^>]*></button>', index)
     assert 'id="conversation-list"' not in index
 
     styles = (WEB_ROOT / "styles.css").read_text(encoding="utf-8")
@@ -122,21 +122,12 @@ def test_static_frontend_has_transcript_and_composer_contract_elements() -> None
     assert 'name="color-scheme" content="dark light"' in index
     preferences = (WEB_ROOT / "preferences.js").read_text(encoding="utf-8")
     assert 'readPreference(storage, KEYS.theme, "dark"' in preferences
-    assert (
-        'id="chat-tab"' in index
-        and 'aria-label="Feed"' in index
-        and 'title="Feed"></button>' in index
-    )
-    assert (
-        'id="notes-tab"' in index
-        and 'aria-label="Notes"' in index
-        and 'title="Notes"></button>' in index
-    )
-    assert (
-        'id="calendar-tab"' in index
-        and 'aria-label="Calendar"' in index
-        and 'title="Calendar"></button>' in index
-    )
+    assert 'id="chat-tab"' not in index
+    assert 'id="maps-tab"' not in index
+    assert all(f'id="{tab}"' in index for tab in ("notes-tab", "calendar-tab", "insights-tab"))
+    assert 't("journey.ai.hades.name")' in (WEB_ROOT / "app.js").read_text(encoding="utf-8")
+    assert 't("journey.ai.kronos.name")' in (WEB_ROOT / "app.js").read_text(encoding="utf-8")
+    assert 't("journey.ai.iris.name")' in (WEB_ROOT / "app.js").read_text(encoding="utf-8")
     assert "theme-toggle" not in index
     assert "hamburger" not in index
     assert "notes-type-group" in styles
@@ -390,6 +381,7 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
     assert 'rel="manifest" href="./manifest.webmanifest"' in index
     assert "serviceWorker.register" not in index
     assert 'transform="rotate(-30 50 50)"' in index
+    assert 'data-i18n="journey.ai.hades.name"' in index
     assert 'data-i18n="realm.hades.subtitle"' in index
 
     operator = Path("scripts/odyssey-dev").read_text(encoding="utf-8")

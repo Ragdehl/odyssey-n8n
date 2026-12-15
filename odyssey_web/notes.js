@@ -728,7 +728,7 @@ export function mountNotes(root, {
   }
 
   function humanFormat(field) {
-    const format = field.constraints?.format || field.format || field.value_type;
+    const format = field.value_type === "date" ? "date" : field.constraints?.format || field.format || field.value_type;
     const labels = {
       es: {string:"Texto", integer:"Número entero", date:"Fecha", "date-time":"Fecha y hora", "array[string]":"Lista de textos", note:"Enlace a una nota", "array[note]":"Lista de enlaces a notas"},
       ca: {string:"Text", integer:"Nombre enter", date:"Data", "date-time":"Data i hora", "array[string]":"Llista de textos", note:"Enllaç a una nota", "array[note]":"Llista d’enllaços a notes"},

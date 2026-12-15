@@ -2286,7 +2286,7 @@ def test_factory_support_receives_durable_thread_context_without_note_stages(tmp
         def __init__(self, schema):
             self.schema = schema
 
-        def respond(self, request, context, authorized_read_context=()):
+        def respond(self, request, context, authorized_read_context=(), interface_language="en"):
             observed.append(("athena", request, list(context), list(authorized_read_context)))
             return {
                 "message": "Here is the explanation.",
@@ -2416,7 +2416,7 @@ def test_factory_support_uses_only_completed_same_request_read_evidence(tmp_path
         def __init__(self, schema):
             pass
 
-        def respond(self, request, context, authorized_read_context=()):
+        def respond(self, request, context, authorized_read_context=(), interface_language="en"):
             observed.append(list(authorized_read_context))
             return {
                 "message": "Here is the requested explanation.",
@@ -2636,7 +2636,7 @@ def test_factory_threads_iris_chart_from_one_read_across_support_and_replay(
         def __init__(self, schema):
             pass
 
-        def respond(self, request, context, authorized_read_context=()):
+        def respond(self, request, context, authorized_read_context=(), interface_language="en"):
             assert [item["id"] for item in authorized_read_context] == ["guide-note"]
             assert authorized_read_context == [
                 {

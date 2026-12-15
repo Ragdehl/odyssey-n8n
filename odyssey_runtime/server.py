@@ -137,8 +137,12 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     else:
                         allowed.add("welcome_language")
                         allowed.add("allow_existing_account_welcome")
+                        allowed.add("include_archived")
                     if set(payload) - allowed:
                         raise ValueError("conversation payload is invalid")
+                    include_archived = payload.get("include_archived", False)
+                    if not isinstance(include_archived, bool):
+                        raise ValueError("archive filter is invalid")
                     existing_welcome = payload.get("allow_existing_account_welcome", False)
                     if not isinstance(existing_welcome, bool):
                         raise ValueError("existing-account welcome flag is invalid")
@@ -157,7 +161,11 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                             allow_existing_account=existing_welcome,
                         )
                         if "welcome_language" in payload
-                        else {"conversations": runtime.list_conversations(*actor)}
+                        else {
+                            "conversations": runtime.list_conversations(
+                                *actor, include_archived=include_archived
+                            )
+                        }
                     )
                     self._write_json(HTTPStatus.OK, response)
                 except (ConversationError, IdentityBoundaryError, TypeError, ValueError):
@@ -165,7 +173,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}
                     )
                 return
-            if parsed.path == "/conversation/archive":
+            if parsed.path in {"/conversation/archive", "/conversation/restore"}:
                 try:
                     payload = self._read_payload()
                     allowed = {
@@ -178,12 +186,34 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         payload.get("conversation_id"), str
                     ):
                         raise ValueError("archive payload is invalid")
-                    response = runtime.archive_conversation(
-                        payload["conversation_id"], *self._identity_from_payload(payload)
+                    actor = self._identity_from_payload(payload)
+                    response = (
+                        runtime.restore_conversation(payload["conversation_id"], *actor)
+                        if parsed.path == "/conversation/restore"
+                        else runtime.archive_conversation(payload["conversation_id"], *actor)
                     )
                     self._write_json(HTTPStatus.OK, response)
                 except ConversationActiveError:
                     self._write_json(HTTPStatus.CONFLICT, {"error": "conversation is still active"})
+                except (ConversationError, IdentityBoundaryError, TypeError, ValueError):
+                    self._write_json(
+                        HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}
+                    )
+                return
+            if parsed.path == "/conversation/preferences":
+                try:
+                    payload = self._read_payload()
+                    allowed = {"operation", "language", "authenticated_actor", "external_principal"}
+                    if set(payload) - allowed or (
+                        "language" in payload and not isinstance(payload["language"], str)
+                    ):
+                        raise ValueError("preferences payload is invalid")
+                    self._write_json(
+                        HTTPStatus.OK,
+                        runtime.interface_language(
+                            *self._identity_from_payload(payload), language=payload.get("language")
+                        ),
+                    )
                 except (ConversationError, IdentityBoundaryError, TypeError, ValueError):
                     self._write_json(
                         HTTPStatus.BAD_REQUEST, {"error": "invalid conversation request"}

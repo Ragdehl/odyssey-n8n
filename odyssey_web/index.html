@@ -18,16 +18,14 @@
   <main class="shell">
     <header class="app-header brand" aria-label="Odyssey">
       <button id="menu-button" class="menu-button" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="navigation-drawer"><span></span><span></span><span></span></button>
-      <a class="brand-lockup" href="#" aria-label="Odyssey, volver al feed" id="brand-home">
-        <svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path class="constellation-arcs" d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17"></path><path class="constellation-star" d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)"></path><circle class="constellation-point" cx="77" cy="24" r="4"></circle></svg>
-        <span class="brand-wordmark">Odyssey</span>
-      </a>
-      <nav class="app-header-actions" aria-label="Aplicaciones">
-        <button id="chat-tab" class="app-nav-button" type="button" aria-current="page" aria-label="Feed" title="Feed"></button>
+      <div id="active-realm" class="realm-heading" aria-live="polite">
+        <span id="active-realm-icon" class="odyssey-icon realm-mark" aria-hidden="true"></span>
+        <div><h1 id="chat-title" data-i18n="journey.ai.hades.name">Hades</h1><p id="realm-subtitle" data-i18n="realm.hades.subtitle">El reino de la memoria</p></div>
+      </div>
+      <nav class="app-header-actions" aria-label="Secciones">
         <button id="notes-tab" class="app-nav-button" type="button" aria-label="Notes" title="Notes"></button>
         <button id="calendar-tab" class="app-nav-button" type="button" aria-label="Calendar" title="Calendar"></button>
         <button id="insights-tab" class="app-nav-button" type="button" aria-label="Insights" title="Insights"></button>
-        <button id="maps-tab" class="app-nav-button" type="button" aria-label="Maps · Próximamente" title="Maps · Próximamente" disabled aria-disabled="true"></button>
       </nav>
     </header>
     <svg class="constellation-symbol-library" aria-hidden="true" focusable="false">
@@ -36,25 +34,37 @@
     <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
     <aside id="navigation-drawer" class="navigation-drawer" aria-label="Menú de Odyssey" aria-hidden="true" inert>
       <div class="drawer-heading"><svg class="brand-mark drawer-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path class="constellation-arcs" d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17"></path><path class="constellation-star" d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)"></path><circle class="constellation-point" cx="77" cy="24" r="4"></circle></svg><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
-      <section class="drawer-preferences" aria-labelledby="preferences-title">
-        <h2 id="preferences-title" data-i18n="preferences">Preferencias</h2>
-        <span data-i18n="appearance">Apariencia</span>
-        <button id="appearance-toggle" class="appearance-toggle" type="button" aria-pressed="false" aria-label="Usar modo claro" title="Usar modo claro"><svg class="odyssey-icon icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42m0-12.72-1.42 1.42m-9.88 9.88-1.42 1.42"/><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg><svg class="odyssey-icon icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path d="M20.5 15.4A8.5 8.5 0 0 1 8.6 3.5 8.5 8.5 0 1 0 20.5 15.4Z"/></svg></button>
-        <span data-i18n="interface-language">Idioma de interfaz</span>
+      <section class="thread-sidebar" aria-labelledby="thread-sidebar-title">
+        <div class="thread-sidebar-heading"><h2 id="thread-sidebar-title" data-i18n="chat.conversations">Conversaciones</h2>
+          <button id="new-chat" class="new-chat-button" type="button" aria-label="Nuevo chat" title="Nuevo chat"></button></div>
+        <label class="sr-only" for="conversation-search" data-i18n="chat.search">Buscar conversaciones</label>
+        <input id="conversation-search" class="conversation-search" type="search" placeholder="Buscar conversaciones…" autocomplete="off">
+        <label class="sr-only" for="conversation-filter" data-i18n="chat.filter">Filtrar conversaciones</label>
+        <select id="conversation-filter" class="conversation-filter">
+          <option value="active" data-i18n="chat.active">Activas</option>
+          <option value="completed" data-i18n="chat.completed">Completadas</option>
+          <option value="all" data-i18n="chat.all">Todas</option>
+          <option value="archived" data-i18n="chat.archived">Archivadas</option>
+        </select>
+        <section id="odyssey-feed" class="odyssey-feed" aria-label="Conversaciones" aria-live="polite"></section>
+      </section>
+      <section class="drawer-footer" aria-label="Preferencias">
+        <button id="preferences-open" class="drawer-footer-button" type="button" aria-label="Preferencias" title="Preferencias"><span aria-hidden="true">⚙</span><span data-i18n="preferences">Preferencias</span></button>
+        <div class="language-picker">
+          <button id="language-current" class="language-current" type="button" aria-label="Cambiar idioma" aria-expanded="false" aria-controls="language-options"></button>
         <div id="language-options" class="language-options" role="group" aria-label="Idioma de interfaz">
-          <button type="button" data-language="es" aria-label="Español" aria-pressed="true"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#AA151B" d="M0 0h24v16H0z"/><path fill="#F1BF00" d="M0 4h24v8H0z"/><path fill="#AA151B" d="M6 6h2v4H6z"/></svg></button>
-          <button type="button" data-language="ca" aria-label="Català" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#FCDD09" d="M0 0h24v16H0z"/><path fill="#DA121A" d="M0 2h24v2H0zm0 4h24v2H0zm0 4h24v2H0zm0 4h24v2H0z"/></svg></button>
-          <button type="button" data-language="fr" aria-label="Français" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#fff" d="M0 0h24v16H0z"/><path fill="#002395" d="M0 0h8v16H0z"/><path fill="#ED2939" d="M16 0h8v16h-8z"/></svg></button>
-          <button type="button" data-language="en" aria-label="English" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#fff" d="M0 0h24v16H0z"/><path fill="#C8102E" d="M10 0h4v16h-4zM0 6h24v4H0z"/><path fill="#012169" d="M0 0h9l-9 6zm24 0h-9l9 6zM0 16h9l-9-6zm24 0h-9l9-6z"/><path fill="#fff" d="m0 0 24 16m0-16L0 16" stroke="#fff" stroke-width="4"/><path fill="#C8102E" d="m0 0 24 16m0-16L0 16" stroke="#C8102E" stroke-width="1.5"/><path fill="#fff" d="M10 0h4v16h-4zM0 6h24v4H0z"/><path fill="#C8102E" d="M11 0h2v16h-2zM0 7h24v2H0z"/></svg></button>
+          <button type="button" data-language="es" aria-label="Español" aria-pressed="true"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#AA151B" d="M0 0h24v16H0z"/><path fill="#F1BF00" d="M0 4h24v8H0z"/><path fill="#AA151B" d="M6 6h2v4H6z"/></svg><span>Español</span></button>
+          <button type="button" data-language="ca" aria-label="Català" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#FCDD09" d="M0 0h24v16H0z"/><path fill="#DA121A" d="M0 2h24v2H0zm0 4h24v2H0zm0 4h24v2H0zm0 4h24v2H0z"/></svg><span>Català</span></button>
+          <button type="button" data-language="fr" aria-label="Français" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#fff" d="M0 0h24v16H0z"/><path fill="#002395" d="M0 0h8v16H0z"/><path fill="#ED2939" d="M16 0h8v16h-8z"/></svg><span>Français</span></button>
+          <button type="button" data-language="en" aria-label="English" aria-pressed="false"><svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true"><path fill="#fff" d="M0 0h24v16H0z"/><path fill="#C8102E" d="M10 0h4v16h-4zM0 6h24v4H0z"/><path fill="#012169" d="M0 0h9l-9 6zm24 0h-9l9 6zM0 16h9l-9-6zm24 0h-9l9-6z"/><path fill="#fff" d="m0 0 24 16m0-16L0 16" stroke="#fff" stroke-width="4"/><path fill="#C8102E" d="m0 0 24 16m0-16L0 16" stroke="#C8102E" stroke-width="1.5"/><path fill="#fff" d="M10 0h4v16h-4zM0 6h24v4H0z"/><path fill="#C8102E" d="M11 0h2v16h-2zM0 7h24v2H0z"/></svg><span>English</span></button>
+        </div>
         </div>
       </section>
     </aside>
     <section id="chat-surface" class="app-view chat-view" aria-labelledby="chat-title">
-      <header class="realm-heading"><svg class="odyssey-icon realm-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6M8 6v12m4-16v20m4-16v12m4-9v6"></path></svg><div><h1 id="chat-title" data-i18n="realm.orfeo">Orfeo</h1><p data-i18n="realm.orfeo.subtitle">El comienzo de cada viaje</p></div></header>
       <h2 id="composer-title" class="sr-only" data-i18n="conversation-title">Conversación con Odyssey</h2>
       <p id="feed-status" class="feed-status" role="status" aria-live="polite" hidden></p>
       <section id="chat-content" class="chat-content">
-        <section id="odyssey-feed" class="odyssey-feed" aria-label="Feed de solicitudes" aria-live="polite"></section>
         <section id="thread-view" class="thread-view" hidden>
           <nav id="thread-controls" class="thread-controls" aria-label="Navegación de conversación">
             <button id="back-to-feed" class="thread-nav-button" type="button" aria-label="Volver al feed" title="Volver al feed"></button>
@@ -82,8 +92,7 @@
         <button id="send-button" class="send-button" type="submit" aria-label="Enviar" title="Enviar"></button>
       </form>
     </section>
-    <section id="notes-surface" class="app-view notes-workspace" aria-labelledby="notes-title" hidden>
-      <header class="realm-heading"><svg class="odyssey-icon realm-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h9l3 3v15H6z"></path><path d="M14 3v5h4"></path><path d="M9 12h6M9 16h6"></path></svg><div><h1 id="notes-title" data-i18n="realm.hades">Hades</h1><p data-i18n="realm.hades.subtitle">El reino de la memoria</p></div></header>
+    <section id="notes-surface" class="app-view notes-workspace" aria-labelledby="chat-title" hidden>
       <section id="notes-list-view" class="notes-list-view" aria-label="Explorar notas">
         <div class="notes-controls">
           <p id="notes-status" class="notes-status" aria-live="polite"></p>
@@ -113,16 +122,18 @@
       </section>
       <article id="note-detail" class="note-detail" hidden></article>
     </section>
-    <section id="calendar-surface" class="app-view calendar-workspace" aria-labelledby="calendar-title" hidden>
-      <header class="realm-heading"><svg class="odyssey-icon realm-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"></path><path d="M12 7v5l3 2"></path></svg><div><h1 id="calendar-title" data-i18n="realm.kronos">Kronos</h1><p data-i18n="realm.kronos.subtitle">El curso del tiempo</p></div></header>
+    <section id="calendar-surface" class="app-view calendar-workspace" aria-labelledby="chat-title" hidden>
       <p id="calendar-status" class="calendar-status" aria-live="polite"></p>
       <div class="calendar-toolbar">
-        <nav id="calendar-view-switch" class="calendar-view-switch" aria-label="Vista de calendario">
-          <button id="calendar-view-month" type="button" aria-pressed="true" data-i18n="calendar.viewMonth">Mes</button>
-          <button id="calendar-view-7" type="button" aria-pressed="false" data-i18n="calendar.view7">7 días</button>
-          <button id="calendar-view-3" type="button" aria-pressed="false" data-i18n="calendar.view3">3 días</button>
-          <button id="calendar-view-1" type="button" aria-pressed="false" data-i18n="calendar.view1">1 día</button>
-        </nav>
+        <label id="calendar-view-switch" class="calendar-view-switch" for="calendar-view-select">
+          <span class="sr-only" data-i18n="calendar.viewSelector">Vista de calendario</span>
+          <select id="calendar-view-select" aria-label="Vista de calendario">
+            <option value="month" data-i18n="calendar.viewMonth">Mes</option>
+            <option value="7" data-i18n="calendar.view7">7 días</option>
+            <option value="3" data-i18n="calendar.view3">3 días</option>
+            <option value="1" data-i18n="calendar.view1">1 día</option>
+          </select>
+        </label>
         <div id="calendar-zoom-controls" class="calendar-zoom-controls" role="group" aria-label="Zoom del calendario">
           <button id="calendar-zoom-out" type="button" aria-label="Alejar calendario" title="Alejar calendario"></button>
           <span id="calendar-zoom-value" aria-live="polite"></span>
@@ -150,8 +161,7 @@
       </section>
       <article id="calendar-day-view" class="calendar-day-view" hidden></article>
     </section>
-    <section id="insights-surface" class="app-view insights-workspace" aria-labelledby="insights-title" hidden>
-      <header class="realm-heading"><svg class="odyssey-icon realm-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"></path><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"></path></svg><div><h1 id="insights-title" data-i18n="realm.iris">Iris</h1><p data-i18n="realm.iris.subtitle">Los colores del conocimiento</p></div></header>
+    <section id="insights-surface" class="app-view insights-workspace" aria-labelledby="chat-title" hidden>
       <div class="insights-tools"><button id="insights-layout-toggle" type="button" aria-label="Editar distribución" title="Editar distribución"><span class="sr-only">Editar distribución</span></button></div>
       <p id="insights-status" class="insights-status" role="status" aria-live="polite"></p>
       <section id="insights-grid" class="insights-grid" aria-label="Widgets de Insights" aria-live="polite"></section>
@@ -170,6 +180,21 @@
         <button id="insights-dialog-cancel" type="button"></button>
         <button id="insights-dialog-save" type="submit"></button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="preferences-dialog" class="preferences-dialog" aria-labelledby="preferences-title">
+    <form method="dialog"><h2 id="preferences-title" data-i18n="preferences">Preferencias</h2>
+      <label class="appearance-choice"><span data-i18n="appearance">Apariencia</span><button id="appearance-toggle" class="appearance-toggle" type="button" aria-pressed="false" aria-label="Cambiar apariencia"><svg class="odyssey-icon icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42m0-12.72-1.42 1.42m-9.88 9.88-1.42 1.42"/><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg><svg class="odyssey-icon icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path d="M20.5 15.4A8.5 8.5 0 0 1 8.6 3.5 8.5 8.5 0 1 0 20.5 15.4Z"/></svg></button></label>
+      <button id="preferences-close" class="preferences-close" type="submit" data-i18n="ui.close">Cerrar</button>
+    </form>
+  </dialog>
+
+  <dialog id="language-onboarding" class="language-onboarding" aria-labelledby="language-onboarding-title">
+    <form method="dialog"><h2 id="language-onboarding-title" data-i18n="language.chooseTitle">Elige el idioma</h2>
+      <p data-i18n="language.chooseHint">Puedes cambiarlo más adelante.</p>
+      <div id="language-onboarding-options" class="language-onboarding-options"></div>
+      <p id="language-onboarding-status" class="onboarding-status" role="status" aria-live="polite"></p>
     </form>
   </dialog>
 

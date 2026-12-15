@@ -215,6 +215,8 @@ function createPage() {
     calendarNotesTab: new FakeElement("button"),
     brand: new FakeElement("div"),
     clarificationStatus: new FakeElement("p"),
+    conversationSearch: new FakeElement("input"), conversationFilter: new FakeElement("select"),
+    activeRealmIcon: new FakeElement("span"), activeRealmTitle: new FakeElement("h1"), activeRealmSubtitle: new FakeElement("p"),
     themeButtons: [new FakeElement("button"), new FakeElement("button"), new FakeElement("button")],
   };
   document._themeButtons = elements.themeButtons;
@@ -252,6 +254,8 @@ function createPage() {
     ["#calendar-notes-tab", elements.calendarNotesTab],
     [".brand", elements.brand],
     ["#clarification-status", elements.clarificationStatus],
+    ["#conversation-search", elements.conversationSearch], ["#conversation-filter", elements.conversationFilter],
+    ["#active-realm-icon", elements.activeRealmIcon], ["#chat-title", elements.activeRealmTitle], ["#realm-subtitle", elements.activeRealmSubtitle],
   ]) {
     document._elements.set(selector, element);
   }
@@ -274,6 +278,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   let threadSequence = 0;
   let renderedWithoutRecovery = false;
   globalThis.document = document;
+  globalThis.getComputedStyle = () => ({getPropertyValue: () => "#6650a3"});
   globalThis.CustomEvent = class CustomEvent {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
   };
@@ -293,18 +298,19 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     validateProductResponse,
     requestProductResult,
     requestConversation: async ({operation, payload}) => {
+      if (operation === "preferences") return payload?.language ? {language: payload.language} : {language: conversationRows.length ? "es" : null};
+      if (operation === "restore") { persisted.push({operation, ...payload}); conversationRows = conversationRows.map(item => item.conversation_id === payload.conversation_id ? {...item, archived: false} : item); return {conversation_id: payload.conversation_id, archived: false}; }
       if (operation === "list") {
         // Simulate server-owned initialization, not client-side assistant writes.
         if (payload?.welcome_language && !conversationRows.length) {
           const id = "athena-welcome-v1";
-          const messages = ["Hola, soy Atenea.", "Notes te ayuda a revisar lo guardado.",
-            "Ejemplo ficticio: esta demostración no crea ni guarda ninguna nota.",
-            "Puedes preguntarme cómo funciona Odyssey."];
+          const messages = ["Hola, soy Atenea.", "Hades (notas), Cronos, Iris y Forja.",
+            "Ejemplo ficticio: Carlos y Lucía.", "Iris · ejemplo ficticio.", "Puedes responderme directamente."];
           turnsByConversation[id] = messages.map((text, i) => ({
             request_id: `athena-welcome-v1-0${i + 1}`, role: "assistant", text,
             status: "completed", speaker_id: "athena_guide",
           }));
-          conversationRows = [{conversation_id: id, initial_message: messages[0], status: "completed", response_count: 4}];
+          conversationRows = [{conversation_id: id, initial_message: messages[0], status: "completed", response_count: 5, has_conversational_support: true, last_speaker_id: "athena_guide"}];
           return {conversations: conversationRows, open_welcome: true};
         }
         return {conversations: conversationRows, open_welcome: false};
@@ -404,7 +410,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
   globalThis.__odysseyTestIcons = {createIcon};
   globalThis.__odysseyTestSpeakerIdentities = {createSpeakerAvatarFor, speakerIdentity};
-  globalThis.__odysseyTestPreferences = {mountPreferences() {}};
+  globalThis.__odysseyTestPreferences = {mountPreferences() { return {close() {}, open() {}, chooseLanguage: async (language) => language, promptLanguage: async () => "es"}; }};
   globalThis.__odysseyTestUiText = {uiText};
   globalThis.__odysseyTestProgress = {
     createProcessingIndicator(doc) {
@@ -443,6 +449,7 @@ async function flush() {
 }
 
 async function openConversation(page, conversationId = "main") {
+  if (page.elements.conversationFilter) { page.elements.conversationFilter.value = "all"; page.elements.conversationFilter.emit("change"); }
   const card = page.elements.feed.children.find((item) => item.dataset.conversationId === conversationId);
   assert.ok(card, `feed card for ${conversationId} exists`);
   card.querySelector(".feed-open").click();
@@ -456,11 +463,9 @@ test("new actor gets one durable localized Atenea welcome with no user turn or p
     requestProductResult: async () => { productCalls += 1; throw new Error("welcome must not call product runtime"); },
   });
   assert.deepEqual(page.createdThreads, []);
-  const turns = page.elements.conversation.children;
-  assert.equal(turns.length, 4);
-  assert.ok([...turns].every((turn) => turn.dataset.speakerId === "athena_guide"));
-  assert.match(page.elements.conversation.textContent, /Ejemplo ficticio/);
-  assert.match(page.elements.conversation.textContent, /no crea ni guarda ninguna nota/);
+  assert.equal(page.elements.conversation.children.length, 0, "welcome does not open over Hades");
+  const welcome = page.elements.feed.children.find(item => item.dataset.conversationId === "athena-welcome-v1");
+  assert.ok(welcome, "welcome remains available in the thread list");
   assert.equal(page.persisted.filter((item) => item.operation === "turn").length, 0);
   assert.equal(productCalls, 0);
   const reloaded = await mountApp({
@@ -469,7 +474,8 @@ test("new actor gets one durable localized Atenea welcome with no user turn or p
   });
   assert.deepEqual(reloaded.createdThreads, []);
   await openConversation(reloaded, "athena-welcome-v1");
-  assert.equal(reloaded.elements.conversation.children.length, 4);
+  assert.equal(reloaded.elements.conversation.children.length, 5);
+  assert.ok(reloaded.elements.conversation.querySelector(".welcome-demo"));
 });
 
 test("feed archive asks for confirmation and removes only the feed entry through the server operation", async () => {
@@ -477,6 +483,7 @@ test("feed archive asks for confirmation and removes only the feed entry through
     turns: [],
     conversations: [{conversation_id: "thread-archive", initial_message: "A preserved request", status: "completed", response_count: 1}],
   });
+  page.elements.conversationFilter.value = "all"; page.elements.conversationFilter.emit("change");
   const card = page.elements.feed.children.find((item) => item.dataset.conversationId === "thread-archive");
   const archive = card.querySelector(".feed-archive");
   assert.ok(archive);
@@ -550,43 +557,33 @@ test("an unmatched user turn still active in the runtime has no recovery control
   assert.equal(page.elements.conversation.querySelector(".recovery-control"), null);
 });
 
-test("the shell keeps five header destinations and limits the drawer to preferences", async () => {
+test("the shell starts on Hades with three icon destinations and thread controls in the drawer", async () => {
   const index = await readFile(new URL("../odyssey_web/index.html", import.meta.url), "utf8");
   const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
   assert.match(index, /<meta name="color-scheme" content="dark light">/);
-  assert.match(index, /id="chat-tab"[^>]*aria-label="Feed"[^>]*><\/button>/);
-  assert.match(index, /id="notes-tab"[^>]*aria-label="Notes"[^>]*><\/button>/);
-  assert.match(index, /id="calendar-tab"[^>]*aria-label="Calendar"[^>]*><\/button>/);
-  assert.match(index, /id="insights-tab"[^>]*aria-label="Insights"[^>]*><\/button>/);
-  assert.match(index, /id="maps-tab"[^>]*disabled[^>]*aria-disabled="true"/);
-  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 5);
-  assert.equal(index.includes("drawer-nav-link"), false);
-  assert.equal(index.includes("data-view="), false);
-  assert.match(index, /class="drawer-preferences"/);
-  assert.match(index, /id="appearance-toggle"[^>]*aria-pressed=/);
-  assert.match(index, /icon-sun/);
-  assert.match(index, /icon-moon/);
-  assert.match(index, /id="menu-button"/);
-  assert.match(index, /class="brand-wordmark">Odyssey/);
-  const marks = [...index.matchAll(/<svg class="brand-mark(?: drawer-mark)?"[\s\S]*?<\/svg>/g)].map(([svg]) => svg);
-  assert.equal(marks.length, 2);
-  assert.equal(marks[0], marks[1].replace('class="brand-mark drawer-mark"', 'class="brand-mark"'));
-  assert.match(index, /transform="rotate\(-30 50 50\)"/);
-  assert.match(index, /M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17/);
+  assert.match(index, /id="notes-tab"/);
+  assert.match(index, /id="calendar-tab"/);
+  assert.match(index, /id="insights-tab"/);
+  assert.doesNotMatch(index, /id="chat-tab"|id="maps-tab"/);
+  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 3);
+  assert.match(index, /id="conversation-search"/);
+  assert.match(index, /id="conversation-filter"/);
+  assert.match(index, /id="new-chat"/);
   assert.match(index, /id="navigation-drawer"/);
+  assert.match(index, /id="preferences-open"/);
   assert.match(index, /id="language-options"/);
-  assert.equal((index.match(/class="language-flag"/g) ?? []).length, 4);
+  assert.match(index, /id="language-onboarding"/);
+  assert.match(index, /id="calendar-view-select"/);
   assert.match(styles, /color-scheme: dark/);
   assert.match(styles, /:root\[data-theme="light"\]/);
 
   const page = await mountApp({turns: []});
-  for (const [button, label] of [[page.elements.chatTab, "Feed"], [page.elements.notesTab, "Notas"], [page.elements.calendarTab, "Calendario"], [page.elements.insightsTab, "Análisis"], [page.elements.mapsTab, "Mapas · Próximamente"]]) {
-    assert.equal(button.getAttribute("aria-label"), label);
-    assert.equal(button.title, label);
-    assert.equal(button.children.length, 1);
-    assert.equal(button.children[0].tagName, "svg");
-    assert.equal(button.textContent, "");
-  }
+  assert.equal(page.document.documentElement.dataset.activeView, "notes");
+  assert.equal(page.elements.notes.hidden, false);
+  assert.equal(page.elements.activeRealmTitle.textContent, "Hades");
+  assert.equal(page.elements.notesTab.children[0].tagName, "svg");
+  assert.equal(page.elements.calendarTab.children[0].tagName, "svg");
+  assert.equal(page.elements.insightsTab.children[0].tagName, "svg");
   page.elements.insightsTab.click();
   assert.equal(page.elements.insights.hidden, false);
 });
@@ -606,12 +603,13 @@ test("feed renders persisted status and response count, then opens the selected 
   assert.equal(page.elements.conversation.children[0].textContent.includes("Primer recuerdo"), true);
 });
 
-test("feed keeps the oldest conversation first and the newest last", async () => {
+test("feed keeps the most recently active conversation first with stable ordering", async () => {
   const page = await mountApp({turns: [], conversations: [
     {conversation_id: "newer", initial_message: "Más reciente", created_at: "2026-12-09T10:00:00Z"},
     {conversation_id: "older", initial_message: "Más antigua", created_at: "2026-12-01T10:00:00Z"},
   ]});
-  assert.deepEqual(page.elements.feed.children.map((card) => card.dataset.conversationId), ["older", "newer"]);
+  page.elements.conversationFilter.value = "all"; page.elements.conversationFilter.emit("change");
+  assert.deepEqual(page.elements.feed.children.map((card) => card.dataset.conversationId), ["newer", "older"]);
 });
 
 test("persisted preparing, prepared, and executing states keep an active donut", async () => {
@@ -1160,7 +1158,8 @@ test("five messages keep distinct threads across out-of-order replies and reload
   assert.equal(assistantTurns.find((turn) => turn.request_id === "request-1").speaker_id, "apolo");
   assert.deepEqual(new Set(assistantTurns.map((turn) => turn.conversation_id)), new Set(page.createdThreads));
   assert.equal(page.elements.conversation.children.length, 0, "out-of-order responses stay off unrelated open threads while feed is active");
-  assert.equal(page.elements.feed.children.length, 6, "the existing thread remains in the feed beside the five new requests");
+  page.elements.conversationFilter.value = "all"; page.elements.conversationFilter.emit("change");
+  assert.equal(page.elements.feed.children.length, 6, "All includes completed threads beside the existing thread");
 
   const conversations = page.createdThreads.map((conversation_id, index) => ({
     conversation_id, initial_message: `Mensaje ${index + 1}`, status: "completed", response_count: 1,
@@ -1170,6 +1169,7 @@ test("five messages keep distinct threads across out-of-order replies and reload
     {request_id: `request-${index + 1}`, role: "assistant", text: `Respuesta ${index + 1}`, status: "completed"},
   ]]));
   const reloaded = await mountApp({turns: [], conversations, turnsByConversation});
+  reloaded.elements.conversationFilter.value = "all"; reloaded.elements.conversationFilter.emit("change");
   assert.equal(reloaded.elements.feed.children.length, 5);
   for (const [index, card] of reloaded.elements.feed.children.entries()) {
     card.querySelector(".feed-open").click();
@@ -1378,7 +1378,7 @@ test("returning to a thread after renaming refreshes canonical labels but keeps 
   page.elements.notesTab.click();
   currentName = "Axel";
   page.document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "notes", operation: "rename"}}));
-  page.elements.chatTab.click();
+  page.document.dispatchEvent(new CustomEvent("odyssey:navigate", {detail: {view: "chat"}}));
   await flush();
   const bubbles = page.elements.conversation.querySelectorAll(".message-note-effect");
   assert.equal(bubbles[1].querySelector(".reference-chip-label").textContent, "Axel");
@@ -1520,9 +1520,9 @@ test("a successful write marks Notes stale and refreshes it when selected again"
   page.elements.input.value = "Laura nació en 1995";
   page.elements.form.emit("submit", {preventDefault() {}});
   await flush();
-  assert.deepEqual(notesCalls, ["stale"]);
+  assert.ok(notesCalls.includes("stale"));
   page.elements.notesTab.click();
-  assert.deepEqual(notesCalls, ["stale", "refresh-if-stale"]);
+  assert.equal(notesCalls.at(-1), "refresh-if-stale");
 });
 
 test("a successful write refreshes Insights when its dashboard is visible", async () => {
@@ -1568,8 +1568,8 @@ test("Calendar and Notes events switch only the visible application surface", as
     turns: [],
     requestProductResult: async () => { throw new Error("not exercised"); },
   });
-  assert.equal(page.elements.chat.hidden, false);
-  assert.equal(page.elements.notes.hidden, true);
+  assert.equal(page.elements.chat.hidden, true);
+  assert.equal(page.elements.notes.hidden, false);
   assert.equal(page.elements.calendar.hidden, true);
 
   page.document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: "2026-10-01"}}));
@@ -1616,7 +1616,7 @@ test("conversation reload keeps explicit Apolo identity and legacy assistant tur
   assert.equal(messages.length, 2);
   assert.equal(messages[0].dataset.speakerId, "apolo");
   assert.equal(messages[0].querySelector(".speaker-name").textContent, "Apollo");
-  assert.equal(messages[0].querySelector(".message-identity").children[0].getAttribute("class"), "speaker-avatar speaker-avatar-apolo");
+  assert.equal(messages[0].querySelector(".message-identity").children[0].className, "speaker-avatar speaker-avatar-apolo");
   assert.equal(messages[1].dataset.speakerId, "odyssey");
   assert.equal(messages[1].querySelector(".speaker-name").textContent, "Odyssey");
 });

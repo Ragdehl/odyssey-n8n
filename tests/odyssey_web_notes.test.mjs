@@ -201,7 +201,8 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
       "const {createIcon} = globalThis.__odysseyTestIcons;",
     )
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestChart;")
-    .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;");
+    .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;")
+    .replace("function humanFormat(field) {", "globalThis.__odysseyTestHumanFormat = function humanFormat(field) {");
   const {mountNotes: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,
   );
@@ -1355,4 +1356,13 @@ test("Atenea Forge handoff validates scope against active Notes schema and falls
     {operation:"forge_load",payload:{scope:{kind:"edit_property",type_id:"person",property_id:"birth_date"}}},
   ]);
   assert.equal(calls.some(item=>["forge_begin","forge_update","forge_approve","forge_publish"].includes(item.operation)),false);
+});
+
+test("Forge date format labels follow value_type over a stale format hint", () => {
+  for (const [language, expected] of [["es", "Fecha"], ["ca", "Data"], ["fr", "Date"], ["en", "Date"]]) {
+    document.documentElement.lang = language;
+    assert.equal(globalThis.__odysseyTestHumanFormat({value_type:"date",constraints:{format:"string"}}), expected);
+  }
+  document.documentElement.lang = "es";
+  assert.equal(globalThis.__odysseyTestHumanFormat({value_type:"string",constraints:{format:"date-time"}}), "Fecha y hora");
 });

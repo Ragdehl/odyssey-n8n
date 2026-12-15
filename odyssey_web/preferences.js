@@ -8,10 +8,10 @@ const STRINGS = Object.freeze({
 });
 
 const EXTRA_STRINGS = Object.freeze({
-  es: {"realm.orfeo.subtitle":"El comienzo de cada viaje", "realm.hades.subtitle":"El reino de la memoria", "realm.kronos.subtitle":"El curso del tiempo", "realm.iris.subtitle":"Los colores del conocimiento", atlasSearch:"Buscar en la memoria con Atlas", createChart:"Crear gráfico con Iris", souls:"almas", soulsLabel:"Almas en la memoria: {count}"},
-  ca: {"realm.orfeo.subtitle":"El començament de cada viatge", "realm.hades.subtitle":"El regne de la memòria", "realm.kronos.subtitle":"El curs del temps", "realm.iris.subtitle":"Els colors del coneixement", atlasSearch:"Cerca a la memòria amb Atlas", createChart:"Crea un gràfic amb Iris", souls:"ànimes", soulsLabel:"Ànimes a la memòria: {count}"},
-  fr: {"realm.orfeo.subtitle":"Le début de chaque voyage", "realm.hades.subtitle":"Le royaume de la mémoire", "realm.kronos.subtitle":"Le cours du temps", "realm.iris.subtitle":"Les couleurs du savoir", atlasSearch:"Rechercher dans la mémoire avec Atlas", createChart:"Créer un graphique avec Iris", souls:"âmes", soulsLabel:"Âmes dans la mémoire : {count}"},
-  en: {"realm.orfeo.subtitle":"The beginning of every journey", "realm.hades.subtitle":"The realm of memory", "realm.kronos.subtitle":"The course of time", "realm.iris.subtitle":"The colors of knowledge", atlasSearch:"Search memory with Atlas", createChart:"Create a chart with Iris", souls:"souls", soulsLabel:"Souls in memory: {count}"},
+  es: {"realm.orfeo.subtitle":"El comienzo de cada viaje", "realm.hades.subtitle":"El reino de la memoria", "realm.kronos.subtitle":"El curso del tiempo", "realm.iris.subtitle":"Los colores del conocimiento", "language.chooseTitle":"Elige el idioma", "language.chooseHint":"Podrás cambiarlo más adelante.", saveLanguageError:"No se pudo guardar el idioma de la cuenta.", atlasSearch:"Buscar en la memoria con Atlas", createChart:"Crear gráfico con Iris", souls:"almas", soulsLabel:"Almas en la memoria: {count}"},
+  ca: {"realm.orfeo.subtitle":"El començament de cada viatge", "realm.hades.subtitle":"El regne de la memòria", "realm.kronos.subtitle":"El curs del temps", "realm.iris.subtitle":"Els colors del coneixement", "language.chooseTitle":"Tria l’idioma", "language.chooseHint":"El podràs canviar més endavant.", saveLanguageError:"No s’ha pogut desar l’idioma del compte.", atlasSearch:"Cerca a la memòria amb Atlas", createChart:"Crea un gràfic amb Iris", souls:"ànimes", soulsLabel:"Ànimes a la memòria: {count}"},
+  fr: {"realm.orfeo.subtitle":"Le début de chaque voyage", "realm.hades.subtitle":"Le royaume de la mémoire", "realm.kronos.subtitle":"Le cours du temps", "realm.iris.subtitle":"Les couleurs du savoir", "language.chooseTitle":"Choisissez une langue", "language.chooseHint":"Vous pourrez la modifier plus tard.", saveLanguageError:"La langue du compte n’a pas pu être enregistrée.", atlasSearch:"Rechercher dans la mémoire avec Atlas", createChart:"Créer un graphique avec Iris", souls:"âmes", soulsLabel:"Âmes dans la mémoire : {count}"},
+  en: {"realm.orfeo.subtitle":"The beginning of every journey", "realm.hades.subtitle":"The realm of memory", "realm.kronos.subtitle":"The course of time", "realm.iris.subtitle":"The colors of knowledge", "language.chooseTitle":"Choose your language", "language.chooseHint":"You can change it later.", saveLanguageError:"The account language could not be saved.", atlasSearch:"Search memory with Atlas", createChart:"Create a chart with Iris", souls:"souls", soulsLabel:"Souls in memory: {count}"},
 });
 
 const KEYS = Object.freeze({theme: "odyssey.appearance", language: "odyssey.interface-language"});
@@ -23,7 +23,7 @@ function readPreference(storage, key, fallback, allowed) {
   } catch { return fallback; }
 }
 
-export function mountPreferences({documentImpl = document, storage = globalThis.localStorage} = {}) {
+export function mountPreferences({documentImpl = document, storage = globalThis.localStorage, saveLanguage = null} = {}) {
   const root = documentImpl.documentElement;
   const menu = documentImpl.querySelector("#menu-button");
   const drawer = documentImpl.querySelector("#navigation-drawer");
@@ -31,6 +31,11 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
   const close = documentImpl.querySelector("#drawer-close");
   const themeToggle = documentImpl.querySelector("#appearance-toggle");
   const languageOptions = documentImpl.querySelector("#language-options");
+  const languageCurrent = documentImpl.querySelector("#language-current");
+  const preferencesDialog = documentImpl.querySelector("#preferences-dialog");
+  const preferencesOpen = documentImpl.querySelector("#preferences-open");
+  const onboardingDialog = documentImpl.querySelector("#language-onboarding");
+  const onboardingOptions = documentImpl.querySelector("#language-onboarding-options");
   let returnFocus = null;
 
   function applyLanguage(language) {
@@ -89,17 +94,36 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
     }
   }
 
-  function labelsFor(language) { return STRINGS[language] ?? STRINGS.es; }
+  function labelsFor(language) { return {...(STRINGS[language] ?? STRINGS.es), ...EXTRA_STRINGS[language]}; }
 
   function applyLanguageChoice(language) {
+    let selected = null;
     for (const button of languageOptions?.querySelectorAll?.("[data-language]") ?? []) {
       button.setAttribute("aria-pressed", String(button.dataset.language === language));
+      if (button.dataset.language === language) selected = button;
     }
+    if (languageCurrent && selected) {
+      languageCurrent.replaceChildren(...[...selected.children].filter(child => child.tagName?.toLowerCase() === "svg").map(child => child.cloneNode(true)));
+      languageCurrent.setAttribute("aria-label", labelsFor(language).language);
+      languageCurrent.title = labelsFor(language).language;
+    }
+  }
+
+  async function chooseLanguage(language, {persistAccount = true} = {}) {
+    if (!STRINGS[language]) return false;
+    applyLanguage(language);
+    applyTheme(root.dataset.theme ?? "dark");
+    applyLanguageChoice(language);
+    persist(KEYS.language, language);
+    if (persistAccount && typeof saveLanguage === "function") await saveLanguage(language);
+    documentImpl.dispatchEvent?.(new CustomEvent("odyssey:interface-language-change", {detail: {language}}));
+    return true;
   }
 
   function persist(key, value) { try { storage?.setItem(key, value); } catch { /* Preferences remain usable for this page. */ } }
   const theme = readPreference(storage, KEYS.theme, "dark", ["dark", "light"]);
   const language = readPreference(storage, KEYS.language, "es", Object.keys(STRINGS));
+  if (languageOptions) languageOptions.hidden = true;
   applyLanguage(language);
   applyTheme(theme);
   applyLanguageChoice(language);
@@ -111,12 +135,67 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
   languageOptions?.addEventListener("click", (event) => {
     const next = event.target?.closest?.("[data-language]")?.dataset?.language;
     if (!STRINGS[next]) return;
-    applyLanguage(next);
-    applyTheme(root.dataset.theme ?? "dark");
-    applyLanguageChoice(next);
-    persist(KEYS.language, next);
-    documentImpl.dispatchEvent?.(new CustomEvent("odyssey:interface-language-change", {detail: {language: next}}));
+    void chooseLanguage(next).catch(() => {
+      const status = documentImpl.querySelector("#language-status");
+      if (status) status.textContent = labelsFor(next).saveLanguageError;
+    });
+    languageOptions.hidden = true;
+    languageCurrent?.setAttribute("aria-expanded", "false");
   });
+
+  languageCurrent?.addEventListener("click", () => {
+    const open = languageOptions?.hidden !== false;
+    if (languageOptions) languageOptions.hidden = !open;
+    languageCurrent.setAttribute("aria-expanded", String(open));
+    if (open) languageOptions?.querySelector?.('[aria-pressed="true"]')?.focus?.();
+  });
+
+  preferencesOpen?.addEventListener("click", () => {
+    setOpen(false);
+    if (preferencesDialog?.showModal) preferencesDialog.showModal();
+    else if (preferencesDialog) preferencesDialog.open = true;
+  });
+  preferencesDialog?.addEventListener("close", () => preferencesOpen?.focus?.());
+
+  let onboardingResolve = null;
+  onboardingDialog?.addEventListener("cancel", event => event.preventDefault());
+  if (onboardingOptions) {
+    const nativeNames = {es: "Español", ca: "Català", fr: "Français", en: "English"};
+    for (const language of Object.keys(STRINGS)) {
+      const button = documentImpl.createElement("button");
+      button.type = "button";
+      button.dataset.language = language;
+      button.setAttribute("aria-label", nativeNames[language]);
+      const flag = languageOptions?.querySelector?.(`[data-language="${language}"] svg`);
+      if (flag) button.append(flag.cloneNode(true));
+      const name = documentImpl.createElement("span");
+      name.textContent = nativeNames[language];
+      button.append(name);
+      button.addEventListener("click", async () => {
+        try {
+          await chooseLanguage(language);
+          if (onboardingDialog?.close) onboardingDialog.close();
+          else if (onboardingDialog) onboardingDialog.open = false;
+          onboardingResolve?.(language);
+          onboardingResolve = null;
+        } catch {
+          const status = documentImpl.querySelector("#language-onboarding-status");
+          if (status) status.textContent = labelsFor(language).saveLanguageError;
+        }
+      });
+      onboardingOptions.append(button);
+    }
+  }
+  function promptLanguage(suggested = "es") {
+    const language = STRINGS[suggested] ? suggested : "es";
+    for (const button of onboardingOptions?.querySelectorAll?.("[data-language]") ?? []) {
+      button.setAttribute("aria-pressed", String(button.dataset.language === language));
+    }
+    if (onboardingDialog?.showModal) onboardingDialog.showModal();
+    else if (onboardingDialog) onboardingDialog.open = true;
+    onboardingOptions?.querySelector?.(`[data-language="${language}"]`)?.focus?.();
+    return new Promise(resolve => { onboardingResolve = resolve; });
+  }
 
   function setOpen(open) {
     if (!drawer || !menu) return;
@@ -134,7 +213,7 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
   documentImpl.addEventListener?.("keydown", (event) => {
     if (event.key === "Escape" && drawer?.classList.contains("is-open")) { event.preventDefault?.(); setOpen(false); }
   });
-  return {applyLanguage, applyTheme, close: () => setOpen(false)};
+  return {applyLanguage, applyTheme, chooseLanguage, promptLanguage, close: () => setOpen(false), open: () => { returnFocus = menu; setOpen(true); }};
 }
 
 export const preferenceStrings = STRINGS;
