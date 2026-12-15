@@ -1145,3 +1145,22 @@ test("n8n presents a completed guide response as an answer and preserves its rep
   assert.equal(saved.feedback_report, "Bug draft");
   assert.deepEqual(saved.presentations, raw.presentations);
 });
+
+test("completed Atlas aggregate answer remains an answer without individual note IDs", async () => {
+  const workflow = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  const helperSource = workflow.match(/const detailHelpers = String\.raw`([\s\S]*?)`;\nconst productPresentation =/u)[1];
+  const presentationSource = workflow.match(/const productPresentation = `([\s\S]*?)`;\nconst routeCode =/u)[1];
+  const executable = presentationSource.replace("${detailHelpers}", helperSource);
+  const present = new Function(executable + "; return presentProduct;")();
+  const raw = {request_id:"web-aggregate", status:"completed", product_outcome:"ANSWER", message:"9 notes", thread_mode:"READ", speaker_id:"atlas",
+    actions:[{kind:"retrieve",status:"completed",units:[],retrieval:{items:[],related_items:[]},apolo:{status:"resolved",source:"atlas",note_ids:[],answer:"9 notes"}}]};
+  assert.equal(present(raw,"Count notes",raw.request_id)[0].json.kind,"answer");
+  const start = workflow.indexOf("const value = $input.first().json; const payload = value.body || value;");
+  const end = workflow.indexOf("return [{ json: payload }];",start) + "return [{ json: payload }];".length;
+  const project = new Function("$input",executable+"\n"+workflow.slice(start,end));
+  const saved = project({first:()=>({json:{turns:[{request_id:raw.request_id,role:"user",text:"Count notes",delivery_result:raw}]}})})[0].json.turns[0].saved_result;
+  assert.equal(saved.kind,"answer");
+  assert.equal(saved.message,"9 notes");
+  assert.equal(present({...raw,product_outcome:"CANNOT_ANSWER",product_reason:"INCOMPLETE_EVIDENCE"},"Count notes",raw.request_id)[0].json.kind,"cannot_answer");
+  assert.equal(present({...raw,actions:[{kind:"retrieve",status:"completed",apolo:{status:"incomplete",answer:"No evidence"}}]},"Count notes",raw.request_id)[0].json.kind,"cannot_answer");
+});

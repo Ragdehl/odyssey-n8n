@@ -647,11 +647,20 @@ def _validate_thread_visualization(value: Any) -> None:
     chart = value.get("chart")
     columns = value.get("columns")
     rows = value.get("rows")
+    map_fields = {"latitude_column", "longitude_column", "note_id_column", "label_column"}
+    is_map = isinstance(chart, dict) and chart.get("type") == "map"
     if (
-        set(value) != required
+        not required <= set(value)
+        or set(value) - required - ({"omitted_rows"} if is_map else set())
+        or (
+            "omitted_rows" in value
+            and (type(value["omitted_rows"]) is not int or not 1 <= value["omitted_rows"] <= 200)
+        )
         or not isinstance(chart, dict)
-        or set(chart) != chart_fields
-        or chart.get("type") not in {"kpi", "bar", "donut", "line"}
+        or not chart_fields <= set(chart)
+        or set(chart) - chart_fields - map_fields
+        or (not is_map and any(chart.get(key) is not None for key in map_fields))
+        or chart.get("type") not in {"kpi", "bar", "donut", "line", "map"}
         or not all(
             isinstance(chart.get(key), str)
             for key in ("title", "value_column", "x_label", "value_label", "unit")
@@ -670,6 +679,26 @@ def _validate_thread_visualization(value: Any) -> None:
     ):
         raise ConversationError("conversation visualization is invalid")
     value_index = columns.index(chart["value_column"])
+    if is_map:
+        if not rows or any(
+            not isinstance(chart.get(key), str) or chart[key] not in columns for key in map_fields
+        ):
+            raise ConversationError("conversation visualization is invalid")
+        lat, lon, note_id, label = (
+            columns.index(chart[key])
+            for key in ("latitude_column", "longitude_column", "note_id_column", "label_column")
+        )
+        for row in rows:
+            if any(
+                type(row[index]) not in (int, float)
+                or not math.isfinite(row[index])
+                or not minimum <= row[index] <= maximum
+                for index, minimum, maximum in ((lat, -90, 90), (lon, -180, 180))
+            ) or any(
+                not isinstance(row[index], str) or not row[index].strip()
+                for index in (note_id, label)
+            ):
+                raise ConversationError("conversation visualization is invalid")
     for row in rows:
         if (
             any(

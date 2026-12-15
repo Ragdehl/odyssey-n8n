@@ -803,3 +803,92 @@ def test_speaker_identity_is_durable_and_does_not_change_planner_context(tmp_pat
             created_at=NOW,
             speaker_id="odyssey",
         )
+
+
+def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    chart = {
+        "type": "bar",
+        "title": "Notes by type",
+        "x_column": "type",
+        "value_column": "count",
+        "series_column": None,
+        "x_label": "Type",
+        "value_label": "Count",
+        "unit": "",
+        "latitude_column": None,
+        "longitude_column": None,
+        "note_id_column": None,
+        "label_column": None,
+    }
+    common = {
+        "state": "ready",
+        "origin": "Atlas READ evidence",
+        "scope": "rows materialized by this READ",
+        "workspace": "synthetic",
+        "observed_at": NOW,
+        "explanation": "Observed rows.",
+    }
+    bar = {**common, "chart": chart, "columns": ["type", "count"], "rows": [["person", 3]]}
+    map_chart = {
+        **chart,
+        "type": "map",
+        "title": "Locations",
+        "x_column": "longitude",
+        "value_column": "latitude",
+        "latitude_column": "latitude",
+        "longitude_column": "longitude",
+        "note_id_column": "note_id",
+        "label_column": "label",
+    }
+    map_value = {
+        **common,
+        "chart": map_chart,
+        "columns": ["note_id", "label", "latitude", "longitude"],
+        "rows": [["balma-id", "Balma", 43.611, 1.499]],
+        "omitted_rows": 1,
+    }
+    for rid, visualization in (("read-bar", bar), ("read-map", map_value)):
+        presentations = [
+            {"unit_id": "0", "speaker_id": "atlas", "text": "Observed answer"},
+            {
+                "unit_id": "0",
+                "speaker_id": "iris",
+                "text": "Observed chart",
+                "visualization": visualization,
+            },
+        ]
+        store.append_turn(
+            request_id=rid,
+            role="assistant",
+            text="Observed answer",
+            status="completed",
+            created_at=NOW,
+            speaker_id="atlas",
+            presentations=presentations,
+        )
+        assert _store(tmp_path).load_main_page()["turns"][-1]["presentations"] == presentations
+        store.append_turn(
+            request_id=rid,
+            role="assistant",
+            text="Observed answer",
+            status="completed",
+            created_at=NOW,
+            speaker_id="atlas",
+            presentations=presentations,
+        )
+    assert len(_store(tmp_path).load_main_page()["turns"]) == 2
+    import pytest
+
+    from odyssey_core.conversations import ConversationError, _validate_thread_visualization
+
+    for invalid in (
+        {**bar, "chart": {**chart, "latitude_column": "type"}},
+        {**map_value, "rows": [["id", "Invalid", 91, 1.5]]},
+        {**map_value, "rows": [["", "Invalid", 43.6, 1.5]]},
+        {**map_value, "omitted_rows": True},
+    ):
+        with pytest.raises(ConversationError):
+            _validate_thread_visualization(invalid)

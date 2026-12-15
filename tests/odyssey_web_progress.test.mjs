@@ -203,3 +203,18 @@ test("agent display names follow the interface locale without changing stage ide
   }
   assert.deepEqual(activity.map(row => row.name), ["orfeo", "atenea", "gaia", "apolo"]);
 });
+
+test("Journey falls back to actual agent receipts without inventing their summaries", () => {
+  const stages = [
+    {name:"planner.preparation",provider_calls:[{name:"orfeo",outcome:"completed"},{name:"kronos",outcome:"completed"},{name:"luna",outcome:"completed"}]},
+    {name:"planner",provider_calls:[{name:"atlas_recovery",outcome:"completed"},{name:"atlas_recovery",outcome:"completed"}]},
+    {name:"iris",provider_calls:[{name:"iris",outcome:"completed"}]},
+    {name:"git",provider_calls:[]},
+    {name:"pending",provider_calls:[{name:"apolo",outcome:"not_called"}]}
+  ];
+  const flow = renderJourneyFlow({...doc,documentElement:{lang:"es"}},{stages});
+  assert.deepEqual(flow.children.map(row=>row.querySelector("strong").textContent),["Orfeo","Cronos","Hermes","Atlas","Iris"]);
+  assert.equal(flow.querySelectorAll(".journey-step-output").length,0);
+  assert.equal(flow.querySelectorAll(".journey-empty").length,0);
+  assert.doesNotMatch(flow.textContent,/planner|git|Apolo/);
+});

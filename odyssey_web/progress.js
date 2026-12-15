@@ -251,7 +251,13 @@ function summarizeActivity(entry) {
 export function renderJourneyFlow(doc, operational = {}) {
   const root = doc.createElement("ol");
   root.className = "journey-steps";
-  const activities = Array.isArray(operational?.activity) ? operational.activity : [];
+  const summaries = Array.isArray(operational?.activity) ? operational.activity : [];
+  // When structured summaries are absent, show only agents evidenced by actual
+  // provider receipts. Never infer an agent from a generic pipeline stage.
+  const activities = summaries.length ? summaries : (Array.isArray(operational?.stages) ? operational.stages : [])
+    .flatMap(stage => (Array.isArray(stage?.provider_calls) ? stage.provider_calls : [])
+      .filter(call => call && aiKey(call.name) && call.outcome !== "skipped" && call.outcome !== "not_called")
+      .map(call => ({name: call.name, outcome: call.outcome, receiptOnly: true, summary: {}})));
   const groups = new Map();
   for (const [index, entry] of activities.entries()) {
     if (!entry || typeof entry.name !== "string") continue;
@@ -301,7 +307,7 @@ export function renderJourneyFlow(doc, operational = {}) {
     const rendered = new Set();
     const explanations = new Set();
     for (const entry of entries) {
-      const summary = summarizeJourneyActivity(entry, key);
+      const summary = entry.receiptOnly ? "" : summarizeJourneyActivity(entry, key);
       if (summary && !rendered.has(summary)) {
         rendered.add(summary);
         const output = doc.createElement("p");
