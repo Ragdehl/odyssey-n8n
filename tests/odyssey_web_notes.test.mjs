@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {NotesRequestError} from "../odyssey_web/notes-client.js";
 import {createIcon} from "../odyssey_web/icons.js";
+import {createSpeakerAvatarFor, speakerIdentity} from "../odyssey_web/speaker-identities.js";
 import {appendReferenceSegments, createReferenceChip} from "../odyssey_web/notes.js";
 import {typeBadge, typeLabel} from "../odyssey_web/notes.js";
 import {uiPropertyLabel, uiText} from "../odyssey_web/ui-text.js";
@@ -214,6 +215,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
   };
   globalThis.__odysseyTestNotesClient = {NotesRequestError, requestNotes};
   globalThis.__odysseyTestIcons = {createIcon};
+  globalThis.__odysseyTestSpeakers = {createSpeakerAvatarFor, speakerIdentity};
   globalThis.__odysseyTestUiText = {uiPropertyLabel, uiText};
   globalThis.__odysseyTestChart = {renderInsightsChart: () => document.createElement("figure")};
   const source = await readFile(new URL("../odyssey_web/notes.js", import.meta.url), "utf8");
@@ -226,6 +228,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
       'import {createIcon} from "./icons.js";',
       "const {createIcon} = globalThis.__odysseyTestIcons;",
     )
+    .replace('import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";', "const {createSpeakerAvatarFor, speakerIdentity} = globalThis.__odysseyTestSpeakers;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestChart;")
     .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;")
     .replace("function humanFormat(field) {", "const humanFormat = globalThis.__odysseyTestHumanFormat = function humanFormat(field) {");

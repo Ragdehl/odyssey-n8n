@@ -1,6 +1,7 @@
 /** In-memory presentation/state controller for the dependency-free Notes application view. */
 import {NotesRequestError, requestNotes} from "./notes-client.js";
 import {createIcon} from "./icons.js";
+import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";
 import {uiPropertyLabel, uiText as t} from "./ui-text.js";
 import {renderInsightsChart} from "./insights-chart.js";
 
@@ -19,6 +20,28 @@ const TYPE_PRESENTATION = Object.freeze({
 
 const GENERAL_FIELDS = new Set(["type", "tags", "created_at", "updated_at"]);
 const GROUP_PAGE_SIZE = 8;
+
+function appendForgeIntroduction(messages) {
+  try {
+    if (globalThis.localStorage?.getItem("odyssey.forge.intro.seen") === "1") return;
+  } catch { /* The guide remains available if browser storage is disabled. */ }
+  const language = String(document.documentElement.lang || "en").toLowerCase().split("-")[0];
+  const copy = ({
+    es: "Soy Hefesto, el herrero de Odyssey. Aquí damos forma a tus notas: sus tipos y las propiedades que necesitas. Te propongo cambios y tú decides cuáles publicar. Para preguntas sobre Odyssey, habla con Atenea.",
+    ca: "Soc Hefest, el ferrer d’Odyssey. Aquí donem forma a les notes: els tipus i les propietats que necessites. Et proposo canvis i tu decideixes quins publiques. Per preguntes sobre Odyssey, parla amb Atenea.",
+    fr: "Je suis Héphaïstos, le forgeron d’Odyssey. Ici, nous façonnons vos notes : leurs types et les propriétés dont vous avez besoin. Je propose des changements et vous décidez lesquels publier. Pour les questions sur Odyssey, parlez à Athéna.",
+    en: "I’m Hephaestus, Odyssey’s smith. Here we shape your notes: their types and the properties you need. I suggest changes, and you decide which ones to publish. For questions about Odyssey, talk to Athena.",
+  })[language] || "I’m Hephaestus, Odyssey’s smith. Here we shape note types and properties. I suggest changes; you decide what to publish. For questions about Odyssey, talk to Athena.";
+  const bubble = document.createElement("article");
+  bubble.className = "forge-introduction";
+  const identity = speakerIdentity("hefesto", language);
+  bubble.append(createSpeakerAvatarFor("hefesto"));
+  const body = document.createElement("div");
+  const name = document.createElement("strong"); name.textContent = identity.name;
+  const text = document.createElement("p"); text.textContent = copy;
+  body.append(name, text); bubble.append(body); messages.append(bubble);
+  try { globalThis.localStorage?.setItem("odyssey.forge.intro.seen", "1"); } catch { /* Presentation only. */ }
+}
 
 /** Mount the read-only Notes application while retaining its state while the view is inactive. */
 export function mountNotes(root, {
@@ -287,6 +310,7 @@ export function mountNotes(root, {
     chatHeading.textContent = forgeText("chat");
     const messages = document.createElement("div");
     messages.className = "forge-messages";
+    appendForgeIntroduction(messages);
     const chatForm = document.createElement("form");
     chatForm.className = "forge-chat-form";
     const chatInput = document.createElement("textarea");

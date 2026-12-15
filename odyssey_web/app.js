@@ -567,6 +567,7 @@ async function displayConversation(requestedId) {
         /^athena-welcome-v1-(?:redesign-)?0[1-5]$/.test(turn.request_id);
       const refreshedWelcome = (data.turns ?? []).some(item => item.request_id?.startsWith(`${ATHENA_WELCOME_CONVERSATION_ID}-redesign-`));
       if (automaticWelcome && turn.request_id === `${ATHENA_WELCOME_CONVERSATION_ID}${refreshedWelcome ? "-redesign" : ""}-03`) appendWelcomeExample(message);
+      if (automaticWelcome && turn.request_id === `${ATHENA_WELCOME_CONVERSATION_ID}${refreshedWelcome ? "-redesign" : ""}-02`) appendWelcomeSurfaceGuide(message);
       if (!turn.presentations?.some(item => typeof item.feedback_report === "string")) {
         appendFeedbackReport(message, turn.feedback_report, turn.feedback_report_original);
       }
@@ -935,26 +936,60 @@ function appendWelcomeExample(parent) {
   if (parent.querySelector(".welcome-demo")) return;
   const language = document.documentElement.lang || "en";
   const copy = {
-    es: {title:"Ejemplo ficticio · Carlos y Lucía", note:"Notas conectadas", carlos:"Carlos", lucia:"Lucía · universidad", tag1:"persona", tag2:"estudios", chart:"Actividad ficticia", xLabel:"Mes", valueLabel:"Cantidad ficticia", months:["Jun", "Jul", "Ago"], safe:"Datos inventados; no se han consultado ni guardado notas."},
-    ca: {title:"Exemple fictici · Carles i Llúcia", note:"Notes connectades", carlos:"Carles", lucia:"Llúcia · universitat", tag1:"persona", tag2:"estudis", chart:"Activitat fictícia", xLabel:"Mes", valueLabel:"Quantitat fictícia", months:["Jun", "Jul", "Ago"], safe:"Dades inventades; no s’han consultat ni desat notes."},
-    fr: {title:"Exemple fictif · Carlos et Lucía", note:"Notes liées", carlos:"Carlos", lucia:"Lucía · université", tag1:"personne", tag2:"études", chart:"Activité fictive", xLabel:"Mois", valueLabel:"Quantité fictive", months:["Juin", "Juil.", "Août"], safe:"Données inventées ; aucune note n’a été consultée ni enregistrée."},
-    en: {title:"Fictional example · Carlos and Lucía", note:"Connected notes", carlos:"Carlos", lucia:"Lucía · university", tag1:"person", tag2:"study", chart:"Fictional activity", xLabel:"Month", valueLabel:"Fictional count", months:["Jun", "Jul", "Aug"], safe:"Invented data; no notes were queried or saved."},
-  }[language] ?? {title:"Fictional example", note:"Connected notes", carlos:"Carlos", lucia:"Lucía · university", tag1:"person", tag2:"study", chart:"Fictional activity", xLabel:"Month", valueLabel:"Fictional count", months:["Jun", "Jul", "Aug"], safe:"Invented data; no notes were queried or saved."};
+    es: {title:"Ejemplo ficticio", day:"Hoy", fact:"He comido con Carlos", carlos:"Carlos", lucia:"Lucía", relation:"Enlace desde Lucía", daughter:"Es hija de Carlos", future:"Empieza la universidad en septiembre", people:"personas", days:"día de calendario", chart:"Notas del ejemplo", count:"Notas", types:["Persona", "Día de calendario"], safe:"Carlos y Lucía están enlazados; el hecho se conserva en la nota de Lucía."},
+    ca: {title:"Exemple fictici", day:"Avui", fact:"He dinat amb en Carles", carlos:"Carles", lucia:"Llúcia", relation:"Enllaç des de Llúcia", daughter:"És filla d’en Carles", future:"Comença la universitat al setembre", people:"persones", days:"dia de calendari", chart:"Notes de l’exemple", count:"Notes", types:["Persona", "Dia del calendari"], safe:"Carles i Llúcia estan enllaçats; el fet es conserva a la nota de Llúcia."},
+    fr: {title:"Exemple fictif", day:"Aujourd’hui", fact:"J’ai déjeuné avec Carlos", carlos:"Carlos", lucia:"Lucía", relation:"Lien depuis Lucía", daughter:"Elle est la fille de Carlos", future:"Elle commence l’université en septembre", people:"personnes", days:"jour du calendrier", chart:"Notes de l’exemple", count:"Notes", types:["Personne", "Jour du calendrier"], safe:"Carlos et Lucía sont reliés ; le fait est conservé dans la note de Lucía."},
+    en: {title:"Fictional example", day:"Today", fact:"I had lunch with Carlos", carlos:"Carlos", lucia:"Lucía", relation:"Linked from Lucía", daughter:"She is Carlos’s daughter", future:"She starts university in September", people:"people", days:"calendar day", chart:"Example notes", count:"Notes", types:["Person", "Calendar day"], safe:"Carlos and Lucía are linked; the fact is kept in Lucía’s note."},
+  }[language] ?? {title:"Fictional example", day:"Today", fact:"I had lunch with Carlos", carlos:"Carlos", lucia:"Lucía", relation:"Linked from Lucía", daughter:"She is Carlos’s daughter", future:"She starts university in September", people:"people", days:"calendar day", chart:"Example notes", count:"Notes", types:["Person", "Calendar day"], safe:"Carlos and Lucía are linked; the fact is kept in Lucía’s note."};
   const demo = document.createElement("section"); demo.className = "welcome-demo";
   const title = document.createElement("h3"); title.textContent = copy.title;
-  const relation = document.createElement("p"); relation.textContent = `${copy.note}: ${copy.carlos} ↔ ${copy.lucia}`;
   const notes = document.createElement("div"); notes.className = "welcome-demo-notes";
-  for (const [name, tag] of [[copy.carlos, copy.tag1], [copy.lucia, copy.tag2]]) {
+  const rows = [
+    {name:copy.day, type:copy.types[1], facts:[copy.fact]},
+    {name:copy.carlos, type:copy.types[0], facts:[copy.relation]},
+    {name:copy.lucia, type:copy.types[0], facts:[copy.daughter, copy.future]},
+  ];
+  for (const row of rows) {
     const card = document.createElement("article"); card.className = "welcome-demo-note";
-    const heading = document.createElement("strong"); heading.textContent = name;
-    const badge = document.createElement("span"); badge.textContent = tag;
-    card.append(heading, badge); notes.append(card);
+    const heading = document.createElement("strong"); heading.textContent = row.name;
+    const badge = document.createElement("span"); badge.textContent = row.type;
+    card.append(heading, badge);
+    for (const value of row.facts) { const fact = document.createElement("p"); fact.className = "welcome-demo-fact"; fact.textContent = value; card.append(fact); }
+    notes.append(card);
   }
   const chartTitle = document.createElement("h3"); chartTitle.textContent = copy.chart;
-  const figure = renderInsightsChart({chart:{type:"bar", title:copy.chart, x_column:"month", value_column:"count", x_label:copy.xLabel, value_label:copy.valueLabel}, columns:["month","count"], rows:copy.months.map((month,index)=>[month,[2,4,3][index]])}, t);
+  const figure = renderInsightsChart({chart:{type:"bar", title:copy.chart, x_column:"type", value_column:"count", x_label:"", value_label:copy.count}, columns:["type","count"], rows:[[copy.types[0],2],[copy.types[1],1]]}, t);
   figure.classList.add("welcome-demo-chart"); figure.setAttribute("aria-label", copy.chart);
-  const safety = document.createElement("p"); safety.textContent = copy.safe;
-  demo.append(title, relation, notes, chartTitle, figure, safety); parent.append(demo);
+  const explanation = document.createElement("p"); explanation.className = "welcome-demo-fact"; explanation.textContent = copy.safe;
+  demo.append(title, notes, chartTitle, figure, explanation); parent.append(demo);
+}
+
+function appendWelcomeSurfaceGuide(parent) {
+  if (parent.querySelector(".welcome-surface-guide")) return;
+  const language = String(document.documentElement.lang || "en").toLowerCase().split("-")[0];
+  const rows = ({
+    es: [["notes","Hades","el reino de la memoria donde tus notas se conservan y conectan."],["calendar","Cronos","el curso del tiempo y el calendario de lo que sucede."],["insights","Iris","los colores del conocimiento para visualizar y descubrir relaciones."]],
+    ca: [["notes","Hades","el regne de la memòria on les notes es conserven i es connecten."],["calendar","Cronos","el curs del temps i el calendari del que passa."],["insights","Iris","els colors del coneixement per visualitzar i descobrir relacions."]],
+    fr: [["notes","Hadès","le royaume de la mémoire où les notes sont conservées et reliées."],["calendar","Cronos","le cours du temps et le calendrier des événements."],["insights","Iris","les couleurs du savoir pour visualiser et découvrir des liens."]],
+    en: [["notes","Hades","the realm of memory where your notes are kept and connected."],["calendar","Cronos","the course of time and the calendar of what happens."],["insights","Iris","the colors of knowledge that help reveal connections."]],
+  })[language] ?? [];
+  const section = document.createElement("section"); section.className = "welcome-surface-guide";
+  for (const [iconName, name, description] of rows) {
+    const card = document.createElement("div"); card.className = "welcome-surface-card";
+    const heading = document.createElement("strong"); heading.append(createIcon(iconName), document.createTextNode(name));
+    const text = document.createElement("span"); text.textContent = description;
+    card.append(heading, text); section.append(card);
+  }
+  const forge = document.createElement("p"); forge.className = "welcome-forge-copy";
+  forge.textContent = ({es:"Forja es el taller de Hefesto para dar forma a tipos y propiedades; entra desde Hades al crear un tipo con + o editar uno existente.",ca:"La Forja és el taller d’Hefest per donar forma a tipus i propietats; entra-hi des d’Hades en crear un tipus amb + o editar-ne un.",fr:"La Forge est l’atelier d’Héphaïstos pour façonner types et propriétés ; ouvrez-la depuis Hadès avec + ou en modifiant un type.",en:"Forge is Hephaestus’s workshop for shaping types and properties; open it from Hades with + to create a type or by editing one."})[language] || "Forge is Hephaestus’s workshop for shaping types and properties.";
+  section.append(forge);
+  const openNotes = document.createElement("button"); openNotes.type = "button"; openNotes.className = "welcome-surface-action";
+  openNotes.textContent = ({es:"Abrir Hades",ca:"Obre Hades",fr:"Ouvrir Hadès",en:"Open Hades"})[language] || "Open Hades";
+  openNotes.addEventListener("click", () => document.dispatchEvent(new CustomEvent("odyssey:navigate", {detail:{view:"notes"}})));
+  const openForge = document.createElement("button"); openForge.type = "button"; openForge.className = "welcome-surface-action";
+  openForge.append(createSpeakerAvatarFor("hefesto"), document.createTextNode(({es:"Abrir Forja",ca:"Obre la Forja",fr:"Ouvrir la Forge",en:"Open Forge"})[language] || "Open Forge"));
+  openForge.addEventListener("click", () => document.dispatchEvent(new CustomEvent("odyssey:open-forge", {detail:{scope:{kind:"create_type"}}})));
+  section.append(openNotes, openForge); parent.append(section);
 }
 
 function appendThreadVisualization(message, visualization) {

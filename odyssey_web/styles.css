@@ -685,8 +685,8 @@ button:disabled { opacity: .55; }
   .insights-dialog-spacer { display: none; }
   .insights-dialog-actions #insights-dialog-cancel { justify-self: end; }
   .insights-dialog-actions #insights-dialog-save { justify-self: start; }
-  .calendar-month-controls { grid-template-columns: auto minmax(0,1fr) auto; }
-  #calendar-today { grid-column: 1 / -1; justify-self: center; }
+  .calendar-month-controls { grid-template-columns: auto minmax(0,1fr) auto auto; }
+  #calendar-today { grid-column: auto; justify-self: stretch; }
   .calendar-toolbar { align-items: flex-start; }
   .calendar-view-switch { flex: 1 1 0; }
   .calendar-view-switch button { flex: 1 0 auto; padding: .28rem .4rem; font-size: .69rem; }
@@ -949,6 +949,9 @@ button:disabled { opacity: .55; }
 .forge-optionality { color: var(--muted); font-size: .8rem; }
 .forge-conversation { display: grid; grid-template-rows: auto minmax(6rem,1fr) auto auto auto; gap: .7rem; }
 .forge-messages { overflow: auto; display: flex; flex-direction: column; gap: .55rem; }
+.forge-introduction { display: flex; align-items: flex-start; gap: .55rem; padding: .55rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--page); }
+.forge-introduction .speaker-avatar { width: 2rem; height: 2rem; flex: 0 0 2rem; }
+.forge-introduction p { margin: .2rem 0 0; font-size: .82rem; line-height: 1.45; }
 .forge-message { max-width: 95%; padding: .65rem .8rem; border-radius: .8rem; background: var(--page); overflow-wrap: anywhere; }
 .forge-message p { margin: 0; white-space: pre-wrap; }
 .forge-message small { display: block; margin-top: .45rem; color: var(--muted); line-height: 1.4; }
@@ -1023,7 +1026,18 @@ img.speaker-avatar { display: block; width: 2rem; height: 2rem; border-radius: 5
 .welcome-demo-note { min-width: 0; padding: .5rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--page); }
 .welcome-demo-note strong { display: block; font-size: .78rem; }
 .welcome-demo-note span { display: inline-block; margin: .25rem .15rem 0 0; padding: .1rem .35rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--ink); font-size: .67rem; }
+.welcome-demo-fact { margin: .28rem 0 0; color: var(--ink); font-size: .72rem; line-height: 1.35; }
 .welcome-demo-chart .insight-chart svg { max-height: 8rem; }
+.welcome-surface-guide { display: grid; gap: .45rem; margin-top: .55rem; }
+.welcome-surface-card { display: grid; grid-template-columns: minmax(5rem,auto) minmax(0,1fr); align-items: start; gap: .45rem; padding: .35rem .45rem; border: 1px solid var(--border); border-radius: .55rem; background: var(--surface); }
+.welcome-surface-card strong { display: inline-flex; align-items: center; gap: .28rem; }
+.welcome-surface-card .odyssey-icon { width: 1rem; height: 1rem; color: var(--accent-strong); }
+.welcome-surface-card span, .welcome-forge-copy { font-size: .76rem; line-height: 1.4; }
+.welcome-forge-copy { margin: .2rem 0; }
+.welcome-surface-action { min-height: 2rem; margin: .1rem .3rem .1rem 0; padding: .25rem .55rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); color: var(--ink); }
+.welcome-surface-action .speaker-avatar { width: 1rem; height: 1rem; margin-right: .25rem; vertical-align: middle; }
+.welcome-demo-notes { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.welcome-demo-note:last-child { grid-column: 1 / -1; }
 @media (max-width: 40rem) {
   .app-header { grid-template-columns: 2.2rem minmax(0,1fr) auto; grid-template-rows: 2.5rem; }
   .app-header-actions { grid-column: 3; grid-row: 1; grid-template-columns: repeat(3, 1.85rem); gap: 0; }

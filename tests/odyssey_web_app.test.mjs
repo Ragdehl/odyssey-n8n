@@ -474,6 +474,11 @@ test("new actor gets one durable localized Atenea welcome with no user turn or p
   await openConversation(reloaded, "athena-welcome-v1");
   assert.equal(reloaded.elements.conversation.children.length, 5);
   assert.ok(reloaded.elements.conversation.querySelector(".welcome-demo"));
+  assert.equal(reloaded.elements.conversation.querySelectorAll(".welcome-surface-card").length, 3);
+  assert.equal(reloaded.elements.conversation.querySelectorAll(".welcome-demo-note").length, 3);
+  assert.match(reloaded.elements.conversation.textContent, /Today.*I had lunch with Carlos/s);
+  assert.match(reloaded.elements.conversation.textContent, /She is Carlos’s daughter.*She starts university in September/s);
+  assert.match(reloaded.elements.conversation.textContent, /Linked from Lucía/);
   assert.equal(reloaded.elements.form.hidden, false, "welcome is conversational");
 });
 
