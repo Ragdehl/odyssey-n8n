@@ -2833,7 +2833,11 @@ class RuntimeComposition:
         allow_existing_account: bool = False,
     ) -> dict[str, object]:
         """Initialize an empty actor's welcome or resume an interrupted one."""
-        from .athena_welcome import ATHENA_WELCOME_ID, ATHENA_WELCOME_MESSAGES
+        from .athena_welcome import (
+            ATHENA_WELCOME_ID,
+            ATHENA_WELCOME_LEGACY_MESSAGES,
+            ATHENA_WELCOME_MESSAGES,
+        )
 
         if not isinstance(language, str) or language not in ATHENA_WELCOME_MESSAGES:
             raise ValueError("welcome language is invalid")
@@ -2857,6 +2861,7 @@ class RuntimeComposition:
                 now=_current_time()["timestamp"],
                 workspace=self.queue_workspace,
                 allow_existing_history=allow_existing_account,
+                previous_messages=ATHENA_WELCOME_LEGACY_MESSAGES,
             )
             return {
                 "conversations": self.list_conversations(authenticated_actor, external_principal),

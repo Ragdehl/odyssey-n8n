@@ -265,6 +265,7 @@ class LocalConversationStore:
         now: str,
         workspace: str,
         allow_existing_history: bool = False,
+        previous_messages: dict[str, tuple[str, ...]] | None = None,
     ) -> bool:
         """Seed or repair one actor-owned welcome using durable turn IDs, under the runtime lock."""
         store = cls(root, conversation_id)
@@ -278,11 +279,55 @@ class LocalConversationStore:
             store.load_or_create_main(now=now)
         page = store.load_main_page()
         turns = page["turns"]
-        if page["has_older"] or len(turns) >= len(messages[language]):
+        if page["has_older"]:
+            return False
+        prefix = conversation_id
+        first = store._request_entry(f"{prefix}-01", "assistant")
+        legacy_language = next(
+            (
+                locale
+                for locale, rows in (previous_messages or {}).items()
+                if first is not None and rows[0] == first["text"]
+            ),
+            None,
+        )
+        if legacy_language is not None:
+            # The original automatic turns have immutable request IDs. Append the
+            # refreshed guide under distinct IDs; never replace a user transcript.
+            original = previous_messages[legacy_language]
+            legacy_count = min(len(turns), len(original))
+            if any(
+                turn["role"] != "assistant"
+                or turn.get("speaker_id") != "athena_guide"
+                or turn["request_id"] != f"{conversation_id}-{i + 1:02d}"
+                or turn["text"] != original[i]
+                for i, turn in enumerate(turns[:legacy_count])
+            ):
+                return False
+            prefix = f"{conversation_id}-redesign"
+            turns = turns[legacy_count:]
+            if any(
+                turn["role"] != "assistant"
+                or turn.get("speaker_id") != "athena_guide"
+                or turn["request_id"] != f"{prefix}-{i + 1:02d}"
+                for i, turn in enumerate(turns)
+            ):
+                return False
+            # Repair an interrupted original seed before extending it.
+            for index in range(legacy_count, len(original)):
+                store.append_turn(
+                    request_id=f"{conversation_id}-{index + 1:02d}",
+                    role="assistant",
+                    text=original[index],
+                    status="completed",
+                    speaker_id="athena_guide",
+                    created_at=now,
+                )
+            first = store._request_entry(f"{prefix}-01", "assistant")
+        if len(turns) >= len(messages[language]):
             return False
         # A previously interrupted write can have an idempotency record before its
         # manifest commit. Reuse its original language, even from a different device.
-        first = store._request_entry(f"{conversation_id}-01", "assistant")
         if first is not None:
             language = next(
                 (locale for locale, rows in messages.items() if rows[0] == first["text"]), language
@@ -290,13 +335,14 @@ class LocalConversationStore:
         if any(
             turn["role"] != "assistant"
             or turn.get("speaker_id") != "athena_guide"
-            or turn["request_id"] != f"{conversation_id}-{i + 1:02d}"
+            or turn["request_id"] != f"{prefix}-{i + 1:02d}"
+            or turn["text"] != messages[language][i]
             for i, turn in enumerate(turns)
         ):
             return False  # Never rewrite or insert messages in a conversation already in use.
         for index, text in enumerate(messages[language], 1):
             store.append_turn(
-                request_id=f"{conversation_id}-{index:02d}",
+                request_id=f"{prefix}-{index:02d}",
                 role="assistant",
                 text=text,
                 status="completed",

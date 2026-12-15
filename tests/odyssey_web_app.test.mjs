@@ -476,6 +476,15 @@ test("new actor gets one durable localized Atenea welcome with no user turn or p
   await openConversation(reloaded, "athena-welcome-v1");
   assert.equal(reloaded.elements.conversation.children.length, 5);
   assert.ok(reloaded.elements.conversation.querySelector(".welcome-demo"));
+  assert.equal(reloaded.elements.form.hidden, false, "welcome is conversational");
+});
+
+test("new chat opens the composer without persisting an empty conversation", async () => {
+  const page = await mountApp({turns: [], conversations: []});
+  page.elements.newRequest.click();
+  await flush();
+  assert.equal(page.elements.form.hidden, false);
+  assert.deepEqual(page.createdThreads, []);
 });
 
 test("feed archive asks for confirmation and removes only the feed entry through the server operation", async () => {

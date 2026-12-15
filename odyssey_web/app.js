@@ -149,6 +149,11 @@ function showThread() {
   updateThreadComposer();
 }
 
+function isGuideResponse(value) {
+  return value?.speaker_id === "athena_guide" ||
+    value?.presentations?.some(item => item.speaker_id === "athena_guide") === true;
+}
+
 function updateThreadComposer() {
   if (!form) return;
   const active = conversationId ? activeSubmissionsByConversation.get(conversationId) : null;
@@ -156,8 +161,9 @@ function updateThreadComposer() {
   const activeSubmission = active ? [...active.values()].at(-1) : null;
   const currentRequestId = activeSubmission?.requestId ?? (state?.active ? state.requestId : null);
   const editingCancelled = resendDraft?.sourceConversationId === conversationId;
-  const mayContinue = state?.terminal === "clarification" ||
-    (state?.terminal === "completed" && state?.mode === "READ");
+  const mayContinue = state?.draft === true || state?.terminal === "clarification" ||
+    (state?.terminal === "completed" && (state?.mode === "READ" ||
+      (state?.mode === "unknown" && state?.conversationalSupport === true)));
   const inThread = chatView === "thread";
   form.hidden = inThread && conversationId !== null && !editingCancelled && !(mayContinue && state?.requireNewThread !== true);
   if (cancelRequestButton) {
@@ -529,6 +535,10 @@ async function displayConversation(requestedId) {
   conversationId = requestedId;
   const lastAssistant = [...(data.turns ?? [])].reverse().find(turn => turn.role === "assistant");
   const speakerId = lastAssistant?.presentations?.at(-1)?.speaker_id ?? lastAssistant?.speaker_id;
+  const hasUserTurn = (data.turns ?? []).some(turn => turn.role === "user");
+  if (!threadStates.get(requestedId)?.active && !activeSubmissionsByConversation.get(requestedId)?.size && !data.has_older && !hasUserTurn && (!lastAssistant || isGuideResponse(lastAssistant))) {
+    threadStates.set(requestedId, {mode: "unknown", terminal: "completed", conversationalSupport: true, active: false});
+  }
   setRealmHeading("chat", speakerId);
   updateThreadComposer();
   localConversations.delete(requestedId);
@@ -552,12 +562,16 @@ async function displayConversation(requestedId) {
       if (!answeredIds.has(turn.request_id) && renderSavedDelivery(turn, requestedId)) recoveredIds.add(turn.request_id);
     }
     if (turn.role === "assistant") {
-      if (requestedId === ATHENA_WELCOME_CONVERSATION_ID && turn.request_id === `${ATHENA_WELCOME_CONVERSATION_ID}-03`) appendWelcomeExample(message);
+      const automaticWelcome = requestedId === ATHENA_WELCOME_CONVERSATION_ID &&
+        turn.speaker_id === "athena_guide" &&
+        /^athena-welcome-v1-(?:redesign-)?0[1-5]$/.test(turn.request_id);
+      const refreshedWelcome = (data.turns ?? []).some(item => item.request_id?.startsWith(`${ATHENA_WELCOME_CONVERSATION_ID}-redesign-`));
+      if (automaticWelcome && turn.request_id === `${ATHENA_WELCOME_CONVERSATION_ID}${refreshedWelcome ? "-redesign" : ""}-03`) appendWelcomeExample(message);
       if (!turn.presentations?.some(item => typeof item.feedback_report === "string")) {
         appendFeedbackReport(message, turn.feedback_report, turn.feedback_report_original);
       }
       appendDetailButton(message, turn.request_detail);
-      attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
+      if (!automaticWelcome) attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
       appendNoteSetAffordance(message, turn.note_result_snapshot);
       const sourceTurn = (data.turns ?? []).find(item => item.role === "user" && item.request_id === turn.request_id);
       if (sourceTurn?.saved_result?.product_reason === "CANCELLED_NO_EFFECTS") {
@@ -592,7 +606,7 @@ async function displayConversation(requestedId) {
         const terminal = progress.terminal_status ?? (assistant?.status === "needs_attention" ? "clarification" : assistant?.status);
         threadStates.set(requestedId, {
           requestId: latestUserTurn.request_id, mode: progress.thread_mode ?? "unknown", terminal,
-          active: false, cancelRequested: false,
+          conversationalSupport: isGuideResponse(assistant), active: false, cancelRequested: false,
           requireNewThread: progress.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD" || latestUserTurn.saved_result?.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD",
         });
         if (assistant && progress.product_reason === "CANCELLED_NO_EFFECTS") {
@@ -677,7 +691,7 @@ async function loadMainConversation() {
     try { browserPreference = localStorage.getItem("odyssey.interface-language"); } catch { /* Continue with browser locale. */ }
     const suggested = supported.has(browserPreference) ? browserPreference : supported.has(browserLanguage) ? browserLanguage : "en";
     if (hadAccountHistory) {
-      language = suggested;
+      language = supported.has(browserPreference) ? browserPreference : "es";
       await preferenceController.chooseLanguage(language, {persistAccount: true});
     } else {
       language = await preferenceController.promptLanguage(suggested);
@@ -706,6 +720,7 @@ backToFeedButton?.addEventListener("click", () => preferenceController.open?.())
 function startNewChat() {
   conversationLoadVersion += 1;
   conversationId = createConversationId(globalThis.crypto);
+  threadStates.set(conversationId, {mode: "unknown", draft: true, active: false});
   chatView = "thread";
   conversation?.replaceChildren();
   olderCursor = null;
@@ -1554,7 +1569,7 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
   const mode = result.thread_mode ?? progress?.thread_mode ?? threadStates.get(threadId)?.mode ?? "unknown";
   const terminal = result.kind === "clarification" || result.status === "needs_attention"
     ? "clarification" : result.product_reason?.startsWith("CANCELLED") ? "cancelled" : result.status;
-  threadStates.set(threadId, {requestId: result.request_id, mode, terminal, active: false, cancelRequested: false});
+  threadStates.set(threadId, {requestId: result.request_id, mode, terminal, conversationalSupport: isGuideResponse(result), active: false, cancelRequested: false});
   if (result.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD") {
     threadStates.get(threadId).requireNewThread = true;
   }
@@ -1800,7 +1815,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     threadStates.set(targetConversationId, {
       requestId: submission.requestId, mode: result.thread_mode ?? finalProgress?.thread_mode ?? threadStates.get(targetConversationId)?.mode ?? "unknown",
       terminal: result.kind === "clarification" ? "clarification" : result.product_reason?.startsWith("CANCELLED") ? "cancelled" : result.status,
-      active: false, cancelRequested: false,
+      conversationalSupport: isGuideResponse(result), active: false, cancelRequested: false,
     });
     localConversations.set(targetConversationId, {
       ...(localConversations.get(targetConversationId) ?? {}),

@@ -1846,6 +1846,51 @@ def test_welcome_server_initialization_is_localized_idempotent_and_actor_scoped(
     }
 
 
+def test_existing_legacy_welcome_refreshes_without_rebinding_request_ids(tmp_path):
+    from odyssey_core.identity_boundary import OdysseyUser
+    from odyssey_runtime.athena_welcome import (
+        ATHENA_WELCOME_ID,
+        ATHENA_WELCOME_LEGACY_MESSAGES,
+        ATHENA_WELCOME_MESSAGES,
+    )
+
+    actor = AuthenticatedActorContext(OdysseyUser.new().stable_user_id)
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    root = resolver.resolve(actor.stable_user_id)
+    LocalConversationStore.ensure_welcome(
+        root,
+        conversation_id=ATHENA_WELCOME_ID,
+        language="es",
+        messages=ATHENA_WELCOME_LEGACY_MESSAGES,
+        now="2026-12-14T08:00:00+00:00",
+        workspace=runtime.queue_workspace,
+    )
+    store = LocalConversationStore(root, ATHENA_WELCOME_ID)
+    before = store.load_main_page()["turns"]
+    result = runtime.list_conversations_with_welcome("es", actor, allow_existing_account=True)
+    after = store.load_main_page()["turns"]
+    assert result["open_welcome"] is False
+    assert len(result["conversations"]) == 1
+    assert after[:4] == before
+    assert [turn["text"] for turn in after[4:]] == list(ATHENA_WELCOME_MESSAGES["es"])
+    assert len({turn["request_id"] for turn in after}) == 9
+    runtime.list_conversations_with_welcome("fr", actor, allow_existing_account=True)
+    assert store.load_main_page()["turns"] == after
+    runtime.archive_conversation(ATHENA_WELCOME_ID, actor)
+    assert (
+        runtime.list_conversations_with_welcome("es", actor, allow_existing_account=True)[
+            "conversations"
+        ]
+        == []
+    )
+    assert store.load_main_page()["turns"] == after
+
+
 def test_welcome_resumes_interrupted_creation_in_original_language(tmp_path):
     from odyssey_core.identity_boundary import OdysseyUser
     from odyssey_runtime.athena_welcome import ATHENA_WELCOME_ID, ATHENA_WELCOME_MESSAGES
