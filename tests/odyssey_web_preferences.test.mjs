@@ -39,6 +39,8 @@ function fixture() {
   let routed = 0;
   drawer.querySelectorAll = () => [];
   for (const id of ["#chat-tab", "#notes-tab", "#calendar-tab", "#insights-tab", "#calendar-prev", "#calendar-next", "#calendar-today", "#notes-filters", "#send-button", "#notes-search", "#chat-title", "#calendar-title"]) add(id);
+  for (const id of ["#new-chat", "#conversation-search", "#conversation-filter", "#odyssey-feed", "#preferences-open"]) add(id);
+  for (const key of ["chat.conversations", "chat.search", "chat.filter", "chat.active", "chat.completed", "chat.all", "chat.archived"]) translated.push(new Element({i18n:key}));
   const values = new Map(); const storage = {getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value)};
   return {doc, root, menu, drawer, backdrop, close, theme, language, translated, storage, values, routed: () => routed};
 }
@@ -136,3 +138,22 @@ test("rapid language choices serialize account saves and apply only the latest c
 const expectedActionLabels = {
   es: {send:"Enviar"}, ca: {send:"Envia"}, fr: {send:"Envoyer"}, en: {send:"Send"},
 };
+
+test("sidebar labels and controls use the shared locale catalog", () => {
+  const page = fixture();
+  const preferences = mountPreferences({documentImpl:page.doc, storage:page.storage});
+  const expected = {
+    es:["Conversaciones","Buscar conversaciones","Filtrar conversaciones","Activas","Completadas","Todas","Archivadas"],
+    ca:["Converses","Cerca converses","Filtra les converses","Actives","Completades","Totes","Arxivades"],
+    fr:["Conversations","Rechercher des conversations","Filtrer les conversations","Actives","Terminées","Toutes","Archivées"],
+    en:["Conversations","Search conversations","Filter conversations","Active","Completed","All","Archived"],
+  };
+  for (const [locale, labels] of Object.entries(expected)) {
+    preferences.applyLanguage(locale);
+    assert.deepEqual(page.translated.slice(9).map(e=>e.textContent),labels);
+    assert.equal(page.doc.querySelector("#conversation-search").placeholder,labels[1]+"…");
+    assert.equal(page.doc.querySelector("#conversation-filter").getAttribute("aria-label"),labels[2]);
+    assert.equal(page.doc.querySelector("#odyssey-feed").getAttribute("aria-label"),labels[0]);
+    assert.equal(page.doc.querySelector("#new-chat").getAttribute("aria-label"),{es:"Nuevo mensaje",ca:"Missatge nou",fr:"Nouveau message",en:"New message"}[locale]);
+  }
+});

@@ -39,6 +39,7 @@ class FakeElement {
       if (node.parentNode) node.remove();
       node.parentNode = this;
       this.children.push(node);
+      if (this.tagName === "select" && node.tagName === "option" && this.options.length === 1) this.value = node.value;
     }
   }
   prepend(...nodes) {
@@ -49,6 +50,13 @@ class FakeElement {
     }
   }
   replaceChildren(...nodes) { this._textContent = ""; this.children = []; this.append(...nodes); }
+  get options() { return this.children.filter(child => child.tagName === "option"); }
+  insertBefore(node, anchor) {
+    if (node.parentNode) node.remove();
+    const index = this.children.indexOf(anchor);
+    if (index < 0) this.append(node);
+    else { node.parentNode = this; this.children.splice(index, 0, node); }
+  }
   removeChild(node) {
     const index = this.children.indexOf(node);
     if (index >= 0) this.children.splice(index, 1);
@@ -220,7 +228,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
     )
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestChart;")
     .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;")
-    .replace("function humanFormat(field) {", "globalThis.__odysseyTestHumanFormat = function humanFormat(field) {");
+    .replace("function humanFormat(field) {", "const humanFormat = globalThis.__odysseyTestHumanFormat = function humanFormat(field) {");
   const {mountNotes: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,
   );
@@ -1394,4 +1402,34 @@ test("Forge date format labels follow value_type over a stale format hint", () =
   }
   document.documentElement.lang = "es";
   assert.equal(globalThis.__odysseyTestHumanFormat({value_type:"string",constraints:{format:"date-time"}}), "Fecha y hora");
+});
+
+test("Forge preview preserves a newly proposed date format absent from active capability combinations", async () => {
+  const previousWindow = globalThis.window, previousHistory = globalThis.history;
+  globalThis.window = {addEventListener() {}, removeEventListener() {}};
+  globalThis.history = {pushState() {}};
+  const types = [{id:"person",name:"Person",description:"Person.",properties:[{id:"city",value_type:"string",description:"City."}]}];
+  const newProperty = {id:"data_naixement",value_type:"date",constraints:{format:"date"},required:false,filterable:true,description:"Data civil de naixement.",presentation:{names:{ca:"Data de naixement"}}};
+  const draft = {draft_id:"forge-test-date",revision:2,scope:{kind:"create_property",type_id:"person",_created_property_id:"data_naixement"},document:{types:[{...types[0],properties:[...types[0].properties,newProperty]}]},history:[]};
+  const calls = [];
+  try {
+    const mounted = await mountNotes({requestNotes:async ({operation,payload})=>{
+      calls.push({operation,payload});
+      if(operation==="capabilities") return {types,fields:[]};
+      if(operation==="forge_load") return structuredClone(draft);
+      return page({items:[],total:0});
+    }});
+    mounted.document.documentElement.lang="ca";
+    await mounted.controller.openForgeFromGuide({kind:"create_property",type_id:"person"});
+    const editor=mounted.document.body.querySelector(".forge-page");
+    assert.ok(editor);
+    const select=editor.querySelector("select");
+    assert.ok(select);
+    assert.deepEqual(JSON.parse(select.value),{value_type:"date",constraints:{format:"date"}});
+    const preview=editor.querySelectorAll(".forge-preview-property").find(row=>row.textContent.includes("Data de naixement"));
+    assert.ok(preview);
+    assert.equal(preview.querySelector(".forge-format-label").textContent,"Data");
+    assert.equal(mounted.controller.state.forgeDraft.document.types[0].properties[1].value_type,"date");
+    assert.equal(calls.some(({operation})=>["forge_update","forge_approve","forge_publish"].includes(operation)),false);
+  } finally { globalThis.window=previousWindow; globalThis.history=previousHistory; }
 });

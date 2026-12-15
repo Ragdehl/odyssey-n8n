@@ -1,0 +1,28 @@
+{
+  "check": {
+    "lang": "ca",
+    "cancelHidden": true,
+    "assistant": "Atenea\nOdyssey\n\nSí. Pots proposar afegir-la des del flux Hefesto/Forge: revisa i edita la proposta i, si hi estàs d’acord, dona el teu consentiment per publicar-la. Vols obrir Forge per afegir una propietat al tipus Persona?\n\nEl viatge del teu missatge\n100%\nNo hi ha intervencions registrades per a aquest missatge.\nObre la Forja\n\nEstimació de finalització no disponible · 6 etapes observades",
+    "buttons": [
+      {
+        "label": "Mostra els detalls d’aquesta sol·licitud",
+        "title": "",
+        "text": ""
+      },
+      {
+        "label": null,
+        "title": "",
+        "text": "Obre la Forja"
+      }
+    ],
+    "dataset": {
+      "conversationId": "thread-45fa50d5-f37a-430f-b115-1e71d377bae5",
+      "speakerId": "athena_guide",
+      "requestId": "web-374459c0-bcd7-48fd-b508-3c7eee51a90d",
+      "unitId": "0"
+    }
+  },
+  "route": "CLEANROOM synthetic UI → n8n → candidate runtime → OpenAI",
+  "actor": "00000000-0000-4000-8000-000000000001",
+  "scope": "SUPPORT only; no Atenea WRITE delegation"
+}

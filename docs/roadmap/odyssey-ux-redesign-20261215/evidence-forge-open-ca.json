@@ -1,0 +1,15 @@
+{
+  "check": {
+    "clicked": true,
+    "hash": "#forge",
+    "forge": true,
+    "language": "ca",
+    "text": "Person / Propietat nova\nParla amb Hefest\nCrear\nPerson\n\nDefinició completa\nciudad\n\nCurrent city of residence, not a birthplace, workplace, or city visited.\n\nText\nDefinició completa\nprofesion\n\nSynthetic profession property.\n\nText\nDefinició completa\n\nEnvia",
+    "approve": [
+      "Crear"
+    ]
+  },
+  "route": "CLEANROOM synthetic UI → n8n Notes → candidate runtime",
+  "actor": "00000000-0000-4000-8000-000000000001",
+  "scope": "Atenea SUPPORT proposal; forge begin only; no approve/publish"
+}

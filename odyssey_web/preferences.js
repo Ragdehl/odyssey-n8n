@@ -47,7 +47,9 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
     documentImpl.title = "Odyssey";
     for (const element of documentImpl.querySelectorAll?.("[data-i18n]") ?? []) {
       const key = element.dataset?.i18n;
-      if (key && labels[key]) element.textContent = labels[key];
+      if (!key) continue;
+      const label = labels[key] ?? uiText(key, {}, documentImpl);
+      if (label !== key) element.textContent = label;
     }
     const text = (selector, value) => { const element = documentImpl.querySelector(selector); if (element) element.textContent = value; };
     const attr = (selector, name, value) => { const element = documentImpl.querySelector(selector); if (element) element.setAttribute(name, value); };
@@ -58,6 +60,14 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
     attr("#menu-button", "aria-label", labels.menu);
     attr("#language-options", "aria-label", labels.language);
     attr("#drawer-close", "aria-label", labels.close);
+    attr("#new-chat", "aria-label", labels.newMessage);
+    attr("#new-chat", "title", labels.newMessage);
+    attr("#preferences-open", "aria-label", labels.preferences);
+    attr("#preferences-open", "title", labels.preferences);
+    attr("#odyssey-feed", "aria-label", uiText("chat.conversations", {}, documentImpl));
+    attr("#conversation-filter", "aria-label", uiText("chat.filter", {}, documentImpl));
+    const conversationSearch = documentImpl.querySelector("#conversation-search");
+    if (conversationSearch) conversationSearch.placeholder = uiText("chat.search", {}, documentImpl) + "…";
     attr("#calendar-prev", "aria-label", labels.previous);
     attr("#calendar-next", "aria-label", labels.next);
     attr("#calendar-today", "aria-label", labels.today);
@@ -74,7 +84,9 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
     const newMessage = documentImpl.querySelector("#new-request"); if (newMessage) { newMessage.setAttribute("aria-label", labels.newMessage); newMessage.title = labels.newMessage; }
     for (const element of documentImpl.querySelectorAll?.("[data-i18n]") ?? []) {
       const key = element.dataset?.i18n;
-      if (key && labels[key]) element.textContent = labels[key];
+      if (!key) continue;
+      const label = labels[key] ?? uiText(key, {}, documentImpl);
+      if (label !== key) element.textContent = label;
     }
   }
 

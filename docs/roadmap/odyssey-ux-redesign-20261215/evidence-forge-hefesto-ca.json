@@ -1,0 +1,22 @@
+{
+  "check": {
+    "lang": "ca",
+    "hash": "#forge",
+    "messages": [
+      "Person\n\nDefinició completa\nciudad\n\nCurrent city of residence, not a birthplace, workplace, or city visited.\n\nText\nDefinició completa\nprofesion\n\nSynthetic profession property.\n\nText\nDefinició completa\ndata de naixement\n\nData de naixement de la persona, sense hora.\n\nText\nDefinició completa",
+      "Afegeix una propietat opcional de tipus data per indicar la data de naixement de cada persona, sense hora.",
+      "Afegeixo «data de naixement» com a propietat opcional de tipus data, sense hora. Això permetrà filtrar persones per una data concreta o per un interval de dates.\n\nLa petició és crear una propietat de data per al tipus person; les capacitats admeten aquest format i filtres per igualtat i intervals.\nExemples de filtres d’Hadès\n\neq 1990-05-12\n\nTrobar persones nascudes en una data concreta.\n\ngte 1990-01-01, lt 2000-01-01\n\nTrobar persones nascudes durant la dècada dels noranta.\n\nPreguntes que podria respondre\n\nQuantes persones tenen registrada una data de naixement dins d’un any o interval determinat?"
+    ],
+    "fields": [
+      "ciudad\n\nCurrent city of residence, not a birthplace, workplace, or city visited.\n\nText\nDefinició completa",
+      "profesion\n\nSynthetic profession property.\n\nText\nDefinició completa",
+      "data de naixement\n\nData de naixement de la persona, sense hora.\n\nText\nDefinició completa"
+    ],
+    "publicationButtons": [
+      "Crear"
+    ]
+  },
+  "route": "CLEANROOM synthetic UI → n8n Notes → candidate runtime → Hefesto",
+  "actor": "00000000-0000-4000-8000-000000000001",
+  "scope": "draft only; no approve/publish"
+}

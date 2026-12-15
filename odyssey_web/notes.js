@@ -372,6 +372,11 @@ export function mountNotes(root, {
         const format = {value_type:field.value_type, constraints};
         formats.set(JSON.stringify(format), format);
       }
+      // A new draft format need not exist in the active schema yet. Keep the
+      // exact proposed format selected, rather than silently defaulting to text.
+      const currentFormat = editingProperty ? {value_type:editingProperty.value_type, constraints:editingProperty.constraints || {}} : null;
+      const current = currentFormat ? JSON.stringify(currentFormat) : null;
+      if (current && !formats.has(current)) formats.set(current, currentFormat);
       const plainTextFormat=[...formats].find(([,format])=>format.value_type==="string"&&!Object.keys(format.constraints).length)?.[0];
       const formatEntries=[...formats];
       if(plainTextFormat) { const index=formatEntries.findIndex(([value])=>value===plainTextFormat); formatEntries.unshift(formatEntries.splice(index,1)[0]); }
@@ -382,8 +387,8 @@ export function mountNotes(root, {
         option.textContent = `${humanFormat(sample) || format.value_type}${humanConstraintSummary(format.constraints)}`;
         formatInput.append(option);
       }
-      const current = editingProperty ? JSON.stringify({value_type:editingProperty.value_type, constraints:editingProperty.constraints || {}}) : plainTextFormat;
-      if (current && [...formatInput.options].some(option => option.value === current)) formatInput.value = current;
+      const selectedFormat = current || plainTextFormat;
+      if (selectedFormat && [...formatInput.options].some(option => option.value === selectedFormat)) formatInput.value = selectedFormat;
       labelled(forgeText("format"), formatInput, editor);
       inputs.format = formatInput;
     }

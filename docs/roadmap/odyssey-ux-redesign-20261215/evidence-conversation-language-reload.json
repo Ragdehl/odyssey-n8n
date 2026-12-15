@@ -1,0 +1,16 @@
+{
+  "check": {
+    "language": "ca",
+    "documentLanguage": "ca",
+    "onboarding": false,
+    "welcome": [
+      {
+        "turn_count": 5,
+        "archived": false
+      }
+    ],
+    "threadCount": 1
+  },
+  "route": "CLEANROOM synthetic UI → n8n → runtime",
+  "actor": "00000000-0000-4000-8000-000000000001"
+}

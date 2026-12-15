@@ -1,0 +1,18 @@
+{
+  "check": {
+    "language": "ca",
+    "documentLanguage": "ca",
+    "onboarding": false,
+    "feedText": "Hades\n\nEl regne de la memòria\n\nOdyssey\n×\nConversaciones\nBuscar conversaciones\nFiltrar conversaciones\nActivas\nCompletadas\nTodas\nArchivadas\nHola, soc l’Atena, deessa de la saviesa i la teva guia. Et dono la benvinguda a Odyssey! Explica amb naturalitat què vols recordar: Odyssey organitza les notes, connecta allò relacionat i t’ajuda a recuperar coneixement. Tu decideixes i mantens el control.\n\n15/12/2026 15:44:17 · Completada · 5 respostes\n\nEm pots respondre directament, preguntar com funciona Odyssey o proposar una millora. Quan vulguis, comencem; pots revisar el que s’ha desat i decidir cada canvi.\n\n⚙\nPreferències\n\n8 notes\n8 ànimes\n\nOrdena\nRellevància\nActualitzades recentment\nCreats recentment\nCreats primer\nBuscar notas\nProjecte\n1\nProyecto Faro\nDocument\n1\nContrato de prueba\nPersona\n3\nAlex Test\nAna\nSara\nplace\n1\nParque Norte\nvehicle\n1\nBicicleta roja\nbook\n1\nLibro azul",
+    "threads": [
+      {
+        "id": "athena-welcome-v1",
+        "turn_count": 5,
+        "archived": false
+      }
+    ]
+  },
+  "viewport": "390x844",
+  "route": "CLEANROOM synthetic UI → n8n → runtime",
+  "actor": "00000000-0000-4000-8000-000000000001"
+}
