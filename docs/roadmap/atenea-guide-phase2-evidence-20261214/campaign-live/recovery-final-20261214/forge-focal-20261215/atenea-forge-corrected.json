@@ -1,0 +1,39 @@
+{
+  "scope": "create_property",
+  "observed": {
+    "text": "Tú\n\nMe gustaría añadir una propiedad de fecha de nacimiento a mis notas de tipo Persona. ¿Puedes ayudarme?\n\nAtenea\n\nSí. Puedes proponer una propiedad nueva para el tipo Persona abriendo Forge desde la acción que aparece aquí. La propuesta queda para que la revises; Forge permite conversar sobre ella, editarla, revisarla y publicarla con tu consentimiento. No he creado ni cambiado nada.\n\nAbrir Forja\n\nEstimación de finalización no disponible · 6 etapas observadas\n\nEl viaje de tu mensaje",
+    "button": true,
+    "buttonVisible": true
+  },
+  "after": "Tú\n\nMe gustaría añadir una propiedad de fecha de nacimiento a mis notas de tipo Persona. ¿Puedes ayudarme?\n\nAtenea\n\nSí. Puedes proponer una propiedad nueva para el tipo Persona abriendo Forge desde la acción que aparece aquí. La propuesta queda para que la revises; Forge permite conversar sobre ella, editarla, revisarla y publicarla con tu consentimiento. No he creado ni cambiado nada.\n\nAbrir Forja\n\nEstimación de finalización no disponible · 6 etapas observadas\n\nEl viaje de tu mensaje",
+  "hefesto": "Person\n\nDefinición completa\nciudad\n\nCurrent city of residence, not a birthplace, workplace, or city visited.\n\nTexto\nDefinición completa\nprofesion\n\nSynthetic profession property.\n\nTexto\nDefinición completa\nFecha de nacimiento\n\nDía en que nació la persona, sin hora.\n\nTexto\nDefinición completa\n\nQuiero guardar la fecha de nacimiento como una fecha opcional, sin hora.\n\nAñadiría a «Person» la propiedad opcional «fecha de nacimiento», con formato de fecha sin hora (AAAA-MM-DD). Así podrás filtrar personas por una fecha concreta o comparar sus fechas de nacimiento sin confundirlas con la fecha de creación de la nota.\n\nLa petición define una única propiedad de fecha opcional para el tipo Person; el formato date está disponible y representa una fecha sin hora.\nEjemplos de filtros Hades\n\nfecha_nacimiento eq 1990-04-12\n\nEncontrar personas nacidas en una fecha concreta.",
+  "calls": [
+    {
+      "operation": "forge_load",
+      "status": 200,
+      "error": "draft unavailable",
+      "scope": {
+        "kind": "create_property",
+        "type_id": "person"
+      }
+    },
+    {
+      "operation": "forge_begin",
+      "status": 200,
+      "kind": "forge_begin",
+      "scope": {
+        "kind": "create_property",
+        "type_id": "person"
+      },
+      "revision": 1
+    },
+    {
+      "operation": "forge_turn",
+      "status": 200,
+      "kind": "forge_turn",
+      "revision": 2
+    }
+  ],
+  "errors": [],
+  "threadPreserved": true
+}

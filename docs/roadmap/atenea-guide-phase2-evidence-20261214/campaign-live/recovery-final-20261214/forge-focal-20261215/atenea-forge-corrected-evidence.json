@@ -1,0 +1,230 @@
+{
+  "records": [
+    {
+      "stage": "orfeo",
+      "parsed_output": {
+        "units": [
+          {
+            "fact": null,
+            "instructions": [
+              "Me gustaría añadir una propiedad de fecha de nacimiento a mis notas de tipo Persona. ¿Puedes ayudarme?"
+            ]
+          }
+        ],
+        "operations": [
+          {
+            "operation": "SUPPORT",
+            "unit_index": 0,
+            "depends_on": [],
+            "requires_prior_result": false,
+            "visualization_question": null
+          }
+        ],
+        "explanation": "La solicitud es añadir una propiedad al esquema de notas, por lo que corresponde a SUPPORT.",
+        "shared_entities": []
+      },
+      "model": "gpt-6-luna",
+      "usage": {
+        "input_tokens": 1661,
+        "output_tokens": 191,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 1658,
+        "reasoning_tokens": 90
+      }
+    },
+    {
+      "stage": "athena_guide",
+      "status": "completed",
+      "presentations": [
+        {
+          "text": "Sí. Puedes proponer una propiedad nueva para el tipo Persona abriendo Forge desde la acción que aparece aquí. La propuesta queda para que la revises; Forge permite conversar sobre ella, editarla, revisarla y publicarla con tu consentimiento. No he creado ni cambiado nada.",
+          "unit_id": "0",
+          "speaker_id": "athena_guide",
+          "forge_proposal": {
+            "scope": {
+              "kind": "create_property",
+              "type_id": "person"
+            }
+          }
+        }
+      ],
+      "operational": {
+        "total_duration_ms": null,
+        "stages": [
+          {
+            "name": "planner.preparation",
+            "outcome": "completed",
+            "duration_ms": 7638.257979997434,
+            "model": null,
+            "reasoning_effort": null,
+            "error_category": null,
+            "estimated_cost_usd": null,
+            "provider_calls": [
+              {
+                "name": "orfeo",
+                "outcome": "completed",
+                "duration_ms": 5267.8534949991445,
+                "model": "gpt-6-luna",
+                "reasoning_effort": "medium",
+                "error_category": null,
+                "estimated_cost_usd": null,
+                "usage": {
+                  "input_tokens": 1661,
+                  "cached_input_tokens": 0,
+                  "cache_write_tokens": 1658,
+                  "output_tokens": 191,
+                  "reasoning_tokens": 90
+                },
+                "provider_calls": [],
+                "input_sizes": {
+                  "request_bytes": 9736
+                },
+                "parse_status": "provider_response",
+                "attempt_count": 1,
+                "output_text_chars": 406,
+                "output_text_bytes": 410,
+                "response_id": "resp_0bb9228be010f8c5016b20dec8ed8c87d286facb66d94aae6d"
+              }
+            ],
+            "substeps": [
+              {
+                "name": "orfeo",
+                "outcome": "completed",
+                "start_offset_ms": 0.003369998012203723,
+                "duration_ms": 5270.477223002672,
+                "error_category": null
+              }
+            ]
+          },
+          {
+            "name": "planner",
+            "outcome": "completed",
+            "duration_ms": 0.1833870010159444,
+            "model": "gpt-5.6-luna",
+            "reasoning_effort": "low",
+            "error_category": null,
+            "estimated_cost_usd": null,
+            "provider_calls": [
+              {
+                "name": "planner",
+                "outcome": "completed",
+                "duration_ms": 0.11879500016220845,
+                "model": "gpt-5.6-luna",
+                "reasoning_effort": "low",
+                "error_category": null,
+                "estimated_cost_usd": null,
+                "provider_calls": [],
+                "start_offset_ms": 0.01994500053115189,
+                "ordinal": 1
+              }
+            ],
+            "coverage": {
+              "attributed_ms": 0.11879500016220845,
+              "unattributed_ms": 0.06459200085373595,
+              "coverage_pct": 64.77831007873885,
+              "overlapping_ms": 0
+            }
+          },
+          {
+            "name": "action.guide",
+            "outcome": "skipped",
+            "duration_ms": 0.1196470002469141,
+            "model": null,
+            "reasoning_effort": null,
+            "error_category": null,
+            "estimated_cost_usd": null,
+            "provider_calls": []
+          },
+          {
+            "name": "git",
+            "outcome": "completed",
+            "duration_ms": 2.263305999804288,
+            "model": null,
+            "reasoning_effort": null,
+            "error_category": null,
+            "estimated_cost_usd": null,
+            "provider_calls": []
+          },
+          {
+            "name": "pending",
+            "outcome": "skipped",
+            "duration_ms": null,
+            "model": null,
+            "reasoning_effort": null,
+            "error_category": null,
+            "estimated_cost_usd": null,
+            "provider_calls": []
+          },
+          {
+            "name": "athena_guide",
+            "outcome": "completed",
+            "duration_ms": 1921.1960729990096,
+            "model": "gpt-6-luna",
+            "reasoning_effort": "low",
+            "error_category": null,
+            "estimated_cost_usd": null,
+            "usage": {
+              "input_tokens": 3075,
+              "output_tokens": 200
+            },
+            "provider_calls": [
+              {
+                "name": "athena_guide",
+                "outcome": "completed",
+                "duration_ms": 1921.1960729990096,
+                "model": "gpt-6-luna",
+                "reasoning_effort": "low",
+                "error_category": null,
+                "estimated_cost_usd": null,
+                "usage": {
+                  "input_tokens": 3075,
+                  "output_tokens": 200
+                },
+                "provider_calls": [],
+                "attempt_count": 1
+              }
+            ]
+          }
+        ],
+        "product_execution_duration_ms": 9591.144925998378,
+        "queue_wait_duration_ms": 6.382347000908339
+      }
+    }
+  ],
+  "draft": {
+    "scope": {
+      "_created_property_id": "fecha_nacimiento",
+      "kind": "create_property",
+      "type_id": "person"
+    },
+    "property": {
+      "constraints": {
+        "format": "date"
+      },
+      "description": "Fecha de nacimiento de la persona, expresada como fecha de calendario ISO 8601 (AAAA-MM-DD), sin hora ni zona horaria.",
+      "filterable": true,
+      "id": "fecha_nacimiento",
+      "presentation": {
+        "names": {
+          "ca": "Data de naixement",
+          "en": "Date of birth",
+          "es": "Fecha de nacimiento",
+          "fr": "Date de naissance"
+        },
+        "short_description": "Fecha en que nació la persona.",
+        "short_descriptions": {
+          "ca": "Dia en què va néixer la persona, sense hora.",
+          "en": "The person's day of birth, without a time.",
+          "es": "Día en que nació la persona, sin hora.",
+          "fr": "Jour de naissance de la personne, sans heure."
+        }
+      },
+      "required": false,
+      "value_type": "date"
+    },
+    "revision": 2,
+    "approved_revision": null,
+    "published_revision": null
+  },
+  "active_schema_sha256": "0d1e53ed3d9a1ef2f414108244ceee1c4215e051b3686815308304b3deb95f6f"
+}
