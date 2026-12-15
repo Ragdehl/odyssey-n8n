@@ -226,7 +226,21 @@ def test_edited_presentation_replay_compares_immutable_original_identity(tmp_pat
             "feedback_report": "Original draft",
             "feedback_report_original": "Original draft",
             "forge_proposal": {"scope": {"kind": "create_property", "type_id": "person"}},
-            "visualization_demos": ["graph", "heatmap", "timeline"],
+            "visualization_demos": [
+                "bar",
+                "line",
+                "donut",
+                "kpi",
+                "map",
+                "graph",
+                "heatmap",
+                "timeline",
+                "gantt",
+                "bubble",
+                "treemap",
+                "stacked_bar",
+                "scatter",
+            ],
         },
     ]
     kwargs = dict(

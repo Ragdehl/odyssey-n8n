@@ -1117,7 +1117,7 @@ class RuntimeComposition:
                             if isinstance(response.get("feedback_report"), str)
                             else {}
                         ),
-                        "forge_proposal": proposal,
+                        **({"forge_proposal": proposal} if proposal is not None else {}),
                         **({"visualization_demos": demos} if demos is not None else {}),
                     }
                 ]

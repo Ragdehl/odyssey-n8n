@@ -1151,9 +1151,11 @@ function attachJourney(message, requestId, detail, {view = null, progress = null
 }
 
 function renderJourneyRecord(record) {
-  const stages = record.progress?.observed_stages?.length
-    ? record.progress.observed_stages
-    : record.detail?.operational?.stages ?? [];
+  // A live progress receipt can be older than the final durable product detail.
+  // Prefer final evidence when available; live polling remains the fallback.
+  const stages = record.detail?.operational?.stages?.length
+    ? record.detail.operational.stages
+    : record.progress?.observed_stages ?? [];
   const activity = [
     ...(record.progress?.observed_activity ?? []),
     ...(record.detail?.operational?.activity ?? []),

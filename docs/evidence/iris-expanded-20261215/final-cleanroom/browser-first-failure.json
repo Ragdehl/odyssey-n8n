@@ -1,0 +1,37 @@
+{
+  "errors": [],
+  "httpErrors": [],
+  "steps": [
+    "welcome"
+  ],
+  "welcome": {
+    "language": "es",
+    "surfaces": 3,
+    "notes": 3,
+    "chart": 1,
+    "portrait": true
+  },
+  "support": {
+    "status": 200,
+    "kind": "answer",
+    "speaker": "athena_guide",
+    "request_id": "web-ca4e534b-c6c7-445a-8b21-4c194ebe594a",
+    "demos": [
+      "bar",
+      "line",
+      "donut",
+      "kpi",
+      "map",
+      "graph",
+      "heatmap",
+      "timeline",
+      "gantt",
+      "bubble",
+      "treemap",
+      "stacked_bar",
+      "scatter"
+    ],
+    "message": "Iris puede mostrar estos formatos: barras, líneas, anillo o dona, indicador numérico (KPI), mapa, grafo de relaciones, heatmap, línea del tiempo, Gantt, burbujas, treemap, barras apiladas y dispersión. Aquí tienes un ejemplo visual ficticio de cada uno."
+  },
+  "failure": "TimeoutError: Waiting for selector `.athena-visualization-demos` failed"
+}

@@ -1,0 +1,18 @@
+{
+  "observed": {
+    "nodes": [
+      "alex-test",
+      "ana",
+      "bicycle-red",
+      "contrato",
+      "date:2026-11-14",
+      "faro",
+      "libro-azul",
+      "parque-norte",
+      "sara"
+    ],
+    "text": "Alex Test\nAna\nBicicleta roja\nContrato de pru…\n14 noviembre 20…\nProyecto Faro\nLibro azul\nParque Norte\nSara\nNotas · Ocurrencias (vínculos)\n\nAlex Test (person); Ana (person); Bicicleta roja (vehicle); Contrato de prueba (document); 14 noviembre 2026 (calendar_day); Proyecto Faro (project); Libro azul (book); Parque Norte (place); Sara (person)\n\nAtlas READ evidence · rows materialized by this READ · 2026-12-15T21:27:05+01:00",
+    "svg": 1
+  },
+  "errors": []
+}

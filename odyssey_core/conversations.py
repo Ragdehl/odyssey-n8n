@@ -600,10 +600,24 @@ def _validate_turn(turn: Any) -> None:
             demos = item.get("visualization_demos")
             if demos is not None and (
                 not isinstance(demos, list)
-                or len(demos) > 8
+                or len(demos) > 13
                 or any(
                     name
-                    not in {"bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline"}
+                    not in {
+                        "bar",
+                        "line",
+                        "donut",
+                        "kpi",
+                        "map",
+                        "graph",
+                        "heatmap",
+                        "timeline",
+                        "gantt",
+                        "bubble",
+                        "treemap",
+                        "stacked_bar",
+                        "scatter",
+                    }
                     for name in demos
                 )
             ):

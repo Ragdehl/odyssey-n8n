@@ -1,0 +1,162 @@
+{
+  "errors": [],
+  "httpErrors": [],
+  "steps": [
+    "welcome",
+    "support",
+    "reload support",
+    "dashboard bubble",
+    "dashboard reload"
+  ],
+  "welcome": {
+    "language": "es",
+    "surfaces": 3,
+    "notes": 3,
+    "chart": 1,
+    "portrait": true
+  },
+  "support": {
+    "status": 200,
+    "kind": "answer",
+    "speaker": "athena_guide",
+    "request_id": "web-b2f6676d-a8c3-4730-b51b-da3471945f9c",
+    "demos": [
+      "bar",
+      "line",
+      "donut",
+      "kpi",
+      "map",
+      "graph",
+      "heatmap",
+      "timeline",
+      "gantt",
+      "bubble",
+      "treemap",
+      "stacked_bar",
+      "scatter"
+    ],
+    "message": "Iris admite estos 13 formatos. He seleccionado un ejemplo estático y ficticio de cada uno; se mostrarán con la etiqueta «Ejemplos ficticios». No consultan tus notas ni llaman a Iris."
+  },
+  "journey": [
+    "",
+    "",
+    "Orfeo\nCompletada",
+    "Atenea\nCompletada"
+  ],
+  "renderedDemos": [
+    "insight-chart insight-chart-bar",
+    "insight-chart insight-chart-line",
+    "insight-chart insight-chart-donut",
+    "insight-chart insight-chart-kpi",
+    "insight-chart insight-chart-map",
+    "insight-chart insight-chart-graph",
+    "insight-chart insight-chart-heatmap",
+    "insight-chart insight-chart-timeline",
+    "insight-chart insight-chart-gantt",
+    "insight-chart insight-chart-bubble",
+    "insight-chart insight-chart-treemap",
+    "insight-chart insight-chart-stacked_bar",
+    "insight-chart insight-chart-scatter"
+  ],
+  "reloadedDemos": [
+    "insight-chart insight-chart-bar",
+    "insight-chart insight-chart-line",
+    "insight-chart insight-chart-donut",
+    "insight-chart insight-chart-kpi",
+    "insight-chart insight-chart-map",
+    "insight-chart insight-chart-graph",
+    "insight-chart insight-chart-heatmap",
+    "insight-chart insight-chart-timeline",
+    "insight-chart insight-chart-gantt",
+    "insight-chart insight-chart-bubble",
+    "insight-chart insight-chart-treemap",
+    "insight-chart insight-chart-stacked_bar",
+    "insight-chart insight-chart-scatter"
+  ],
+  "widget": {
+    "status": 200,
+    "widget": {
+      "id": "insight-bff48e82dcba464091401009ce586904",
+      "kind": "custom",
+      "question": "Muestra un gráfico de burbujas agrupadas con el número de notas por tipo. El área de cada burbuja debe representar el recuento.",
+      "chart": {
+        "type": "bubble",
+        "title": "Número de notas por tipo",
+        "mode": null,
+        "x_column": "type",
+        "y_column": null,
+        "value_column": "note_count",
+        "series_column": null,
+        "x_measure_column": null,
+        "y_measure_column": null,
+        "area_column": null,
+        "x_label": "Tipo de nota",
+        "y_label": "",
+        "value_label": "Número de notas",
+        "unit": "notas",
+        "latitude_column": null,
+        "longitude_column": null,
+        "note_id_column": null,
+        "label_column": null,
+        "row_kind_column": null,
+        "node_id_column": null,
+        "node_label_column": null,
+        "node_type_column": null,
+        "source_id_column": null,
+        "source_label_column": null,
+        "source_type_column": null,
+        "target_id_column": null,
+        "target_label_column": null,
+        "target_type_column": null,
+        "edge_label_column": null,
+        "occurrence_count_column": null,
+        "start_date_column": null,
+        "end_date_column": null,
+        "actual_start_column": null,
+        "actual_end_column": null,
+        "dependency_column": null
+      },
+      "layout": {
+        "order": 4,
+        "width": "normal",
+        "height": "normal"
+      },
+      "state": "ready",
+      "columns": [
+        "type",
+        "note_count"
+      ],
+      "rows": [
+        [
+          "book",
+          1
+        ],
+        [
+          "calendar_day",
+          1
+        ],
+        [
+          "document",
+          1
+        ],
+        [
+          "person",
+          3
+        ],
+        [
+          "place",
+          1
+        ],
+        [
+          "project",
+          1
+        ],
+        [
+          "vehicle",
+          1
+        ]
+      ]
+    },
+    "explanation": "La evidencia SQL ya contiene el recuento de notas por tipo; el área de cada burbuja representa ese recuento."
+  }
+}

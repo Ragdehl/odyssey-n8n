@@ -2292,7 +2292,21 @@ def test_factory_support_receives_durable_thread_context_without_note_stages(tmp
                 "message": "Here is the explanation.",
                 "feedback_report": "Draft",
                 "explanation": "Help.",
-                "visualization_demos": ["graph", "heatmap", "timeline"],
+                "visualization_demos": [
+                    "bar",
+                    "line",
+                    "donut",
+                    "kpi",
+                    "map",
+                    "graph",
+                    "heatmap",
+                    "timeline",
+                    "gantt",
+                    "bubble",
+                    "treemap",
+                    "stacked_bar",
+                    "scatter",
+                ],
             }
 
     monkeypatch.setattr(write_stages, "GuardedWriteStageAdapters", Adapters)
@@ -2321,7 +2335,22 @@ def test_factory_support_receives_durable_thread_context_without_note_stages(tmp
     assert response["speaker_id"] == "athena_guide"
     assert response["message"] == "Here is the explanation."
     assert response["feedback_report"] == "Draft"
-    assert response["presentations"][0]["visualization_demos"] == ["graph", "heatmap", "timeline"]
+    assert response["presentations"][0]["visualization_demos"] == [
+        "bar",
+        "line",
+        "donut",
+        "kpi",
+        "map",
+        "graph",
+        "heatmap",
+        "timeline",
+        "gantt",
+        "bubble",
+        "treemap",
+        "stacked_bar",
+        "scatter",
+    ]
+    assert "forge_proposal" not in response["presentations"][0]
     assert response["affected_stable_note_ids"] == []
     assert [row[0] for row in observed] == ["orfeo", "athena"]
     assert observed[1][1] == "Explain that feature."

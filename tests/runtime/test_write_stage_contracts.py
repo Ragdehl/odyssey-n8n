@@ -2120,6 +2120,8 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
         in effective[0]["content"][0]["text"]
     )
     assert "When this READ includes visualization_question" in effective[0]["content"][0]["text"]
+    assert "row_kind column (node or edge)" in effective[0]["content"][0]["text"]
+    assert "explicit stored note_links" in effective[0]["content"][0]["text"]
     assert "alias its canonical note ID as note_id" in effective[0]["content"][0]["text"]
     assert "pivot only the needed fields into columns" in effective[0]["content"][0]["text"]
     assert (

@@ -273,7 +273,7 @@ test("product response keeps optional speaker identity presentation metadata", (
   assert.deepEqual(validateProductResponse(mixed).presentations, mixed.presentations);
   const forge = {...value, presentations: [{unit_id: "2", text: "Diseñemos un tipo.", speaker_id: "athena_guide", forge_proposal: {scope: {kind: "edit_property", type_id: "person", property_id: "birth_date"}}}]};
   assert.deepEqual(validateProductResponse(forge).presentations, forge.presentations);
-  const demos = {...value, presentations: [{text:"Here are examples.", speaker_id:"athena_guide", visualization_demos:["graph","heatmap","timeline","gantt"]}]};
+  const demos = {...value, presentations: [{text:"Here are examples.", speaker_id:"athena_guide", visualization_demos:["bar","line","donut","kpi","map","graph","heatmap","timeline","gantt","bubble","treemap","stacked_bar","scatter"]}]};
   assert.deepEqual(validateProductResponse(demos).presentations, demos.presentations);
   assert.equal(validateProductResponse({...value, presentations:[{text:"bad demo", visualization_demos:["invented"]}]}).presentations, undefined);
   const visualization = {state: "ready", chart: {type: "kpi", title: "Observed", x_column: null,
