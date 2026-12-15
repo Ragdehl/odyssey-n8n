@@ -201,7 +201,16 @@ def test_ordinary_schema_properties_are_filterable_and_calendar_contract_is_unto
     schema = _schema()
     calendar = next(item for item in schema["types"] if item["id"] == "calendar_day")
     assert calendar["managed_by"] == "calendar"
-    assert "presentation" not in calendar and "semantic_definition" not in calendar
+    assert "semantic_definition" not in calendar
+    # Localization is presentation-only; the managed calendar remains outside Forge.
+    assert calendar["presentation"]["short_descriptions"].keys() == {"es", "ca", "fr", "en"}
+    assert calendar["properties"][0]["presentation"]["short_descriptions"].keys() == {
+        "es",
+        "ca",
+        "fr",
+        "en",
+    }
+    assert calendar not in ordinary_type_definitions(schema)
     assert calendar["properties"][0]["filterable"] is False
     for note_type in ordinary_type_definitions(schema):
         assert note_type["presentation"]["names"].keys() == {"es", "ca", "fr", "en"}

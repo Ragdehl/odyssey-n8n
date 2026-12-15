@@ -2229,6 +2229,12 @@ class RuntimeComposition:
                                     table,
                                     chart_question=str(visual_example["question"]),
                                     column_semantics=column_semantics,
+                                    interface_language=(
+                                        str(payload.get("language", ""))[:2]
+                                        if str(payload.get("language", ""))[:2]
+                                        in {"es", "ca", "fr", "en"}
+                                        else None
+                                    ),
                                     **(
                                         {
                                             "note_names": note_names,
@@ -2848,8 +2854,11 @@ class RuntimeComposition:
             raise ValueError("conversation root resolver is unavailable")
         with self._conversation_lock:
             state_root = self.conversation_root_resolver.resolve(actor)
-            had_existing_history = bool(
-                LocalConversationStore.list_conversations(
+            had_existing_history = any(
+                item["conversation_id"] != MAIN_CONVERSATION_ID
+                or item["turn_count"] != 0
+                or item["archived"]
+                for item in LocalConversationStore.list_conversations(
                     state_root, workspace=self.queue_workspace, include_archived=True
                 )
             )
@@ -3376,15 +3385,14 @@ def build_runtime_from_environment() -> RuntimeComposition:
             request, conversation_context, authorized_read_context, interface_language
         )
 
-    def selected_interface_language(authenticated_actor: AuthenticatedActorContext | None) -> str:
+    def selected_interface_language(
+        authenticated_actor: AuthenticatedActorContext | None,
+    ) -> str | None:
         """Use the authenticated actor's persisted UI preference for user-facing AI text."""
         if authenticated_actor is None:
-            return "en"
-        return (
-            LocalConversationStore.load_interface_language(
-                conversation_root_resolver.resolve(authenticated_actor.stable_user_id)
-            )
-            or "en"
+            return None
+        return LocalConversationStore.load_interface_language(
+            conversation_root_resolver.resolve(authenticated_actor.stable_user_id)
         )
 
     identity_mapping_repository = IdentityMappingRepository(state_root)
@@ -4897,6 +4905,7 @@ def _present_read_visualizations(
                         atlas_result if isinstance(atlas_result, Mapping) else {},
                         evidence if isinstance(evidence, list) else (),
                         actor_id=actor_id,
+                        interface_language=insights_service._interface_language(actor_id),
                     ),
                 }
             except Exception as error:

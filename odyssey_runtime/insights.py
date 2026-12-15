@@ -191,7 +191,9 @@ class InsightsService:
                     raise InsightsError("Create request is invalid")
                 if len(state["widgets"]) >= _MAX_WIDGETS:
                     raise InsightsError("This workspace dashboard has reached its widget limit")
-                widget, rendered = self._create(str(payload["question"]), actor_id, None)
+                widget, rendered = self._create(
+                    str(payload["question"]), actor_id, None, self._interface_language(actor_id)
+                )
                 widget["layout"]["order"] = len(state["widgets"])
                 state["widgets"].append(widget)
                 self._save(store_path, state)
@@ -203,7 +205,9 @@ class InsightsService:
                 ):
                     raise InsightsError("Edit request is invalid")
                 current = self._find_widget(state, payload["widget_id"])
-                replacement, rendered = self._create(str(payload["question"]), actor_id, current)
+                replacement, rendered = self._create(
+                    str(payload["question"]), actor_id, current, self._interface_language(actor_id)
+                )
                 state["widgets"][state["widgets"].index(current)] = replacement
                 self._save(store_path, state)
                 rendered["layout"] = dict(replacement["layout"])
@@ -236,6 +240,14 @@ class InsightsService:
             "insights_timezone": timezone,
         }
         return value, params
+
+    def _interface_language(self, actor_id: str) -> str | None:
+        from odyssey_core.local_conversations import LocalConversationStore
+
+        language = LocalConversationStore.load_interface_language(
+            self.root_resolver.resolve(actor_id)
+        )
+        return language if language in {"es", "ca", "fr", "en"} else None
 
     def _dashboard(self, state: Mapping[str, Any]) -> dict[str, Any]:
         widgets = sorted(state["widgets"], key=lambda item: (item["layout"]["order"], item["id"]))
@@ -291,7 +303,11 @@ class InsightsService:
             }
 
     def _create(
-        self, question: str, actor_id: str, current: Mapping[str, Any] | None
+        self,
+        question: str,
+        actor_id: str,
+        current: Mapping[str, Any] | None,
+        interface_language: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         question = question.strip()
         if not question or len(question) > _MAX_QUESTION_LENGTH:
@@ -303,7 +319,12 @@ class InsightsService:
             if not any(item.get("sql") for item in evidence):
                 raise InsightsProviderUnavailable("Atlas did not execute a reproducible SQL query")
             proposal = self.iris_interpreter(
-                question, atlas_result, evidence, self.context_index.sql_schema(), clock
+                question,
+                atlas_result,
+                evidence,
+                self.context_index.sql_schema(),
+                clock,
+                **({"interface_language": interface_language} if interface_language else {}),
             )
         except InsightsProviderUnavailable:
             raise
@@ -351,6 +372,7 @@ class InsightsService:
         atlas_evidence: Sequence[Mapping[str, Any]],
         *,
         actor_id: str,
+        interface_language: str | None = None,
     ) -> dict[str, Any]:
         """Present a chart using only columns and rows already returned by this READ.
 
@@ -373,7 +395,12 @@ class InsightsService:
         try:
             self.last_thread_iris_attempted = True
             proposal = self.iris_interpreter(
-                question, atlas_result, evidence, self.context_index.sql_schema(), clock
+                question,
+                atlas_result,
+                evidence,
+                self.context_index.sql_schema(),
+                clock,
+                **({"interface_language": interface_language} if interface_language else {}),
             )
             self.last_thread_iris_completed = True
         except Exception as error:
@@ -488,6 +515,7 @@ class InsightsService:
         column_semantics: Sequence[Mapping[str, Any]] = (),
         note_names: Sequence[str] | None = None,
         identity_semantics: Mapping[str, Any] | None = None,
+        interface_language: str | None = None,
     ) -> dict[str, Any]:
         """Ask the existing Iris adapter for a chart over a disposable synthetic SQLite file.
 
@@ -646,6 +674,9 @@ class InsightsService:
                         sql_schema,
                         clock,
                         iris_column_semantics,
+                        **(
+                            {"interface_language": interface_language} if interface_language else {}
+                        ),
                     )
             except Exception as error:
                 raise InsightsProviderUnavailable(
@@ -788,6 +819,8 @@ class OpenAIInsightsIris:
         schema: Sequence[Mapping[str, str]],
         clock: Mapping[str, str],
         column_semantics: Sequence[Mapping[str, Any]] | None = None,
+        *,
+        interface_language: str | None = None,
     ) -> Mapping[str, Any]:
         from openai import OpenAI
 
@@ -803,6 +836,8 @@ class OpenAIInsightsIris:
             "sqlite_schema": list(schema),
             "sql_bindings_available": ["insights_today", "insights_now", "insights_timezone"],
         }
+        if interface_language in {"es", "ca", "fr", "en"}:
+            input_data["interface_language"] = interface_language
         if synthetic:
             input_data.update(
                 {

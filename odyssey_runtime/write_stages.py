@@ -96,7 +96,7 @@ class PublicAthenaGuide:
         request: str,
         conversation_context: Sequence[Mapping[str, str]],
         authorized_read_context: Sequence[Mapping[str, Any]] = (),
-        interface_language: str = "en",
+        interface_language: str | None = None,
     ) -> Mapping[str, Any]:
         prompt = (_ROOT / "odyssey_runtime/prompts/athena-guide.txt").read_text(encoding="utf-8")
         documentation = (_ROOT / "docs/product/athena-guide-capabilities.md").read_text(
@@ -298,7 +298,7 @@ class GuardedWriteStageAdapters:
         persist_diagnostic_trace: Callable[[Mapping[str, Any]], None] | None = None,
         context_limit: int = 10,
         context_index: ContextIndex | None = None,
-        interface_language: str = "en",
+        interface_language: str | None = None,
     ) -> None:
         self.context_index = context_index
         self.schema = dict(schema)
@@ -310,7 +310,7 @@ class GuardedWriteStageAdapters:
         self.persist_diagnostic_trace = persist_diagnostic_trace
         self.context_limit = context_limit
         self.interface_language = (
-            interface_language if interface_language in {"es", "ca", "fr", "en"} else "en"
+            interface_language if interface_language in {"es", "ca", "fr", "en"} else None
         )
         self._evidence_lock = Lock()
         # Product sequential mode uses the official SDK directly; the historical helper
@@ -2052,6 +2052,14 @@ class GuardedWriteStageAdapters:
             "authenticated_self_id": authenticated_self_id,
             **({"prefetched_exact_candidates": prefetched} if prefetched is not None else {}),
         }
+        interface_language = getattr(self, "interface_language", None)
+        if split and operation == "READ" and interface_language:
+            variable_input["interface_language"] = interface_language
+            instructions += (
+                "\n\nIn the user-facing answer only, use the supplied interface_language when present. "
+                "Keep quoted facts, note content, names, and evidence in their original language; "
+                "this preference changes no retrieval, membership, IDs, decisions, or limits."
+            )
         # Keep reusable Atlas material in the initial developer prefix. The tool
         # definitions and output schema remain top-level and in their existing
         # stable order; request-specific interpretation and identity evidence stay

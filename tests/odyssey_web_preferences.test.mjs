@@ -102,6 +102,37 @@ test("section identity names, subtitles, and action labels cover ES, CA, FR, and
   }
 });
 
+test("rapid language choices serialize account saves and apply only the latest confirmed choice", async () => {
+  const page = fixture();
+  const saves = [];
+  const finish = new Map();
+  const preferences = mountPreferences({
+    documentImpl: page.doc,
+    storage: page.storage,
+    saveLanguage: (language) => {
+      saves.push(language);
+      return new Promise((resolve) => finish.set(language, resolve));
+    },
+  });
+
+  const french = preferences.chooseLanguage("fr");
+  const english = preferences.chooseLanguage("en");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(saves, ["fr"]);
+  assert.equal(page.root.lang, "es", "the UI keeps the last saved locale while a save is pending");
+
+  finish.get("fr")();
+  await french;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(saves, ["fr", "en"]);
+  assert.equal(page.root.lang, "es", "a stale save cannot apply over the newer selection");
+
+  finish.get("en")();
+  await english;
+  assert.equal(page.root.lang, "en");
+  assert.equal(page.values.get("odyssey.interface-language"), "en");
+});
+
 const expectedActionLabels = {
   es: {send:"Enviar"}, ca: {send:"Envia"}, fr: {send:"Envoyer"}, en: {send:"Send"},
 };

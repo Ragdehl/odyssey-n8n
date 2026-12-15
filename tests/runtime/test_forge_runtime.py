@@ -304,9 +304,6 @@ def test_semantic_model_schema_inputs_exclude_ui_presentation_metadata():
     schema = json.loads(Path("config/note-schema.json").read_text(encoding="utf-8"))
     projected = _schema_for_model(schema)
     for canonical_type, model_type in zip(schema["types"], projected["types"], strict=True):
-        if canonical_type.get("managed_by"):
-            assert model_type == canonical_type
-            continue
         assert "presentation" in canonical_type
         assert "presentation" not in model_type
         assert model_type["description"] == canonical_type["description"]
@@ -360,7 +357,14 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
             return json.loads(json.dumps(proposal))
 
     def synthetic_iris(
-        question_value, atlas_result, evidence, sqlite_schema, _clock, column_semantics
+        question_value,
+        atlas_result,
+        evidence,
+        sqlite_schema,
+        _clock,
+        column_semantics,
+        *,
+        interface_language=None,
     ):
         iris_calls.append(question_value)
         captured.update(
@@ -369,6 +373,7 @@ def test_forge_first_turn_runs_iris_sql_over_fictional_apartment_table_and_degra
             evidence=list(evidence),
             schema=list(sqlite_schema),
             column_semantics=list(column_semantics),
+            interface_language=interface_language,
         )
         sql = (
             "SELECT forge_note_name AS note, c_2 * 1.0 / NULLIF(c_1, 0) "

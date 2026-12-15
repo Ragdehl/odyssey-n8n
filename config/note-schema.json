@@ -160,7 +160,13 @@
               "fr": "Statut",
               "en": "Status"
             },
-            "short_description": "Current project status."
+            "short_description": "Current project status.",
+            "short_descriptions": {
+              "es": "Estado actual del proyecto.",
+              "ca": "Estat actual del projecte.",
+              "fr": "État actuel du projet.",
+              "en": "Current project status."
+            }
           }
         },
         {
@@ -180,7 +186,13 @@
               "fr": "Priorité",
               "en": "Priority"
             },
-            "short_description": "User-assigned priority from 1 (critical) to 5 (someday)."
+            "short_description": "User-assigned priority from 1 (critical) to 5 (someday).",
+            "short_descriptions": {
+              "es": "Prioridad asignada por la persona usuaria, de 1 (crítica) a 5 (algún día).",
+              "ca": "Prioritat assignada per la persona usuària, d’1 (crítica) a 5 (algun dia).",
+              "fr": "Priorité attribuée par la personne, de 1 (critique) à 5 (un jour).",
+              "en": "User-assigned priority from 1 (critical) to 5 (someday)."
+            }
           }
         },
         {
@@ -196,7 +208,13 @@
               "fr": "Date de début",
               "en": "Start date"
             },
-            "short_description": "Known project start date."
+            "short_description": "Known project start date.",
+            "short_descriptions": {
+              "es": "Fecha de inicio conocida del proyecto.",
+              "ca": "Data d’inici coneguda del projecte.",
+              "fr": "Date de début connue du projet.",
+              "en": "Known project start date."
+            }
           }
         },
         {
@@ -212,7 +230,13 @@
               "fr": "Date cible",
               "en": "Target date"
             },
-            "short_description": "Target calendar date for the project."
+            "short_description": "Target calendar date for the project.",
+            "short_descriptions": {
+              "es": "Fecha objetivo del proyecto.",
+              "ca": "Data objectiu del projecte.",
+              "fr": "Date cible du projet.",
+              "en": "Target calendar date for the project."
+            }
           }
         },
         {
@@ -231,7 +255,13 @@
               "fr": "Terminé le",
               "en": "Completed at"
             },
-            "short_description": "Time the project was completed."
+            "short_description": "Time the project was completed.",
+            "short_descriptions": {
+              "es": "Momento en que se completó el proyecto.",
+              "ca": "Moment en què es va completar el projecte.",
+              "fr": "Moment où le projet a été terminé.",
+              "en": "Time the project was completed."
+            }
           }
         }
       ],
@@ -242,7 +272,13 @@
           "fr": "Projet",
           "en": "Project"
         },
-        "short_description": "Work with a goal or accumulated knowledge."
+        "short_description": "Work with a goal or accumulated knowledge.",
+        "short_descriptions": {
+          "es": "Trabajo con un objetivo o conocimiento acumulado.",
+          "ca": "Feina amb un objectiu o coneixement acumulat.",
+          "fr": "Travail avec un objectif ou des connaissances accumulées.",
+          "en": "Work with a goal or accumulated knowledge."
+        }
       }
     },
     {
@@ -261,7 +297,13 @@
           "fr": "Document",
           "en": "Document"
         },
-        "short_description": "A document or knowledge artifact kept independently."
+        "short_description": "A document or knowledge artifact kept independently.",
+        "short_descriptions": {
+          "es": "Documento o recurso de conocimiento conservado de forma independiente.",
+          "ca": "Document o recurs de coneixement conservat de manera independent.",
+          "fr": "Document ou ressource de connaissance conservé de façon autonome.",
+          "en": "A document or knowledge artifact kept independently."
+        }
       }
     },
     {
@@ -286,7 +328,13 @@
               "fr": "Date de naissance",
               "en": "Birth date"
             },
-            "short_description": "Known full date of birth."
+            "short_description": "Known full date of birth.",
+            "short_descriptions": {
+              "es": "Fecha de nacimiento completa conocida.",
+              "ca": "Data de naixement completa coneguda.",
+              "fr": "Date de naissance complète connue.",
+              "en": "Known full date of birth."
+            }
           }
         },
         {
@@ -302,7 +350,13 @@
               "fr": "Description",
               "en": "Description"
             },
-            "short_description": "Physical appearance, not biography."
+            "short_description": "Physical appearance, not biography.",
+            "short_descriptions": {
+              "es": "Apariencia física, no biografía.",
+              "ca": "Aparença física, no pas biografia.",
+              "fr": "Apparence physique, pas biographie.",
+              "en": "Physical appearance, not biography."
+            }
           }
         },
         {
@@ -321,7 +375,13 @@
               "fr": "Relation avec la personne utilisatrice",
               "en": "Relationship to user"
             },
-            "short_description": "How this person relates to the user."
+            "short_description": "How this person relates to the user.",
+            "short_descriptions": {
+              "es": "Relación de esta persona con quien usa Odyssey.",
+              "ca": "Relació d’aquesta persona amb qui fa servir Odyssey.",
+              "fr": "Relation entre cette personne et la personne utilisatrice.",
+              "en": "How this person relates to the user."
+            }
           }
         }
       ],
@@ -332,7 +392,13 @@
           "fr": "Personne",
           "en": "Person"
         },
-        "short_description": "A person represented in Odyssey."
+        "short_description": "A person represented in Odyssey.",
+        "short_descriptions": {
+          "es": "Persona representada en Odyssey.",
+          "ca": "Persona representada a Odyssey.",
+          "fr": "Personne représentée dans Odyssey.",
+          "en": "A person represented in Odyssey."
+        }
       }
     },
     {
@@ -367,7 +433,13 @@
               "fr": "Statut",
               "en": "Status"
             },
-            "short_description": "Current task status."
+            "short_description": "Current task status.",
+            "short_descriptions": {
+              "es": "Estado actual de la tarea.",
+              "ca": "Estat actual de la tasca.",
+              "fr": "État actuel de la tâche.",
+              "en": "Current task status."
+            }
           }
         },
         {
@@ -383,7 +455,13 @@
               "fr": "Date cible",
               "en": "Target date"
             },
-            "short_description": "Target date for the task."
+            "short_description": "Target date for the task.",
+            "short_descriptions": {
+              "es": "Fecha objetivo de la tarea.",
+              "ca": "Data objectiu de la tasca.",
+              "fr": "Date cible de la tâche.",
+              "en": "Target date for the task."
+            }
           }
         },
         {
@@ -402,7 +480,13 @@
               "fr": "Date limite",
               "en": "Deadline"
             },
-            "short_description": "Task deadline with timezone."
+            "short_description": "Task deadline with timezone.",
+            "short_descriptions": {
+              "es": "Fecha y hora límite de la tarea con zona horaria.",
+              "ca": "Data i hora límit de la tasca amb zona horària.",
+              "fr": "Échéance de la tâche avec fuseau horaire.",
+              "en": "Task deadline with timezone."
+            }
           }
         },
         {
@@ -421,7 +505,13 @@
               "fr": "Début prévu",
               "en": "Planned start"
             },
-            "short_description": "Planned task start time."
+            "short_description": "Planned task start time.",
+            "short_descriptions": {
+              "es": "Hora prevista de inicio de la tarea.",
+              "ca": "Hora prevista d’inici de la tasca.",
+              "fr": "Heure de début prévue de la tâche.",
+              "en": "Planned task start time."
+            }
           }
         },
         {
@@ -440,7 +530,13 @@
               "fr": "Fin prévu",
               "en": "Planned end"
             },
-            "short_description": "Planned task end time."
+            "short_description": "Planned task end time.",
+            "short_descriptions": {
+              "es": "Hora prevista de finalización de la tarea.",
+              "ca": "Hora prevista de finalització de la tasca.",
+              "fr": "Heure de fin prévue de la tâche.",
+              "en": "Planned task end time."
+            }
           }
         },
         {
@@ -459,7 +555,13 @@
               "fr": "Terminé le",
               "en": "Completed at"
             },
-            "short_description": "Time the task was completed."
+            "short_description": "Time the task was completed.",
+            "short_descriptions": {
+              "es": "Momento en que se completó la tarea.",
+              "ca": "Moment en què es va completar la tasca.",
+              "fr": "Moment où la tâche a été terminée.",
+              "en": "Time the task was completed."
+            }
           }
         },
         {
@@ -479,7 +581,13 @@
               "fr": "Priorité",
               "en": "Priority"
             },
-            "short_description": "User-assigned task priority."
+            "short_description": "User-assigned task priority.",
+            "short_descriptions": {
+              "es": "Prioridad asignada a la tarea.",
+              "ca": "Prioritat assignada a la tasca.",
+              "fr": "Priorité attribuée à la tâche.",
+              "en": "User-assigned task priority."
+            }
           }
         },
         {
@@ -504,7 +612,13 @@
               "fr": "Catégorie",
               "en": "Category"
             },
-            "short_description": "Task category."
+            "short_description": "Task category.",
+            "short_descriptions": {
+              "es": "Categoría de la tarea.",
+              "ca": "Categoria de la tasca.",
+              "fr": "Catégorie de la tâche.",
+              "en": "Task category."
+            }
           }
         },
         {
@@ -525,7 +639,13 @@
               "fr": "Projet",
               "en": "Project"
             },
-            "short_description": "Project this task belongs to."
+            "short_description": "Project this task belongs to.",
+            "short_descriptions": {
+              "es": "Proyecto al que pertenece esta tarea.",
+              "ca": "Projecte al qual pertany aquesta tasca.",
+              "fr": "Projet auquel cette tâche appartient.",
+              "en": "Project this task belongs to."
+            }
           }
         },
         {
@@ -547,7 +667,13 @@
               "fr": "Tâche parente",
               "en": "Parent task"
             },
-            "short_description": "Parent task, when one exists."
+            "short_description": "Parent task, when one exists.",
+            "short_descriptions": {
+              "es": "Tarea superior, si existe.",
+              "ca": "Tasca superior, si n’hi ha.",
+              "fr": "Tâche parente, le cas échéant.",
+              "en": "Parent task, when one exists."
+            }
           }
         },
         {
@@ -569,7 +695,13 @@
               "fr": "Dépend de",
               "en": "Depends on"
             },
-            "short_description": "Tasks that must precede this task."
+            "short_description": "Tasks that must precede this task.",
+            "short_descriptions": {
+              "es": "Tareas que deben preceder a esta tarea.",
+              "ca": "Tasques que han de precedir aquesta tasca.",
+              "fr": "Tâches qui doivent précéder celle-ci.",
+              "en": "Tasks that must precede this task."
+            }
           }
         },
         {
@@ -590,7 +722,13 @@
               "fr": "Responsable",
               "en": "Assignee"
             },
-            "short_description": "Person responsible for the task."
+            "short_description": "Person responsible for the task.",
+            "short_descriptions": {
+              "es": "Persona responsable de la tarea.",
+              "ca": "Persona responsable de la tasca.",
+              "fr": "Personne responsable de la tâche.",
+              "en": "Person responsible for the task."
+            }
           }
         },
         {
@@ -609,7 +747,13 @@
               "fr": "Durée estimée (minutes)",
               "en": "Estimated duration (minutes)"
             },
-            "short_description": "Estimated duration in minutes."
+            "short_description": "Estimated duration in minutes.",
+            "short_descriptions": {
+              "es": "Duración estimada en minutos.",
+              "ca": "Durada estimada en minuts.",
+              "fr": "Durée estimée en minutes.",
+              "en": "Estimated duration in minutes."
+            }
           }
         }
       ],
@@ -620,7 +764,13 @@
           "fr": "Tâche",
           "en": "Task"
         },
-        "short_description": "An actionable unit of work."
+        "short_description": "An actionable unit of work.",
+        "short_descriptions": {
+          "es": "Unidad de trabajo que se puede llevar a cabo.",
+          "ca": "Unitat de treball que es pot dur a terme.",
+          "fr": "Unité de travail pouvant être réalisée.",
+          "en": "An actionable unit of work."
+        }
       }
     },
     {
@@ -645,7 +795,13 @@
               "fr": "Statut de l’événement",
               "en": "Event status"
             },
-            "short_description": "Current event status."
+            "short_description": "Current event status.",
+            "short_descriptions": {
+              "es": "Estado actual del evento.",
+              "ca": "Estat actual de l’esdeveniment.",
+              "fr": "État actuel de l’événement.",
+              "en": "Current event status."
+            }
           }
         },
         {
@@ -661,7 +817,13 @@
               "fr": "Date de début",
               "en": "Start date"
             },
-            "short_description": "Known event start date."
+            "short_description": "Known event start date.",
+            "short_descriptions": {
+              "es": "Fecha de inicio conocida del evento.",
+              "ca": "Data d’inici coneguda de l’esdeveniment.",
+              "fr": "Date de début connue de l’événement.",
+              "en": "Known event start date."
+            }
           }
         },
         {
@@ -677,7 +839,13 @@
               "fr": "Date de fin",
               "en": "End date"
             },
-            "short_description": "Known event end date."
+            "short_description": "Known event end date.",
+            "short_descriptions": {
+              "es": "Fecha de finalización conocida del evento.",
+              "ca": "Data de finalització coneguda de l’esdeveniment.",
+              "fr": "Date de fin connue de l’événement.",
+              "en": "Known event end date."
+            }
           }
         },
         {
@@ -696,7 +864,13 @@
               "fr": "Heure de début",
               "en": "Start time"
             },
-            "short_description": "Event start time with timezone."
+            "short_description": "Event start time with timezone.",
+            "short_descriptions": {
+              "es": "Hora de inicio del evento con zona horaria.",
+              "ca": "Hora d’inici de l’esdeveniment amb zona horària.",
+              "fr": "Heure de début de l’événement avec fuseau horaire.",
+              "en": "Event start time with timezone."
+            }
           }
         },
         {
@@ -715,7 +889,13 @@
               "fr": "Heure de fin",
               "en": "End time"
             },
-            "short_description": "Event end time with timezone."
+            "short_description": "Event end time with timezone.",
+            "short_descriptions": {
+              "es": "Hora de finalización del evento con zona horaria.",
+              "ca": "Hora de finalització de l’esdeveniment amb zona horària.",
+              "fr": "Heure de fin de l’événement avec fuseau horaire.",
+              "en": "Event end time with timezone."
+            }
           }
         },
         {
@@ -731,7 +911,13 @@
               "fr": "Lieu",
               "en": "Location"
             },
-            "short_description": "User-provided event location."
+            "short_description": "User-provided event location.",
+            "short_descriptions": {
+              "es": "Ubicación del evento indicada por la persona usuaria.",
+              "ca": "Ubicació de l’esdeveniment indicada per la persona usuària.",
+              "fr": "Lieu de l’événement indiqué par la personne utilisatrice.",
+              "en": "User-provided event location."
+            }
           }
         }
       ],
@@ -742,7 +928,13 @@
           "fr": "Événement",
           "en": "Event"
         },
-        "short_description": "A dated event represented as an ordinary note."
+        "short_description": "A dated event represented as an ordinary note.",
+        "short_descriptions": {
+          "es": "Evento con fecha representado como una nota ordinaria.",
+          "ca": "Esdeveniment amb data representat com una nota ordinària.",
+          "fr": "Événement daté représenté comme une note ordinaire.",
+          "en": "A dated event represented as an ordinary note."
+        }
       }
     },
     {
@@ -759,9 +951,37 @@
           "value_type": "date",
           "required": true,
           "description": "Canonical ISO date represented by this Calendar Day.",
-          "filterable": false
+          "filterable": false,
+          "presentation": {
+            "names": {
+              "es": "Fecha",
+              "ca": "Data",
+              "fr": "Date",
+              "en": "Date"
+            },
+            "short_descriptions": {
+              "es": "Fecha ISO canónica del día.",
+              "ca": "Data ISO canònica del dia.",
+              "fr": "Date ISO canonique du jour.",
+              "en": "Canonical ISO date for the day."
+            }
+          }
         }
-      ]
+      ],
+      "presentation": {
+        "names": {
+          "es": "Día del calendario",
+          "ca": "Dia del calendari",
+          "fr": "Jour du calendrier",
+          "en": "Calendar Day"
+        },
+        "short_descriptions": {
+          "es": "Día canónico gestionado por el calendario.",
+          "ca": "Dia canònic gestionat pel calendari.",
+          "fr": "Jour canonique géré par le calendrier.",
+          "en": "Canonical day managed by Calendar."
+        }
+      }
     }
   ]
 }

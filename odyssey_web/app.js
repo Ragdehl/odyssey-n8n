@@ -675,6 +675,7 @@ function renderSavedDelivery(turn, threadId, prepend = false) {
 }
 
 async function loadMainConversation() {
+  const languageSelectionAtStart = preferenceController.languageSelectionVersion();
   const saved = await requestConversation({endpoint: conversationEndpoint, operation: "preferences"});
   const index = await requestConversation({
     endpoint: conversationEndpoint,
@@ -685,8 +686,10 @@ async function loadMainConversation() {
   const supported = new Set(["es", "ca", "fr", "en"]);
   const browserLanguage = String(globalThis.navigator?.language ?? "").toLowerCase().split("-")[0];
   let language = saved.language;
-  const hadAccountHistory = conversations.length > 0;
-  if (!supported.has(language)) {
+  const hadAccountHistory = conversations.some(item => item.conversation_id !== "main" || item.turn_count !== 0 || item.archived === true);
+  if (preferenceController.languageSelectionVersion() !== languageSelectionAtStart) {
+    language = await preferenceController.settleLanguageSelection();
+  } else if (!supported.has(language)) {
     let browserPreference = null;
     try { browserPreference = localStorage.getItem("odyssey.interface-language"); } catch { /* Continue with browser locale. */ }
     const suggested = supported.has(browserPreference) ? browserPreference : supported.has(browserLanguage) ? browserLanguage : "en";
@@ -932,11 +935,11 @@ function appendWelcomeExample(parent) {
   if (parent.querySelector(".welcome-demo")) return;
   const language = document.documentElement.lang || "en";
   const copy = {
-    es: {title:"Ejemplo ficticio · Carlos y Lucía", note:"Notas conectadas", carlos:"Carlos", lucia:"Lucía · universidad", tag1:"persona", tag2:"estudios", chart:"Actividad ficticia", months:["Jun", "Jul", "Ago"], safe:"Datos inventados; no se han consultado ni guardado notas."},
-    ca: {title:"Exemple fictici · Carles i Llúcia", note:"Notes connectades", carlos:"Carles", lucia:"Llúcia · universitat", tag1:"persona", tag2:"estudis", chart:"Activitat fictícia", months:["Jun", "Jul", "Ago"], safe:"Dades inventades; no s’han consultat ni desat notes."},
-    fr: {title:"Exemple fictif · Carlos et Lucía", note:"Notes liées", carlos:"Carlos", lucia:"Lucía · université", tag1:"personne", tag2:"études", chart:"Activité fictive", months:["Juin", "Juil.", "Août"], safe:"Données inventées ; aucune note n’a été consultée ni enregistrée."},
-    en: {title:"Fictional example · Carlos and Lucía", note:"Connected notes", carlos:"Carlos", lucia:"Lucía · university", tag1:"person", tag2:"study", chart:"Fictional activity", months:["Jun", "Jul", "Aug"], safe:"Invented data; no notes were queried or saved."},
-  }[language] ?? {title:"Fictional example", note:"Connected notes", carlos:"Carlos", lucia:"Lucía · university", tag1:"person", tag2:"study", chart:"Fictional activity", months:["Jun", "Jul", "Aug"], safe:"Invented data; no notes were queried or saved."};
+    es: {title:"Ejemplo ficticio · Carlos y Lucía", note:"Notas conectadas", carlos:"Carlos", lucia:"Lucía · universidad", tag1:"persona", tag2:"estudios", chart:"Actividad ficticia", xLabel:"Mes", valueLabel:"Cantidad ficticia", months:["Jun", "Jul", "Ago"], safe:"Datos inventados; no se han consultado ni guardado notas."},
+    ca: {title:"Exemple fictici · Carles i Llúcia", note:"Notes connectades", carlos:"Carles", lucia:"Llúcia · universitat", tag1:"persona", tag2:"estudis", chart:"Activitat fictícia", xLabel:"Mes", valueLabel:"Quantitat fictícia", months:["Jun", "Jul", "Ago"], safe:"Dades inventades; no s’han consultat ni desat notes."},
+    fr: {title:"Exemple fictif · Carlos et Lucía", note:"Notes liées", carlos:"Carlos", lucia:"Lucía · université", tag1:"personne", tag2:"études", chart:"Activité fictive", xLabel:"Mois", valueLabel:"Quantité fictive", months:["Juin", "Juil.", "Août"], safe:"Données inventées ; aucune note n’a été consultée ni enregistrée."},
+    en: {title:"Fictional example · Carlos and Lucía", note:"Connected notes", carlos:"Carlos", lucia:"Lucía · university", tag1:"person", tag2:"study", chart:"Fictional activity", xLabel:"Month", valueLabel:"Fictional count", months:["Jun", "Jul", "Aug"], safe:"Invented data; no notes were queried or saved."},
+  }[language] ?? {title:"Fictional example", note:"Connected notes", carlos:"Carlos", lucia:"Lucía · university", tag1:"person", tag2:"study", chart:"Fictional activity", xLabel:"Month", valueLabel:"Fictional count", months:["Jun", "Jul", "Aug"], safe:"Invented data; no notes were queried or saved."};
   const demo = document.createElement("section"); demo.className = "welcome-demo";
   const title = document.createElement("h3"); title.textContent = copy.title;
   const relation = document.createElement("p"); relation.textContent = `${copy.note}: ${copy.carlos} ↔ ${copy.lucia}`;
@@ -948,7 +951,7 @@ function appendWelcomeExample(parent) {
     card.append(heading, badge); notes.append(card);
   }
   const chartTitle = document.createElement("h3"); chartTitle.textContent = copy.chart;
-  const figure = renderInsightsChart({chart:{type:"bar", title:copy.chart, x_column:"month", value_column:"count", x_label:"Month", value_label:"Fictional count"}, columns:["month","count"], rows:copy.months.map((month,index)=>[month,[2,4,3][index]])}, t);
+  const figure = renderInsightsChart({chart:{type:"bar", title:copy.chart, x_column:"month", value_column:"count", x_label:copy.xLabel, value_label:copy.valueLabel}, columns:["month","count"], rows:copy.months.map((month,index)=>[month,[2,4,3][index]])}, t);
   figure.classList.add("welcome-demo-chart"); figure.setAttribute("aria-label", copy.chart);
   const safety = document.createElement("p"); safety.textContent = copy.safe;
   demo.append(title, relation, notes, chartTitle, figure, safety); parent.append(demo);

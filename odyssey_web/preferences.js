@@ -37,6 +37,8 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
   const onboardingDialog = documentImpl.querySelector("#language-onboarding");
   const onboardingOptions = documentImpl.querySelector("#language-onboarding-options");
   let returnFocus = null;
+  let languageSelection = 0;
+  let languageSaveQueue = Promise.resolve();
 
   function applyLanguage(language) {
     const labels = {...STRINGS[language] ?? STRINGS.es, ...EXTRA_STRINGS[language]};
@@ -111,11 +113,24 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
 
   async function chooseLanguage(language, {persistAccount = true} = {}) {
     if (!STRINGS[language]) return false;
+    const selection = ++languageSelection;
+    if (persistAccount && typeof saveLanguage === "function") {
+      const previousLanguage = STRINGS[root.lang] ? root.lang : "es";
+      try {
+        await (languageSaveQueue = languageSaveQueue.catch(() => {}).then(() => saveLanguage(language)));
+      } catch (error) {
+        if (selection === languageSelection) {
+          languageSaveQueue = languageSaveQueue.catch(() => {}).then(() => saveLanguage(previousLanguage));
+          try { await languageSaveQueue; } catch { /* Keep the UI and local preference at the last confirmed locale. */ }
+        }
+        throw error;
+      }
+      if (selection !== languageSelection) return true;
+    }
     applyLanguage(language);
     applyTheme(root.dataset.theme ?? "dark");
     applyLanguageChoice(language);
     persist(KEYS.language, language);
-    if (persistAccount && typeof saveLanguage === "function") await saveLanguage(language);
     documentImpl.dispatchEvent?.(new CustomEvent("odyssey:interface-language-change", {detail: {language}}));
     return true;
   }
@@ -213,7 +228,19 @@ export function mountPreferences({documentImpl = document, storage = globalThis.
   documentImpl.addEventListener?.("keydown", (event) => {
     if (event.key === "Escape" && drawer?.classList.contains("is-open")) { event.preventDefault?.(); setOpen(false); }
   });
-  return {applyLanguage, applyTheme, chooseLanguage, promptLanguage, close: () => setOpen(false), open: () => { returnFocus = menu; setOpen(true); }};
+  return {
+    applyLanguage,
+    applyTheme,
+    chooseLanguage,
+    promptLanguage,
+    languageSelectionVersion: () => languageSelection,
+    settleLanguageSelection: async () => {
+      await languageSaveQueue.catch(() => {});
+      return root.lang;
+    },
+    close: () => setOpen(false),
+    open: () => { returnFocus = menu; setOpen(true); },
+  };
 }
 
 export const preferenceStrings = STRINGS;

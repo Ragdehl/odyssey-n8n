@@ -77,7 +77,10 @@ class NoteSchemaValidationTests(unittest.TestCase):
         calendar_day = self.type_definition("calendar_day")
         self.assertEqual(calendar_day["managed_by"], "calendar")
         self.assertEqual(
-            calendar_day["properties"],
+            [
+                {key: value for key, value in prop.items() if key != "presentation"}
+                for prop in calendar_day["properties"]
+            ],
             [
                 {
                     "id": "date",

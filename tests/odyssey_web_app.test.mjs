@@ -410,7 +410,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
   globalThis.__odysseyTestIcons = {createIcon};
   globalThis.__odysseyTestSpeakerIdentities = {createSpeakerAvatarFor, speakerIdentity};
-  globalThis.__odysseyTestPreferences = {mountPreferences() { return {close() {}, open() {}, chooseLanguage: async (language) => language, promptLanguage: async () => "es"}; }};
+  globalThis.__odysseyTestPreferences = {mountPreferences() { return {close() {}, open() {}, chooseLanguage: async (language) => language, promptLanguage: async () => "es", languageSelectionVersion: () => 0, settleLanguageSelection: async () => "es"}; }};
   globalThis.__odysseyTestUiText = {uiText};
   globalThis.__odysseyTestProgress = {
     createProcessingIndicator(doc) {

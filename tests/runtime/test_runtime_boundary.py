@@ -1891,6 +1891,34 @@ def test_existing_legacy_welcome_refreshes_without_rebinding_request_ids(tmp_pat
     assert store.load_main_page()["turns"] == after
 
 
+def test_empty_legacy_main_does_not_prevent_first_welcome(tmp_path):
+    from odyssey_core.identity_boundary import OdysseyUser
+    from odyssey_runtime.athena_welcome import ATHENA_WELCOME_ID, ATHENA_WELCOME_MESSAGES
+
+    actor = AuthenticatedActorContext(OdysseyUser.new().stable_user_id)
+    resolver = ConversationRootResolver(tmp_path / "state")
+    runtime = RuntimeComposition(
+        core_execute=lambda *a: None,
+        refresh_indexes=lambda: None,
+        conversation_root_resolver=resolver,
+    )
+    before = runtime.main_conversation(actor)
+    assert before["turns"] == []
+    result = runtime.list_conversations_with_welcome("ca", actor)
+    assert result["open_welcome"] is True
+    assert {row["conversation_id"] for row in result["conversations"]} == {
+        "main",
+        ATHENA_WELCOME_ID,
+    }
+    store = LocalConversationStore(resolver.resolve(actor.stable_user_id), ATHENA_WELCOME_ID)
+    assert [turn["text"] for turn in store.load_main_page()["turns"]] == list(
+        ATHENA_WELCOME_MESSAGES["ca"]
+    )
+    assert runtime.main_conversation(actor) == before
+    assert runtime.list_conversations_with_welcome("fr", actor)["open_welcome"] is False
+    assert len(store.load_main_page()["turns"]) == 5
+
+
 def test_welcome_resumes_interrupted_creation_in_original_language(tmp_path):
     from odyssey_core.identity_boundary import OdysseyUser
     from odyssey_runtime.athena_welcome import ATHENA_WELCOME_ID, ATHENA_WELCOME_MESSAGES

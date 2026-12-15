@@ -610,6 +610,7 @@ def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_chan
         schema,
         clock,
         columns,
+        interface_language="fr",
     )
     iris(
         "count workspace rows",
@@ -631,7 +632,9 @@ def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_chan
     assert synthetic["clock_provenance"] == "fixed synthetic UTC clock"
     assert synthetic["executed_sql_evidence"][0]["source"] == "forge_synthetic"
     assert synthetic["column_semantics"] == columns
+    assert synthetic["interface_language"] == "fr"
     assert "atlas_sql_evidence" not in synthetic
+    assert "interface_language" not in workspace
     assert set(workspace) == {
         "question",
         "atlas_result",

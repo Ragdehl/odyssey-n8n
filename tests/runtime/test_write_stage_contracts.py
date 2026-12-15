@@ -1989,6 +1989,7 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
     adapter.repository, adapter.embedder = repository, _AtlasFactsEmbedder()
     adapter.actor = None
     adapter.self_binding_repository = None
+    adapter.interface_language = "fr"
     adapter.diagnostic_trace = None
     adapter.last_usage = None
 
@@ -2053,6 +2054,8 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
     read_history = read_payload["input"]
     read_input = json.loads(read_history[1]["content"][0]["text"])
     assert read_input["preparation"] == {"operation": "READ", **preparation}
+    assert read_input["interface_language"] == "fr"
+    assert "use the supplied interface_language" in read_history[0]["content"][0]["text"]
     assert "prefetched_exact_candidates" not in read_input
     assert atlas_evidence[0]["output"] == sent
 
@@ -2465,7 +2468,7 @@ def test_athena_reads_active_schema_after_forge_publication():
     schema["types"] = [{"id": "person"}, {"id": "book"}]
     guide.respond("And now?", [{"role": "assistant", "text": "Hello"}], interface_language="ca")
     assert calls[0]["active_note_schema"]["types"] == [{"id": "person"}]
-    assert calls[0]["interface_language"] == "en"
+    assert calls[0]["interface_language"] is None
     assert calls[1]["active_note_schema"]["types"] == schema["types"]
     assert calls[1]["conversation_context"] == [{"role": "assistant", "text": "Hello"}]
     assert calls[1]["interface_language"] == "ca"

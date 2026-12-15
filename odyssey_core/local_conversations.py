@@ -272,8 +272,11 @@ class LocalConversationStore:
         if cls._is_archived(root, conversation_id, workspace):
             return False
         if not store._main_directory().exists():
-            if not allow_existing_history and cls.list_conversations(
-                root, workspace=workspace, include_archived=True
+            if not allow_existing_history and any(
+                item["conversation_id"] != MAIN_CONVERSATION_ID
+                or item["turn_count"] != 0
+                or item["archived"]
+                for item in cls.list_conversations(root, workspace=workspace, include_archived=True)
             ):
                 return False
             store.load_or_create_main(now=now)
