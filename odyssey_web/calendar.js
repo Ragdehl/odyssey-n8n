@@ -370,7 +370,11 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
   function updateZoomControls() {
     if (zoomOut) zoomOut.disabled = state.zoom <= .75;
     if (zoomIn) zoomIn.disabled = state.zoom >= 2;
-    if (zoomValue) zoomValue.textContent = t("calendar.zoomValue", {value: Math.round(state.zoom * 100)});
+    const value = Math.round(state.zoom * 100);
+    if (zoomValue) {
+      zoomValue.textContent = `${value}%`;
+      zoomValue.setAttribute("aria-label", t("calendar.zoomValue", {value}));
+    }
   }
 
   function persistView() {

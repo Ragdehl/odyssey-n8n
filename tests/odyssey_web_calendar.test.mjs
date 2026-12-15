@@ -366,7 +366,8 @@ test("Calendar zoom changes persisted scale and keeps 7-day mode navigable", asy
   mounted.elements.zoomIn.click();
   assert.equal(mounted.controller.state.zoom, 1.25);
   assert.equal(mounted.preference.get("odyssey.calendar.zoom"), "1.25");
-  assert.equal(mounted.elements.zoomValue.textContent, "Zoom del calendario · 125%");
+  assert.equal(mounted.elements.zoomValue.textContent, "125%");
+  assert.equal(mounted.elements.zoomValue["aria-label"], "Zoom del calendario · 125%");
   mounted.elements.viewSelect.value = "7"; mounted.elements.viewSelect.emit("change");
   await new Promise((resolve) => setTimeout(resolve, 0));
   await flush();
