@@ -1058,6 +1058,19 @@ test("Forge transport preserves errors returned by the n8n JSON response envelop
   }
 });
 
+test("Notes workflow returns bounded errors on the HTTP error output, including missing Forge drafts", async () => {
+  const source = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
+  assert.ok(source.includes(".add(notesCall.onError(notesInvalidRespond))"));
+  const definition = source.split("const notesInvalidRespond = ")[1].split("\n")[0];
+  const expression = definition.match(/responseBody: expr\("\{\{ (.*?) \}\}"\)/u)[1];
+  const project = new Function("$json", `return (${expression})`);
+  for (const error of ["draft unavailable", "STALE_CURSOR", "STALE_NOTE", "FACT_UNAVAILABLE", "NOTE_UNAVAILABLE"]) {
+    assert.deepEqual(project({error, operation:"forge_load", authenticated_actor:{stable_user_id:"synthetic"}}), {error});
+  }
+  assert.deepEqual(project({invalid:true,error:"invalid notes request"}), {error:"invalid notes request"});
+  assert.deepEqual(project({error:{message:"internal details"},scope:{kind:"edit_type"}}), {error:"runtime failure"});
+});
+
 test("the actual Notes workflow forwards all Forge envelopes with transport-owned identity", async () => {
   const source = await readFile(new URL("../workflows/odyssey-online.ts", import.meta.url), "utf8");
   const identity = source.split("const conversationIdentity = ")[1].split(";\nconst conversationValidate")[0];

@@ -1,0 +1,27 @@
+{
+  "observed": {
+    "scope": "create_type",
+    "title": "Crear tipo",
+    "text": "Crear tipo\nHabla con Hefesto\nCrear tipo\n\nEnviar"
+  },
+  "calls": [
+    {
+      "operation": "forge_load",
+      "status": 200,
+      "error": "draft unavailable",
+      "scope": {
+        "kind": "create_type"
+      }
+    },
+    {
+      "operation": "forge_begin",
+      "status": 200,
+      "kind": "forge_begin",
+      "scope": {
+        "kind": "create_type"
+      },
+      "revision": 1
+    }
+  ],
+  "errors": []
+}
