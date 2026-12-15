@@ -58,6 +58,10 @@ _SUPPORTED_CHART_TYPES = {
     "heatmap",
     "timeline",
     "gantt",
+    "bubble",
+    "treemap",
+    "stacked_bar",
+    "scatter",
 }
 
 
@@ -93,7 +97,15 @@ def _chart_columns(chart: Mapping[str, Any]) -> tuple[str, ...]:
             roles.append("series_column")
     elif chart.get("type") == "kpi":
         roles.append("value_column")
-    if chart.get("type") in {"graph", "timeline", "gantt"} and chart.get("note_id_column"):
+    if chart.get("type") in {
+        "graph",
+        "timeline",
+        "gantt",
+        "bubble",
+        "treemap",
+        "stacked_bar",
+        "scatter",
+    } and chart.get("note_id_column"):
         roles.append("note_id_column")
     return tuple(
         dict.fromkeys(
@@ -155,6 +167,36 @@ def _chart_measure_columns(chart: Mapping[str, Any]) -> tuple[str, ...]:
     if chart.get("type") == "graph" and chart.get("occurrence_count_column"):
         roles = (*roles, "occurrence_count_column")
     return tuple(chart[key] for key in roles if isinstance(chart.get(key), str) and chart[key])
+
+
+def _chart_category_columns(chart: Mapping[str, Any]) -> tuple[str, ...]:
+    roles = {
+        "bubble": ("x_column",),
+        "treemap": ("x_column",),
+        "stacked_bar": ("x_column", "series_column"),
+    }.get(str(chart.get("type")), ())
+    return tuple(chart[key] for key in roles if isinstance(chart.get(key), str) and chart[key])
+
+
+def _has_category_values(
+    chart: Mapping[str, Any], columns: Sequence[str], rows: Sequence[Sequence[Any]]
+) -> bool:
+    roles = _chart_category_columns(chart)
+    if not roles:
+        return chart.get("type") not in {"bubble", "treemap", "stacked_bar"}
+    return all(
+        column in columns
+        and all(
+            len(row) == len(columns)
+            and row[columns.index(column)] is not None
+            and (
+                not isinstance(row[columns.index(column)], str)
+                or row[columns.index(column)].strip()
+            )
+            for row in rows
+        )
+        for column in roles
+    )
 
 
 _DEFAULTS: tuple[dict[str, Any], ...] = (
@@ -468,12 +510,18 @@ class InsightsService:
                 required = _chart_columns(chart)
                 if not required or any(column not in columns for column in required):
                     raise InsightsError("Saved chart fields no longer match their query")
+                if not _has_category_values(chart, columns, result["rows"]):
+                    raise InsightsError("Chart query has missing category or series values")
                 measure_columns = _chart_measure_columns(chart)
                 for measure in measure_columns:
                     values = [row[columns.index(measure)] for row in result["rows"]]
                     if any(
                         value is None
                         and chart.get("type") != "heatmap"
+                        and not (chart.get("type") == "stacked_bar")
+                        and not (
+                            chart.get("type") == "scatter" and measure == chart.get("area_column")
+                        )
                         and not (
                             chart.get("type") == "graph"
                             and measure == chart.get("occurrence_count_column")
@@ -487,6 +535,16 @@ class InsightsService:
                         for value in values
                     ):
                         raise InsightsError("Chart query returned a non-numeric measure")
+                    if chart.get("type") in {"bubble", "treemap"} or (
+                        chart.get("type") == "scatter" and measure == chart.get("area_column")
+                    ):
+                        if any(
+                            isinstance(value, (int, float))
+                            and not isinstance(value, bool)
+                            and value < 0
+                            for value in values
+                        ):
+                            raise InsightsError("Chart size measures cannot be negative")
                 valid_rows = result["rows"]
                 omitted_rows = 0
             return {
@@ -718,6 +776,10 @@ class InsightsService:
                 raise InsightsProviderUnavailable(
                     "The READ rows contain no complete planned or actual Gantt date range"
                 )
+            if not _has_category_values(chart, columns, chart_evidence):
+                raise InsightsProviderUnavailable(
+                    "The READ rows contain missing category or series values for this visualization"
+                )
             invalid_rows = any(
                 not isinstance(row, list) or len(row) != len(columns) for row in chart_evidence
             )
@@ -729,6 +791,9 @@ class InsightsService:
                         and (
                             measure == chart.get("occurrence_count_column")
                             or chart.get("type") == "heatmap"
+                            or chart.get("type") == "stacked_bar"
+                            or chart.get("type") == "scatter"
+                            and measure == chart.get("area_column")
                         )
                     )
                     and (
@@ -755,13 +820,18 @@ class InsightsService:
                         cell is not None and not isinstance(cell, str)
                         for cell in (row[idx] for row in chart_evidence)
                     )
-            if chart.get("type") in {"bubble", "treemap"} or chart.get("type") == "graph":
+            if chart.get("type") in {"bubble", "treemap", "graph"}:
                 for measure in _chart_measure_columns(chart):
                     idx = columns.index(measure)
                     invalid_rows = invalid_rows or any(
                         isinstance(row[idx], (int, float)) and row[idx] < 0
                         for row in chart_evidence
                     )
+            if chart.get("type") == "scatter" and chart.get("area_column"):
+                idx = columns.index(chart["area_column"])
+                invalid_rows = invalid_rows or any(
+                    isinstance(row[idx], (int, float)) and row[idx] < 0 for row in chart_evidence
+                )
         if chart.get("type") != "map" and invalid_rows:
             raise InsightsProviderUnavailable(
                 "The READ evidence does not contain the numeric values required by this visualization"

@@ -286,6 +286,12 @@ test("product response keeps optional speaker identity presentation metadata", (
   assert.equal(validateProductResponse({...value,presentations:[{text:"Schedule",speaker_id:"iris",visualization:invalidGantt}]}).presentations,undefined);
   const undatedGantt={...ganttVisualization,rows:[["t1","Task",null,null,null,null,null]]};
   assert.equal(validateProductResponse({...value,presentations:[{text:"Schedule",speaker_id:"iris",visualization:undatedGantt}]}).presentations,undefined);
+  const cChart={...visualization,chart:{...visualization.chart,type:"scatter",value_column:null,x_column:null,x_measure_column:"x",y_measure_column:"y",area_column:"area",series_column:"series",x_label:"X",y_label:"Y"},columns:["x","y","area","series"],rows:[[-2,0,4,"A"],[0,3,0,"B"]]};
+  assert.ok(validateProductResponse({...value,presentations:[{text:"Scatter",speaker_id:"iris",visualization:cChart}]}).presentations,"negative and zero Cartesian values remain valid");
+  assert.ok(validateProductResponse({...value,presentations:[{text:"Scatter",speaker_id:"iris",visualization:{...cChart,rows:[[-2,0,null,"A"]]}}]}).presentations,"missing optional area remains missing");
+  assert.equal(validateProductResponse({...value,presentations:[{text:"Scatter",speaker_id:"iris",visualization:{...cChart,rows:[[-2,0,-1,"A"]]}}]}).presentations,undefined,"negative area is rejected");
+  const stacked={...visualization,chart:{...visualization.chart,type:"stacked_bar",x_column:"category",value_column:"amount",series_column:"series"},columns:["category","series","amount"],rows:[["A","Up",4],["A","Down",-2],["B","Up",null],["B","Down",0]]};
+  assert.ok(validateProductResponse({...value,presentations:[{text:"Totals",speaker_id:"iris",visualization:stacked}]}).presentations,"stacked bars retain signs, missing values, and observed zeros");
   const chartTurn = {...value, presentations: [{text: "Observed.", speaker_id: "iris", visualization}]};
   assert.deepEqual(validateProductResponse(chartTurn).presentations[0].visualization, visualization);
   const mapVisualization = {state: "ready", chart: {type: "map", title: "Places", x_column: "longitude",

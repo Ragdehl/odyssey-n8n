@@ -147,7 +147,7 @@ function validatePresentations(value) {
       if (!validScope) return null;
     }
     if (item.visualization !== undefined && !validThreadVisualization(item.visualization)) return null;
-    if (item.visualization_demos !== undefined && (!Array.isArray(item.visualization_demos) || item.visualization_demos.length > 9 || item.visualization_demos.some(type => !["bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline", "gantt"].includes(type)))) return null;
+    if (item.visualization_demos !== undefined && (!Array.isArray(item.visualization_demos) || item.visualization_demos.length > 13 || item.visualization_demos.some(type => !["bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline", "gantt", "bubble", "treemap", "stacked_bar", "scatter"].includes(type)))) return null;
     items.push({...item});
   }
   return items;
@@ -168,10 +168,10 @@ function validThreadVisualization(value) {
     stacked_bar: ["x_column", "value_column", "series_column"],
     scatter: ["x_measure_column", "y_measure_column"],
   };
-  const supportedTypes = ["kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline", "gantt"];
+  const supportedTypes = ["kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline", "gantt", "bubble", "treemap", "stacked_bar", "scatter"];
   const isMap = chart?.type === "map";
   const required = columnRoles[chart?.type] || (chart?.type === "kpi" ? ["value_column"] : ["x_column", "value_column"]);
-  if (["timeline", "gantt"].includes(chart?.type) && typeof chart?.note_id_column === "string") required.push("note_id_column");
+  if (["timeline", "gantt", "bubble", "treemap", "stacked_bar", "scatter"].includes(chart?.type) && typeof chart?.note_id_column === "string") required.push("note_id_column");
   if (chart?.type === "gantt") {
     const planned = typeof chart.start_date_column === "string" && typeof chart.end_date_column === "string";
     const actual = typeof chart.actual_start_column === "string" && typeof chart.actual_end_column === "string";
@@ -215,11 +215,17 @@ function validThreadVisualization(value) {
   if (chart.type === "gantt" && ![[chart.start_date_column,chart.end_date_column],[chart.actual_start_column,chart.actual_end_column]].some(([start,end]) =>
     typeof start === "string" && typeof end === "string" && columns.includes(start) && columns.includes(end) &&
     rows.some(row => typeof row[columns.indexOf(start)] === "string" && row[columns.indexOf(start)].trim() && typeof row[columns.indexOf(end)] === "string" && row[columns.indexOf(end)].trim()))) return false;
+  const categoryRoles={bubble:["x_column"],treemap:["x_column"],stacked_bar:["x_column","series_column"]}[chart.type]||[];
+  if(!categoryRoles.every(role=>typeof chart[role]==="string"&&rows.every(row=>{const cell=row[columns.indexOf(chart[role])];return cell!==null&&(typeof cell!=="string"||cell.trim());})))return false;
   return rows.every(row => ["value_column", "x_measure_column", "y_measure_column", "area_column", "occurrence_count_column"].every(role => {
     const column = chart[role];
     if (typeof column !== "string") return true;
     const cell = row[columns.indexOf(column)];
-    return cell === null || typeof cell === "number";
+    const nullable = chart.type === "heatmap" || chart.type === "stacked_bar" ||
+      chart.type === "scatter" && role === "area_column" || role === "occurrence_count_column";
+    return (cell === null ? nullable : typeof cell === "number") &&
+      !((chart.type === "bubble" || chart.type === "treemap") && role === "value_column" && typeof cell === "number" && cell < 0) &&
+      !(chart.type === "scatter" && role === "area_column" && typeof cell === "number" && cell < 0);
   }));
 }
 

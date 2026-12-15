@@ -951,12 +951,73 @@ def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
             ["task-b", "Visit", "2026-12-08", "2026-12-16", None, None, "task-a"],
         ],
     }
+    bubble_value = {
+        **common,
+        "chart": {
+            **chart,
+            "type": "bubble",
+            "title": "Sizes",
+            "x_column": "category",
+            "value_column": "amount",
+            "series_column": "group",
+            "note_id_column": "note_id",
+        },
+        "columns": ["category", "amount", "group", "note_id"],
+        "rows": [["A", 16, "one", "n1"], ["B", 4, "two", "n2"], ["Zero", 0, "one", "n3"]],
+    }
+    treemap_value = {
+        **common,
+        "chart": {
+            **chart,
+            "type": "treemap",
+            "title": "Shares",
+            "x_column": "category",
+            "value_column": "amount",
+            "note_id_column": "note_id",
+        },
+        "columns": ["category", "amount", "note_id"],
+        "rows": [["A", 16, "n1"], ["B", 4, "n2"]],
+    }
+    stacked_value = {
+        **common,
+        "chart": {
+            **chart,
+            "type": "stacked_bar",
+            "title": "Totals",
+            "x_column": "category",
+            "value_column": "amount",
+            "series_column": "group",
+        },
+        "columns": ["category", "group", "amount"],
+        "rows": [["A", "one", 5], ["A", "two", -2], ["B", "one", 0], ["B", "two", None]],
+    }
+    scatter_value = {
+        **common,
+        "chart": {
+            **chart,
+            "type": "scatter",
+            "title": "Measures",
+            "x_column": None,
+            "value_column": None,
+            "x_measure_column": "x",
+            "y_measure_column": "y",
+            "area_column": "area",
+            "series_column": "group",
+            "note_id_column": "note_id",
+        },
+        "columns": ["x", "y", "area", "group", "note_id"],
+        "rows": [[-2, 0, 4, "one", "n1"], [0, 3, None, "two", "n2"]],
+    }
     for rid, visualization in (
         ("read-bar", bar),
         ("read-map", map_value),
         ("read-graph", graph_value),
         ("read-timeline", timeline_value),
         ("read-gantt", gantt_value),
+        ("read-bubble", bubble_value),
+        ("read-treemap", treemap_value),
+        ("read-stacked", stacked_value),
+        ("read-scatter", scatter_value),
     ):
         presentations = [
             {"unit_id": "0", "speaker_id": "atlas", "text": "Observed answer"},
@@ -986,7 +1047,7 @@ def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
             speaker_id="atlas",
             presentations=presentations,
         )
-    assert len(_store(tmp_path).load_main_page()["turns"]) == 5
+    assert len(_store(tmp_path).load_main_page()["turns"]) == 9
     import pytest
 
     from odyssey_core.conversations import ConversationError, _validate_thread_visualization
@@ -998,6 +1059,8 @@ def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
         {**map_value, "omitted_rows": True},
         {**gantt_value, "chart": {**gantt_value["chart"], "end_date_column": None}},
         {**gantt_value, "rows": [["task-a", "Planning", None, None, None, None, None]]},
+        {**bubble_value, "rows": [["A", -1, "one", "n1"]]},
+        {**scatter_value, "rows": [[-2, 0, -1, "one", "n1"]]},
     ):
         with pytest.raises(ConversationError):
             _validate_thread_visualization(invalid)

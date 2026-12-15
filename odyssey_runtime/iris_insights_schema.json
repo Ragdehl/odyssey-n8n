@@ -9,7 +9,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "type": {"type": "string", "enum": ["bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline", "gantt"]},
+        "type": {"type": "string", "enum": ["bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline", "gantt", "bubble", "treemap", "stacked_bar", "scatter"]},
         "title": {"type": "string"},
         "mode": {"type": ["string", "null"]},
         "x_column": {"type": ["string", "null"]},

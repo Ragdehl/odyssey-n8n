@@ -15,8 +15,8 @@ The chart contract retains `type/title/x_column/value_column/series_column` and 
 ## Implemented format blocks
 
 - A: graph, heatmap (calendar and matrix variants), timeline — complete; commit `7ed4dcb0`.
-- B: gantt — implementation and focused evidence complete; ready for independent commit. The contract separates planned `start_date_column/end_date_column` from optional actual `actual_start_column/actual_end_column`. A Gantt needs at least one complete observed range; other rows with missing endpoints remain visible. Dependency rows require an explicit dependency ID and task note ID; render only when both IDs occur in the same result.
-- C: bubble, treemap, stacked_bar, scatter — pending.
+- B: gantt — complete; commit `58e95cc9`. The contract separates planned `start_date_column/end_date_column` from optional actual `actual_start_column/actual_end_column`. A Gantt needs at least one complete observed range; other rows with missing endpoints remain visible. Dependency rows require an explicit dependency ID and task note ID; render only when both IDs occur in the same result.
+- C: bubble, treemap, stacked_bar, scatter — complete in its independent commit.
 
 ## Block A evidence
 
@@ -39,6 +39,16 @@ The unfiltered historical Athena contract suite has three pre-existing historica
 - Responsive Chromium evidence: `docs/evidence/iris-expanded-20261215/B/smoke.html`, `mobile.png`, `desktop.png`, and `dom.html`. At 1365×900 the saved DOM contains 9 SVG charts, 3 Gantt bars, both planned and actual example dates, and a dependency whose two task IDs are present. This remains a local fixture, not physical dashboard/thread E2E; D-Bus diagnostics were nonfatal.
 - Focused results: runtime/core/queued pytest — 103 passed; Athena contracts excluding the three marked historical experiments — 36 passed, 3 deselected; Insights web — 6 passed; web client — 52 passed; web app — 52 passed; Ruff, JavaScript syntax, schema JSON parse, and `git diff --check` passed.
 - Downstream impact: Iris schema and prompt now emit the Gantt type and optional actual-date/dependency roles. `InsightsService` checks dashboard recipe columns and thread materialized evidence without running another thread query. Conversation storage and browser response validation retain these roles across reload. The shared SVG renderer shows both ranges and only evidenced dependency links. Athena can select a bounded static Gantt demo; the public capability catalog advertises it. Existing five formats and A formats remain enabled.
+
+## Block C evidence
+
+- `tests/runtime/test_insights.py`: each distribution/comparison format executes a saved SQL recipe over the synthetic index and reloads it. The fixtures include negative and zero scatter axes, a zero-area row, and signed/missing stacked-bar measures.
+- `tests/core/test_local_conversations.py` and `tests/odyssey_web_client.test.mjs`: the C role shapes persist and reload; zero/negative Cartesian values and signed/missing stacked values are accepted, while negative area values are rejected.
+- `tests/odyssey_web_insights.test.mjs`: checks bubble area ratios, treemap tile area ratios, signed stacks and observed zero/missing distinction, Cartesian axes at negative/zero/positive values, and all 13 localized static demo formats without fictional note navigation.
+- Downstream impact: Iris schema/prompt add the four C types and their explicit column roles. `InsightsService` validates numeric/category/series columns and domain limits when executing existing dashboard SQL or binding already-materialized READ evidence. Conversation persistence and browser validation keep the same roles. The shared SVG renderer draws distributions and comparison axes; Athena's bounded static selector and public capability catalog can describe all confirmed formats.
+- Responsive Chromium evidence: `docs/evidence/iris-expanded-20261215/C/smoke.html`, `mobile-full.png`, `desktop-full.png`, `mobile.png`, `desktop.png`, and `dom.html`. At 1365×1900 the DOM contains all 13 SVG examples, including bubble, treemap, signed/missing stacked bars and scatter; the 390×2600 capture keeps the same single-column flow. These are local static examples, not physical dashboard/thread E2E. Chromium emitted nonfatal D-Bus diagnostics.
+- Focused results: runtime Insights plus queued runtime — 72 passed; conversation core — 32 passed; Athena contracts excluding the three marked historical experiments — 36 passed, 3 deselected; Insights renderer — 7 passed; web client — 52 passed; web app — 52 passed. Ruff format/check, JavaScript syntax, schema JSON parse, and `git diff --check` passed.
+- The tests establish saved dashboard execution/reload, conversation contract persistence, renderer behavior, and browser validation. They do not establish live-provider behavior or a physical dashboard/thread flow; those remain outside this approved implementation phase.
 
 ## Evidence boundaries
 

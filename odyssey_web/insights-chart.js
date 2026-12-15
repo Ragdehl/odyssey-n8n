@@ -22,7 +22,7 @@ export function renderInsightsChart(widget, translate = t) {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", chart.type === "kpi" ? "0 0 360 160" : "0 0 720 300");
   svg.setAttribute("role", "img");
-  if (["graph", "heatmap", "timeline", "gantt"].includes(chart.type)) { svg.style.width = "max-content"; svg.style.maxWidth = "none"; }
+  if (["graph", "heatmap", "timeline", "gantt", "stacked_bar"].includes(chart.type)) { svg.style.width = "max-content"; svg.style.maxWidth = "none"; }
   const title = document.createElementNS(SVG_NS, "title");
   title.textContent = insightChartTitle(widget, translate);
   svg.append(title);
@@ -40,16 +40,21 @@ export function renderInsightsChart(widget, translate = t) {
   else if (chart.type === "line") drawLine(svg, items);
   else drawBars(svg, items);
   figure.append(svg);
-  if (["donut", "stacked_bar"].includes(chart.type)) {
+  const seriesLegend = ["stacked_bar", "scatter"].includes(chart.type) || chart.type === "bubble" && chart.series_column;
+  if (chart.type === "donut" || seriesLegend) {
     const legend = document.createElement("ul");
     legend.className = "insight-donut-legend";
-    items.forEach((item, index) => {
+    const entries = chart.type === "donut"
+      ? items.map((item,index)=>({label:item.label,index,value:item.value}))
+      : [...new Set(rows.map(row=>valueAt(row,columns,chart.series_column)).filter(value=>value!==null&&value!==undefined))]
+        .map((label,index)=>({label:String(label),index}));
+    entries.forEach((item) => {
       const row = document.createElement("li");
       const swatch = document.createElement("span");
       swatch.className = "insight-legend-swatch";
-      swatch.style.backgroundColor = color(index);
+      swatch.style.backgroundColor = color(item.index);
       const label = document.createElement("span");
-      label.textContent = `${item.label} · ${item.value}`;
+      label.textContent = item.value === undefined ? item.label : `${item.label} · ${item.value}`;
       row.append(swatch, label);
       legend.append(row);
     });
@@ -72,6 +77,7 @@ export function renderInsightsChart(widget, translate = t) {
 }
 
 function valueAt(row, columns, column) { const i = columns.indexOf(column); return i < 0 ? null : row?.[i] ?? null; }
+function measureText(value, chart) { return `${value}${chart.unit ? ` ${chart.unit}` : ""}`; }
 function activateNote(element, noteId) {
   if (typeof noteId !== "string" || !noteId.trim()) return;
   element.setAttribute("role", "link"); element.setAttribute("tabindex", "0"); element.dataset.noteId = noteId;
@@ -83,6 +89,8 @@ function accessibleRows(chart, columns, rows, items) {
   if (chart.type === "graph") return graphData(chart, columns, rows).description;
   if (chart.type === "timeline") return rows.map(row => `${valueAt(row, columns, chart.x_column) ?? "Undated"}: ${valueAt(row, columns, chart.label_column) ?? ""}`).join("; ");
   if (chart.type === "gantt") return rows.map(row => `${valueAt(row, columns, chart.x_column)}: ${chart.value_label||""} ${valueAt(row, columns, chart.start_date_column) ?? "?"}–${valueAt(row, columns, chart.end_date_column) ?? "?"}; ${chart.y_label||""} ${valueAt(row, columns, chart.actual_start_column) ?? "?"}–${valueAt(row, columns, chart.actual_end_column) ?? "?"}`).join("; ");
+  if (chart.type === "scatter") return rows.map(row=>`${chart.x_label||"x"} ${valueAt(row,columns,chart.x_measure_column)}, ${chart.y_label||"y"} ${valueAt(row,columns,chart.y_measure_column)}`).join("; ");
+  if (chart.type === "stacked_bar") return rows.map(row=>`${valueAt(row,columns,chart.x_column)} · ${valueAt(row,columns,chart.series_column)}: ${valueAt(row,columns,chart.value_column)??"missing"}`).join("; ");
   return items.map(item => `${item.label}: ${item.value}`).join("; ");
 }
 
@@ -200,10 +208,121 @@ function drawGantt(svg, chart, columns, rows, title) {
   });
 }
 
-function drawBubble(svg, chart, columns, rows) { const idx=columns.indexOf(chart.value_column),max=Math.max(0,...rows.map(r=>Number(r[idx])||0)),items=rows.map((r,i)=>({label:String(r[columns.indexOf(chart.x_column)]??""),value:Number(r[idx]),i})).filter(x=>Number.isFinite(x.value)&&x.value>=0);svg.setAttribute("viewBox",`0 0 720 ${Math.max(260,items.length*70)}`);items.forEach((item,i)=>{const cx=70+(i%6)*110,cy=50+Math.floor(i/6)*70,r=5+Math.sqrt(item.value/Math.max(1,max))*22,c=svgElement("circle",{cx,cy,r,fill:color(item.i),class:"insight-bubble"}),title=svgElement("title");title.textContent=`${item.label}: ${item.value}`;c.append(title);activateNote(c,valueAt(rows[item.i],columns,chart.note_id_column));svg.append(c);const t=svgElement("text",{x:cx,y:cy+r+13,"text-anchor":"middle",class:"insight-category-label"});t.textContent=compactLabel(item.label);svg.append(t);}); }
-function drawTreemap(svg, chart, columns, rows) { const v=columns.indexOf(chart.value_column),labels=columns.indexOf(chart.x_column),items=rows.map(r=>({label:String(r[labels]??""),value:Number(r[v])})).filter(x=>Number.isFinite(x.value)&&x.value>=0),total=items.reduce((s,x)=>s+x.value,0),width=720,height=300;svg.setAttribute("viewBox",`0 0 ${width} ${height}`);if(!total)return;let x=0,y=0,rowHeight=height;items.forEach((item,i)=>{const w=width*item.value/total;const rect=svgElement("rect",{x,y,width:Math.max(0,w-2),height:rowHeight-2,fill:color(i),class:"insight-treemap-rect"});const title=svgElement("title");title.textContent=`${item.label}: ${item.value}`;rect.append(title);activateNote(rect,valueAt(rows[i],columns,chart.note_id_column));svg.append(rect);if(w>50){const text=svgElement("text",{x:x+5,y:y+18,class:"insight-category-label"});text.textContent=`${compactLabel(item.label)} · ${item.value}`;svg.append(text);}x+=w;}); }
-function drawScatter(svg, chart, columns, rows) {const xi=columns.indexOf(chart.x_measure_column),yi=columns.indexOf(chart.y_measure_column),points=rows.map((row,i)=>({row,x:Number(row[xi]),y:Number(row[yi]),i})).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)),xmin=Math.min(...points.map(p=>p.x)),xmax=Math.max(...points.map(p=>p.x)),ymin=Math.min(...points.map(p=>p.y)),ymax=Math.max(...points.map(p=>p.y));svg.append(svgElement("path",{d:"M45 255H690M45 255V25",class:"insight-axis"}));points.forEach(p=>{const x=50+(p.x-xmin)/Math.max(1,xmax-xmin)*630,y=250-(p.y-ymin)/Math.max(1,ymax-ymin)*210,c=svgElement("circle",{cx:x,cy:y,r:5,fill:color(p.i),class:"insight-scatter-point"}),title=svgElement("title");title.textContent=`${p.x}, ${p.y}`;c.append(title);activateNote(c,valueAt(p.row,columns,chart.note_id_column));svg.append(c);}); }
-function drawStackedBars(svg, chart, columns, rows) { const x=columns.indexOf(chart.x_column),v=columns.indexOf(chart.value_column),s=columns.indexOf(chart.series_column),groups=new Map();for(const row of rows){const key=String(row[x]),series=String(row[s]),value=Number(row[v]);if(!Number.isFinite(value))continue;if(!groups.has(key))groups.set(key,[]);groups.get(key).push({series,value});}const max=Math.max(1,...[...groups.values()].map(g=>g.reduce((a,b)=>a+b.value,0))),width=650/Math.max(1,groups.size);[...groups].forEach(([label,parts],i)=>{let y=245;parts.forEach((part,j)=>{const h=190*part.value/max;svg.append(svgElement("rect",{x:48+i*width,y:y-h,width:Math.max(4,width-10),height:h,fill:color(j),class:"insight-bar"}));y-=h;});const text=svgElement("text",{x:48+i*width+width/2,y:270,"text-anchor":"middle",class:"insight-category-label"});text.textContent=compactLabel(label);svg.append(text);}); }
+function drawBubble(svg, chart, columns, rows) {
+  const valueIndex=columns.indexOf(chart.value_column),seriesIndex=columns.indexOf(chart.series_column);
+  const items=rows.map((row,index)=>({row,index,label:String(valueAt(row,columns,chart.x_column)??""),value:row[valueIndex],series:seriesIndex<0?null:row[seriesIndex]}))
+    .filter(item=>typeof item.value==="number"&&Number.isFinite(item.value)&&item.value>=0&&item.label.trim());
+  const max=Math.max(0,...items.map(item=>item.value)),cols=5,stepX=140,stepY=104,width=740,height=Math.max(150,Math.ceil(items.length/cols)*stepY+20);
+  svg.setAttribute("viewBox",`0 0 ${width} ${height}`);
+  const series=[...new Set(items.map(item=>item.series).filter(value=>value!==null&&value!==undefined))];
+  items.forEach((item,index)=>{
+    const cx=70+(index%cols)*stepX,cy=42+Math.floor(index/cols)*stepY;
+    const r=item.value===0?2.5:28*Math.sqrt(item.value/max);
+    const colorIndex=series.length&&series.indexOf(item.series)>=0?series.indexOf(item.series):index;
+    const circle=svgElement("circle",{cx,cy,r,fill:color(colorIndex),class:"insight-bubble"});
+    const shown=measureText(item.value,chart),title=svgElement("title");title.textContent=`${item.label}${item.series===null?"":` · ${item.series}`}: ${shown}`;circle.append(title);
+    if(!chart.demo)activateNote(circle,valueAt(item.row,columns,chart.note_id_column));svg.append(circle);
+    const caption=svgElement("text",{x:cx,y:cy+43,"text-anchor":"middle",class:"insight-category-label"});
+    caption.textContent=`${compactLabel(item.label)}${item.series===null?"":` · ${compactLabel(item.series)}`} · ${shown}`;svg.append(caption);
+  });
+}
+
+function drawTreemap(svg, chart, columns, rows) {
+  const valueIndex=columns.indexOf(chart.value_column),items=rows.map((row,index)=>({row,index,label:String(valueAt(row,columns,chart.x_column)??""),value:row[valueIndex]}))
+    .filter(item=>typeof item.value==="number"&&Number.isFinite(item.value)&&item.value>=0&&item.label.trim());
+  const positive=items.filter(item=>item.value>0).sort((a,b)=>b.value-a.value||a.index-b.index),zeros=items.filter(item=>item.value===0);
+  const zeroRows=Math.ceil(zeros.length/4),width=720,contentHeight=280,height=contentHeight+zeroRows*22+20;
+  svg.setAttribute("viewBox",`0 0 ${width} ${height}`);
+  const total=positive.reduce((sum,item)=>sum+item.value,0);
+  if(total>0){
+    const areas=positive.map(item=>item.value/total*width*contentHeight),rectangles=squarify(areas,width,contentHeight);
+    positive.forEach((item,index)=>{
+      const box=rectangles[index],rect=svgElement("rect",{x:box.x,y:box.y,width:box.width,height:box.height,fill:color(item.index),class:"insight-treemap-rect"});
+      const title=svgElement("title");title.textContent=`${item.label}: ${measureText(item.value,chart)}`;rect.append(title);
+      if(!chart.demo)activateNote(rect,valueAt(item.row,columns,chart.note_id_column));svg.append(rect);
+      if(box.width>52&&box.height>24){const text=svgElement("text",{x:box.x+5,y:box.y+17,class:"insight-category-label"});text.textContent=`${compactLabel(item.label)} · ${item.value}`;svg.append(text);}
+    });
+  } else if(!zeros.length) return;
+  zeros.forEach((item,index)=>{
+    const x=(index%4)*(width/4)+5,y=contentHeight+20+Math.floor(index/4)*22;
+    const text=svgElement("text",{x,y,class:"insight-category-label insight-treemap-zero"});text.textContent=`${compactLabel(item.label)} · ${measureText(0,chart)}`;
+    const title=svgElement("title");title.textContent=`${item.label}: ${measureText(0,chart)}`;text.append(title);svg.append(text);
+  });
+}
+
+function squarify(areas,width,height) {
+  const remaining=[...areas],rectangles=[];let x=0,y=0,w=width,h=height;
+  const worst=(row,side)=>{if(!row.length||side<=0)return Infinity;const sum=row.reduce((a,b)=>a+b,0),min=Math.min(...row),max=Math.max(...row);return Math.max(side*side*max/(sum*sum),sum*sum/(side*side*min));};
+  while(remaining.length&&w>0&&h>0){
+    const row=[];let side=Math.min(w,h);
+    while(remaining.length&&(row.length===0||worst([...row,remaining[0]],side)<=worst(row,side)))row.push(remaining.shift());
+    const rowArea=row.reduce((a,b)=>a+b,0);
+    if(w>=h){const strip=rowArea/h;let yy=y;for(const area of row){const rh=area/strip;rectangles.push({x,y:yy,width:strip,height:rh});yy+=rh;}x+=strip;w-=strip;}
+    else {const strip=rowArea/w;let xx=x;for(const area of row){const rw=area/strip;rectangles.push({x:xx,y,width:rw,height:strip});xx+=rw;}y+=strip;h-=strip;}
+  }
+  return rectangles;
+}
+
+function drawScatter(svg, chart, columns, rows) {
+  const points=rows.map((row,index)=>({row,index,x:row[columns.indexOf(chart.x_measure_column)],y:row[columns.indexOf(chart.y_measure_column)],area:valueAt(row,columns,chart.area_column),series:valueAt(row,columns,chart.series_column)}))
+    .filter(point=>typeof point.x==="number"&&Number.isFinite(point.x)&&typeof point.y==="number"&&Number.isFinite(point.y));
+  const width=740,height=330,left=64,right=710,top=28,bottom=260;
+  svg.setAttribute("viewBox",`0 0 ${width} ${height}`);
+  if(!points.length)return;
+  const extent=(values)=>{let min=Math.min(...values),max=Math.max(...values);if(min===max){const pad=Math.abs(min)*.05||.5;min-=pad;max+=pad;}return [min,max];};
+  const [xmin,xmax]=extent(points.map(point=>point.x)),[ymin,ymax]=extent(points.map(point=>point.y));
+  const xPos=value=>left+(value-xmin)/(xmax-xmin)*(right-left),yPos=value=>bottom-(value-ymin)/(ymax-ymin)*(bottom-top);
+  const xAxis=ymin<=0&&ymax>=0?yPos(0):bottom,yAxis=xmin<=0&&xmax>=0?xPos(0):left;
+  svg.append(svgElement("path",{d:`M${left} ${xAxis}H${right}M${yAxis} ${top}V${bottom}`,class:"insight-axis"}));
+  for(const [text,x,y,anchor] of [[String(xmin),left,bottom+17,"start"],[String(xmax),right,bottom+17,"end"],[String(ymin),left-6,bottom,"end"],[String(ymax),left-6,top+4,"end"]]){const tick=svgElement("text",{x,y,"text-anchor":anchor,class:"insight-value-label"});tick.textContent=text;svg.append(tick);}
+  if(chart.x_label){const label=svgElement("text",{x:(left+right)/2,y:height-3,"text-anchor":"middle",class:"insight-category-label"});label.textContent=chart.x_label;svg.append(label);}
+  if(chart.y_label){const label=svgElement("text",{x:left,y:15,class:"insight-category-label"});label.textContent=chart.y_label;svg.append(label);}
+  const series=[...new Set(points.map(point=>point.series).filter(value=>value!==null&&value!==undefined))],maxArea=Math.max(0,...points.map(point=>typeof point.area==="number"&&point.area>=0?point.area:0));
+  points.forEach(point=>{
+    const radius=typeof point.area==="number"&&point.area>=0?(point.area===0?2.5:22*Math.sqrt(point.area/maxArea)):5;
+    const colorIndex=series.length&&series.indexOf(point.series)>=0?series.indexOf(point.series):point.index;
+    const circle=svgElement("circle",{cx:xPos(point.x),cy:yPos(point.y),r:radius,fill:color(colorIndex),class:"insight-scatter-point"});
+    const title=svgElement("title");title.textContent=`${chart.x_label||"x"}: ${point.x} · ${chart.y_label||"y"}: ${point.y}${chart.area_column?` · ${chart.value_label||"area"}: ${point.area===null?"missing":measureText(point.area,chart)}`:""}`;circle.append(title);
+    if(!chart.demo)activateNote(circle,valueAt(point.row,columns,chart.note_id_column));svg.append(circle);
+  });
+}
+
+function drawStackedBars(svg, chart, columns, rows) {
+  const groups=new Map(),seriesOrder=[];
+  rows.forEach(row=>{
+    const rawCategory=valueAt(row,columns,chart.x_column),rawSeries=valueAt(row,columns,chart.series_column);
+    const category=String(rawCategory??""),series=String(rawSeries??""),raw=valueAt(row,columns,chart.value_column);
+    if(rawCategory===null||rawSeries===null||!category.trim()||!series.trim())return;
+    if(!seriesOrder.includes(series))seriesOrder.push(series);
+    if(!groups.has(category))groups.set(category,new Map());const group=groups.get(category);
+    const existing=group.get(series)||{value:0,count:0,missing:false,id:null,row};
+    if(raw===null){existing.missing=true;group.set(series,existing);return;}
+    if(typeof raw!=="number"||!Number.isFinite(raw))return;
+    existing.value+=raw;existing.count+=1;
+    if(existing.count===1)existing.id=valueAt(row,columns,chart.note_id_column);else existing.id=null;
+    group.set(series,existing);
+  });
+  const categories=[...groups.keys()],width=Math.max(720,100+categories.length*86),height=310,left=54,right=width-24,top=28,bottom=242,baseline=160;
+  const maxPositive=Math.max(1,...[...groups.values()].map(group=>[...group.values()].filter(item=>!item.missing).reduce((sum,item)=>sum+Math.max(0,item.value),0)));
+  const maxNegative=Math.max(1,...[...groups.values()].map(group=>[...group.values()].filter(item=>!item.missing).reduce((sum,item)=>sum+Math.abs(Math.min(0,item.value)),0)));
+  const positiveScale=(baseline-top)/maxPositive,negativeScale=(bottom-baseline)/maxNegative,slot=(right-left)/Math.max(1,categories.length),barWidth=Math.min(48,slot*.62);
+  svg.setAttribute("viewBox",`0 0 ${width} ${height}`);svg.append(svgElement("path",{d:`M${left} ${baseline}H${right}`,class:"insight-axis"}));
+  categories.forEach((category,index)=>{
+    const group=groups.get(category),center=left+slot*(index+.5);let positive=baseline,negative=baseline;
+    seriesOrder.forEach((series,seriesIndex)=>{
+      const item=group.get(series);if(!item||item.missing||item.count===0)return;const amount=item.value;
+      const isPositive=amount>=0,scale=isPositive?positiveScale:negativeScale,segmentHeight=Math.abs(amount)*scale;
+      const y=isPositive?positive-segmentHeight:negative,rectHeight=amount===0?2:Math.max(.5,segmentHeight);
+      if(isPositive)positive-=segmentHeight;else negative+=segmentHeight;
+      const rect=svgElement("rect",{x:center-barWidth/2,y:amount===0?baseline-1:y,width:barWidth,height:rectHeight,fill:color(seriesIndex),class:`insight-stacked-segment${amount===0?" insight-stacked-zero":""}`});
+      const title=svgElement("title");title.textContent=`${category} · ${series}: ${measureText(amount,chart)}`;rect.append(title);
+      if(!chart.demo&&item.count===1)activateNote(rect,item.id);svg.append(rect);
+    });
+    const label=svgElement("text",{x:center,y:bottom+18,"text-anchor":"middle",class:"insight-category-label"});label.textContent=compactLabel(category);svg.append(label);
+  });
+  const zeroNote=rows.some(row=>valueAt(row,columns,chart.value_column)===0);
+  if(zeroNote){const note=svgElement("text",{x:left,y:height-8,class:"insight-value-label"});note.textContent=chart.value_label||"0";svg.append(note);}
+}
 
 function mapPoints(chart, columns, rows) {
   const indexes = {

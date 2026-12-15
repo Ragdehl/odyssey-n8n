@@ -695,7 +695,21 @@ def _validate_thread_visualization(value: Any) -> None:
     map_fields = {"latitude_column", "longitude_column", "note_id_column", "label_column"}
     map_only_fields = {"latitude_column", "longitude_column"}
     is_map = isinstance(chart, dict) and chart.get("type") == "map"
-    allowed_types = {"kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline", "gantt"}
+    allowed_types = {
+        "kpi",
+        "bar",
+        "donut",
+        "line",
+        "map",
+        "graph",
+        "heatmap",
+        "timeline",
+        "gantt",
+        "bubble",
+        "treemap",
+        "stacked_bar",
+        "scatter",
+    }
     roles: dict[str, tuple[str, ...]] = {
         "graph": (
             "row_kind_column",
@@ -753,7 +767,8 @@ def _validate_thread_visualization(value: Any) -> None:
         required_columns = ["value_column"]
     if (
         isinstance(chart, dict)
-        and chart.get("type") in {"timeline", "gantt"}
+        and chart.get("type")
+        in {"timeline", "gantt", "bubble", "treemap", "stacked_bar", "scatter"}
         and chart.get("note_id_column")
     ):
         required_columns.append("note_id_column")
@@ -884,6 +899,18 @@ def _validate_thread_visualization(value: Any) -> None:
                 and not isinstance(row[columns.index(dependency)], str)
             ):
                 raise ConversationError("conversation visualization is invalid")
+    category_roles = {
+        "bubble": ("x_column",),
+        "treemap": ("x_column",),
+        "stacked_bar": ("x_column", "series_column"),
+    }.get(chart["type"], ())
+    for role in category_roles:
+        index = columns.index(chart[role])
+        if any(
+            row[index] is None or isinstance(row[index], str) and not row[index].strip()
+            for row in rows
+        ):
+            raise ConversationError("conversation visualization is invalid")
     for row in rows:
         if (
             any(
@@ -898,7 +925,10 @@ def _validate_thread_visualization(value: Any) -> None:
             or any(
                 row[columns.index(column)] is None
                 and not (
-                    chart["type"] == "heatmap" or column == chart.get("occurrence_count_column")
+                    chart["type"] in {"heatmap", "stacked_bar"}
+                    or chart["type"] == "scatter"
+                    and column == chart.get("area_column")
+                    or column == chart.get("occurrence_count_column")
                 )
                 or row[columns.index(column)] is not None
                 and (
@@ -912,6 +942,8 @@ def _validate_thread_visualization(value: Any) -> None:
                 and row[columns.index(column)] < 0
                 for column in numeric_columns
                 if chart["type"] in {"bubble", "treemap", "graph"}
+                or chart["type"] == "scatter"
+                and column == chart.get("area_column")
             )
         ):
             raise ConversationError("conversation visualization is invalid")

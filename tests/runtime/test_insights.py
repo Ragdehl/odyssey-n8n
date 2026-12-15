@@ -499,6 +499,101 @@ def test_thread_gantt_without_any_complete_range_remains_unavailable(tmp_path: P
         )
 
 
+def test_distribution_and_comparison_recipes_execute_and_reload_from_synthetic_index(
+    tmp_path: Path,
+):
+    service, _iris, index_obj = _service(tmp_path)
+    with sqlite3.connect(index_obj.path) as db:
+        db.executemany(
+            "INSERT INTO properties VALUES(?,?,?,?)",
+            [
+                ("p1", "stack-a", "5", "increase"),
+                ("p1", "stack-a", "-2", "decrease"),
+                ("d1", "stack-b", "0", "increase"),
+                ("d1", "stack-b", None, "decrease"),
+                ("p1", "metric_x", "-4", "number"),
+                ("p1", "metric_y", "-2", "number"),
+                ("p1", "metric_area", "16", "number"),
+                ("d1", "metric_x", "0", "number"),
+                ("d1", "metric_y", "0", "number"),
+                ("d1", "metric_area", "0", "number"),
+                ("c1", "metric_x", "3", "number"),
+                ("c1", "metric_y", "5", "number"),
+                ("c1", "metric_area", "25", "number"),
+            ],
+        )
+
+    cases = {
+        "bubble": (
+            "SELECT type AS category, COUNT(*) AS amount FROM notes GROUP BY type ORDER BY type",
+            {"type": "bubble", "x_column": "category", "value_column": "amount"},
+        ),
+        "treemap": (
+            "SELECT type AS category, COUNT(*) AS amount FROM notes GROUP BY type ORDER BY type",
+            {"type": "treemap", "x_column": "category", "value_column": "amount"},
+        ),
+        "stacked_bar": (
+            "SELECT field AS category, value_type AS series, CAST(value AS REAL) AS amount FROM properties WHERE field LIKE 'stack-%' ORDER BY field, value_type",
+            {
+                "type": "stacked_bar",
+                "x_column": "category",
+                "series_column": "series",
+                "value_column": "amount",
+            },
+        ),
+        "scatter": (
+            "SELECT n.id AS note_id, n.type AS series, CAST(x.value AS REAL) AS x, CAST(y.value AS REAL) AS y, CAST(a.value AS REAL) AS area FROM notes n JOIN properties x ON x.note_id=n.id AND x.field='metric_x' JOIN properties y ON y.note_id=n.id AND y.field='metric_y' JOIN properties a ON a.note_id=n.id AND a.field='metric_area' ORDER BY n.id",
+            {
+                "type": "scatter",
+                "x_measure_column": "x",
+                "y_measure_column": "y",
+                "area_column": "area",
+                "series_column": "series",
+                "note_id_column": "note_id",
+            },
+        ),
+    }
+
+    for kind, (query, roles) in cases.items():
+
+        class FormatIris(FakeIris):
+            def __call__(self, *_args, kind=kind, query=query, roles=roles):
+                return {
+                    "status": "ready",
+                    "explanation": f"Observed {kind} values.",
+                    "sql": query,
+                    "chart": {
+                        "title": kind,
+                        "x_label": "X",
+                        "y_label": "Y",
+                        "value_label": "Count",
+                        "unit": "",
+                        **roles,
+                    },
+                }
+
+        service.iris_interpreter = FormatIris()
+        created = service.handle(
+            "create",
+            {"question": f"Show {kind}"},
+            AuthenticatedActorContext("11111111-1111-4111-8111-111111111111"),
+        )["widget"]
+        assert created["chart"]["type"] == kind and created["state"] == "ready"
+        if kind == "stacked_bar":
+            assert {row[2] for row in created["rows"]} >= {5.0, -2.0, 0.0, None}
+        if kind == "scatter":
+            assert any(row[2] < 0 for row in created["rows"]) and any(
+                row[2] == 0 for row in created["rows"]
+            )
+
+    board = service.handle(
+        "dashboard", {}, AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
+    )
+    loaded = [widget for widget in board["widgets"] if widget["kind"] == "custom"]
+    assert {widget["chart"]["type"] for widget in loaded} == set(cases)
+    assert all(widget["state"] == "ready" for widget in loaded)
+
+
 def test_thread_visualization_binds_to_selected_read_table_not_first_matching_columns(
     tmp_path: Path,
 ):

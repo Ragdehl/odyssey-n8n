@@ -35,7 +35,7 @@ test("Athena's available-format examples are localized static data and never ope
   const document = new NodeStub("document"); document.documentElement = {lang:"es"};
   document.createElement = tag => new NodeStub(tag); document.createElementNS = (_ns,tag) => new NodeStub(tag);
   globalThis.document=document;globalThis.CustomEvent=class {constructor(_name,init){this.detail=init.detail;}};globalThis.getComputedStyle=()=>({getPropertyValue:()=>"#8866cc"});
-  const formats=["bar","line","donut","kpi","map","graph","heatmap","timeline","gantt"],fixtures=athenaDemoFixtures(formats,"es");
+  const formats=["bar","line","donut","kpi","map","graph","heatmap","timeline","gantt","bubble","treemap","stacked_bar","scatter"],fixtures=athenaDemoFixtures(formats,"es");
   assert.deepEqual(fixtures.map(item=>item.chart.type),formats);
   for(const fixture of fixtures){const figure=renderInsightsChart(fixture);const visit=node=>[node,...node.children.flatMap(visit)];assert.equal(visit(figure).some(node=>node.attributes?.role==="link"),false,`${fixture.chart.type} demo must not open an invented note`);}
   const section=renderAthenaDemos(formats, key=>key, "es");
@@ -76,6 +76,19 @@ test("Gantt distinguishes planned and actual ranges and only draws evidenced dep
   assert.match(treeText(figure),/2026-12-12/);assert.match(treeText(figure),/Planned: \?\s+–\s+2026-12-20/);
   const clickable=nodes.find(node=>node.attributes?.role==="link");assert.ok(clickable);
   let opened;document.dispatchEvent=event=>{opened=event.detail;};clickable.listeners.get("keydown")({key:"Enter",preventDefault(){}});assert.deepEqual(opened,{note_id:"t1"});
+});
+
+test("bubble area, treemap area, signed stacked bars, and scatter axes preserve the measures", () => {
+  const document=new NodeStub("document");document.documentElement={lang:"en"};document.createElement=tag=>new NodeStub(tag);document.createElementNS=(_ns,tag)=>new NodeStub(tag);globalThis.document=document;globalThis.CustomEvent=class {constructor(_name,init){this.detail=init.detail;}};globalThis.getComputedStyle=()=>({getPropertyValue:()=>"#8866cc"});
+  const all=node=>[node,...node.children.flatMap(all)];
+  const bubble=renderInsightsChart({chart:{type:"bubble",title:"Area",x_column:"name",value_column:"value",series_column:"series"},columns:["name","value","series"],rows:[["Large",100,"A"],["Small",25,"B"],["Zero",0,"A"]]});
+  const circles=all(bubble).filter(node=>node.attributes?.class==="insight-bubble");assert.equal(circles.length,3);assert.equal(Number(circles[0].attributes.r)**2/Number(circles[1].attributes.r)**2,4);assert.match(treeText(bubble),/Zero · A · 0/);
+  const treemap=renderInsightsChart({chart:{type:"treemap",title:"Area",x_column:"name",value_column:"value"},columns:["name","value"],rows:[["Large",80],["Small",20],["Zero",0]]});
+  const tiles=all(treemap).filter(node=>node.attributes?.class==="insight-treemap-rect");const tileAreas=tiles.map(node=>Number(node.attributes.width)*Number(node.attributes.height));assert.equal(tileAreas.length,2);assert.ok(Math.abs(tileAreas[0]/tileAreas[1]-4)<.02);assert.match(treeText(treemap),/Zero · 0/);
+  const stacked=renderInsightsChart({chart:{type:"stacked_bar",title:"Signed",x_column:"category",value_column:"value",series_column:"series",value_label:"Observed zero"},columns:["category","series","value"],rows:[["A","Up",5],["A","Down",-2],["B","Up",0],["B","Down",null]]});
+  const segments=all(stacked).filter(node=>node.attributes?.class?.includes("insight-stacked-segment"));assert.equal(segments.length,3);assert.equal(segments.filter(node=>node.attributes?.class?.includes("insight-stacked-zero")).length,1);assert.ok(Number(segments.find(node=>Number(node.attributes.height)>2&&Number(node.attributes.y)>=160).attributes.y)>=160);assert.match(treeText(stacked),/Observed zero/);
+  const scatter=renderInsightsChart({chart:{type:"scatter",title:"Cartesian",x_measure_column:"x",y_measure_column:"y",area_column:"area",x_label:"X",y_label:"Y"},columns:["x","y","area"],rows:[[-4,-3,16],[0,0,0],[4,5,25]]});
+  const points=all(scatter).filter(node=>node.attributes?.class==="insight-scatter-point");assert.equal(points.length,3);assert.equal(points[1].attributes.cx,"387");assert.ok(Number(points[1].attributes.r)>0);assert.match(treeText(scatter),/X: 0/);
 });
 
 test("new Insights actions have labels in all supported interface languages", () => {
