@@ -11,6 +11,7 @@ import {createIcon} from "../odyssey_web/icons.js";
 import {createSpeakerAvatarFor, speakerIdentity} from "../odyssey_web/speaker-identities.js";
 import {renderJourneyFlow} from "../odyssey_web/progress.js";
 import {renderInsightsChart} from "../odyssey_web/insights-chart.js";
+import {renderAthenaDemos} from "../odyssey_web/insights-demo.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
 let fixtureNumber = 0;
@@ -21,6 +22,7 @@ class FakeElement {
     this.children = [];
     this.dataset = {};
     this.className = "";
+    this.style = {};
     this.disabled = false;
     this.hidden = false;
     this.parentNode = null;
@@ -405,6 +407,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   globalThis.__odysseyTestCalendar = {mountCalendar() {}};
   globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
   globalThis.__odysseyTestInsightsChart = {renderInsightsChart};
+  globalThis.__odysseyTestAthenaDemos = {renderAthenaDemos};
   globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
   globalThis.__odysseyTestIcons = {createIcon};
   globalThis.__odysseyTestSpeakerIdentities = {createSpeakerAvatarFor, speakerIdentity};
@@ -428,6 +431,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestInsightsChart;")
+    .replace('import {renderAthenaDemos} from "./insights-demo.js";', "const {renderAthenaDemos} = globalThis.__odysseyTestAthenaDemos;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
     .replace('import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";', "const {createSpeakerAvatarFor, speakerIdentity} = globalThis.__odysseyTestSpeakerIdentities;")
@@ -1672,7 +1676,7 @@ test("mixed assistant units render in order with their real authors and feedback
     {request_id: "web-mixed", role: "assistant", text: "READ result\n\nSUPPORT result", status: "completed",
       presentations: [
         {unit_id: "0", text: "READ result", speaker_id: "atlas"},
-        {unit_id: "1", text: "SUPPORT result", speaker_id: "athena_guide", feedback_report: "Original fictional draft", feedback_report_original: "Original fictional draft"},
+        {unit_id: "1", text: "SUPPORT result", speaker_id: "athena_guide", feedback_report: "Original fictional draft", feedback_report_original: "Original fictional draft", visualization_demos:["graph","heatmap","timeline"]},
       ], feedback_report: "Original fictional draft", feedback_report_original: "Original fictional draft"},
   ];
   const turnsByConversation = {"thread-mixed": turns};
@@ -1683,6 +1687,7 @@ test("mixed assistant units render in order with their real authors and feedback
   assert.equal(assistant.length, 2);
   assert.deepEqual(assistant.map(node => node.dataset.speakerId), ["atlas", "athena_guide"]);
   assert.deepEqual(assistant.map(node => node.dataset.unitId), ["0", "1"]);
+  assert.equal(assistant[1].querySelector(".athena-visualization-demos").children[0].textContent, "Fictional examples");
   assert.ok(assistant.every(node => node.dataset.requestId === "web-mixed"));
   const editor = assistant[1].querySelector(".feedback-report-editor");
   editor.value = "Edited fictional draft";

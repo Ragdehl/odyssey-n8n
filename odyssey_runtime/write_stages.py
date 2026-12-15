@@ -132,6 +132,23 @@ class PublicAthenaGuide:
                             "message": {"type": "string"},
                             "feedback_report": {"type": ["string", "null"]},
                             "explanation": {"type": "string"},
+                            "visualization_demos": {
+                                "type": ["array", "null"],
+                                "items": {
+                                    "type": "string",
+                                    "enum": [
+                                        "bar",
+                                        "line",
+                                        "donut",
+                                        "kpi",
+                                        "map",
+                                        "graph",
+                                        "heatmap",
+                                        "timeline",
+                                    ],
+                                },
+                                "maxItems": 8,
+                            },
                             "forge_proposal": {
                                 "type": ["object", "null"],
                                 "additionalProperties": False,
@@ -158,7 +175,13 @@ class PublicAthenaGuide:
                                 "required": ["scope"],
                             },
                         },
-                        "required": ["message", "feedback_report", "explanation", "forge_proposal"],
+                        "required": [
+                            "message",
+                            "feedback_report",
+                            "explanation",
+                            "forge_proposal",
+                            "visualization_demos",
+                        ],
                     },
                 }
             },

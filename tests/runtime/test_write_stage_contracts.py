@@ -2464,6 +2464,7 @@ def test_athena_reads_active_schema_after_forge_publication():
                     "feedback_report": None,
                     "explanation": "",
                     "forge_proposal": None,
+                    "visualization_demos": None,
                 }
             ),
             usage=None,
@@ -2483,10 +2484,20 @@ def test_athena_reads_active_schema_after_forge_publication():
     assert calls[1]["interface_language"] == "ca"
     assert calls[1]["authorized_read_context"] == []
     documentation = calls[1]["public_product_documentation"]
-    for format_name in ("barras", "líneas", "anillo", "KPI", "mapa"):
+    for format_name in (
+        "barras",
+        "líneas",
+        "anillo",
+        "KPI",
+        "mapa",
+        "grafo",
+        "heatmap",
+        "línea del tiempo",
+    ):
         assert format_name in documentation
-    assert "Ejemplo ficticio".lower() in documentation.lower()
-    assert "no requiere consultar sus notas" in documentation
+    assert "ficticio" in documentation.lower()
+    assert "no consulta notas" in documentation.lower()
+    assert schemas[0]["properties"]["visualization_demos"]["maxItems"] == 8
 
 
 def test_athena_receives_only_explicit_same_request_read_evidence():
@@ -2514,6 +2525,7 @@ def test_athena_receives_only_explicit_same_request_read_evidence():
                             "property_id": None,
                         }
                     },
+                    "visualization_demos": ["graph", "heatmap", "timeline"],
                 }
             ),
             usage=None,
@@ -2531,5 +2543,12 @@ def test_athena_receives_only_explicit_same_request_read_evidence():
         "type_id": "document",
         "property_id": None,
     }
-    assert schemas[0]["required"] == ["message", "feedback_report", "explanation", "forge_proposal"]
+    assert response["visualization_demos"] == ["graph", "heatmap", "timeline"]
+    assert schemas[0]["required"] == [
+        "message",
+        "feedback_report",
+        "explanation",
+        "forge_proposal",
+        "visualization_demos",
+    ]
     assert schemas[0]["additionalProperties"] is False

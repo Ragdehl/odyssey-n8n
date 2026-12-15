@@ -1087,7 +1087,19 @@ class RuntimeComposition:
                 ),
                 None,
             )
-            if proposal is not None and isinstance(response.get("message"), str):
+            demos = next(
+                (
+                    action.get("apolo", {}).get("visualization_demos")
+                    for action in response.get("actions", ())
+                    if isinstance(action, Mapping)
+                    and isinstance(action.get("apolo"), Mapping)
+                    and isinstance(action["apolo"].get("visualization_demos"), list)
+                ),
+                None,
+            )
+            if (proposal is not None or demos is not None) and isinstance(
+                response.get("message"), str
+            ):
                 response["presentations"] = [
                     {
                         "text": response["message"],
@@ -1106,6 +1118,7 @@ class RuntimeComposition:
                             else {}
                         ),
                         "forge_proposal": proposal,
+                        **({"visualization_demos": demos} if demos is not None else {}),
                     }
                 ]
             if not isinstance(response.get("presentations"), list):
@@ -1171,6 +1184,18 @@ class RuntimeComposition:
                     )
                     if proposal is not None:
                         presentation["forge_proposal"] = proposal
+                    demos = next(
+                        (
+                            action.get("apolo", {}).get("visualization_demos")
+                            for action in result.get("actions", ())
+                            if isinstance(action, Mapping)
+                            and isinstance(action.get("apolo"), Mapping)
+                            and isinstance(action["apolo"].get("visualization_demos"), list)
+                        ),
+                        None,
+                    )
+                    if demos is not None:
+                        presentation["visualization_demos"] = demos
                     presentations.append(presentation)
                     presentations.extend(_thread_visualization_presentations(result, op["unit_id"]))
                 if len(presentations) > 1 or len(operations) > 1:
@@ -3646,6 +3671,11 @@ def build_runtime_from_environment() -> RuntimeComposition:
                                 "answer": guide_message.strip(),
                                 "explanation": guide_output.get("explanation", ""),
                                 "source": "athena_guide",
+                                **(
+                                    {"visualization_demos": guide_output["visualization_demos"]}
+                                    if guide_output.get("visualization_demos")
+                                    else {}
+                                ),
                                 **(
                                     {"forge_proposal": forge_proposal}
                                     if forge_proposal is not None

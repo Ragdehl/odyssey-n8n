@@ -549,6 +549,7 @@ def _validate_turn(turn: Any) -> None:
                 "feedback_report_original",
                 "forge_proposal",
                 "visualization",
+                "visualization_demos",
             }:
                 raise ConversationError("conversation presentations are invalid")
             if (
@@ -596,6 +597,17 @@ def _validate_turn(turn: Any) -> None:
                     raise ConversationError("conversation presentations are invalid")
             if item.get("visualization") is not None:
                 _validate_thread_visualization(item["visualization"])
+            demos = item.get("visualization_demos")
+            if demos is not None and (
+                not isinstance(demos, list)
+                or len(demos) > 8
+                or any(
+                    name
+                    not in {"bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline"}
+                    for name in demos
+                )
+            ):
+                raise ConversationError("conversation visualization demos are invalid")
     _timestamp(turn["created_at"])
     detail = _safe_request_detail(turn.get("request_detail"), turn["request_id"], turn["role"])
     if detail is None:
@@ -634,7 +646,8 @@ def _validate_thread_visualization(value: Any) -> None:
         "observed_at",
         "explanation",
     }
-    chart_fields = {
+    text_fields = {"type", "title", "x_label", "y_label", "value_label", "unit"}
+    required_chart_fields = {
         "type",
         "title",
         "x_column",
@@ -644,11 +657,88 @@ def _validate_thread_visualization(value: Any) -> None:
         "value_label",
         "unit",
     }
+    nullable_column_fields = {
+        "x_column",
+        "y_column",
+        "value_column",
+        "series_column",
+        "mode",
+        "x_measure_column",
+        "y_measure_column",
+        "area_column",
+        "latitude_column",
+        "longitude_column",
+        "note_id_column",
+        "label_column",
+        "row_kind_column",
+        "node_id_column",
+        "node_label_column",
+        "node_type_column",
+        "source_id_column",
+        "source_label_column",
+        "source_type_column",
+        "target_id_column",
+        "target_label_column",
+        "target_type_column",
+        "edge_label_column",
+        "occurrence_count_column",
+        "start_date_column",
+        "end_date_column",
+        "dependency_column",
+    }
+    chart_fields = text_fields | nullable_column_fields
     chart = value.get("chart")
     columns = value.get("columns")
     rows = value.get("rows")
     map_fields = {"latitude_column", "longitude_column", "note_id_column", "label_column"}
+    map_only_fields = {"latitude_column", "longitude_column"}
     is_map = isinstance(chart, dict) and chart.get("type") == "map"
+    allowed_types = {"kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline"}
+    roles: dict[str, tuple[str, ...]] = {
+        "graph": (
+            "row_kind_column",
+            "node_id_column",
+            "node_label_column",
+            "node_type_column",
+            "source_id_column",
+            "source_label_column",
+            "source_type_column",
+            "target_id_column",
+            "target_label_column",
+            "target_type_column",
+            "edge_label_column",
+        ),
+        "heatmap": ("x_column", "value_column"),
+        "timeline": ("x_column", "label_column"),
+        "gantt": ("x_column", "start_date_column", "end_date_column"),
+        "bubble": ("x_column", "value_column"),
+        "treemap": ("x_column", "value_column"),
+        "stacked_bar": ("x_column", "value_column", "series_column"),
+        "scatter": ("x_measure_column", "y_measure_column"),
+    }
+    required_columns = list(roles.get(chart.get("type") if isinstance(chart, dict) else "", ()))
+    if isinstance(chart, dict) and chart.get("type") == "heatmap" and chart.get("mode") == "matrix":
+        required_columns.append("y_column")
+    if isinstance(chart, dict) and chart.get("type") == "map":
+        required_columns = ["x_column", "value_column", *sorted(map_fields)]
+    if isinstance(chart, dict) and chart.get("type") in {"bar", "line", "donut"}:
+        required_columns = ["x_column", "value_column"]
+    if isinstance(chart, dict) and chart.get("type") == "kpi":
+        required_columns = ["value_column"]
+    if (
+        isinstance(chart, dict)
+        and chart.get("type") in {"timeline", "gantt"}
+        and chart.get("note_id_column")
+    ):
+        required_columns.append("note_id_column")
+    if isinstance(chart, dict) and chart.get("type") == "scatter" and chart.get("area_column"):
+        required_columns.append("area_column")
+    if (
+        isinstance(chart, dict)
+        and chart.get("type") in {"bubble", "scatter"}
+        and chart.get("series_column")
+    ):
+        required_columns.append("series_column")
     if (
         not required <= set(value)
         or set(value) - required - ({"omitted_rows"} if is_map else set())
@@ -657,28 +747,53 @@ def _validate_thread_visualization(value: Any) -> None:
             and (type(value["omitted_rows"]) is not int or not 1 <= value["omitted_rows"] <= 200)
         )
         or not isinstance(chart, dict)
-        or not chart_fields <= set(chart)
+        or not required_chart_fields <= set(chart)
         or set(chart) - chart_fields - map_fields
-        or (not is_map and any(chart.get(key) is not None for key in map_fields))
-        or chart.get("type") not in {"kpi", "bar", "donut", "line", "map"}
+        or (not is_map and any(chart.get(key) is not None for key in map_only_fields))
+        or chart.get("type") not in allowed_types
         or not all(
-            isinstance(chart.get(key), str)
-            for key in ("title", "value_column", "x_label", "value_label", "unit")
+            isinstance(chart.get(key), str) for key in ("title", "x_label", "value_label", "unit")
         )
-        or (chart.get("x_column") is not None and not isinstance(chart.get("x_column"), str))
+        or any(
+            chart.get(key) is not None and not isinstance(chart.get(key), str)
+            for key in nullable_column_fields
+        )
+        or chart.get("mode") not in {None, "calendar", "matrix"}
         or chart.get("series_column") is not None
+        and chart.get("type") not in {"stacked_bar", "bubble", "scatter"}
         or not isinstance(columns, list)
         or not 1 <= len(columns) <= 32
         or not all(isinstance(column, str) and 0 < len(column) <= 128 for column in columns)
         or len(set(columns)) != len(columns)
-        or chart.get("value_column") not in columns
-        or (chart.get("type") != "kpi" and chart.get("x_column") not in columns)
+        or any(
+            not isinstance(chart.get(role), str) or chart[role] not in columns
+            for role in required_columns
+        )
         or not isinstance(rows, list)
         or len(rows) > 200
         or not all(isinstance(row, list) and len(row) == len(columns) for row in rows)
     ):
         raise ConversationError("conversation visualization is invalid")
-    value_index = columns.index(chart["value_column"])
+    measure_roles = {
+        "bar": ("value_column",),
+        "line": ("value_column",),
+        "donut": ("value_column",),
+        "kpi": ("value_column",),
+        "heatmap": ("value_column",),
+        "bubble": ("value_column",),
+        "treemap": ("value_column",),
+        "stacked_bar": ("value_column",),
+        "scatter": ("x_measure_column", "y_measure_column"),
+    }
+    numeric_columns = [
+        chart[role]
+        for role in measure_roles.get(chart["type"], ())
+        if isinstance(chart.get(role), str)
+    ]
+    if chart.get("type") == "scatter" and chart.get("area_column"):
+        numeric_columns.append(chart["area_column"])
+    if chart.get("type") == "graph" and chart.get("occurrence_count_column"):
+        numeric_columns.append(chart["occurrence_count_column"])
     if is_map:
         if not rows or any(
             not isinstance(chart.get(key), str) or chart[key] not in columns for key in map_fields
@@ -710,8 +825,24 @@ def _validate_thread_visualization(value: Any) -> None:
                 )
                 for item in row
             )
-            or not isinstance(row[value_index], (int, float))
-            or isinstance(row[value_index], bool)
+            or any(
+                row[columns.index(column)] is None
+                and not (
+                    chart["type"] == "heatmap" or column == chart.get("occurrence_count_column")
+                )
+                or row[columns.index(column)] is not None
+                and (
+                    type(row[columns.index(column)]) not in (int, float)
+                    or not math.isfinite(row[columns.index(column)])
+                )
+                for column in numeric_columns
+            )
+            or any(
+                isinstance(row[columns.index(column)], (int, float))
+                and row[columns.index(column)] < 0
+                for column in numeric_columns
+                if chart["type"] in {"bubble", "treemap", "graph"}
+            )
         ):
             raise ConversationError("conversation visualization is invalid")
     for key in ("origin", "scope", "workspace", "observed_at", "explanation"):

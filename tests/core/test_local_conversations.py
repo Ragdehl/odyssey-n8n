@@ -226,6 +226,7 @@ def test_edited_presentation_replay_compares_immutable_original_identity(tmp_pat
             "feedback_report": "Original draft",
             "feedback_report_original": "Original draft",
             "forge_proposal": {"scope": {"kind": "create_property", "type_id": "person"}},
+            "visualization_demos": ["graph", "heatmap", "timeline"],
         },
     ]
     kwargs = dict(
@@ -244,6 +245,7 @@ def test_edited_presentation_replay_compares_immutable_original_identity(tmp_pat
     assert saved["presentations"][1]["text"] == original[1]["text"]
     assert saved["presentations"][1]["speaker_id"] == "athena_guide"
     assert saved["presentations"][1]["forge_proposal"] == original[1]["forge_proposal"]
+    assert saved["presentations"][1]["visualization_demos"] == original[1]["visualization_demos"]
     assert saved["presentations"][1]["feedback_report"] == "Edited draft"
     assert saved["presentations"][1]["feedback_report_original"] == "Original draft"
 
@@ -850,7 +852,80 @@ def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
         "rows": [["balma-id", "Balma", 43.611, 1.499]],
         "omitted_rows": 1,
     }
-    for rid, visualization in (("read-bar", bar), ("read-map", map_value)):
+    graph_chart = {
+        **chart,
+        "type": "graph",
+        "x_column": None,
+        "value_column": None,
+        "mode": None,
+        "y_column": None,
+        "row_kind_column": "kind",
+        "node_id_column": "node_id",
+        "node_label_column": "node_label",
+        "node_type_column": "node_type",
+        "source_id_column": "source_id",
+        "source_label_column": "source_label",
+        "source_type_column": "source_type",
+        "target_id_column": "target_id",
+        "target_label_column": "target_label",
+        "target_type_column": "target_type",
+        "edge_label_column": "edge_label",
+        "occurrence_count_column": "occurrences",
+    }
+    graph_value = {
+        **common,
+        "chart": graph_chart,
+        "columns": [
+            "kind",
+            "node_id",
+            "node_label",
+            "node_type",
+            "source_id",
+            "source_label",
+            "source_type",
+            "target_id",
+            "target_label",
+            "target_type",
+            "edge_label",
+            "occurrences",
+        ],
+        "rows": [
+            [
+                "edge",
+                None,
+                None,
+                None,
+                "balma-id",
+                "Balma",
+                "place",
+                "guide-id",
+                "Guide",
+                "document",
+                "reference",
+                2,
+            ]
+        ],
+    }
+    timeline_chart = {
+        **chart,
+        "type": "timeline",
+        "value_column": None,
+        "x_column": "date",
+        "label_column": "event",
+        "note_id_column": "day-id",
+    }
+    timeline_value = {
+        **common,
+        "chart": timeline_chart,
+        "columns": ["date", "event", "day-id"],
+        "rows": [["2026-12", "Partial date", "day-id"]],
+    }
+    for rid, visualization in (
+        ("read-bar", bar),
+        ("read-map", map_value),
+        ("read-graph", graph_value),
+        ("read-timeline", timeline_value),
+    ):
         presentations = [
             {"unit_id": "0", "speaker_id": "atlas", "text": "Observed answer"},
             {
@@ -879,7 +954,7 @@ def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
             speaker_id="atlas",
             presentations=presentations,
         )
-    assert len(_store(tmp_path).load_main_page()["turns"]) == 2
+    assert len(_store(tmp_path).load_main_page()["turns"]) == 4
     import pytest
 
     from odyssey_core.conversations import ConversationError, _validate_thread_visualization

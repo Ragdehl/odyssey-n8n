@@ -13,6 +13,7 @@ import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {mountInsights} from "./insights.js";
 import {renderInsightsChart} from "./insights-chart.js";
+import {renderAthenaDemos} from "./insights-demo.js";
 import {createIcon} from "./icons.js";
 import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";
 import {createProcessingIndicator, renderJourneyFlow, startProgressPolling} from "./progress.js";
@@ -913,6 +914,7 @@ function appendPresentationMessages(presentations, threadId, requestId, status, 
       ? visualizationUnavailableText()
       : item.text;
     if (item.visualization?.state === "ready") appendThreadVisualization(message, item.visualization);
+    if (Array.isArray(item.visualization_demos) && item.visualization_demos.length) appendAthenaDemos(message, item.visualization_demos);
     if (typeof item.feedback_report === "string") appendFeedbackReport(message, item.feedback_report, item.feedback_report_original);
     appendForgeAction(message, item.forge_proposal, threadId);
     if (message !== lead) continue;
@@ -1007,6 +1009,13 @@ function appendThreadVisualization(message, visualization) {
   provenance.textContent = `${visualization.origin} · ${visualization.scope} · ${visualization.observed_at}`;
   figure.append(provenance);
   message.append(figure);
+}
+
+function appendAthenaDemos(message, formats) {
+  if (message.querySelector(".athena-visualization-demos")) return;
+  const language = document.documentElement.lang?.split("-")[0] || "en";
+  const section = renderAthenaDemos(formats, t, language);
+  if (section) message.append(section);
 }
 
 function appendForgeAction(message, proposal, threadId) {

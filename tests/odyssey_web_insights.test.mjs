@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {mountInsights} from "../odyssey_web/insights.js";
+import {renderInsightsChart} from "../odyssey_web/insights-chart.js";
+import {athenaDemoFixtures, renderAthenaDemos} from "../odyssey_web/insights-demo.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
 class NodeStub {
@@ -28,6 +30,39 @@ function chartWidget(id, kind, question, layout = {order: 0, width: "wide", heig
   return {id, kind, question, chart: {type, title: kind, x_column: columns[0], value_column: "value", x_label: "Day", value_label: "Notes", unit: ""},
     layout, state: "ready", columns, rows};
 }
+
+test("Athena's available-format examples are localized static data and never open note IDs", () => {
+  const document = new NodeStub("document"); document.documentElement = {lang:"es"};
+  document.createElement = tag => new NodeStub(tag); document.createElementNS = (_ns,tag) => new NodeStub(tag);
+  globalThis.document=document;globalThis.CustomEvent=class {constructor(_name,init){this.detail=init.detail;}};globalThis.getComputedStyle=()=>({getPropertyValue:()=>"#8866cc"});
+  const formats=["bar","line","donut","kpi","map","graph","heatmap","timeline"],fixtures=athenaDemoFixtures(formats,"es");
+  assert.deepEqual(fixtures.map(item=>item.chart.type),formats);
+  for(const fixture of fixtures){const figure=renderInsightsChart(fixture);const visit=node=>[node,...node.children.flatMap(visit)];assert.equal(visit(figure).some(node=>node.attributes?.role==="link"),false,`${fixture.chart.type} demo must not open an invented note`);}
+  const section=renderAthenaDemos(formats, key=>key, "es");
+  assert.equal(section.children[0].textContent,"Ejemplos ficticios");
+  assert.equal(section.children.filter(node=>node.tagName==="figure").length,formats.length);
+  assert.equal(athenaDemoFixtures(["gantt"],"es").length,0,"unavailable formats are not demonstrated yet");
+});
+
+test("graph, heatmap and timeline render from their explicit columns and preserve note navigation", () => {
+  const document = new NodeStub("document");
+  document.documentElement = {lang:"en"};
+  document.createElement = tag => new NodeStub(tag);
+  document.createElementNS = (_ns, tag) => new NodeStub(tag);
+  document.createTextNode = text => Object.assign(new NodeStub("text"), {textContent:text});
+  const dispatched=[]; document.dispatchEvent = event => dispatched.push(event.detail);
+  globalThis.document=document;globalThis.CustomEvent=class {constructor(_name,init){this.detail=init.detail;}};
+  globalThis.getComputedStyle=()=>({getPropertyValue:()=>"#8866cc"});
+  const graph=renderInsightsChart({chart:{type:"graph",title:"Connections",row_kind_column:"kind",node_id_column:"node_id",node_label_column:"node",node_type_column:"type",source_id_column:"source_id",source_label_column:"source",source_type_column:"source_type",target_id_column:"target_id",target_label_column:"target",target_type_column:"target_type",edge_label_column:"edge_label",occurrence_count_column:"count"},columns:["kind","node_id","node","type","source_id","source","source_type","target_id","target","target_type","edge_label","count"],rows:[["edge",null,null,null,"n1","Ada","person","n2","Guide","document","ref",2],["node","n3","Isolated","project",null,null,null,null,null,null,null,null]]});
+  assert.match(treeText(graph),/Ada/);assert.match(treeText(graph),/Isolated/);assert.match(treeText(graph),/2/);
+  const link=graph.children[0].children.find(node=>node.attributes.class==="insight-graph-node");
+  link.listeners.get("keydown")({key:"Enter",preventDefault(){}});
+  assert.deepEqual(dispatched,[{note_id:"n1"}]);
+  const heat=renderInsightsChart({chart:{type:"heatmap",mode:"calendar",title:"Activity",x_column:"day",value_column:"count"},columns:["day","count"],rows:[["2026-12-01",0],["2026-12-03",2]]});
+  assert.equal(heat.children[0].children.filter(node=>node.attributes.class==="insight-heat-cell").length,2,"missing calendar date stays absent, while observed zero remains a cell");
+  const timeline=renderInsightsChart({chart:{type:"timeline",title:"Events",x_column:"date",label_column:"event"},columns:["date","event"],rows:[["2026-12","Partial date"],["2026-12-03","Full date"]]});
+  assert.match(treeText(timeline),/2026-12/);assert.match(treeText(timeline),/Partial date/);
+});
 
 test("new Insights actions have labels in all supported interface languages", () => {
   const labels = ["es", "ca", "fr", "en"].map((lang) => uiText("insights.layoutDone", {}, {documentElement:{lang}}));

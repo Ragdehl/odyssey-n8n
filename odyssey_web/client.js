@@ -128,7 +128,7 @@ function validatePresentations(value) {
   const items = [];
   for (const item of value) {
     if (!item || typeof item !== "object" || Array.isArray(item) ||
-        Object.keys(item).some(key => !["text", "speaker_id", "unit_id", "feedback_report", "feedback_report_original", "forge_proposal", "visualization"].includes(key)) ||
+        Object.keys(item).some(key => !["text", "speaker_id", "unit_id", "feedback_report", "feedback_report_original", "forge_proposal", "visualization", "visualization_demos"].includes(key)) ||
         typeof item.text !== "string" || !item.text.trim() || byteLength(item.text) > 65536 ||
         (item.speaker_id !== undefined && !safeId(item.speaker_id)) ||
         (item.unit_id !== undefined && !safeId(item.unit_id)) ||
@@ -147,6 +147,7 @@ function validatePresentations(value) {
       if (!validScope) return null;
     }
     if (item.visualization !== undefined && !validThreadVisualization(item.visualization)) return null;
+    if (item.visualization_demos !== undefined && (!Array.isArray(item.visualization_demos) || item.visualization_demos.length > 8 || item.visualization_demos.some(type => !["bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline"].includes(type)))) return null;
     items.push({...item});
   }
   return items;
@@ -158,17 +159,34 @@ function validThreadVisualization(value) {
   const chart = value.chart;
   const columns = value.columns;
   const rows = value.rows;
+  const columnRoles = {
+    graph: ["row_kind_column", "node_id_column", "node_label_column", "node_type_column", "source_id_column", "source_label_column", "source_type_column", "target_id_column", "target_label_column", "target_type_column", "edge_label_column", "occurrence_count_column"],
+    heatmap: chart?.mode === "matrix" ? ["x_column", "y_column", "value_column"] : ["x_column", "value_column"],
+    timeline: ["x_column", "label_column"],
+    gantt: ["x_column", "start_date_column", "end_date_column"],
+    bubble: ["x_column", "value_column"], treemap: ["x_column", "value_column"],
+    stacked_bar: ["x_column", "value_column", "series_column"],
+    scatter: ["x_measure_column", "y_measure_column"],
+  };
+  const supportedTypes = ["kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline"];
   const isMap = chart?.type === "map";
+  const required = columnRoles[chart?.type] || (chart?.type === "kpi" ? ["value_column"] : ["x_column", "value_column"]);
+  if (["timeline", "gantt"].includes(chart?.type) && typeof chart?.note_id_column === "string") required.push("note_id_column");
+  if (chart?.type === "scatter" && typeof chart.area_column === "string") required.push("area_column");
+  if (chart?.type === "scatter" && typeof chart.series_column === "string") required.push("series_column");
+  if (chart?.type === "bubble" && typeof chart.series_column === "string") required.push("series_column");
+  const columnsValid = required.every(role => typeof chart?.[role] === "string" && columns?.includes(chart[role]));
   const mapColumnsValid = !isMap || [chart.latitude_column, chart.longitude_column, chart.note_id_column, chart.label_column]
     .every(column => typeof column === "string" && columns?.includes(column));
   const omittedRowsValid = value.omitted_rows === undefined ||
     (Number.isInteger(value.omitted_rows) && value.omitted_rows > 0 && value.omitted_rows <= 200);
   if (value.state !== "ready" || !chart || typeof chart !== "object" || Array.isArray(chart) ||
-      !["kpi", "bar", "donut", "line", "map"].includes(chart.type) || chart.series_column !== null ||
+      !supportedTypes.includes(chart.type) ||
+      (chart.series_column !== null && !["stacked_bar", "bubble", "scatter"].includes(chart.type)) ||
       !Array.isArray(columns) || columns.length < 1 || columns.length > 32 || new Set(columns).size !== columns.length ||
       !Array.isArray(rows) || rows.length > 200 ||
       !["origin", "scope", "workspace", "observed_at", "explanation"].every(key => typeof value[key] === "string") ||
-      !columns.includes(chart.value_column) || (chart.type !== "kpi" && !columns.includes(chart.x_column)) ||
+      !columnsValid ||
       !rows.every(row => Array.isArray(row) && row.length === columns.length && row.every(cell =>
         cell === null || typeof cell === "string" || typeof cell === "boolean" || Number.isFinite(cell))) ||
       !mapColumnsValid || !omittedRowsValid || (isMap && (!rows.length || !rows.every(row => {
@@ -181,7 +199,12 @@ function validThreadVisualization(value) {
           typeof noteId === "string" && noteId.trim() && typeof label === "string" && label.trim();
       }))) ||
       new TextEncoder().encode(JSON.stringify(value)).length > 48 * 1024) return false;
-  return rows.every(row => typeof row[columns.indexOf(chart.value_column)] === "number");
+  return rows.every(row => ["value_column", "x_measure_column", "y_measure_column", "area_column", "occurrence_count_column"].every(role => {
+    const column = chart[role];
+    if (typeof column !== "string") return true;
+    const cell = row[columns.indexOf(column)];
+    return cell === null || typeof cell === "number";
+  }));
 }
 
 /**

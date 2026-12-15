@@ -158,6 +158,247 @@ def test_thread_visualization_uses_only_materialized_read_rows_and_does_not_save
     assert not list((tmp_path / "state").rglob("*.json"))
 
 
+@pytest.mark.parametrize(
+    ("chart", "columns", "rows"),
+    [
+        (
+            {
+                "type": "graph",
+                "title": "Relations",
+                "row_kind_column": "kind",
+                "node_id_column": "node_id",
+                "node_label_column": "node",
+                "node_type_column": "type",
+                "source_id_column": "source_id",
+                "source_label_column": "source",
+                "source_type_column": "source_type",
+                "target_id_column": "target_id",
+                "target_label_column": "target",
+                "target_type_column": "target_type",
+                "edge_label_column": "link_label",
+                "occurrence_count_column": "occurrences",
+                "note_id_column": None,
+                "series_column": None,
+            },
+            [
+                "kind",
+                "node_id",
+                "node",
+                "type",
+                "source_id",
+                "source",
+                "source_type",
+                "target_id",
+                "target",
+                "target_type",
+                "link_label",
+                "occurrences",
+            ],
+            [
+                [
+                    "edge",
+                    None,
+                    None,
+                    None,
+                    "p1",
+                    "Ada",
+                    "person",
+                    "d1",
+                    "Guide",
+                    "document",
+                    "ref",
+                    2,
+                ],
+                [
+                    "node",
+                    "c1",
+                    "2026-11-07",
+                    "calendar_day",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ],
+            ],
+        ),
+        (
+            {
+                "type": "heatmap",
+                "title": "Days",
+                "mode": "calendar",
+                "x_column": "day",
+                "value_column": "count",
+                "series_column": None,
+            },
+            ["day", "count"],
+            [["2026-12-01", 0], ["2026-12-03", 2]],
+        ),
+        (
+            {
+                "type": "timeline",
+                "title": "Events",
+                "x_column": "date",
+                "label_column": "event",
+                "note_id_column": "id",
+                "series_column": None,
+            },
+            ["date", "event", "id"],
+            [["2026-12", "Partial date", None], ["2026-12-03", "Full date", "d1"]],
+        ),
+    ],
+)
+def test_thread_new_formats_use_only_materialized_rows(tmp_path: Path, chart, columns, rows):
+    class SelectedIris(FakeIris):
+        def __call__(self, question, atlas_result, evidence, schema, clock):
+            return {
+                "status": "ready",
+                "explanation": "Columns are present in READ evidence.",
+                "sql": "SELECT selected_table",
+                "chart": chart,
+            }
+
+    service, _iris, _index_obj = _service(
+        tmp_path,
+        iris=SelectedIris(),
+        atlas=lambda *_: (_ for _ in ()).throw(AssertionError("no second Atlas call")),
+    )
+    result = service.present_existing_read(
+        "Show this visualization",
+        {"answer": "READ remains available"},
+        [
+            {
+                "arguments": {"sql": "SELECT selected_table"},
+                "output": {"columns": columns, "rows": rows},
+            }
+        ],
+        actor_id="actor",
+    )
+    assert result["chart"] == chart
+    assert result["columns"] == columns
+    assert result["rows"] == rows
+    assert result["origin"] == "Atlas READ evidence"
+
+
+def test_thread_graph_reports_missing_materialized_roles_without_failing_read(tmp_path: Path):
+    class GraphIris(FakeIris):
+        def __call__(self, *_args):
+            return {
+                "status": "ready",
+                "explanation": "The graph roles are absent.",
+                "sql": "SELECT * FROM notes",
+                "chart": {
+                    "type": "graph",
+                    "title": "Links",
+                    "row_kind_column": "kind",
+                    "node_id_column": "node_id",
+                    "node_label_column": "name",
+                    "node_type_column": "type",
+                    "source_id_column": "source",
+                    "source_label_column": "source_name",
+                    "source_type_column": "source_type",
+                    "target_id_column": "target",
+                    "target_label_column": "target_name",
+                    "target_type_column": "target_type",
+                    "edge_label_column": "label",
+                    "occurrence_count_column": "count",
+                },
+            }
+
+    service, _iris, index_obj = _service(tmp_path, iris=GraphIris())
+    with pytest.raises(InsightsProviderUnavailable, match="columns needed"):
+        service.present_existing_read(
+            "Show my note links",
+            {"answer": "Preserved READ"},
+            [
+                {
+                    "arguments": {"sql": "SELECT id FROM notes"},
+                    "output": {"columns": ["id"], "rows": [["p1"]]},
+                }
+            ],
+            actor_id="actor",
+        )
+
+
+def test_saved_graph_recipe_reloads_with_real_note_link_rows(tmp_path: Path):
+    graph_sql = """
+        SELECT 'node' AS kind, n.id AS node_id, n.primary_name AS node_label, n.type AS node_type,
+               NULL AS source_id, NULL AS source_label, NULL AS source_type,
+               NULL AS target_id, NULL AS target_label, NULL AS target_type,
+               NULL AS edge_label, NULL AS occurrences
+        FROM notes n
+        UNION ALL
+        SELECT 'edge', NULL, NULL, NULL, source.id, source.primary_name, source.type,
+               target.id, target.primary_name, target.type, l.label, l.occurrence_count
+        FROM note_links l JOIN notes source ON source.id=l.source_id JOIN notes target ON target.id=l.target_id
+        ORDER BY kind, node_id, source_id, target_id
+    """
+
+    class GraphIris(FakeIris):
+        def __call__(self, *_args):
+            return {
+                "status": "ready",
+                "explanation": "Directed note links from the index.",
+                "sql": graph_sql,
+                "chart": {
+                    "type": "graph",
+                    "title": "Note relations",
+                    "mode": None,
+                    "x_column": None,
+                    "y_column": None,
+                    "value_column": None,
+                    "series_column": None,
+                    "x_measure_column": None,
+                    "y_measure_column": None,
+                    "area_column": None,
+                    "x_label": "",
+                    "y_label": "",
+                    "value_label": "",
+                    "unit": "",
+                    "latitude_column": None,
+                    "longitude_column": None,
+                    "note_id_column": None,
+                    "label_column": None,
+                    "row_kind_column": "kind",
+                    "node_id_column": "node_id",
+                    "node_label_column": "node_label",
+                    "node_type_column": "node_type",
+                    "source_id_column": "source_id",
+                    "source_label_column": "source_label",
+                    "source_type_column": "source_type",
+                    "target_id_column": "target_id",
+                    "target_label_column": "target_label",
+                    "target_type_column": "target_type",
+                    "edge_label_column": "edge_label",
+                    "occurrence_count_column": "occurrences",
+                    "start_date_column": None,
+                    "end_date_column": None,
+                    "dependency_column": None,
+                },
+            }
+
+    service, _iris, index_obj = _service(tmp_path, iris=GraphIris())
+    actor = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
+    created = service.handle("create", {"question": "Show my actual note links"}, actor)["widget"]
+    assert created["chart"]["type"] == "graph"
+    assert len(created["rows"]) == 5
+    reloaded_service = InsightsService(
+        context_index=index_obj,
+        root_resolver=service.root_resolver,
+        atlas_reader=service.atlas_reader,
+        iris_interpreter=GraphIris(),
+        clock=service.clock,
+    )
+    board = reloaded_service.handle("dashboard", {}, actor)
+    graph = next(widget for widget in board["widgets"] if widget["kind"] == "custom")
+    assert graph["chart"]["type"] == "graph"
+    assert len(graph["rows"]) == 5
+    assert any(row[0] == "edge" and row[10] == "guide" and row[11] == 3 for row in graph["rows"])
+
+
 def test_thread_visualization_binds_to_selected_read_table_not_first_matching_columns(
     tmp_path: Path,
 ):
