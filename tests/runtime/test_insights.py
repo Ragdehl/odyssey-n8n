@@ -182,6 +182,103 @@ def test_thread_visualization_binds_to_selected_read_table_not_first_matching_co
         service.present_existing_read("Show the selected counts", {}, evidence, actor_id="actor")
 
 
+def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
+    class MapIris(FakeIris):
+        def __call__(self, *_args):
+            return {
+                "status": "ready",
+                "explanation": "The READ returned two locations with approximate coordinates.",
+                "sql": "SELECT id AS note_id, primary_name AS label, CAST(lat.value AS REAL) AS latitude, CAST(lon.value AS REAL) AS longitude FROM notes JOIN properties AS lat ON lat.note_id = notes.id AND lat.field = 'latitude' JOIN properties AS lon ON lon.note_id = notes.id AND lon.field = 'longitude' WHERE type = 'location'",
+                "chart": {
+                    "type": "map",
+                    "title": "Locations",
+                    "x_column": "longitude",
+                    "value_column": "latitude",
+                    "series_column": None,
+                    "x_label": "",
+                    "value_label": "",
+                    "unit": "",
+                    "latitude_column": "latitude",
+                    "longitude_column": "longitude",
+                    "note_id_column": "note_id",
+                    "label_column": "label",
+                },
+            }
+
+    service, _iris, _index_obj = _service(tmp_path, iris=MapIris())
+    evidence = [
+        {
+            "arguments": {
+                "sql": "SELECT id AS note_id, primary_name AS label, 43.611 AS latitude, 1.499 AS longitude FROM notes WHERE type = 'location'"
+            },
+            "output": {
+                "columns": ["note_id", "label", "latitude", "longitude"],
+                "rows": [
+                    ["balma-id", "Balma", "43.611", "1.499"],
+                    ["lyon-id", "Lyon", 45.764, 4.835],
+                    ["place-without-coordinates", "Unlocated", None, None],
+                ],
+            },
+        }
+    ]
+    result = service.present_existing_read(
+        "Show these locations on a map", {}, evidence, actor_id="actor"
+    )
+    assert result["chart"]["type"] == "map"
+    assert result["rows"] == [
+        ["balma-id", "Balma", 43.611, 1.499],
+        ["lyon-id", "Lyon", 45.764, 4.835],
+    ]
+    assert evidence[0]["output"]["rows"][0][2:] == ["43.611", "1.499"]
+    assert result["omitted_rows"] == 1
+    assert result["origin"] == "Atlas READ evidence"
+
+
+@pytest.mark.parametrize(
+    "latitude,longitude,note_id", [(91, 1, "place"), (43, 181, "place"), (43, 1, "")]
+)
+def test_thread_map_does_not_present_invalid_coordinates_or_missing_note_identity(
+    tmp_path: Path,
+    latitude: float,
+    longitude: float,
+    note_id: str,
+):
+    class MapIris(FakeIris):
+        def __call__(self, *_args):
+            return {
+                "status": "ready",
+                "explanation": "Map proposal.",
+                "sql": "SELECT note_id, label, latitude, longitude FROM locations",
+                "chart": {
+                    "type": "map",
+                    "title": "Locations",
+                    "x_column": "longitude",
+                    "value_column": "latitude",
+                    "series_column": None,
+                    "x_label": "",
+                    "value_label": "",
+                    "unit": "",
+                    "latitude_column": "latitude",
+                    "longitude_column": "longitude",
+                    "note_id_column": "note_id",
+                    "label_column": "label",
+                },
+            }
+
+    service, _iris, _index_obj = _service(tmp_path, iris=MapIris())
+    evidence = [
+        {
+            "arguments": {"sql": "SELECT note_id, label, latitude, longitude FROM locations"},
+            "output": {
+                "columns": ["note_id", "label", "latitude", "longitude"],
+                "rows": [[note_id, "Place", latitude, longitude]],
+            },
+        }
+    ]
+    with pytest.raises(InsightsProviderUnavailable, match="no rows with usable coordinates"):
+        service.present_existing_read("Show locations on a map", {}, evidence, actor_id="actor")
+
+
 def test_thread_visualization_does_not_call_iris_without_sql_evidence(tmp_path: Path):
     service, iris, _index_obj = _service(tmp_path)
     with pytest.raises(InsightsProviderUnavailable, match="no executed SQL rows"):

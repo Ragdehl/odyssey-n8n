@@ -9,16 +9,20 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "type": {"type": "string", "enum": ["bar", "line", "donut", "kpi"]},
+        "type": {"type": "string", "enum": ["bar", "line", "donut", "kpi", "map"]},
         "title": {"type": "string"},
         "x_column": {"type": ["string", "null"]},
         "value_column": {"type": "string"},
         "series_column": {"type": ["string", "null"]},
         "x_label": {"type": "string"},
         "value_label": {"type": "string"},
-        "unit": {"type": "string"}
+        "unit": {"type": "string"},
+        "latitude_column": {"type": ["string", "null"]},
+        "longitude_column": {"type": ["string", "null"]},
+        "note_id_column": {"type": ["string", "null"]},
+        "label_column": {"type": ["string", "null"]}
       },
-      "required": ["type", "title", "x_column", "value_column", "series_column", "x_label", "value_label", "unit"]
+      "required": ["type", "title", "x_column", "value_column", "series_column", "x_label", "value_label", "unit", "latitude_column", "longitude_column", "note_id_column", "label_column"]
     }
   },
   "required": ["status", "explanation", "sql", "chart"]

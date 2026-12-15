@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="es" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/odyssey_web/styles.css"><title>Iris map synthetic smoke</title><style>body{overflow:auto;padding:1rem}.shell{height:auto;min-height:100dvh}.message-odyssey{width:min(100%,42rem);margin:1rem auto;padding:1rem;border:1px solid var(--border);border-radius:1rem;background:var(--surface);color:var(--ink)}.message-text{margin-bottom:.5rem}.smoke-status{font-size:.75rem;color:var(--muted)}</style></head>
+<body><main class="shell"><article class="message-odyssey"><p class="message-text">Mapa de lugares guardados en la memoria sintética.</p><div id="widget"></div><p id="status" class="smoke-status">Cargando visualización…</p></article></main>
+<script type="module">
+import {renderInsightsChart} from '/odyssey_web/insights-chart.js';
+const errors=[]; window.addEventListener('error', event => errors.push(event.message));
+const visualization={chart:{type:'map',title:'Lugares visitados',x_column:'longitude',value_column:'latitude',series_column:null,x_label:'',value_label:'',unit:'',latitude_column:'latitude',longitude_column:'longitude',note_id_column:'note_id',label_column:'label'},columns:['note_id','label','latitude','longitude'],rows:[['synthetic-balma','Balma',43.611,1.499],['synthetic-lyon','Lyon',45.764,4.835]],state:'ready'};
+const figure=renderInsightsChart(visualization); figure.classList.add('thread-visualization'); document.querySelector('#widget').append(figure);
+document.addEventListener('odyssey:open-note', event=>{document.querySelector('#status').textContent=`opened:${event.detail.note_id}; markers:${document.querySelectorAll('.insight-map-link').length}; errors:${errors.length}`;});
+const marker=document.querySelector('.insight-map-link'); marker?.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})); if (!marker) document.querySelector('#status').textContent=`markers:0; errors:${errors.join('|')}`;
+</script></body></html>
