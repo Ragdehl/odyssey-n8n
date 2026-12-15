@@ -49,7 +49,6 @@ const chatTab = document.querySelector("#chat-tab");
 const notesTab = document.querySelector("#notes-tab");
 const calendarTab = document.querySelector("#calendar-tab");
 const insightsTab = document.querySelector("#insights-tab");
-const mapsTab = document.querySelector("#maps-tab");
 const clarificationStatus = document.querySelector("#clarification-status");
 const devDetailsEnabled = globalThis.ODYSSEY_DEPLOYMENT?.environment === "DEV";
 
@@ -60,7 +59,6 @@ for (const [button, icon, label] of [
   [notesTab, "notes", t("ui.notes")],
   [calendarTab, "calendar", t("ui.calendar")],
   [insightsTab, "insights", t("insights.title")],
-  [mapsTab, "map", t("insights.mapsSoon")],
 ]) {
   if (!button) continue;
   button.replaceChildren(createIcon(icon));
@@ -416,7 +414,7 @@ calendarTab?.addEventListener("click", () => selectSurface("calendar"));
 insightsTab?.addEventListener("click", () => selectSurface("insights"));
 document.addEventListener("odyssey:interface-language-change", () => {
   for (const [button, label] of [[backToFeedButton, t("ui.backFeed")], [newRequestButton, t("ui.newMessage")],
-    [insightsTab, t("insights.title")], [mapsTab, t("insights.mapsSoon")],
+    [insightsTab, t("insights.title")],
     [sendButton, activeRequestCount ? t("feed.sendBusy", {count: activeRequestCount}) : t("feed.send")],
     [document.querySelector("#notes-filter-clear"), t("ui.clear")],
     [document.querySelector("#notes-filter-form button[type=submit]"), t("ui.apply")],

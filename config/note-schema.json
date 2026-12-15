@@ -749,6 +749,14 @@
       "id": "location",
       "name": "Location",
       "description": "A physical geographic place, area, address, landmark or visited establishment. One note represents the mentioned place; administrative qualifiers are properties unless independently referenced as entities. Geographic properties may be initialized from reliable general geographic knowledge, not just literal user wording. On creation or when a newly supplied geographic detail identifies the place more precisely, propose all confidently known applicable missing geographic fields, including full known postal codes and approximate coordinates. Preserve existing confirmed values unless the user corrects them. Do not invent a branch, address, or identity; omit uncertain values.",
+      "presentation": {
+        "names": {
+          "es": "Localización",
+          "ca": "Localització",
+          "fr": "Lieu",
+          "en": "Location"
+        }
+      },
       "examples": [
         "Balma",
         "Horta, Barcelona",

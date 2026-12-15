@@ -82,7 +82,7 @@ export function mountNotes(root, {
     title.id = "notes-definition-title";
     title.textContent = selected ? definitionTypeLabel(selected) : t("schema.catalog");
     dialog.setAttribute("aria-labelledby", title.id);
-    if (selected) heading.append(typeBadge(selected.id));
+    if (selected) heading.append(typeBadge(selected.id, selected));
     heading.append(title, iconButton("close", t("ui.close"), () => dialog.close()));
     const content = document.createElement("div");
     content.className = "notes-definition-content";
@@ -128,7 +128,7 @@ export function mountNotes(root, {
       for (const type of types) {
         const entry = button(definitionTypeLabel(type), () => openDefinition(type));
         entry.className = "notes-definition-catalog-entry";
-        entry.prepend(typeBadge(type.id));
+        entry.prepend(typeBadge(type.id, type));
         content.append(entry, definitionText(type));
       }
       if (state.forgeDraft) {
@@ -715,7 +715,7 @@ export function mountNotes(root, {
   }
 
   function definitionTypeLabel(type) {
-    return TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : localizedName(type, type.name);
+    return localizedName(type, typeLabel(type.id));
   }
 
   function localizedName(definition, fallback) {
@@ -1043,14 +1043,14 @@ export function mountNotes(root, {
     else toggle.setAttribute("aria-expanded", String(!collapsed));
     const name = document.createElement("span");
     name.className = "notes-type-name";
-    name.textContent = TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : localizedName(type, type.name || typeLabel(type.id));
+    name.textContent = localizedName(type, typeLabel(type.id));
     const count = document.createElement("span");
     count.className = "notes-type-count";
     count.textContent = active.length && Number.isInteger(group.baseline)
       ? `${group.total ?? 0}/${group.baseline}` : String(group.total ?? 0);
     const rule = document.createElement("span");
     rule.className = "notes-type-rule";
-    toggle.append(typeBadge(type.id), name, count, rule);
+    toggle.append(typeBadge(type.id, type), name, count, rule);
     const chevron = createIcon("chevron-down");
     const arrow = button("", toggleGroup);
     arrow.className = "notes-type-chevron";
@@ -1124,7 +1124,7 @@ export function mountNotes(root, {
     form.className = "notes-type-filter-panel";
     const heading = document.createElement("header");
     const title = document.createElement("strong");
-    title.textContent = t("notes.typeFilters", {type: TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id))});
+    title.textContent = t("notes.typeFilters", {type: localizedName(type, typeLabel(type.id))});
     const close = iconButton("close", t("ui.close"), () => {
       state.openTypeFilter = null;
       renderList();
@@ -1296,7 +1296,7 @@ export function mountNotes(root, {
     const metadataForm = state.editing && value.mutation ? document.createElement("form") : null;
     if (metadataForm) metadataForm.className = "note-metadata-editor";
     const title = document.createElement("h2");
-    title.append(typeBadge(value.note.type), metadataForm
+    title.append(typeBadge(value.note.type, state.capabilities.types.find(type => type.id === value.note.type)), metadataForm
       ? createMetadataField({id: "name", value: value.note.name})
       : document.createTextNode(value.note.name));
     const headerControls = document.createElement("div");
@@ -1708,7 +1708,7 @@ export function mountNotes(root, {
 
   function renderFilterFields() {
     filterFields.replaceChildren(
-      selectField("filter-type", t("notes.filterNoteType"), state.capabilities.types.map(type => ({...type, name: TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id))}))),
+      selectField("filter-type", t("notes.filterNoteType"), state.capabilities.types.map(type => ({...type, name: localizedName(type, typeLabel(type.id))}))),
       textField("filter-tags", t("notes.filterTags"), t("notes.tagHint")),
       rangeField("filter-created", lifecycleLabel("created_at"), "created_at", fieldFormat("created_at") === "date-time" ? "datetime-local" : "date"),
       rangeField("filter-updated", lifecycleLabel("updated_at"), "updated_at", fieldFormat("updated_at") === "date-time" ? "datetime-local" : "date"),
@@ -2519,11 +2519,11 @@ export function createReferenceChip(note, activate = null, {
   chip.append(badge, label);
   return chip;
 }
-export function typeBadge(type) {
+export function typeBadge(type, definition = null) {
   const badge = document.createElement("span");
   badge.className = `note-type type-${type}`;
   badge.append(typeIcon(type));
-  badge.setAttribute("aria-label", typeLabel(type));
+  badge.setAttribute("aria-label", typeLabel(type, definition));
   return badge;
 }
 export function typeIcon(type) {
@@ -2541,8 +2541,10 @@ export function typeIcon(type) {
   }
   return icon;
 }
-export function typeLabel(type) {
-  return type === "collection" ? t("references.group") : TYPE_PRESENTATION[type] ? t(`type.${type}`) : type.replaceAll("_", " ");
+export function typeLabel(type, definition = null) {
+  const fallback = type === "collection" ? t("references.group") : TYPE_PRESENTATION[type] ? t(`type.${type}`) : type.replaceAll("_", " ");
+  const language = document.documentElement.lang || "en";
+  return definition?.presentation?.names?.[language] || fallback;
 }
 function humanizeBacklinkHeading(segments) {
   const raw = segments.map((segment) => segment.text).join("");

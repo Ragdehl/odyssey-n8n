@@ -209,7 +209,6 @@ function createPage() {
     notesTab: new FakeElement("button"),
     calendarTab: new FakeElement("button"),
     insightsTab: new FakeElement("button"),
-    mapsTab: new FakeElement("button"),
     notesCalendarTab: new FakeElement("button"),
     calendarChatTab: new FakeElement("button"),
     calendarNotesTab: new FakeElement("button"),
@@ -246,7 +245,6 @@ function createPage() {
     ["#notes-tab", elements.notesTab],
     ["#calendar-tab", elements.calendarTab],
     ["#insights-tab", elements.insightsTab],
-    ["#maps-tab", elements.mapsTab],
     ["#notes-calendar-tab", elements.notesCalendarTab],
     ["#calendar-chat-tab", elements.calendarChatTab],
     ["#calendar-notes-tab", elements.calendarNotesTab],
@@ -550,7 +548,7 @@ test("an unmatched user turn still active in the runtime has no recovery control
   assert.equal(page.elements.conversation.querySelector(".recovery-control"), null);
 });
 
-test("the shell keeps five header destinations and limits the drawer to preferences", async () => {
+test("the shell keeps four header destinations and limits the drawer to preferences", async () => {
   const index = await readFile(new URL("../odyssey_web/index.html", import.meta.url), "utf8");
   const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
   assert.match(index, /<meta name="color-scheme" content="dark light">/);
@@ -558,8 +556,8 @@ test("the shell keeps five header destinations and limits the drawer to preferen
   assert.match(index, /id="notes-tab"[^>]*aria-label="Notes"[^>]*><\/button>/);
   assert.match(index, /id="calendar-tab"[^>]*aria-label="Calendar"[^>]*><\/button>/);
   assert.match(index, /id="insights-tab"[^>]*aria-label="Insights"[^>]*><\/button>/);
-  assert.match(index, /id="maps-tab"[^>]*disabled[^>]*aria-disabled="true"/);
-  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 5);
+  assert.equal(index.includes("maps-tab"), false);
+  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 4);
   assert.equal(index.includes("drawer-nav-link"), false);
   assert.equal(index.includes("data-view="), false);
   assert.match(index, /class="drawer-preferences"/);
@@ -580,7 +578,7 @@ test("the shell keeps five header destinations and limits the drawer to preferen
   assert.match(styles, /:root\[data-theme="light"\]/);
 
   const page = await mountApp({turns: []});
-  for (const [button, label] of [[page.elements.chatTab, "Feed"], [page.elements.notesTab, "Notas"], [page.elements.calendarTab, "Calendario"], [page.elements.insightsTab, "Análisis"], [page.elements.mapsTab, "Mapas · Próximamente"]]) {
+  for (const [button, label] of [[page.elements.chatTab, "Feed"], [page.elements.notesTab, "Notas"], [page.elements.calendarTab, "Calendario"], [page.elements.insightsTab, "Análisis"]]) {
     assert.equal(button.getAttribute("aria-label"), label);
     assert.equal(button.title, label);
     assert.equal(button.children.length, 1);

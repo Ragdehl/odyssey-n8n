@@ -142,6 +142,24 @@ test("shared reference chip keeps SELF presentation, accessible activation and p
   assert.equal(pending.getAttribute?.("role") ?? pending.role, "status");
 });
 
+test("native and schema-defined note type labels follow interface language with a generic fallback", () => {
+  const previous = globalThis.document;
+  const documentImpl = {documentElement: {lang: "es"}};
+  globalThis.document = documentImpl;
+  try {
+    const expected = {es: "Localización", ca: "Localització", fr: "Lieu", en: "Location"};
+    for (const [language, label] of Object.entries(expected)) {
+      documentImpl.documentElement.lang = language;
+      assert.equal(typeLabel("location"), label);
+      assert.equal(typeLabel("custom_fixture_type", {presentation: {names: {[language]: "Custom place"}}}), "Custom place");
+    }
+    assert.equal(typeLabel("custom_fixture_type"), "custom fixture type");
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
 async function flush() {
   await Promise.resolve();
   await Promise.resolve();

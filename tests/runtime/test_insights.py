@@ -182,9 +182,14 @@ def test_thread_visualization_binds_to_selected_read_table_not_first_matching_co
         service.present_existing_read("Show the selected counts", {}, evidence, actor_id="actor")
 
 
-def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
+@pytest.mark.parametrize(
+    "question",
+    ["Muestra mis lugares guardados en un mapa", "Montre mes lieux enregistrés sur une carte"],
+)
+def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path, question: str):
     class MapIris(FakeIris):
         def __call__(self, *_args):
+            self.calls.append((_args[0], _args[1], _args[2]))
             return {
                 "status": "ready",
                 "explanation": "The READ returned two locations with approximate coordinates.",
@@ -205,7 +210,8 @@ def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
                 },
             }
 
-    service, _iris, _index_obj = _service(tmp_path, iris=MapIris())
+    iris = MapIris()
+    service, _iris, _index_obj = _service(tmp_path, iris=iris)
     evidence = [
         {
             "arguments": {
@@ -221,9 +227,7 @@ def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
             },
         }
     ]
-    result = service.present_existing_read(
-        "Show these locations on a map", {}, evidence, actor_id="actor"
-    )
+    result = service.present_existing_read(question, {}, evidence, actor_id="actor")
     assert result["chart"]["type"] == "map"
     assert result["rows"] == [
         ["balma-id", "Balma", 43.611, 1.499],
@@ -232,6 +236,7 @@ def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
     assert evidence[0]["output"]["rows"][0][2:] == ["43.611", "1.499"]
     assert result["omitted_rows"] == 1
     assert result["origin"] == "Atlas READ evidence"
+    assert iris.calls[0][0] == question
 
 
 @pytest.mark.parametrize(
