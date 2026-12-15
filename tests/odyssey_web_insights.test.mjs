@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {mountInsights} from "../odyssey_web/insights.js";
 import {renderInsightsChart} from "../odyssey_web/insights-chart.js";
-import {athenaDemoFixtures, renderAthenaDemos} from "../odyssey_web/insights-demo.js";
+import {athenaDemoFixtures, renderAthenaDemos} from "../odyssey_web/insights-chart.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
 class NodeStub {

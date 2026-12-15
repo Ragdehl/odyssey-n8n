@@ -13,7 +13,7 @@ import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
 import {mountInsights} from "./insights.js";
 import {renderInsightsChart} from "./insights-chart.js";
-import {renderAthenaDemos} from "./insights-demo.js";
+import {renderAthenaDemos} from "./insights-chart.js";
 import {createIcon} from "./icons.js";
 import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";
 import {createProcessingIndicator, renderJourneyFlow, startProgressPolling} from "./progress.js";

@@ -11,7 +11,7 @@ import {createIcon} from "../odyssey_web/icons.js";
 import {createSpeakerAvatarFor, speakerIdentity} from "../odyssey_web/speaker-identities.js";
 import {renderJourneyFlow} from "../odyssey_web/progress.js";
 import {renderInsightsChart} from "../odyssey_web/insights-chart.js";
-import {renderAthenaDemos} from "../odyssey_web/insights-demo.js";
+import {renderAthenaDemos} from "../odyssey_web/insights-chart.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
 let fixtureNumber = 0;
@@ -431,7 +431,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestInsightsChart;")
-    .replace('import {renderAthenaDemos} from "./insights-demo.js";', "const {renderAthenaDemos} = globalThis.__odysseyTestAthenaDemos;")
+    .replace('import {renderAthenaDemos} from "./insights-chart.js";', "const {renderAthenaDemos} = globalThis.__odysseyTestAthenaDemos;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
     .replace('import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";', "const {createSpeakerAvatarFor, speakerIdentity} = globalThis.__odysseyTestSpeakerIdentities;")

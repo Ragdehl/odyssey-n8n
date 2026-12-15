@@ -53,3 +53,6 @@ The unfiltered historical Athena contract suite has three pre-existing historica
 ## Evidence boundaries
 
 No live provider call, CLEANROOM campaign, DEV operation, production access, or deploy is included. Unit/renderer tests do not establish physical E2E. Public Athena capability text names only formats enabled in the verified block.
+
+## Independent deployment-asset correction
+The original A–C candidate imported a new browser module `insights-demo.js` from app.js, but the existing n8n static workflow and DEV public route inventory do not expose that path. A filesystem-based Chromium smoke test would not detect that missing route. Fold the unchanged localized demo fixtures and rendering function into the already served shared chart module `insights-chart.js`. Update browser imports, test imports and runnable smoke fixtures; retain historical captured DOM as evidence. No new public routes, workflow edits, or Cloudflare changes. Verify imports, renderer and app regressions on this correction; isolated physical E2E is still outstanding.
