@@ -218,3 +218,25 @@ test("Journey falls back to actual agent receipts without inventing their summar
   assert.equal(flow.querySelectorAll(".journey-empty").length,0);
   assert.doesNotMatch(flow.textContent,/planner|git|Apolo/);
 });
+
+test("support Journey shows the actual public guide receipt alongside Orfeo's summary", () => {
+  const support = {
+    activity:[{name:"orfeo",outcome:"completed",unit_id:"0",summary:{explanation:"Support request"}}],
+    stages:[
+      {name:"planner.preparation",provider_calls:[{name:"orfeo",outcome:"completed"}]},
+      {name:"planner",provider_calls:[{name:"planner",outcome:"completed"}]},
+      {name:"action.guide",outcome:"skipped",provider_calls:[]},
+      {name:"git",outcome:"completed",provider_calls:[]},
+      {name:"pending",outcome:"skipped",provider_calls:[]},
+      {name:"athena_guide",outcome:"completed",provider_calls:[{name:"athena_guide",outcome:"completed"}]}
+    ]
+  };
+  const expected = {es:["Orfeo","Atenea"],ca:["Orfeu","Atena"],fr:["Orphée","Athéna"],en:["Orpheus","Athena"]};
+  for (const [lang, names] of Object.entries(expected)) {
+    const flow = renderJourneyFlow({...doc,documentElement:{lang}},support);
+    assert.deepEqual(flow.children.map(row=>row.querySelector("strong").textContent),names);
+    assert.equal(flow.children[1].querySelector(".journey-step-description").textContent,uiCatalog(lang)["journey.ai.athena_guide.description"]);
+    assert.notEqual(uiCatalog(lang)["journey.ai.athena_guide.description"],uiCatalog(lang)["journey.ai.atenea.description"]);
+    assert.equal(flow.children[1].querySelectorAll(".journey-step-output").length,0);
+  }
+});

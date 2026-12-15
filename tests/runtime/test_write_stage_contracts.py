@@ -2482,6 +2482,11 @@ def test_athena_reads_active_schema_after_forge_publication():
     assert calls[1]["conversation_context"] == [{"role": "assistant", "text": "Hello"}]
     assert calls[1]["interface_language"] == "ca"
     assert calls[1]["authorized_read_context"] == []
+    documentation = calls[1]["public_product_documentation"]
+    for format_name in ("barras", "líneas", "anillo", "KPI", "mapa"):
+        assert format_name in documentation
+    assert "Ejemplo ficticio".lower() in documentation.lower()
+    assert "no requiere consultar sus notas" in documentation
 
 
 def test_athena_receives_only_explicit_same_request_read_evidence():

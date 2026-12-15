@@ -31,7 +31,7 @@ const AI_PRESENTATION = Object.freeze({
 const COLORED_NOTE_TYPES = new Set(["person", "project", "document", "calendar_day"]);
 
 function svgIcon(doc, key) {
-  const icon = AI_PRESENTATION[key] ?? {paths: ["M5 5h14v14H5z", "M8 9h8M8 12h8M8 15h5"]};
+  const icon = AI_PRESENTATION[key === "athena_guide" ? "atenea" : key] ?? {paths: ["M5 5h14v14H5z", "M8 9h8M8 12h8M8 15h5"]};
   const svg = doc.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
@@ -45,6 +45,7 @@ function svgIcon(doc, key) {
 }
 
 function aiKey(value = "") {
+  if (String(value).toLowerCase() === "athena_guide") return "athena_guide";
   const tokens = String(value).toLowerCase().split(/[._-]/u);
   const found = tokens.find((token) => token === "luna" || Object.hasOwn(AI_PRESENTATION, token)) ?? null;
   return found === "luna" ? "hermes" : found;
@@ -252,12 +253,16 @@ export function renderJourneyFlow(doc, operational = {}) {
   const root = doc.createElement("ol");
   root.className = "journey-steps";
   const summaries = Array.isArray(operational?.activity) ? operational.activity : [];
-  // When structured summaries are absent, show only agents evidenced by actual
-  // provider receipts. Never infer an agent from a generic pipeline stage.
-  const activities = summaries.length ? summaries : (Array.isArray(operational?.stages) ? operational.stages : [])
+  // Supplement structured summaries with agents evidenced by actual provider
+  // receipts. Never infer an agent from a generic pipeline stage, nor duplicate
+  // an agent already represented by a summary.
+  const summarizedAgents = new Set(summaries.map(entry => aiKey(entry?.name)).filter(Boolean));
+  const receipts = (Array.isArray(operational?.stages) ? operational.stages : [])
     .flatMap(stage => (Array.isArray(stage?.provider_calls) ? stage.provider_calls : [])
-      .filter(call => call && aiKey(call.name) && call.outcome !== "skipped" && call.outcome !== "not_called")
+      .filter(call => call && aiKey(call.name) && !summarizedAgents.has(aiKey(call.name)) &&
+        call.outcome !== "skipped" && call.outcome !== "not_called")
       .map(call => ({name: call.name, outcome: call.outcome, receiptOnly: true, summary: {}})));
+  const activities = [...summaries, ...receipts];
   const groups = new Map();
   for (const [index, entry] of activities.entries()) {
     if (!entry || typeof entry.name !== "string") continue;
@@ -284,11 +289,11 @@ export function renderJourneyFlow(doc, operational = {}) {
     const status = doc.createElement("span");
     status.className = "journey-step-status";
     const statusKey = `journey.outcome.${last?.outcome ?? "observed"}`;
-    status.textContent = t(statusKey) === statusKey ? t("journey.outcome.observed") : t(statusKey);
+    status.textContent = t(statusKey, {}, doc) === statusKey ? t("journey.outcome.observed", {}, doc) : t(statusKey, {}, doc);
     header.append(title, status);
     const description = doc.createElement("p");
     description.className = "journey-step-description";
-    description.textContent = t(`journey.ai.${key}.description`);
+    description.textContent = t(`journey.ai.${key}.description`, {}, doc);
     content.append(header, description);
     if (unitId !== null) {
       const unit = doc.createElement("span");
