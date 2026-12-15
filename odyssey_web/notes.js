@@ -990,7 +990,7 @@ export function mountNotes(root, {
     return [
       ...state.capabilities.types.filter((type) => grouped.get(type.id).length)
         .map((type) => typeGroup(type, {items: grouped.get(type.id), total: grouped.get(type.id).length})),
-      ...loose.map((note) => note.unavailable ? unavailableRow(note.id) : noteRow(note, () => void open(note.id))),
+      ...loose.map((note) => note.unavailable ? unavailableRow(note.id) : noteRow(note, () => void open(note.id), state.capabilities.types.find(type => type.id === note.type))),
     ];
   }
 
@@ -1009,7 +1009,7 @@ export function mountNotes(root, {
       if (!type) {
         flush();
         runType = null;
-        nodes.push(item.unavailable ? unavailableRow(item.id) : noteRow(item, () => void open(item.id)));
+        nodes.push(item.unavailable ? unavailableRow(item.id) : noteRow(item, () => void open(item.id), types.get(item.type)));
       } else if (runType === item.type) run.push(item);
       else { flush(); runType = item.type; run = [item]; }
     }
@@ -1097,7 +1097,7 @@ export function mountNotes(root, {
     const body = document.createElement("div");
     body.className = "notes-type-group-body";
     body.hidden = collapsed;
-    for (const note of group.items ?? []) body.append(noteRow(note, () => void open(note.id)));
+    for (const note of group.items ?? []) body.append(noteRow(note, () => void open(note.id), type));
     if (!group.total && active.length && !group.error) {
       const empty = document.createElement("span");
       empty.className = "notes-type-specific-empty";
@@ -1903,11 +1903,11 @@ export function mountNotes(root, {
   };
 }
 
-function noteRow(note, action) {
+function noteRow(note, action, definition = null) {
   return createReferenceChip(note, action, {
     tagName: "button",
     className: "note-row note-chip reference-chip",
-    ariaLabel: `${typeLabel(note.type)} · ${note.name}`,
+    ariaLabel: `${typeLabel(note.type, definition)} · ${note.name}`,
   });
 }
 function unavailableRow(id) {

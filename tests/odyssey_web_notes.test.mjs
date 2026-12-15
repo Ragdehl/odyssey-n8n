@@ -458,6 +458,17 @@ test("Notes groups and counts come from capabilities and paginate within one typ
   assert.equal(personQueries[1].payload.page_size, 8);
 });
 
+test("Hades uses NoteSchema names in accessible labels for custom types", async () => {
+  const mounted = await mountNotes({
+    requestNotes: async ({operation}) => operation === "capabilities"
+      ? {types: [{id: "custom_fixture_type", name: "Fixture place", presentation: {names: {es: "Lugar de fixture"}}, properties: []}], fields: []}
+      : page({items: [{...pageItem("fixture-1", "Lugar A"), type: "custom_fixture_type"}]}),
+  });
+  const chip = mounted.elements.list.querySelector(".note-chip");
+  assert.ok(chip);
+  assert.equal(chip["aria-label"], "Lugar de fixture · Lugar A");
+});
+
 test("read mode renders linked facts and authorized inline controls without raw Markdown", async () => {
   const {mounted} = await mountMutationNote({confirmImpl: () => true});
 
