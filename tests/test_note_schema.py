@@ -69,6 +69,7 @@ class NoteSchemaValidationTests(unittest.TestCase):
                 "person",
                 "task",
                 "event",
+                "location",
                 "calendar_day",
             ],
         )

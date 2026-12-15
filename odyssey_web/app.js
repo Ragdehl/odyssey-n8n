@@ -803,6 +803,7 @@ function appendThreadVisualization(message, visualization) {
     chart: visualization.chart,
     columns: visualization.columns,
     rows: visualization.rows,
+    omitted_rows: visualization.omitted_rows,
     state: "ready",
   }, t);
   figure.classList.add("thread-visualization");

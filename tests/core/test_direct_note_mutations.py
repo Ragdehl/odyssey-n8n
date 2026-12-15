@@ -1264,6 +1264,66 @@ def test_add_and_unlink_fact_references_preserve_text(tmp_path: Path) -> None:
     ].references
 
 
+def test_ambiguous_secondary_reference_keeps_candidates_unlinked_until_existing_resolution(
+    tmp_path: Path,
+) -> None:
+    repository, notes, service, schema = build(tmp_path)
+    write(repository.root, "people/grace.md", "grace", "Grace", "")
+    write(repository.root, "people/bob.md", "bob", "Bob", "")
+    original_text = "Ada visited the café with Marta."
+    write(
+        repository.root,
+        "people/ada.md",
+        "ada",
+        "Ada",
+        append_atomic_facts(
+            "",
+            (original_text,),
+            "ambiguous-reference",
+            (0,),
+            NOW,
+            references_by_fact=(
+                (
+                    FactReference(
+                        "reference", "Marta", None, "friend", "ambiguous", ("grace", "bob")
+                    ),
+                ),
+            ),
+        ),
+    )
+    notes.context_index.rebuild(repository, schema, Embedder())
+    fact = parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)[0]
+    assert fact.references[0].target_id is None
+    assert fact.references[0].candidate_ids == ("grace", "bob")
+    assert notes.backlinks("grace").total == 0
+    assert notes.backlinks("bob").total == 0
+
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    result = service.update_fact_reference(
+        note_id="ada",
+        fact_locator=fact.locator,
+        reference_index=0,
+        target_id="grace",
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="resolve-ambiguous-reference",
+        actor="test",
+        now=NOW,
+    )
+    assert result.operation == "reference_updated"
+    updated = parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)[0]
+    assert updated.text == original_text
+    assert updated.references[0].target_id == "grace"
+    assert updated.references[0].candidate_ids == ()
+    notes.context_index.rebuild(repository, schema, Embedder())
+    assert notes.backlinks("grace").total == 1
+    assert notes.backlinks("bob").total == 0
+
+    reloaded = VaultRepository(repository.root)
+    reloaded_fact = parse_atomic_facts(parse_note(reloaded.read_text("people/ada.md")).content)[0]
+    assert reloaded_fact.references[0] == updated.references[0]
+
+
 def test_group_membership_mutation_is_bounded_and_preserves_independent_links(
     tmp_path: Path,
 ) -> None:
