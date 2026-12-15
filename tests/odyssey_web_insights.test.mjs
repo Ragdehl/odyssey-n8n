@@ -35,13 +35,14 @@ test("Athena's available-format examples are localized static data and never ope
   const document = new NodeStub("document"); document.documentElement = {lang:"es"};
   document.createElement = tag => new NodeStub(tag); document.createElementNS = (_ns,tag) => new NodeStub(tag);
   globalThis.document=document;globalThis.CustomEvent=class {constructor(_name,init){this.detail=init.detail;}};globalThis.getComputedStyle=()=>({getPropertyValue:()=>"#8866cc"});
-  const formats=["bar","line","donut","kpi","map","graph","heatmap","timeline"],fixtures=athenaDemoFixtures(formats,"es");
+  const formats=["bar","line","donut","kpi","map","graph","heatmap","timeline","gantt"],fixtures=athenaDemoFixtures(formats,"es");
   assert.deepEqual(fixtures.map(item=>item.chart.type),formats);
   for(const fixture of fixtures){const figure=renderInsightsChart(fixture);const visit=node=>[node,...node.children.flatMap(visit)];assert.equal(visit(figure).some(node=>node.attributes?.role==="link"),false,`${fixture.chart.type} demo must not open an invented note`);}
   const section=renderAthenaDemos(formats, key=>key, "es");
   assert.equal(section.children[0].textContent,"Ejemplos ficticios");
   assert.equal(section.children.filter(node=>node.tagName==="figure").length,formats.length);
-  assert.equal(athenaDemoFixtures(["gantt"],"es").length,0,"unavailable formats are not demonstrated yet");
+  const gantt=renderInsightsChart(athenaDemoFixtures(["gantt"],"es")[0]);
+  assert.match(treeText(gantt),/2026-12-01/);assert.match(treeText(gantt),/2026-12-12/);
 });
 
 test("graph, heatmap and timeline render from their explicit columns and preserve note navigation", () => {
@@ -62,6 +63,19 @@ test("graph, heatmap and timeline render from their explicit columns and preserv
   assert.equal(heat.children[0].children.filter(node=>node.attributes.class==="insight-heat-cell").length,2,"missing calendar date stays absent, while observed zero remains a cell");
   const timeline=renderInsightsChart({chart:{type:"timeline",title:"Events",x_column:"date",label_column:"event"},columns:["date","event"],rows:[["2026-12","Partial date"],["2026-12-03","Full date"]]});
   assert.match(treeText(timeline),/2026-12/);assert.match(treeText(timeline),/Partial date/);
+});
+
+test("Gantt distinguishes planned and actual ranges and only draws evidenced dependencies", () => {
+  const document=new NodeStub("document");document.documentElement={lang:"en"};document.createElement=tag=>new NodeStub(tag);document.createElementNS=(_ns,tag)=>new NodeStub(tag);globalThis.document=document;globalThis.CustomEvent=class {constructor(_name,init){this.detail=init.detail;}};
+  const chart={type:"gantt",title:"Schedule",x_column:"task",start_date_column:"planned_start",end_date_column:"planned_end",actual_start_column:"actual_start",actual_end_column:"actual_end",note_id_column:"task_id",dependency_column:"depends_on",value_label:"Planned",y_label:"Actual"};
+  const figure=renderInsightsChart({chart,columns:["task_id","task","planned_start","planned_end","actual_start","actual_end","depends_on"],rows:[["t1","Planning","2026-12-01","2026-12-10","2026-12-02","2026-12-12",null],["t2","Visit","2026-12-08","2026-12-16",null,null,"t1"],["t3","Guide",null,"2026-12-20",null,null,"missing"]]});
+  const visit=node=>[node,...node.children.flatMap(visit)];const nodes=visit(figure);
+  assert.equal(nodes.filter(node=>node.attributes?.class?.includes("insight-gantt-bar")).length,3);
+  assert.equal(nodes.filter(node=>node.attributes?.class==="insight-gantt-dependency").length,1,"unknown dependency IDs are not drawn");
+  assert.equal(nodes.filter(node=>node.attributes?.class==="insight-gantt-dependency-arrow").length,1,"dependency direction is visible");
+  assert.match(treeText(figure),/2026-12-12/);assert.match(treeText(figure),/Planned: \?\s+–\s+2026-12-20/);
+  const clickable=nodes.find(node=>node.attributes?.role==="link");assert.ok(clickable);
+  let opened;document.dispatchEvent=event=>{opened=event.detail;};clickable.listeners.get("keydown")({key:"Enter",preventDefault(){}});assert.deepEqual(opened,{note_id:"t1"});
 });
 
 test("new Insights actions have labels in all supported interface languages", () => {

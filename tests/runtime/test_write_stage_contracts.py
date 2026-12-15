@@ -2493,11 +2493,12 @@ def test_athena_reads_active_schema_after_forge_publication():
         "grafo",
         "heatmap",
         "línea del tiempo",
+        "Gantt",
     ):
         assert format_name in documentation
     assert "ficticio" in documentation.lower()
     assert "no consulta notas" in documentation.lower()
-    assert schemas[0]["properties"]["visualization_demos"]["maxItems"] == 8
+    assert schemas[0]["properties"]["visualization_demos"]["maxItems"] == 9
 
 
 def test_athena_receives_only_explicit_same_request_read_evidence():

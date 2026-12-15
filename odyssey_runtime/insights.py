@@ -42,19 +42,43 @@ _CHART_COLUMN_ROLES = {
     ),
     "heatmap": ("x_column", "value_column"),
     "timeline": ("x_column", "label_column"),
-    "gantt": ("x_column", "start_date_column", "end_date_column"),
+    "gantt": ("x_column",),
     "bubble": ("x_column", "value_column"),
     "treemap": ("x_column", "value_column"),
     "stacked_bar": ("x_column", "value_column", "series_column"),
     "scatter": ("x_measure_column", "y_measure_column"),
 }
-_SUPPORTED_CHART_TYPES = {"bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline"}
+_SUPPORTED_CHART_TYPES = {
+    "bar",
+    "line",
+    "donut",
+    "kpi",
+    "map",
+    "graph",
+    "heatmap",
+    "timeline",
+    "gantt",
+}
 
 
 def _chart_columns(chart: Mapping[str, Any]) -> tuple[str, ...]:
     roles = list(_CHART_COLUMN_ROLES.get(str(chart.get("type")), ()))
     if chart.get("type") == "heatmap" and chart.get("mode") == "matrix":
         roles.append("y_column")
+    if chart.get("type") == "gantt":
+        roles.extend(
+            role
+            for role in (
+                "start_date_column",
+                "end_date_column",
+                "actual_start_column",
+                "actual_end_column",
+                "dependency_column",
+            )
+            if chart.get(role)
+        )
+        if chart.get("dependency_column"):
+            roles.append("note_id_column")
     if chart.get("type") == "bubble" and chart.get("series_column"):
         roles.append("series_column")
     if chart.get("type") == "scatter" and chart.get("area_column"):
@@ -77,6 +101,40 @@ def _chart_columns(chart: Mapping[str, Any]) -> tuple[str, ...]:
             for role in roles
             if isinstance(chart.get(role), str) and chart.get(role)
         )
+    )
+
+
+def _gantt_has_date_range(chart: Mapping[str, Any]) -> bool:
+    plan = bool(chart.get("start_date_column")) and bool(chart.get("end_date_column"))
+    actual = bool(chart.get("actual_start_column")) and bool(chart.get("actual_end_column"))
+    pairs_match = bool(chart.get("start_date_column")) == bool(
+        chart.get("end_date_column")
+    ) and bool(chart.get("actual_start_column")) == bool(chart.get("actual_end_column"))
+    return (plan or actual) and pairs_match
+
+
+def _gantt_has_observed_range(
+    chart: Mapping[str, Any], columns: Sequence[str], rows: Sequence[Sequence[Any]]
+) -> bool:
+    pairs = (
+        (chart.get("start_date_column"), chart.get("end_date_column")),
+        (chart.get("actual_start_column"), chart.get("actual_end_column")),
+    )
+    return any(
+        isinstance(start, str)
+        and isinstance(end, str)
+        and start in columns
+        and end in columns
+        and any(
+            isinstance(row, Sequence)
+            and len(row) == len(columns)
+            and isinstance(row[columns.index(start)], str)
+            and row[columns.index(start)].strip()
+            and isinstance(row[columns.index(end)], str)
+            and row[columns.index(end)].strip()
+            for row in rows
+        )
+        for start, end in pairs
     )
 
 
@@ -389,6 +447,10 @@ class InsightsService:
             columns = result["columns"]
             if chart.get("type") not in _SUPPORTED_CHART_TYPES:
                 raise InsightsError("Saved chart format is not enabled in this block")
+            if chart.get("type") == "gantt" and not _gantt_has_observed_range(
+                chart, columns, result["rows"]
+            ):
+                raise InsightsError("Gantt query has no complete planned or actual date range")
             value_column = chart.get("value_column")
             x_column = chart.get("x_column")
             if chart.get("type") == "graph":
@@ -487,6 +549,13 @@ class InsightsService:
                 if isinstance(explanation, str) and explanation
                 else "Iris could not form a reproducible chart."
             )
+        chart = proposal.get("chart")
+        if (
+            isinstance(chart, Mapping)
+            and chart.get("type") == "gantt"
+            and not _gantt_has_date_range(chart)
+        ):
+            raise InsightsProviderUnavailable("Iris returned an incomplete Gantt date range")
         recipe_sql = proposal.get("sql")
         chart = proposal.get("chart")
         if (
@@ -563,6 +632,12 @@ class InsightsService:
                 else "Iris could not form a reproducible visualization."
             )
         chart = proposal.get("chart")
+        if (
+            isinstance(chart, Mapping)
+            and chart.get("type") == "gantt"
+            and not _gantt_has_date_range(chart)
+        ):
+            raise InsightsProviderUnavailable("Iris returned an incomplete Gantt date range")
         recipe_sql = proposal.get("sql")
         if (
             not isinstance(chart, Mapping)
@@ -637,6 +712,12 @@ class InsightsService:
                 raise InsightsProviderUnavailable(
                     "The READ evidence does not contain the columns needed by this visualization"
                 )
+            if chart.get("type") == "gantt" and not _gantt_has_observed_range(
+                chart, columns, chart_evidence
+            ):
+                raise InsightsProviderUnavailable(
+                    "The READ rows contain no complete planned or actual Gantt date range"
+                )
             invalid_rows = any(
                 not isinstance(row, list) or len(row) != len(columns) for row in chart_evidence
             )
@@ -664,6 +745,8 @@ class InsightsService:
                 "target_id_column",
                 "start_date_column",
                 "end_date_column",
+                "actual_start_column",
+                "actual_end_column",
             ):
                 role = chart.get(cell_role)
                 if role and role in columns:

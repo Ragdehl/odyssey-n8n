@@ -684,6 +684,8 @@ def _validate_thread_visualization(value: Any) -> None:
         "occurrence_count_column",
         "start_date_column",
         "end_date_column",
+        "actual_start_column",
+        "actual_end_column",
         "dependency_column",
     }
     chart_fields = text_fields | nullable_column_fields
@@ -693,7 +695,7 @@ def _validate_thread_visualization(value: Any) -> None:
     map_fields = {"latitude_column", "longitude_column", "note_id_column", "label_column"}
     map_only_fields = {"latitude_column", "longitude_column"}
     is_map = isinstance(chart, dict) and chart.get("type") == "map"
-    allowed_types = {"kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline"}
+    allowed_types = {"kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline", "gantt"}
     roles: dict[str, tuple[str, ...]] = {
         "graph": (
             "row_kind_column",
@@ -710,13 +712,37 @@ def _validate_thread_visualization(value: Any) -> None:
         ),
         "heatmap": ("x_column", "value_column"),
         "timeline": ("x_column", "label_column"),
-        "gantt": ("x_column", "start_date_column", "end_date_column"),
+        "gantt": ("x_column",),
         "bubble": ("x_column", "value_column"),
         "treemap": ("x_column", "value_column"),
         "stacked_bar": ("x_column", "value_column", "series_column"),
         "scatter": ("x_measure_column", "y_measure_column"),
     }
     required_columns = list(roles.get(chart.get("type") if isinstance(chart, dict) else "", ()))
+    if isinstance(chart, dict) and chart.get("type") == "gantt":
+        has_plan = isinstance(chart.get("start_date_column"), str) and isinstance(
+            chart.get("end_date_column"), str
+        )
+        has_actual = isinstance(chart.get("actual_start_column"), str) and isinstance(
+            chart.get("actual_end_column"), str
+        )
+        if not (has_plan or has_actual):
+            required_columns.append("__missing_gantt_date_range__")
+        if (chart.get("start_date_column") is None) != (chart.get("end_date_column") is None):
+            required_columns.append("__incomplete_gantt_plan_pair__")
+        if (chart.get("actual_start_column") is None) != (chart.get("actual_end_column") is None):
+            required_columns.append("__incomplete_gantt_actual_pair__")
+        for role in (
+            "start_date_column",
+            "end_date_column",
+            "actual_start_column",
+            "actual_end_column",
+            "dependency_column",
+        ):
+            if isinstance(chart.get(role), str):
+                required_columns.append(role)
+        if chart.get("dependency_column"):
+            required_columns.append("note_id_column")
     if isinstance(chart, dict) and chart.get("type") == "heatmap" and chart.get("mode") == "matrix":
         required_columns.append("y_column")
     if isinstance(chart, dict) and chart.get("type") == "map":
@@ -812,6 +838,50 @@ def _validate_thread_visualization(value: Any) -> None:
             ) or any(
                 not isinstance(row[index], str) or not row[index].strip()
                 for index in (note_id, label)
+            ):
+                raise ConversationError("conversation visualization is invalid")
+    if chart.get("type") == "gantt":
+        date_columns = [
+            chart.get(role)
+            for role in (
+                "start_date_column",
+                "end_date_column",
+                "actual_start_column",
+                "actual_end_column",
+            )
+            if chart.get(role)
+        ]
+        dependency = chart.get("dependency_column")
+        date_pairs = (
+            (chart.get("start_date_column"), chart.get("end_date_column")),
+            (chart.get("actual_start_column"), chart.get("actual_end_column")),
+        )
+        if not any(
+            isinstance(start, str)
+            and isinstance(end, str)
+            and start in columns
+            and end in columns
+            and any(
+                isinstance(row[columns.index(start)], str)
+                and row[columns.index(start)].strip()
+                and isinstance(row[columns.index(end)], str)
+                and row[columns.index(end)].strip()
+                for row in rows
+            )
+            for start, end in date_pairs
+        ):
+            raise ConversationError("conversation visualization is invalid")
+        for row in rows:
+            if any(
+                row[columns.index(name)] is not None
+                and not isinstance(row[columns.index(name)], str)
+                for name in date_columns
+            ):
+                raise ConversationError("conversation visualization is invalid")
+            if (
+                dependency
+                and row[columns.index(dependency)] is not None
+                and not isinstance(row[columns.index(dependency)], str)
             ):
                 raise ConversationError("conversation visualization is invalid")
     for row in rows:

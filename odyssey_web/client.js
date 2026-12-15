@@ -147,7 +147,7 @@ function validatePresentations(value) {
       if (!validScope) return null;
     }
     if (item.visualization !== undefined && !validThreadVisualization(item.visualization)) return null;
-    if (item.visualization_demos !== undefined && (!Array.isArray(item.visualization_demos) || item.visualization_demos.length > 8 || item.visualization_demos.some(type => !["bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline"].includes(type)))) return null;
+    if (item.visualization_demos !== undefined && (!Array.isArray(item.visualization_demos) || item.visualization_demos.length > 9 || item.visualization_demos.some(type => !["bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline", "gantt"].includes(type)))) return null;
     items.push({...item});
   }
   return items;
@@ -163,15 +163,25 @@ function validThreadVisualization(value) {
     graph: ["row_kind_column", "node_id_column", "node_label_column", "node_type_column", "source_id_column", "source_label_column", "source_type_column", "target_id_column", "target_label_column", "target_type_column", "edge_label_column", "occurrence_count_column"],
     heatmap: chart?.mode === "matrix" ? ["x_column", "y_column", "value_column"] : ["x_column", "value_column"],
     timeline: ["x_column", "label_column"],
-    gantt: ["x_column", "start_date_column", "end_date_column"],
+    gantt: ["x_column"],
     bubble: ["x_column", "value_column"], treemap: ["x_column", "value_column"],
     stacked_bar: ["x_column", "value_column", "series_column"],
     scatter: ["x_measure_column", "y_measure_column"],
   };
-  const supportedTypes = ["kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline"];
+  const supportedTypes = ["kpi", "bar", "donut", "line", "map", "graph", "heatmap", "timeline", "gantt"];
   const isMap = chart?.type === "map";
   const required = columnRoles[chart?.type] || (chart?.type === "kpi" ? ["value_column"] : ["x_column", "value_column"]);
   if (["timeline", "gantt"].includes(chart?.type) && typeof chart?.note_id_column === "string") required.push("note_id_column");
+  if (chart?.type === "gantt") {
+    const planned = typeof chart.start_date_column === "string" && typeof chart.end_date_column === "string";
+    const actual = typeof chart.actual_start_column === "string" && typeof chart.actual_end_column === "string";
+    if (!planned && !actual) return false;
+    if ((chart.start_date_column !== null) !== (chart.end_date_column !== null) ||
+        (chart.actual_start_column !== null) !== (chart.actual_end_column !== null)) return false;
+    if (planned) required.push("start_date_column", "end_date_column");
+    if (actual) required.push("actual_start_column", "actual_end_column");
+    if (typeof chart.dependency_column === "string") required.push("dependency_column");
+  }
   if (chart?.type === "scatter" && typeof chart.area_column === "string") required.push("area_column");
   if (chart?.type === "scatter" && typeof chart.series_column === "string") required.push("series_column");
   if (chart?.type === "bubble" && typeof chart.series_column === "string") required.push("series_column");
@@ -199,6 +209,12 @@ function validThreadVisualization(value) {
           typeof noteId === "string" && noteId.trim() && typeof label === "string" && label.trim();
       }))) ||
       new TextEncoder().encode(JSON.stringify(value)).length > 48 * 1024) return false;
+  if (chart.type === "gantt" && !rows.every(row => ["start_date_column", "end_date_column", "actual_start_column", "actual_end_column", "dependency_column"].every(role => {
+    const column=chart[role];if(typeof column!=="string")return true;const cell=row[columns.indexOf(column)];return cell===null||typeof cell==="string";
+  }))) return false;
+  if (chart.type === "gantt" && ![[chart.start_date_column,chart.end_date_column],[chart.actual_start_column,chart.actual_end_column]].some(([start,end]) =>
+    typeof start === "string" && typeof end === "string" && columns.includes(start) && columns.includes(end) &&
+    rows.some(row => typeof row[columns.indexOf(start)] === "string" && row[columns.indexOf(start)].trim() && typeof row[columns.indexOf(end)] === "string" && row[columns.indexOf(end)].trim()))) return false;
   return rows.every(row => ["value_column", "x_measure_column", "y_measure_column", "area_column", "occurrence_count_column"].every(role => {
     const column = chart[role];
     if (typeof column !== "string") return true;

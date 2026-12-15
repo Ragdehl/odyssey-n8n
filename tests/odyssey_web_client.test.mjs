@@ -273,13 +273,19 @@ test("product response keeps optional speaker identity presentation metadata", (
   assert.deepEqual(validateProductResponse(mixed).presentations, mixed.presentations);
   const forge = {...value, presentations: [{unit_id: "2", text: "Diseñemos un tipo.", speaker_id: "athena_guide", forge_proposal: {scope: {kind: "edit_property", type_id: "person", property_id: "birth_date"}}}]};
   assert.deepEqual(validateProductResponse(forge).presentations, forge.presentations);
-  const demos = {...value, presentations: [{text:"Here are examples.", speaker_id:"athena_guide", visualization_demos:["graph","heatmap","timeline"]}]};
+  const demos = {...value, presentations: [{text:"Here are examples.", speaker_id:"athena_guide", visualization_demos:["graph","heatmap","timeline","gantt"]}]};
   assert.deepEqual(validateProductResponse(demos).presentations, demos.presentations);
   assert.equal(validateProductResponse({...value, presentations:[{text:"bad demo", visualization_demos:["invented"]}]}).presentations, undefined);
   const visualization = {state: "ready", chart: {type: "kpi", title: "Observed", x_column: null,
     value_column: "value", series_column: null, x_label: "", value_label: "Notes", unit: ""},
     columns: ["value"], rows: [[7]], origin: "Atlas READ", scope: "current workspace index",
     workspace: "workspace-fixture", observed_at: "2026-12-14T12:00:00+01:00", explanation: "Observed."};
+  const ganttVisualization={...visualization,chart:{...visualization.chart,type:"gantt",x_column:"task",value_column:null,start_date_column:"planned_start",end_date_column:"planned_end",actual_start_column:"actual_start",actual_end_column:"actual_end",note_id_column:"task_id",dependency_column:"depends_on",y_label:"Actual"},columns:["task_id","task","planned_start","planned_end","actual_start","actual_end","depends_on"],rows:[["t1","Task","2026-12-01","2026-12-10",null,null,null]]};
+  assert.deepEqual(validateProductResponse({...value,presentations:[{text:"Schedule",speaker_id:"iris",visualization:ganttVisualization}]}).presentations[0].visualization,ganttVisualization);
+  const invalidGantt={...ganttVisualization,chart:{...ganttVisualization.chart,end_date_column:null}};
+  assert.equal(validateProductResponse({...value,presentations:[{text:"Schedule",speaker_id:"iris",visualization:invalidGantt}]}).presentations,undefined);
+  const undatedGantt={...ganttVisualization,rows:[["t1","Task",null,null,null,null,null]]};
+  assert.equal(validateProductResponse({...value,presentations:[{text:"Schedule",speaker_id:"iris",visualization:undatedGantt}]}).presentations,undefined);
   const chartTurn = {...value, presentations: [{text: "Observed.", speaker_id: "iris", visualization}]};
   assert.deepEqual(validateProductResponse(chartTurn).presentations[0].visualization, visualization);
   const mapVisualization = {state: "ready", chart: {type: "map", title: "Places", x_column: "longitude",

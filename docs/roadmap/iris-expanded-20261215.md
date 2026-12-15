@@ -14,8 +14,8 @@ The chart contract retains `type/title/x_column/value_column/series_column` and 
 
 ## Implemented format blocks
 
-- A: graph, heatmap (calendar and matrix variants), timeline — implementation and focused evidence complete; ready for independent commit.
-- B: gantt — pending.
+- A: graph, heatmap (calendar and matrix variants), timeline — complete; commit `7ed4dcb0`.
+- B: gantt — implementation and focused evidence complete; ready for independent commit. The contract separates planned `start_date_column/end_date_column` from optional actual `actual_start_column/actual_end_column`. A Gantt needs at least one complete observed range; other rows with missing endpoints remain visible. Dependency rows require an explicit dependency ID and task note ID; render only when both IDs occur in the same result.
 - C: bubble, treemap, stacked_bar, scatter — pending.
 
 ## Block A evidence
@@ -30,6 +30,15 @@ The chart contract retains `type/title/x_column/value_column/series_column` and 
 ## Existing test limitation
 
 The unfiltered historical Athena contract suite has three pre-existing historical-experiment failures because `docs/experiments/results/first-luna-original45-input-20261127.json` is absent from this worktree. They are marked `historical_experiment`; the focused current contract run deselected them. No fixture was fabricated or restored as part of this feature.
+
+## Block B evidence
+
+- `tests/runtime/test_insights.py`: reads explicit planned/actual task properties from a synthetic index, preserves task rows without actual dates, reloads the same saved recipe, and keeps a READ without any complete observed range unavailable.
+- `tests/core/test_local_conversations.py`: Gantt presentation survives conversation storage/reload; a one-sided plan pair is rejected. `tests/odyssey_web_client.test.mjs`: the browser accepts complete Gantt roles and rejects an incomplete column pair.
+- `tests/odyssey_web_insights.test.mjs`: localized Athena fixture renders nine formats including Gantt, retains missing actual data, and exposes no fictional note navigation. A focused renderer test checks planned/actual bars, missing rows, keyboard note navigation, and only the dependency present in the result (with direction visible).
+- Responsive Chromium evidence: `docs/evidence/iris-expanded-20261215/B/smoke.html`, `mobile.png`, `desktop.png`, and `dom.html`. At 1365×900 the saved DOM contains 9 SVG charts, 3 Gantt bars, both planned and actual example dates, and a dependency whose two task IDs are present. This remains a local fixture, not physical dashboard/thread E2E; D-Bus diagnostics were nonfatal.
+- Focused results: runtime/core/queued pytest — 103 passed; Athena contracts excluding the three marked historical experiments — 36 passed, 3 deselected; Insights web — 6 passed; web client — 52 passed; web app — 52 passed; Ruff, JavaScript syntax, schema JSON parse, and `git diff --check` passed.
+- Downstream impact: Iris schema and prompt now emit the Gantt type and optional actual-date/dependency roles. `InsightsService` checks dashboard recipe columns and thread materialized evidence without running another thread query. Conversation storage and browser response validation retain these roles across reload. The shared SVG renderer shows both ranges and only evidenced dependency links. Athena can select a bounded static Gantt demo; the public capability catalog advertises it. Existing five formats and A formats remain enabled.
 
 ## Evidence boundaries
 

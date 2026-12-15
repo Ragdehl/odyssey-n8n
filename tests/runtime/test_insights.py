@@ -399,6 +399,106 @@ def test_saved_graph_recipe_reloads_with_real_note_link_rows(tmp_path: Path):
     assert any(row[0] == "edge" and row[10] == "guide" and row[11] == 3 for row in graph["rows"])
 
 
+def test_gantt_recipe_keeps_planned_actual_and_missing_dates_on_reload(tmp_path: Path):
+    gantt_sql = """
+        SELECT n.id AS task_id, n.primary_name AS task,
+          MAX(CASE WHEN p.field='planned_start_at' THEN p.value END) AS planned_start,
+          MAX(CASE WHEN p.field='planned_end_at' THEN p.value END) AS planned_end,
+          MAX(CASE WHEN p.field='actual_start_at' THEN p.value END) AS actual_start,
+          MAX(CASE WHEN p.field='actual_end_at' THEN p.value END) AS actual_end,
+          MAX(CASE WHEN p.field='depends_on' THEN p.value END) AS depends_on
+        FROM notes n LEFT JOIN properties p ON p.note_id=n.id
+        GROUP BY n.id, n.primary_name ORDER BY n.id
+    """
+
+    class GanttIris(FakeIris):
+        def __call__(self, *_args):
+            return {
+                "status": "ready",
+                "explanation": "Planned and actual dates are read from task properties.",
+                "sql": gantt_sql,
+                "chart": {
+                    "type": "gantt",
+                    "title": "Task schedule",
+                    "x_column": "task",
+                    "start_date_column": "planned_start",
+                    "end_date_column": "planned_end",
+                    "actual_start_column": "actual_start",
+                    "actual_end_column": "actual_end",
+                    "note_id_column": "task_id",
+                    "dependency_column": "depends_on",
+                    "value_label": "Planned",
+                    "y_label": "Actual",
+                },
+            }
+
+    service, _iris, index_obj = _service(tmp_path, iris=GanttIris())
+    with sqlite3.connect(index_obj.path) as db:
+        db.executemany(
+            "INSERT INTO properties VALUES(?,?,?,?)",
+            [
+                ("p1", "planned_start_at", "2026-12-01", "date"),
+                ("p1", "planned_end_at", "2026-12-10", "date"),
+                ("p1", "actual_start_at", "2026-12-02", "date"),
+                ("p1", "actual_end_at", "2026-12-12", "date"),
+                ("d1", "planned_start_at", "2026-12-08", "date"),
+                ("d1", "planned_end_at", "2026-12-16", "date"),
+                ("d1", "depends_on", "p1", "note"),
+            ],
+        )
+    actor = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
+    created = service.handle("create", {"question": "Show project schedule"}, actor)["widget"]
+    assert created["chart"]["type"] == "gantt"
+    assert len(created["rows"]) == 3
+    dependency_row = next(row for row in created["rows"] if row[0] == "d1")
+    assert dependency_row[6] == "p1" and dependency_row[4] is None
+    reloaded = InsightsService(
+        context_index=index_obj,
+        root_resolver=service.root_resolver,
+        atlas_reader=service.atlas_reader,
+        iris_interpreter=GanttIris(),
+        clock=service.clock,
+    ).handle("dashboard", {}, actor)
+    gantt = next(widget for widget in reloaded["widgets"] if widget["kind"] == "custom")
+    assert gantt["rows"] == created["rows"]
+
+
+def test_thread_gantt_without_any_complete_range_remains_unavailable(tmp_path: Path):
+    query = "SELECT task_id, task, planned_start, planned_end FROM tasks"
+
+    class GanttIris(FakeIris):
+        def __call__(self, *_args):
+            return {
+                "status": "ready",
+                "explanation": "No complete task range was observed.",
+                "sql": query,
+                "chart": {
+                    "type": "gantt",
+                    "title": "Schedule",
+                    "x_column": "task",
+                    "start_date_column": "planned_start",
+                    "end_date_column": "planned_end",
+                },
+            }
+
+    service, _iris, _index_obj = _service(tmp_path, iris=GanttIris())
+    with pytest.raises(InsightsProviderUnavailable, match="no complete planned or actual Gantt"):
+        service.present_existing_read(
+            "Show schedule",
+            {"answer": "Two tasks were found."},
+            [
+                {
+                    "arguments": {"sql": query},
+                    "output": {
+                        "columns": ["task_id", "task", "planned_start", "planned_end"],
+                        "rows": [["t1", "Task", None, None]],
+                    },
+                }
+            ],
+            actor_id="actor",
+        )
+
+
 def test_thread_visualization_binds_to_selected_read_table_not_first_matching_columns(
     tmp_path: Path,
 ):

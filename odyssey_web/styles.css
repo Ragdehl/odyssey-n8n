@@ -531,6 +531,8 @@ button:disabled { opacity: .55; }
 .insight-graph-marker, .insight-timeline-mark, .insight-heat-cell, .insight-scatter-point { cursor: pointer; }
 .insight-graph-node:focus .insight-graph-marker, .insight-timeline-mark:focus .insight-line-point, .insight-heat-cell:focus { stroke: var(--ink); stroke-width: 3; outline: none; }
 .insight-gantt-bar, .insight-treemap-rect { opacity: .9; }
+.insight-gantt-dependency { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 3 2; opacity: .72; }
+.insight-gantt-dependency-arrow { fill: var(--ink); opacity: .8; }
 .insight-chart svg { width: 100%; max-height: 16rem; overflow: visible; }
 @media (min-width: 40rem) { .insight-compact { aspect-ratio: auto; min-height: 10rem; } }
 .insight-chart-kpi svg { max-height: 10rem; }

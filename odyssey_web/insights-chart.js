@@ -29,7 +29,7 @@ export function renderInsightsChart(widget, translate = t) {
   if (chart.type === "graph") drawGraph(svg, chart, columns, rows, title.textContent);
   else if (chart.type === "heatmap") drawHeatmap(svg, chart, columns, rows);
   else if (chart.type === "timeline") drawTimeline(svg, chart, columns, rows, title.textContent);
-  else if (chart.type === "gantt") drawGantt(svg, chart, columns, rows);
+  else if (chart.type === "gantt") drawGantt(svg, chart, columns, rows, title.textContent);
   else if (chart.type === "scatter") drawScatter(svg, chart, columns, rows);
   else if (chart.type === "bubble") drawBubble(svg, chart, columns, rows);
   else if (chart.type === "treemap") drawTreemap(svg, chart, columns, rows);
@@ -82,7 +82,7 @@ function activateNote(element, noteId) {
 function accessibleRows(chart, columns, rows, items) {
   if (chart.type === "graph") return graphData(chart, columns, rows).description;
   if (chart.type === "timeline") return rows.map(row => `${valueAt(row, columns, chart.x_column) ?? "Undated"}: ${valueAt(row, columns, chart.label_column) ?? ""}`).join("; ");
-  if (chart.type === "gantt") return rows.map(row => `${valueAt(row, columns, chart.x_column)}: ${valueAt(row, columns, chart.start_date_column) ?? ""}–${valueAt(row, columns, chart.end_date_column) ?? ""}`).join("; ");
+  if (chart.type === "gantt") return rows.map(row => `${valueAt(row, columns, chart.x_column)}: ${chart.value_label||""} ${valueAt(row, columns, chart.start_date_column) ?? "?"}–${valueAt(row, columns, chart.end_date_column) ?? "?"}; ${chart.y_label||""} ${valueAt(row, columns, chart.actual_start_column) ?? "?"}–${valueAt(row, columns, chart.actual_end_column) ?? "?"}`).join("; ");
   return items.map(item => `${item.label}: ${item.value}`).join("; ");
 }
 
@@ -152,11 +152,52 @@ function drawTimeline(svg, chart, columns, rows, title) {
   dated.forEach((item,index)=>{const x=datePosition(item.date,min,max,width-90),y=50+index*34,mark=svgElement("g",{class:"insight-timeline-mark"});if(x!==null){const c=svgElement("circle",{cx:x,cy:25,r:5,class:"insight-line-point"}),connector=svgElement("path",{d:`M${x} 30V${y-7}`,class:"insight-axis"}),label=svgElement("text",{x:x+10,y,"text-anchor":"start",class:"insight-category-label"});label.textContent=compactLabel(item.label);const date=svgElement("text",{x:x+10,y:y+13,class:"insight-value-label"});date.textContent=String(item.date);const tip=svgElement("title");tip.textContent=`${item.date}: ${item.label}`;c.append(tip);mark.append(connector,c,label,date);}else{const label=svgElement("text",{x:45,y,class:"insight-category-label"});label.textContent=`${item.date??"Date unavailable"} · ${item.label??""}`;mark.append(label);}activateNote(mark,item.id);svg.append(mark);});
 }
 
-function drawGantt(svg, chart, columns, rows) {
-  const data=rows.map(row=>({row,label:valueAt(row,columns,chart.x_column),start:valueAt(row,columns,chart.start_date_column),end:valueAt(row,columns,chart.end_date_column),id:valueAt(row,columns,chart.note_id_column)}));
-  const times=data.flatMap(item=>[item.start,item.end]).filter(v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)).map(v=>Date.parse(`${v}T12:00:00Z`)),min=Math.min(...times),max=Math.max(...times),width=720,height=Math.max(260,data.length*34+30);
+function drawGantt(svg, chart, columns, rows, title) {
+  const data=rows.map(row=>({
+    label:String(valueAt(row,columns,chart.x_column)??""),
+    start:valueAt(row,columns,chart.start_date_column),end:valueAt(row,columns,chart.end_date_column),
+    actualStart:valueAt(row,columns,chart.actual_start_column),actualEnd:valueAt(row,columns,chart.actual_end_column),
+    id:valueAt(row,columns,chart.note_id_column),dependency:valueAt(row,columns,chart.dependency_column),
+  }));
+  const ganttTime=value=>{
+    if(typeof value!=="string")return null;
+    if(/^\d{4}-\d{2}-\d{2}$/.test(value)){const parsed=Date.parse(`${value}T12:00:00Z`);return Number.isFinite(parsed)?parsed:null;}
+    if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value))return null;
+    const parsed=Date.parse(value);return Number.isFinite(parsed)?parsed:null;
+  };
+  const rawDates=data.flatMap(item=>[item.start,item.end,item.actualStart,item.actualEnd]).filter(value=>ganttTime(value)!==null);
+  const times=rawDates.map(ganttTime);
+  const min=times.length?Math.min(...times):0,max=times.length?Math.max(...times):0,width=900,height=Math.max(190,data.length*48+56),plotWidth=width-300;
+  const position=value=>{const time=ganttTime(value);return time===null?null:220+40+(time-min)/Math.max(1,max-min)*plotWidth;};
   svg.setAttribute("viewBox",`0 0 ${width} ${height}`);
-  data.forEach((item,index)=>{const y=24+index*34,label=svgElement("text",{x:8,y:y+15,class:"insight-category-label"});label.textContent=compactLabel(item.label);svg.append(label);const a=datePosition(item.start,min,max,450),b=datePosition(item.end,min,max,450);if(a!==null&&b!==null){const bar=svgElement("rect",{x:220+Math.min(a,b),y,width:Math.max(3,Math.abs(b-a)),height:18,rx:4,fill:color(index),class:"insight-gantt-bar"});const tip=svgElement("title");tip.textContent=`${item.label}: ${item.start}–${item.end}`;bar.append(tip);activateNote(bar,item.id);svg.append(bar);}else{const missing=svgElement("text",{x:230,y:y+15,class:"insight-value-label"});missing.textContent=`${item.start??"?"} — ${item.end??"?"}`;svg.append(missing);}});
+  svg.setAttribute("aria-label",title);
+  for(const [text,x] of [[chart.value_label,220],[chart.y_label,380]]) if(typeof text==="string"&&text){const legend=svgElement("text",{x,y:18,class:"insight-value-label"});legend.textContent=text;svg.append(legend);}
+  if(times.length){for(const [date,x] of [[rawDates[times.indexOf(min)],260],[rawDates[times.indexOf(max)],260+plotWidth]]){const tick=svgElement("text",{x,y:height-6,"text-anchor":"middle",class:"insight-value-label"});tick.textContent=date;svg.append(tick);}}
+  data.forEach((item,index)=>{
+    const y=34+index*48,label=svgElement("text",{x:8,y:y+20,class:"insight-category-label"});label.textContent=compactLabel(item.label);svg.append(label);
+    const drawRange=(start,end,offset,fill,kind)=>{
+      const a=position(start),b=position(end);
+      if(a!==null&&b!==null){
+        const bar=svgElement("rect",{x:Math.min(a,b),y:y+offset,width:Math.max(3,Math.abs(b-a)),height:12,rx:3,fill,class:`insight-gantt-bar insight-gantt-${kind}`});
+        const tip=svgElement("title");tip.textContent=`${item.label} · ${kind}: ${start}–${end}`;bar.append(tip);if(!chart.demo)activateNote(bar,item.id);svg.append(bar);
+        return {x1:a,x2:b,y:y+offset+6};
+      }
+      const missing=svgElement("text",{x:220,y:y+offset+11,class:"insight-value-label"});
+      missing.textContent=`${kind}: ${start??"?"} – ${end??"?"}`;svg.append(missing);return null;
+    };
+    const plan=drawRange(item.start,item.end,0,color(index),chart.value_label||"planned");
+    const actual=drawRange(item.actualStart,item.actualEnd,16,"var(--ink)",chart.y_label||"actual");
+    item._anchor=actual||plan;
+  });
+  const byId=new Map(data.map((item,index)=>[item.id,{item,index}]));
+  data.forEach((item,index)=>{
+    if(typeof item.dependency!=="string"||!byId.has(item.dependency)||!item._anchor)return;
+    const target=byId.get(item.dependency);if(!target.item._anchor)return;
+    const from=target.item._anchor,to=item._anchor;
+    const path=svgElement("path",{d:`M${from.x2} ${from.y} C${from.x2+24} ${from.y},${to.x1-24} ${to.y},${to.x1} ${to.y}`,class:"insight-gantt-dependency"});
+    const title=svgElement("title");title.textContent=`${item.label} depends on ${target.item.label}`;path.append(title);svg.append(path);
+    const direction=to.x1>=from.x2?1:-1;svg.append(svgElement("polygon",{points:`${to.x1},${to.y} ${to.x1-direction*6},${to.y-3} ${to.x1-direction*6},${to.y+3}`,class:"insight-gantt-dependency-arrow"}));
+  });
 }
 
 function drawBubble(svg, chart, columns, rows) { const idx=columns.indexOf(chart.value_column),max=Math.max(0,...rows.map(r=>Number(r[idx])||0)),items=rows.map((r,i)=>({label:String(r[columns.indexOf(chart.x_column)]??""),value:Number(r[idx]),i})).filter(x=>Number.isFinite(x.value)&&x.value>=0);svg.setAttribute("viewBox",`0 0 720 ${Math.max(260,items.length*70)}`);items.forEach((item,i)=>{const cx=70+(i%6)*110,cy=50+Math.floor(i/6)*70,r=5+Math.sqrt(item.value/Math.max(1,max))*22,c=svgElement("circle",{cx,cy,r,fill:color(item.i),class:"insight-bubble"}),title=svgElement("title");title.textContent=`${item.label}: ${item.value}`;c.append(title);activateNote(c,valueAt(rows[item.i],columns,chart.note_id_column));svg.append(c);const t=svgElement("text",{x:cx,y:cy+r+13,"text-anchor":"middle",class:"insight-category-label"});t.textContent=compactLabel(item.label);svg.append(t);}); }

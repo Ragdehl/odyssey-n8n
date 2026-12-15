@@ -145,9 +145,10 @@ class PublicAthenaGuide:
                                         "graph",
                                         "heatmap",
                                         "timeline",
+                                        "gantt",
                                     ],
                                 },
-                                "maxItems": 8,
+                                "maxItems": 9,
                             },
                             "forge_proposal": {
                                 "type": ["object", "null"],

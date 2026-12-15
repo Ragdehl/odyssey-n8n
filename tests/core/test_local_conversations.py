@@ -920,11 +920,43 @@ def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
         "columns": ["date", "event", "day-id"],
         "rows": [["2026-12", "Partial date", "day-id"]],
     }
+    gantt_value = {
+        **common,
+        "chart": {
+            **chart,
+            "type": "gantt",
+            "title": "Task schedule",
+            "x_column": "task",
+            "value_column": None,
+            "start_date_column": "planned_start",
+            "end_date_column": "planned_end",
+            "actual_start_column": "actual_start",
+            "actual_end_column": "actual_end",
+            "dependency_column": "depends_on",
+            "note_id_column": "task_id",
+            "value_label": "Planned",
+            "y_label": "Actual",
+        },
+        "columns": [
+            "task_id",
+            "task",
+            "planned_start",
+            "planned_end",
+            "actual_start",
+            "actual_end",
+            "depends_on",
+        ],
+        "rows": [
+            ["task-a", "Planning", "2026-12-01", "2026-12-10", "2026-12-02", "2026-12-12", None],
+            ["task-b", "Visit", "2026-12-08", "2026-12-16", None, None, "task-a"],
+        ],
+    }
     for rid, visualization in (
         ("read-bar", bar),
         ("read-map", map_value),
         ("read-graph", graph_value),
         ("read-timeline", timeline_value),
+        ("read-gantt", gantt_value),
     ):
         presentations = [
             {"unit_id": "0", "speaker_id": "atlas", "text": "Observed answer"},
@@ -954,7 +986,7 @@ def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
             speaker_id="atlas",
             presentations=presentations,
         )
-    assert len(_store(tmp_path).load_main_page()["turns"]) == 4
+    assert len(_store(tmp_path).load_main_page()["turns"]) == 5
     import pytest
 
     from odyssey_core.conversations import ConversationError, _validate_thread_visualization
@@ -964,6 +996,8 @@ def test_current_iris_chart_and_map_presentations_survive_conversation_storage(
         {**map_value, "rows": [["id", "Invalid", 91, 1.5]]},
         {**map_value, "rows": [["", "Invalid", 43.6, 1.5]]},
         {**map_value, "omitted_rows": True},
+        {**gantt_value, "chart": {**gantt_value["chart"], "end_date_column": None}},
+        {**gantt_value, "rows": [["task-a", "Planning", None, None, None, None, None]]},
     ):
         with pytest.raises(ConversationError):
             _validate_thread_visualization(invalid)
