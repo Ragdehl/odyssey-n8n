@@ -632,6 +632,7 @@ def test_dependent_read_passes_actual_result_to_atlas_recovery() -> None:
                 "unit_index": 1,
                 "depends_on": [0],
                 "requires_prior_result": True,
+                "visualization_question": "Chart the result for this read.",
             },
         ],
         "explanation": "The read depends on the completed creation.",
@@ -641,6 +642,7 @@ def test_dependent_read_passes_actual_result_to_atlas_recovery() -> None:
 
     def recovery(question, preparation):
         assert preparation["prior_results"] == prior
+        assert preparation["visualization_question"] == "Chart the result for this read."
         return {
             "status": "resolved",
             "member_ids": ["project-1"],

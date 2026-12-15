@@ -2052,6 +2052,10 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
     read_input = json.loads(read_history[1]["content"][0]["text"])
     assert read_input["preparation"] == {"operation": "READ", **preparation}
     assert "prefetched_exact_candidates" not in read_input
+    assert "visualization_question" not in read_input["preparation"]
+    assert "When this READ includes visualization_question" not in "\n".join(
+        block["text"] for block in read_history[0]["content"]
+    )
     assert atlas_evidence[0]["output"] == sent
 
     first_read_history = read_history
@@ -2083,6 +2087,7 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
     multi_read = {
         "operation": "READ",
         **preparation,
+        "visualization_question": "Show the confirmed records on a chart.",
         "confirmed_reference_ids": {"r1": "same-b"},
         "original_user_message": "Record a fact about Mina and read more about her.",
         "prior_results": {"0": prior_result},
@@ -2091,6 +2096,7 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
     effective = calls[-1][1]["input"]
     actual = json.loads(effective[1]["content"][0]["text"])["preparation"]
     assert actual["original_user_message"] == multi_read["original_user_message"]
+    assert actual["visualization_question"] == multi_read["visualization_question"]
     assert actual["prior_results"] == {
         "0": {
             key: prior_result[key]
@@ -2108,6 +2114,9 @@ def test_atlas_write_exact_prefetch_is_unicode_evidence_and_read_is_unchanged(
         "When original_user_message is provided, use it only as semantic context"
         in effective[0]["content"][0]["text"]
     )
+    assert "When this READ includes visualization_question" in effective[0]["content"][0]["text"]
+    assert "alias its canonical note ID as note_id" in effective[0]["content"][0]["text"]
+    assert "pivot only the needed fields into columns" in effective[0]["content"][0]["text"]
     assert (
         "operational" in multi_read["prior_results"]["0"]
     )  # preserve durable input for other consumers

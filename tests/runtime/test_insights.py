@@ -225,7 +225,16 @@ def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path, ques
                     ["place-without-coordinates", "Unlocated", None, None],
                 ],
             },
-        }
+        },
+        {
+            "arguments": {
+                "sql": "SELECT id AS note_id, primary_name AS label, latitude, longitude FROM notes WHERE type = 'location' AND 0"
+            },
+            "output": {
+                "columns": ["note_id", "label", "latitude", "longitude"],
+                "rows": [],
+            },
+        },
     ]
     result = service.present_existing_read(question, {}, evidence, actor_id="actor")
     assert result["chart"]["type"] == "map"
@@ -662,6 +671,7 @@ def test_forge_iris_preview_rejects_mutating_recipe_without_touching_workspace(t
 
 def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_change(monkeypatch):
     payloads = []
+    monkeypatch.delenv("ODYSSEY_IRIS_MODEL", raising=False)
 
     class FakeOpenAI:
         def __init__(self, *, max_retries):
@@ -723,6 +733,7 @@ def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_chan
 
     synthetic = json.loads(payloads[0]["input"])
     workspace = json.loads(payloads[1]["input"])
+    assert [payload["model"] for payload in payloads] == ["gpt-6-luna", "gpt-6-luna"]
     assert synthetic["analysis_profile"] == "forge_synthetic"
     assert synthetic["atlas_result"] is None
     assert (
