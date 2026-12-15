@@ -38,7 +38,7 @@ function fixture() {
   drawer.firstFocusable = new Element();
   let routed = 0;
   drawer.querySelectorAll = () => [];
-  for (const id of ["#chat-tab", "#notes-tab", "#calendar-tab", "#insights-tab", "#maps-tab", "#calendar-prev", "#calendar-next", "#calendar-today", "#notes-filters", "#send-button", "#notes-search", "#chat-title", "#calendar-title"]) add(id);
+  for (const id of ["#chat-tab", "#notes-tab", "#calendar-tab", "#insights-tab", "#calendar-prev", "#calendar-next", "#calendar-today", "#notes-filters", "#send-button", "#notes-search", "#chat-title", "#calendar-title"]) add(id);
   const values = new Map(); const storage = {getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value)};
   return {doc, root, menu, drawer, backdrop, close, theme, language, translated, storage, values, routed: () => routed};
 }
@@ -69,7 +69,6 @@ test("drawer preserves preferences and focus without screen navigation", () => {
   assert.equal(page.translated[4].textContent, "Le royaume de la mémoire");
   assert.equal(page.translated[5].textContent, "Orphée");
   assert.equal(page.doc.querySelector("#insights-tab").getAttribute("aria-label"), "Analyses");
-  assert.equal(page.doc.querySelector("#maps-tab").getAttribute("aria-label"), "Maps · Bientôt");
   assert.equal(page.values.get("odyssey.appearance"), "light");
   assert.equal(page.values.get("odyssey.interface-language"), "fr");
   const reloaded = fixture();

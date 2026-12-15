@@ -289,8 +289,8 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .insight-chart-map svg { min-height: 12rem; max-height: 22rem; border-radius: .55rem; background: color-mix(in srgb, var(--surface) 92%, var(--accent) 8%); }
 .insight-map-grid-line { fill: none; stroke: color-mix(in srgb, var(--border) 72%, var(--muted) 28%); stroke-width: 1; stroke-dasharray: 3 6; opacity: .7; }
 .insight-map-marker { stroke: var(--surface); stroke-width: 2.5; cursor: pointer; }
-.insight-map-link:focus .insight-map-marker, .insight-map-link:hover .insight-map-marker { stroke: var(--text); stroke-width: 4; }
-.insight-map-label { fill: var(--text); font-size: 13px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+.insight-map-link:focus .insight-map-marker, .insight-map-link:hover .insight-map-marker { stroke: var(--ink); stroke-width: 4; }
+.insight-map-label { fill: var(--ink); font-size: 13px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
 .insight-map-coordinate { fill: var(--muted); font-size: 9px; }
 .feedback-report { display: grid; gap: .3rem; margin-top: .65rem; }
 .feedback-report-title { display: grid; gap: .35rem; color: var(--speaker-color, #7251a3); font-size: .78rem; font-weight: 700; }

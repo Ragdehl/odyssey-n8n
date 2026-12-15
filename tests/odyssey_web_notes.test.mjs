@@ -142,6 +142,24 @@ test("shared reference chip keeps SELF presentation, accessible activation and p
   assert.equal(pending.getAttribute?.("role") ?? pending.role, "status");
 });
 
+test("native and schema-defined note type labels follow interface language with a generic fallback", () => {
+  const previous = globalThis.document;
+  const documentImpl = {documentElement: {lang: "es"}};
+  globalThis.document = documentImpl;
+  try {
+    const expected = {es: "Localización", ca: "Localització", fr: "Lieu", en: "Location"};
+    for (const [language, label] of Object.entries(expected)) {
+      documentImpl.documentElement.lang = language;
+      assert.equal(typeLabel("location"), label);
+      assert.equal(typeLabel("custom_fixture_type", {presentation: {names: {[language]: "Custom place"}}}), "Custom place");
+    }
+    assert.equal(typeLabel("custom_fixture_type"), "custom fixture type");
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
 async function flush() {
   await Promise.resolve();
   await Promise.resolve();
@@ -438,6 +456,17 @@ test("Notes groups and counts come from capabilities and paginate within one typ
   assert.equal(personQueries.length, 2);
   assert.equal(personQueries[1].payload.cursor, "person-next");
   assert.equal(personQueries[1].payload.page_size, 8);
+});
+
+test("Hades uses NoteSchema names in accessible labels for custom types", async () => {
+  const mounted = await mountNotes({
+    requestNotes: async ({operation}) => operation === "capabilities"
+      ? {types: [{id: "custom_fixture_type", name: "Fixture place", presentation: {names: {es: "Lugar de fixture"}}, properties: []}], fields: []}
+      : page({items: [{...pageItem("fixture-1", "Lugar A"), type: "custom_fixture_type"}]}),
+  });
+  const chip = mounted.elements.list.querySelector(".note-chip");
+  assert.ok(chip);
+  assert.equal(chip["aria-label"], "Lugar de fixture · Lugar A");
 });
 
 test("read mode renders linked facts and authorized inline controls without raw Markdown", async () => {

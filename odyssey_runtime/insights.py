@@ -483,6 +483,9 @@ class InsightsService:
         # or choose between distinct compatible tables merely by their list order.
         exact = [item for item in candidates if item["sql"].strip() == recipe_sql.strip()]
         candidates = exact or candidates
+        nonempty = [item for item in candidates if item["rows"]]
+        if nonempty:
+            candidates = nonempty
         selected = candidates[0]
         columns, chart_evidence = selected["columns"], selected["rows"]
         if any(
@@ -908,7 +911,7 @@ class OpenAIInsightsIris:
             input_data["atlas_sql_evidence"] = list(evidence)
             input_data["workspace_clock"] = dict(clock)
         payload = {
-            "model": os.environ.get("ODYSSEY_IRIS_MODEL", "gpt-5.6-luna"),
+            "model": os.environ.get("ODYSSEY_IRIS_MODEL", "gpt-6-luna"),
             "reasoning": {"effort": "low"},
             "store": False,
             "max_output_tokens": 1600,

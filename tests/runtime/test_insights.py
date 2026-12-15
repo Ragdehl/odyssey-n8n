@@ -182,9 +182,14 @@ def test_thread_visualization_binds_to_selected_read_table_not_first_matching_co
         service.present_existing_read("Show the selected counts", {}, evidence, actor_id="actor")
 
 
-def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
+@pytest.mark.parametrize(
+    "question",
+    ["Muestra mis lugares guardados en un mapa", "Montre mes lieux enregistrés sur une carte"],
+)
+def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path, question: str):
     class MapIris(FakeIris):
         def __call__(self, *_args):
+            self.calls.append((_args[0], _args[1], _args[2]))
             return {
                 "status": "ready",
                 "explanation": "The READ returned two locations with approximate coordinates.",
@@ -205,7 +210,8 @@ def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
                 },
             }
 
-    service, _iris, _index_obj = _service(tmp_path, iris=MapIris())
+    iris = MapIris()
+    service, _iris, _index_obj = _service(tmp_path, iris=iris)
     evidence = [
         {
             "arguments": {
@@ -219,11 +225,18 @@ def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
                     ["place-without-coordinates", "Unlocated", None, None],
                 ],
             },
-        }
+        },
+        {
+            "arguments": {
+                "sql": "SELECT id AS note_id, primary_name AS label, latitude, longitude FROM notes WHERE type = 'location' AND 0"
+            },
+            "output": {
+                "columns": ["note_id", "label", "latitude", "longitude"],
+                "rows": [],
+            },
+        },
     ]
-    result = service.present_existing_read(
-        "Show these locations on a map", {}, evidence, actor_id="actor"
-    )
+    result = service.present_existing_read(question, {}, evidence, actor_id="actor")
     assert result["chart"]["type"] == "map"
     assert result["rows"] == [
         ["balma-id", "Balma", 43.611, 1.499],
@@ -232,6 +245,7 @@ def test_thread_map_uses_only_read_coordinates_and_note_ids(tmp_path: Path):
     assert evidence[0]["output"]["rows"][0][2:] == ["43.611", "1.499"]
     assert result["omitted_rows"] == 1
     assert result["origin"] == "Atlas READ evidence"
+    assert iris.calls[0][0] == question
 
 
 @pytest.mark.parametrize(
@@ -657,6 +671,7 @@ def test_forge_iris_preview_rejects_mutating_recipe_without_touching_workspace(t
 
 def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_change(monkeypatch):
     payloads = []
+    monkeypatch.delenv("ODYSSEY_IRIS_MODEL", raising=False)
 
     class FakeOpenAI:
         def __init__(self, *, max_retries):
@@ -718,6 +733,7 @@ def test_iris_adapter_marks_evidence_origin_without_provider_call_or_prompt_chan
 
     synthetic = json.loads(payloads[0]["input"])
     workspace = json.loads(payloads[1]["input"])
+    assert [payload["model"] for payload in payloads] == ["gpt-6-luna", "gpt-6-luna"]
     assert synthetic["analysis_profile"] == "forge_synthetic"
     assert synthetic["atlas_result"] is None
     assert (
