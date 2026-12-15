@@ -38,7 +38,7 @@ function fixture() {
   drawer.firstFocusable = new Element();
   let routed = 0;
   drawer.querySelectorAll = () => [];
-  for (const id of ["#chat-tab", "#notes-tab", "#calendar-tab", "#insights-tab", "#maps-tab", "#calendar-prev", "#calendar-next", "#calendar-today", "#notes-filters", "#send-button", "#notes-search", "#chat-title", "#calendar-title"]) add(id);
+  for (const id of ["#chat-tab", "#notes-tab", "#calendar-tab", "#insights-tab", "#calendar-prev", "#calendar-next", "#calendar-today", "#notes-filters", "#send-button", "#notes-search", "#chat-title", "#calendar-title"]) add(id);
   const values = new Map(); const storage = {getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value)};
   return {doc, root, menu, drawer, backdrop, close, theme, language, translated, storage, values, routed: () => routed};
 }

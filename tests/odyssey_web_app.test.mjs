@@ -209,7 +209,6 @@ function createPage() {
     notesTab: new FakeElement("button"),
     calendarTab: new FakeElement("button"),
     insightsTab: new FakeElement("button"),
-    mapsTab: new FakeElement("button"),
     notesCalendarTab: new FakeElement("button"),
     calendarChatTab: new FakeElement("button"),
     calendarNotesTab: new FakeElement("button"),
@@ -248,7 +247,6 @@ function createPage() {
     ["#notes-tab", elements.notesTab],
     ["#calendar-tab", elements.calendarTab],
     ["#insights-tab", elements.insightsTab],
-    ["#maps-tab", elements.mapsTab],
     ["#notes-calendar-tab", elements.notesCalendarTab],
     ["#calendar-chat-tab", elements.calendarChatTab],
     ["#calendar-notes-tab", elements.calendarNotesTab],
@@ -867,6 +865,39 @@ test("thread visualizations reuse the chart renderer and restore observed proven
   assert.ok(unavailableMessage);
   assert.match(unavailableMessage.querySelector(".message-text").textContent, /respuesta de lectura se conserva/i);
   assert.equal(unavailableMessage.querySelector(".thread-visualization"), null);
+});
+
+test("Iris map markers use observed coordinates and open their source note", async () => {
+  const visualization = {
+    state: "ready",
+    chart: {type: "map", title: "Locations", x_column: "longitude", value_column: "latitude", series_column: null,
+      x_label: "", value_label: "", unit: "", latitude_column: "latitude", longitude_column: "longitude",
+      note_id_column: "note_id", label_column: "label"},
+    columns: ["note_id", "label", "latitude", "longitude"],
+    rows: [["balma-id", "Balma", 43.611, 1.499], ["lyon-id", "Lyon", 45.764, 4.835]],
+    omitted_rows: 1,
+    origin: "Atlas READ evidence", scope: "rows materialized by this READ", observed_at: "2026-12-15T12:00:00Z",
+  };
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "thread-map"}],
+    turnsByConversation: {"thread-map": [
+      {request_id: "map-request", role: "user", text: "Show the locations on a map."},
+      {request_id: "map-request", role: "assistant", text: "Locations found.", status: "completed",
+        presentations: [{unit_id: "read", speaker_id: "atlas", text: "Locations found."},
+          {unit_id: "read", speaker_id: "iris", text: "Approximate locations.", visualization}]},
+    ]},
+  });
+  await openConversation(page, "thread-map");
+  const irisMessage = page.elements.conversation.children.find(node => node.dataset.speakerId === "iris");
+  const markers = irisMessage.querySelectorAll("a");
+  assert.equal(markers.length, 2);
+  assert.match(irisMessage.textContent, /Approximate coordinates/);
+  assert.match(irisMessage.textContent, /Rows omitted: 1/);
+  assert.equal(markers[0].getAttribute("aria-label"), "Balma · 43.611, 1.499");
+  assert.match(irisMessage.textContent, /Atlas READ evidence/);
+  markers[0].click();
+  assert.equal(page.document.events.find(event => event.type === "odyssey:open-note")?.detail.note_id, "balma-id");
+  assert.equal(page.document.documentElement.dataset.activeView, "notes");
 });
 
 test("Journey falls back to structured activity stored with the assistant turn", async () => {

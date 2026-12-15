@@ -1107,11 +1107,14 @@ class SequentialWritePlanner:
                 and getattr(self.adapters, "context_index", None) is not None
             ):
                 question = unit_request if len(unit_rows) > 1 else user_request
+                visualization_question = operation_row.get("visualization_question")
                 read_preparation = {
                     "operation": operation,
                     "luna": hermes,
                     "kronos": temporal_interpretation,
                 }
+                if isinstance(visualization_question, str) and visualization_question.strip():
+                    read_preparation["visualization_question"] = visualization_question.strip()
                 if dependency_results:
                     read_preparation["prior_results"] = dependency_results
                 if confirmed_reference_ids:
@@ -1122,7 +1125,6 @@ class SequentialWritePlanner:
                 knowledge = invoke(
                     "atlas.knowledge", self.adapters.atlas_read_selected, question, result
                 )
-                visualization_question = operation_row.get("visualization_question")
                 visualization_evidence = (
                     list(getattr(self.adapters, "last_atlas_evidence", ()))
                     if isinstance(visualization_question, str) and visualization_question.strip()

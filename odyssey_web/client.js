@@ -158,14 +158,28 @@ function validThreadVisualization(value) {
   const chart = value.chart;
   const columns = value.columns;
   const rows = value.rows;
+  const isMap = chart?.type === "map";
+  const mapColumnsValid = !isMap || [chart.latitude_column, chart.longitude_column, chart.note_id_column, chart.label_column]
+    .every(column => typeof column === "string" && columns?.includes(column));
+  const omittedRowsValid = value.omitted_rows === undefined ||
+    (Number.isInteger(value.omitted_rows) && value.omitted_rows > 0 && value.omitted_rows <= 200);
   if (value.state !== "ready" || !chart || typeof chart !== "object" || Array.isArray(chart) ||
-      !["kpi", "bar", "donut", "line"].includes(chart.type) || chart.series_column !== null ||
+      !["kpi", "bar", "donut", "line", "map"].includes(chart.type) || chart.series_column !== null ||
       !Array.isArray(columns) || columns.length < 1 || columns.length > 32 || new Set(columns).size !== columns.length ||
       !Array.isArray(rows) || rows.length > 200 ||
       !["origin", "scope", "workspace", "observed_at", "explanation"].every(key => typeof value[key] === "string") ||
       !columns.includes(chart.value_column) || (chart.type !== "kpi" && !columns.includes(chart.x_column)) ||
       !rows.every(row => Array.isArray(row) && row.length === columns.length && row.every(cell =>
         cell === null || typeof cell === "string" || typeof cell === "boolean" || Number.isFinite(cell))) ||
+      !mapColumnsValid || !omittedRowsValid || (isMap && (!rows.length || !rows.every(row => {
+        const latitude = row[columns.indexOf(chart.latitude_column)];
+        const longitude = row[columns.indexOf(chart.longitude_column)];
+        const noteId = row[columns.indexOf(chart.note_id_column)];
+        const label = row[columns.indexOf(chart.label_column)];
+        return typeof latitude === "number" && latitude >= -90 && latitude <= 90 &&
+          typeof longitude === "number" && longitude >= -180 && longitude <= 180 &&
+          typeof noteId === "string" && noteId.trim() && typeof label === "string" && label.trim();
+      }))) ||
       new TextEncoder().encode(JSON.stringify(value)).length > 48 * 1024) return false;
   return rows.every(row => typeof row[columns.indexOf(chart.value_column)] === "number");
 }

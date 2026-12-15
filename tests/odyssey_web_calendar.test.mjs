@@ -72,7 +72,7 @@ class FakeElement {
 }
 
 class FakeDocument {
-  constructor() { this._listeners = new Map(); this.events = []; this.body = new FakeElement("body"); }
+  constructor() { this._listeners = new Map(); this.events = []; this.body = new FakeElement("body"); this.documentElement = {lang: "es"}; }
   createElement(tagName) { return new FakeElement(tagName); }
   createElementNS(_namespace, tagName) { return new FakeElement(tagName); }
   createTextNode(value) { return new FakeText(value); }

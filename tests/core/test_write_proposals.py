@@ -562,7 +562,11 @@ def test_unrelated_unresolved_identity_does_not_cancel_valid_fact() -> None:
     assert plan.limitations == ("optional_property_not_applied",)
 
 
-def test_ambiguous_identity_required_by_fact_returns_clarification() -> None:
+@pytest.mark.parametrize(
+    "note_type",
+    ["person", "project", "document", "task", "event", "location", "custom_fixture_type"],
+)
+def test_ambiguous_secondary_reference_is_pending_for_any_ordinary_type(note_type: str) -> None:
     result = lower_write_proposal(
         bindings=(
             {
@@ -576,6 +580,7 @@ def test_ambiguous_identity_required_by_fact_returns_clarification() -> None:
             {
                 "ref": "r1",
                 "state": "ambiguous",
+                "type": note_type,
                 "mention": "Noa",
                 "candidate_ids": ["noa-a", "noa-b"],
                 "evidence": "Hay dos identidades posibles para Noa.",
@@ -583,7 +588,9 @@ def test_ambiguous_identity_required_by_fact_returns_clarification() -> None:
         ),
         fact_result={"fact": {"destination": "r0", "text": "Ada conoce {r1|Noa}."}},
         property_result={"properties": []},
-        schema={"types": [{"id": "person", "properties": []}]},
+        schema={
+            "types": [{"id": t, "properties": []} for t in dict.fromkeys(("person", note_type))]
+        },
         occurrence_date=None,
     )
 
@@ -591,22 +598,30 @@ def test_ambiguous_identity_required_by_fact_returns_clarification() -> None:
     assert reference.mention == "Noa"
     assert reference.candidate_ids == ("noa-a", "noa-b")
 
+    assert reference.target_id is None
+    assert result.actions[0].authorized_new_targets == ()
+    assert result.actions[0].units[0].facts == ("Ada conoce Noa.",)
 
-def test_ambiguous_fact_destination_returns_clarification_without_a_write() -> None:
+
+@pytest.mark.parametrize(
+    "note_type",
+    ["person", "project", "document", "task", "event", "location", "custom_fixture_type"],
+)
+def test_ambiguous_fact_destination_returns_clarification_without_a_write(note_type: str) -> None:
     result = lower_write_proposal(
         bindings=(
             {
                 "ref": "r0",
                 "state": "ambiguous",
-                "type": "person",
+                "type": note_type,
                 "mention": "Carmen",
                 "candidate_ids": ["carmen-a", "carmen-b"],
-                "evidence": "Dos notas de persona coinciden con este nombre.",
+                "evidence": "Dos notas coinciden con este nombre.",
             },
         ),
         fact_result={"fact": {"destination": "r0", "text": "Carmen llamó por la tarde."}},
         property_result={"properties": []},
-        schema={"types": [{"id": "person", "properties": []}]},
+        schema={"types": [{"id": note_type, "properties": []}]},
         occurrence_date=None,
     )
 
@@ -615,6 +630,10 @@ def test_ambiguous_fact_destination_returns_clarification_without_a_write() -> N
     assert result.resume_plan.actions[0].units[0].facts == ("Carmen llamó por la tarde.",)
     assert result.requested_reference == "Carmen"
     assert result.candidates[0]["candidate_ids"] == ("carmen-a", "carmen-b")
+
+    assert isinstance(result, PlannerClarification)
+    assert result.resume_plan.actions[0].atlas_bindings == ()
+    assert result.resume_plan.actions[0].authorized_new_targets == ()
 
 
 def test_unbound_fact_destination_returns_clarification_instead_of_operational_error() -> None:
@@ -633,13 +652,19 @@ def test_unbound_fact_destination_returns_clarification_instead_of_operational_e
     assert "nota de destino" in result.message
 
 
-def test_ambiguous_property_target_keeps_the_change_pending_for_clarification() -> None:
+@pytest.mark.parametrize(
+    "note_type",
+    ["person", "project", "document", "task", "event", "location", "custom_fixture_type"],
+)
+def test_ambiguous_property_target_keeps_the_change_pending_for_clarification(
+    note_type: str,
+) -> None:
     result = lower_write_proposal(
         bindings=(
             {
                 "ref": "r0",
                 "state": "ambiguous",
-                "type": "person",
+                "type": note_type,
                 "mention": "Nora",
                 "candidate_ids": ["nora-a", "nora-b"],
             },
@@ -657,7 +682,7 @@ def test_ambiguous_property_target_keeps_the_change_pending_for_clarification() 
         },
         schema={
             "types": [
-                {"id": "person", "properties": [{"id": "description", "value_type": "string"}]}
+                {"id": note_type, "properties": [{"id": "description", "value_type": "string"}]}
             ]
         },
         occurrence_date=None,
@@ -668,6 +693,10 @@ def test_ambiguous_property_target_keeps_the_change_pending_for_clarification() 
     unit = result.resume_plan.actions[0].units[0]
     assert unit.target.entity == "Nora"
     assert unit.properties[0].value == "Geóloga"
+
+    assert isinstance(result, PlannerClarification)
+    assert result.resume_plan.actions[0].atlas_bindings == ()
+    assert result.resume_plan.actions[0].authorized_new_targets == ()
 
 
 def test_unknown_fact_reference_remains_a_proposal_error() -> None:

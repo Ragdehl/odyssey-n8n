@@ -2691,6 +2691,8 @@ def test_factory_threads_iris_chart_from_one_read_across_support_and_replay(
         assert visual["rows"] == [["document", 1]]
         assert visual["origin"] == "Atlas READ evidence"
         assert visual["scope"] == "rows materialized by this READ"
+        assert visual["explanation"] == "One document appears in the workspace index."
+        assert visual["chart"]["type"] == "bar"
         assert visual["workspace"] == runtime.insights_service.workspace_id
     elif visual_intent:
         unavailable = next(item for item in response["presentations"] if item.get("visualization"))

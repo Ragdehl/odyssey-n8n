@@ -2001,6 +2001,12 @@ class GuardedWriteStageAdapters:
                         "and return the requested result members, not the anchors merely because they are confirmed."
                     )
         if split and operation == "READ":
+            visualization_question = (preparation or {}).get("visualization_question")
+            if isinstance(visualization_question, str) and visualization_question.strip():
+                instructions += (
+                    "\n\n"
+                    + "When this READ includes visualization_question, use it only to prepare evidence for that requested presentation while preserving the READ's semantic scope and confirmed membership. Use the supplied SQLite schema and NoteSchema to retrieve, with execute_sql, the rows and actual result columns needed to present that analysis; for per-note rows, return one row per confirmed member, alias its canonical note ID as note_id and readable name as label, and include each requested measure as its own column. When properties are stored as field/value rows, pivot only the needed fields into columns using joins, subqueries, or conditional aggregation. Keep aggregate output only when the requested analysis is aggregate. Prefer already materialized SQL evidence when it is sufficient; do not repeat an adequate query. Do not invent values, columns, members, or identities."
+                )
             prior_results = (preparation or {}).get("prior_results")
             if isinstance(prior_results, Mapping):
                 preparation = dict(preparation or {})

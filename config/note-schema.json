@@ -938,6 +938,279 @@
       }
     },
     {
+      "id": "location",
+      "name": "Location",
+      "description": "A physical geographic place, area, address, landmark or visited establishment. One note represents the mentioned place; administrative qualifiers are properties unless independently referenced as entities. Geographic properties may be initialized from reliable general geographic knowledge, not just literal user wording. On creation or when a newly supplied geographic detail identifies the place more precisely, propose all confidently known applicable missing geographic fields, including full known postal codes and approximate coordinates. Preserve existing confirmed values unless the user corrects them. Do not invent a branch, address, or identity; omit uncertain values.",
+      "presentation": {
+        "names": {
+          "es": "Localización",
+          "ca": "Localització",
+          "fr": "Lieu",
+          "en": "Location"
+        }
+      },
+      "examples": [
+        "Balma",
+        "Horta, Barcelona",
+        "Carrer de Joan Torras",
+        "A supermarket visited by the user"
+      ],
+      "properties": [
+        {
+          "id": "location_type",
+          "value_type": "string",
+          "required": false,
+          "description": "Geographic kind of this place, when known.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Tipo de localización",
+              "ca": "Tipus de localització",
+              "fr": "Type de lieu",
+              "en": "Location type"
+            },
+            "short_description": "Location type."
+          },
+          "constraints": {
+            "enum": [
+              "continent",
+              "country",
+              "region",
+              "province_department",
+              "county",
+              "municipality",
+              "district",
+              "neighborhood",
+              "street",
+              "address",
+              "postal_area",
+              "establishment",
+              "landmark",
+              "natural_feature",
+              "other"
+            ]
+          }
+        },
+        {
+          "id": "street_number",
+          "value_type": "string",
+          "required": false,
+          "description": "Street number explicitly known for this particular address; never guess.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Número",
+              "ca": "Número",
+              "fr": "Numéro",
+              "en": "Street number"
+            },
+            "short_description": "Street number."
+          }
+        },
+        {
+          "id": "street",
+          "value_type": "string",
+          "required": false,
+          "description": "Street of the identified place, if applicable and reliably known.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Calle",
+              "ca": "Carrer",
+              "fr": "Rue",
+              "en": "Street"
+            },
+            "short_description": "Street."
+          }
+        },
+        {
+          "id": "neighborhood",
+          "value_type": "string",
+          "required": false,
+          "description": "Neighborhood of the identified place, if applicable and reliably known.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Barrio",
+              "ca": "Barri",
+              "fr": "Quartier",
+              "en": "Neighborhood"
+            },
+            "short_description": "Neighborhood."
+          }
+        },
+        {
+          "id": "district",
+          "value_type": "string",
+          "required": false,
+          "description": "Administrative district of the identified place, if applicable and reliably known.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Distrito",
+              "ca": "Districte",
+              "fr": "District",
+              "en": "District"
+            },
+            "short_description": "District."
+          }
+        },
+        {
+          "id": "municipality",
+          "value_type": "string",
+          "required": false,
+          "description": "Municipality containing the identified place, or its own name if it is a municipality; include when confidently known.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Municipio",
+              "ca": "Municipi",
+              "fr": "Commune",
+              "en": "Municipality"
+            },
+            "short_description": "Municipality."
+          }
+        },
+        {
+          "id": "county",
+          "value_type": "string",
+          "required": false,
+          "description": "County, comarca or corresponding administrative level, only if applicable and confidently known.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Comarca / Condado",
+              "ca": "Comarca / Comtat",
+              "fr": "Comarque / Comté",
+              "en": "County / comarca"
+            },
+            "short_description": "County / comarca."
+          }
+        },
+        {
+          "id": "province_department",
+          "value_type": "string",
+          "required": false,
+          "description": "Province, department or equivalent containing the identified place.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Provincia / Departamento",
+              "ca": "Província / Departament",
+              "fr": "Province / Département",
+              "en": "Province / department"
+            },
+            "short_description": "Province / department."
+          }
+        },
+        {
+          "id": "region",
+          "value_type": "string",
+          "required": false,
+          "description": "Region or first-level administrative division containing the place.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Región",
+              "ca": "Regió",
+              "fr": "Région",
+              "en": "Region"
+            },
+            "short_description": "Region."
+          }
+        },
+        {
+          "id": "country",
+          "value_type": "string",
+          "required": false,
+          "description": "Country of the identified place.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "País",
+              "ca": "País",
+              "fr": "Pays",
+              "en": "Country"
+            },
+            "short_description": "Country."
+          }
+        },
+        {
+          "id": "continent",
+          "value_type": "string",
+          "required": false,
+          "description": "Continent of the identified place.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Continente",
+              "ca": "Continent",
+              "fr": "Continent",
+              "en": "Continent"
+            },
+            "short_description": "Continent."
+          }
+        },
+        {
+          "id": "postal_codes",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "Complete known postal code(s) of the identified place as strings, including leading zeros. Infer from reliable geographic knowledge, even if not given by the user. Omit if uncertain or if a complete set for a multi-code place is unknown.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Códigos postales",
+              "ca": "Codis postals",
+              "fr": "Codes postaux",
+              "en": "Postal codes"
+            },
+            "short_description": "Postal codes."
+          }
+        },
+        {
+          "id": "latitude",
+          "value_type": "string",
+          "required": false,
+          "description": "Approximate latitude of the identified geographic place as decimal text (-90 to 90), using a decimal point. Infer a representative center when confidently known; never guess the precise position of an unidentified establishment or address.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Latitud",
+              "ca": "Latitud",
+              "fr": "Latitude",
+              "en": "Latitude"
+            },
+            "short_description": "Latitude."
+          }
+        },
+        {
+          "id": "longitude",
+          "value_type": "string",
+          "required": false,
+          "description": "Approximate longitude of the identified geographic place as decimal text (-180 to 180), using a decimal point. Infer a representative center when confidently known; never guess the precise position of an unidentified establishment or address.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Longitud",
+              "ca": "Longitud",
+              "fr": "Longitude",
+              "en": "Longitude"
+            },
+            "short_description": "Longitude."
+          }
+        }
+      ],
+      "presentation": {
+        "names": {
+          "es": "Localización",
+          "ca": "Localització",
+          "fr": "Lieu",
+          "en": "Location"
+        },
+        "short_description": "A physical geographic place with optional geographic properties."
+      }
+    },
+    {
       "id": "calendar_day",
       "name": "Calendar Day",
       "description": "Calendar-managed canonical day surface for literal day-owned knowledge and temporal navigation; not an ordinary semantic planner target.",

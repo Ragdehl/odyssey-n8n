@@ -279,6 +279,17 @@ test("product response keeps optional speaker identity presentation metadata", (
     workspace: "workspace-fixture", observed_at: "2026-12-14T12:00:00+01:00", explanation: "Observed."};
   const chartTurn = {...value, presentations: [{text: "Observed.", speaker_id: "iris", visualization}]};
   assert.deepEqual(validateProductResponse(chartTurn).presentations[0].visualization, visualization);
+  const mapVisualization = {state: "ready", chart: {type: "map", title: "Places", x_column: "longitude",
+    value_column: "latitude", series_column: null, x_label: "", value_label: "", unit: "",
+    latitude_column: "latitude", longitude_column: "longitude", note_id_column: "note_id", label_column: "label"},
+    columns: ["note_id", "label", "latitude", "longitude"],
+    rows: [["balma", "Balma", 43.6, 1.4]], omitted_rows: 1,
+    origin: "Atlas READ", scope: "rows materialized by this READ", workspace: "workspace-fixture",
+    observed_at: "2026-12-15T12:00:00+01:00", explanation: "Coordinates observed."};
+  const mapTurn = {...value, presentations: [{text: "Places.", speaker_id: "iris", visualization: mapVisualization}]};
+  assert.deepEqual(validateProductResponse(mapTurn).presentations[0].visualization, mapVisualization);
+  assert.equal(validateProductResponse({...value, presentations: [{text: "Invalid map", speaker_id: "iris",
+    visualization: {...mapVisualization, rows: [["balma", "Balma", 91, 1.4]]}}]}).presentations, undefined);
   assert.equal(validateProductResponse({...value, presentations: [{text: "Invalid chart", speaker_id: "iris",
     visualization: {...visualization, chart: {...visualization.chart, type: "tree"}}}]}).presentations, undefined);
   assert.equal(validateProductResponse({...value, presentations: [{text: "Invalid scope", forge_proposal: {scope: {kind: "edit_property", type_id: "person", property_id: "https://bad"}}}]}).presentations, undefined);

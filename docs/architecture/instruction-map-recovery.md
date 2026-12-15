@@ -38,7 +38,7 @@ ADR 0011 contiene el mapa canónico de responsabilidad, inputs, outputs, consumi
 - READ usa retrieval existente. Apolo/answerer sigue pendiente; no ampliar herramientas, permisos ni modificar n8n. H15 es fronterizo y no es objetivo de ajuste por caso.
 - Estado de código inspeccionado: `SequentialWritePlanner` todavía bifurca por `luna.intent`, y Nova Facts todavía devuelve destino junto al texto; no se encontró caller de Atom/Orfeo. Estos son los límites concretos para la implementación, no evidencia de que los contratos ya estén integrados.
 
-Otras skills vigentes: `odyssey-ux`, `odyssey-dev-e2e` (solo autorización expresa), `odyssey-pr-feedback` y `odyssey-post-merge` (solo evento real correspondiente), `odyssey-skill-steward` (contradicciones). Son procedimientos; consultar su ámbito, no importar sus referencias legacy como normativa.
+Otras skills vigentes: `odyssey-ux`, `odyssey-dev-e2e` (certificación funcional únicamente en aislamiento explícito; en DEV desplegado solo health, versión y procedencia, según `AGENTS.md`), `odyssey-pr-feedback` y `odyssey-post-merge` (solo evento real correspondiente), `odyssey-skill-steward` (contradicciones). Son procedimientos; consultar su ámbito, no importar sus referencias legacy como normativa.
 
 ## Metodología operativa resumida
 

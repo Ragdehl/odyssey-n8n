@@ -92,6 +92,48 @@ _DEFAULTS: tuple[dict[str, Any], ...] = (
     },
 )
 
+
+def _normalize_map_rows(
+    chart: Mapping[str, Any], columns: Sequence[str], rows: Sequence[Any]
+) -> list[list[Any]]:
+    """Return renderable rows with decimal-text coordinates converted only for display."""
+    fields = ("latitude_column", "longitude_column", "note_id_column", "label_column")
+    names = [chart.get(field) for field in fields]
+    if any(not isinstance(name, str) or name not in columns for name in names):
+        return []
+    latitude_index, longitude_index, note_id_index, label_index = (
+        columns.index(name) for name in names
+    )
+    normalized = []
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) != len(columns):
+            continue
+        if not isinstance(row[note_id_index], str) or not row[note_id_index].strip():
+            continue
+        if not isinstance(row[label_index], str) or not row[label_index].strip():
+            continue
+        coordinates = []
+        for value, minimum, maximum in (
+            (row[latitude_index], -90, 90),
+            (row[longitude_index], -180, 180),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                break
+            try:
+                coordinate = float(value.strip()) if isinstance(value, str) else float(value)
+            except ValueError:
+                break
+            if not math.isfinite(coordinate) or not minimum <= coordinate <= maximum:
+                break
+            coordinates.append(coordinate)
+        if len(coordinates) != 2:
+            continue
+        normalized_row = list(row)
+        normalized_row[latitude_index], normalized_row[longitude_index] = coordinates
+        normalized.append(normalized_row)
+    return normalized
+
+
 _BUILTIN_SQL = {
     "created_30_days": """
         WITH RECURSIVE days(day, ordinal) AS (
@@ -273,13 +315,22 @@ class InsightsService:
             columns = result["columns"]
             value_column = chart["value_column"]
             x_column = chart.get("x_column")
-            if value_column not in columns or (x_column and x_column not in columns):
-                raise InsightsError("Saved chart fields no longer match their query")
-            values = [row[columns.index(value_column)] for row in result["rows"]]
-            if any(
-                not isinstance(value, (int, float)) or isinstance(value, bool) for value in values
-            ):
-                raise InsightsError("Chart query returned a non-numeric measure")
+            if chart.get("type") == "map":
+                valid_rows = _normalize_map_rows(chart, columns, result["rows"])
+                if x_column not in columns or value_column not in columns or not valid_rows:
+                    raise InsightsError("Saved map fields no longer match its query")
+                omitted_rows = len(result["rows"]) - len(valid_rows)
+            else:
+                if value_column not in columns or (x_column and x_column not in columns):
+                    raise InsightsError("Saved chart fields no longer match their query")
+                values = [row[columns.index(value_column)] for row in result["rows"]]
+                if any(
+                    not isinstance(value, (int, float)) or isinstance(value, bool)
+                    for value in values
+                ):
+                    raise InsightsError("Chart query returned a non-numeric measure")
+                valid_rows = result["rows"]
+                omitted_rows = 0
             return {
                 "id": widget["id"],
                 "kind": widget["kind"],
@@ -288,7 +339,8 @@ class InsightsService:
                 "layout": dict(widget["layout"]),
                 "state": "ready" if result["rows"] else "empty",
                 "columns": columns,
-                "rows": result["rows"],
+                "rows": valid_rows,
+                **({"omitted_rows": omitted_rows} if omitted_rows else {}),
             }
         except (ContextIndexError, sqlite3.Error, KeyError, TypeError, ValueError, InsightsError):
             return {
@@ -424,7 +476,7 @@ class InsightsService:
             raise InsightsProviderUnavailable("Iris did not provide a reproducible chart recipe")
         x_column = chart.get("x_column")
         value_column = chart.get("value_column")
-        if chart.get("type") != "kpi" and not x_column:
+        if chart.get("type") not in {"kpi", "map"} and not x_column:
             raise InsightsProviderUnavailable("The chart has no category or time column")
         candidates = []
         for item in evidence:
@@ -434,7 +486,21 @@ class InsightsService:
                 continue
             if len(set(evidence_columns)) != len(evidence_columns):
                 continue
-            if value_column in evidence_columns and (not x_column or x_column in evidence_columns):
+            required_map_columns = (
+                chart.get("latitude_column"),
+                chart.get("longitude_column"),
+                chart.get("note_id_column"),
+                chart.get("label_column"),
+            )
+            if chart.get("type") == "map":
+                if all(
+                    isinstance(column, str) and column in evidence_columns
+                    for column in required_map_columns
+                ):
+                    candidates.append(item)
+            elif value_column in evidence_columns and (
+                not x_column or x_column in evidence_columns
+            ):
                 candidates.append(item)
         if not candidates:
             raise InsightsProviderUnavailable(
@@ -444,6 +510,9 @@ class InsightsService:
         # or choose between distinct compatible tables merely by their list order.
         exact = [item for item in candidates if item["sql"].strip() == recipe_sql.strip()]
         candidates = exact or candidates
+        nonempty = [item for item in candidates if item["rows"]]
+        if nonempty:
+            candidates = nonempty
         selected = candidates[0]
         columns, chart_evidence = selected["columns"], selected["rows"]
         if any(
@@ -454,7 +523,7 @@ class InsightsService:
             )
         if not chart_evidence:
             raise InsightsProviderUnavailable("The READ contains no rows to visualize")
-        if chart.get("type") not in {"bar", "line", "donut", "kpi"}:
+        if chart.get("type") not in {"bar", "line", "donut", "kpi", "map"}:
             raise InsightsProviderUnavailable(
                 "The requested chart format is unsupported by the renderer"
             )
@@ -468,19 +537,40 @@ class InsightsService:
             raise InsightsProviderUnavailable(
                 "The complete READ evidence exceeds this chart format's renderer limit"
             )
-        value_index = columns.index(chart["value_column"])
-        if any(
-            not isinstance(row, list)
-            or len(row) != len(columns)
-            or not isinstance(row[value_index], (int, float))
-            or isinstance(row[value_index], bool)
-            or not math.isfinite(row[value_index])
-            or row[value_index] < 0
-            or any(value is None or not isinstance(value, (str, int, float, bool)) for value in row)
-            for row in chart_evidence
-        ):
+        omitted_map_rows = 0
+        if chart.get("type") == "map":
+            if chart.get("value_column") not in columns or chart.get("x_column") not in columns:
+                raise InsightsProviderUnavailable(
+                    "The READ evidence does not contain the map coordinate columns"
+                )
+            valid_rows = _normalize_map_rows(chart, columns, chart_evidence)
+            omitted_map_rows = len(chart_evidence) - len(valid_rows)
+            chart_evidence = valid_rows
+            if not chart_evidence:
+                raise InsightsProviderUnavailable(
+                    "The READ contains no rows with usable coordinates and note references"
+                )
+        else:
+            value_index = columns.index(chart["value_column"])
+            invalid_rows = any(
+                not isinstance(row, list)
+                or len(row) != len(columns)
+                or any(
+                    value is None or not isinstance(value, (str, int, float, bool)) for value in row
+                )
+                for row in chart_evidence
+            )
+            value = [row[value_index] for row in chart_evidence]
+            invalid_rows = invalid_rows or any(
+                not isinstance(number, (int, float))
+                or isinstance(number, bool)
+                or not math.isfinite(number)
+                or number < 0
+                for number in value
+            )
+        if chart.get("type") != "map" and invalid_rows:
             raise InsightsProviderUnavailable(
-                "The READ evidence does not contain numeric chart values"
+                "The READ evidence does not contain the numeric values required by this visualization"
             )
         rendered = {
             "chart": dict(chart),
@@ -497,6 +587,8 @@ class InsightsService:
             "observed_at": clock.get("timestamp") or f"{clock['date']}T{clock['time']}",
             "explanation": str(proposal.get("explanation", "")),
         }
+        if chart.get("type") == "map" and omitted_map_rows:
+            presentation["omitted_rows"] = omitted_map_rows
         if (
             len(json.dumps(presentation, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
             > _MAX_THREAD_CHART_BYTES
@@ -854,7 +946,7 @@ class OpenAIInsightsIris:
             input_data["atlas_sql_evidence"] = list(evidence)
             input_data["workspace_clock"] = dict(clock)
         payload = {
-            "model": os.environ.get("ODYSSEY_IRIS_MODEL", "gpt-5.6-luna"),
+            "model": os.environ.get("ODYSSEY_IRIS_MODEL", "gpt-6-luna"),
             "reasoning": {"effort": "low"},
             "store": False,
             "max_output_tokens": 1600,

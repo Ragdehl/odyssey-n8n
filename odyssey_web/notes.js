@@ -14,6 +14,7 @@ const TYPE_PRESENTATION = Object.freeze({
   recipe: {label: "Receta", paths: ["M4 12h16", "M6 12a6 6 0 0 0 12 0", "M8 5v4m4-5v5m4-4v4"]},
   document: {label: "Documento", paths: ["M7 3h7l4 4v14H7z", "M14 3v5h4", "M10 12h5M10 16h5"]},
   person: {label: "Persona", paths: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M5 21a7 7 0 0 1 14 0"]},
+  location: {label: "Lugar", paths: ["M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z", "M12 10a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"]},
 });
 
 const GENERAL_FIELDS = new Set(["type", "tags", "created_at", "updated_at"]);
@@ -81,7 +82,7 @@ export function mountNotes(root, {
     title.id = "notes-definition-title";
     title.textContent = selected ? definitionTypeLabel(selected) : t("schema.catalog");
     dialog.setAttribute("aria-labelledby", title.id);
-    if (selected) heading.append(typeBadge(selected.id));
+    if (selected) heading.append(typeBadge(selected.id, selected));
     heading.append(title, iconButton("close", t("ui.close"), () => dialog.close()));
     const content = document.createElement("div");
     content.className = "notes-definition-content";
@@ -127,7 +128,7 @@ export function mountNotes(root, {
       for (const type of types) {
         const entry = button(definitionTypeLabel(type), () => openDefinition(type));
         entry.className = "notes-definition-catalog-entry";
-        entry.prepend(typeBadge(type.id));
+        entry.prepend(typeBadge(type.id, type));
         content.append(entry, definitionText(type));
       }
       if (state.forgeDraft) {
@@ -714,7 +715,7 @@ export function mountNotes(root, {
   }
 
   function definitionTypeLabel(type) {
-    return TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : localizedName(type, type.name);
+    return localizedName(type, typeLabel(type.id));
   }
 
   function localizedName(definition, fallback) {
@@ -989,7 +990,7 @@ export function mountNotes(root, {
     return [
       ...state.capabilities.types.filter((type) => grouped.get(type.id).length)
         .map((type) => typeGroup(type, {items: grouped.get(type.id), total: grouped.get(type.id).length})),
-      ...loose.map((note) => note.unavailable ? unavailableRow(note.id) : noteRow(note, () => void open(note.id))),
+      ...loose.map((note) => note.unavailable ? unavailableRow(note.id) : noteRow(note, () => void open(note.id), state.capabilities.types.find(type => type.id === note.type))),
     ];
   }
 
@@ -1008,7 +1009,7 @@ export function mountNotes(root, {
       if (!type) {
         flush();
         runType = null;
-        nodes.push(item.unavailable ? unavailableRow(item.id) : noteRow(item, () => void open(item.id)));
+        nodes.push(item.unavailable ? unavailableRow(item.id) : noteRow(item, () => void open(item.id), types.get(item.type)));
       } else if (runType === item.type) run.push(item);
       else { flush(); runType = item.type; run = [item]; }
     }
@@ -1042,14 +1043,14 @@ export function mountNotes(root, {
     else toggle.setAttribute("aria-expanded", String(!collapsed));
     const name = document.createElement("span");
     name.className = "notes-type-name";
-    name.textContent = TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : localizedName(type, type.name || typeLabel(type.id));
+    name.textContent = localizedName(type, typeLabel(type.id));
     const count = document.createElement("span");
     count.className = "notes-type-count";
     count.textContent = active.length && Number.isInteger(group.baseline)
       ? `${group.total ?? 0}/${group.baseline}` : String(group.total ?? 0);
     const rule = document.createElement("span");
     rule.className = "notes-type-rule";
-    toggle.append(typeBadge(type.id), name, count, rule);
+    toggle.append(typeBadge(type.id, type), name, count, rule);
     const chevron = createIcon("chevron-down");
     const arrow = button("", toggleGroup);
     arrow.className = "notes-type-chevron";
@@ -1096,7 +1097,7 @@ export function mountNotes(root, {
     const body = document.createElement("div");
     body.className = "notes-type-group-body";
     body.hidden = collapsed;
-    for (const note of group.items ?? []) body.append(noteRow(note, () => void open(note.id)));
+    for (const note of group.items ?? []) body.append(noteRow(note, () => void open(note.id), type));
     if (!group.total && active.length && !group.error) {
       const empty = document.createElement("span");
       empty.className = "notes-type-specific-empty";
@@ -1123,7 +1124,7 @@ export function mountNotes(root, {
     form.className = "notes-type-filter-panel";
     const heading = document.createElement("header");
     const title = document.createElement("strong");
-    title.textContent = t("notes.typeFilters", {type: TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id))});
+    title.textContent = t("notes.typeFilters", {type: localizedName(type, typeLabel(type.id))});
     const close = iconButton("close", t("ui.close"), () => {
       state.openTypeFilter = null;
       renderList();
@@ -1295,7 +1296,7 @@ export function mountNotes(root, {
     const metadataForm = state.editing && value.mutation ? document.createElement("form") : null;
     if (metadataForm) metadataForm.className = "note-metadata-editor";
     const title = document.createElement("h2");
-    title.append(typeBadge(value.note.type), metadataForm
+    title.append(typeBadge(value.note.type, state.capabilities.types.find(type => type.id === value.note.type)), metadataForm
       ? createMetadataField({id: "name", value: value.note.name})
       : document.createTextNode(value.note.name));
     const headerControls = document.createElement("div");
@@ -1707,7 +1708,7 @@ export function mountNotes(root, {
 
   function renderFilterFields() {
     filterFields.replaceChildren(
-      selectField("filter-type", t("notes.filterNoteType"), state.capabilities.types.map(type => ({...type, name: TYPE_PRESENTATION[type.id] ? typeLabel(type.id) : (type.name || typeLabel(type.id))}))),
+      selectField("filter-type", t("notes.filterNoteType"), state.capabilities.types.map(type => ({...type, name: localizedName(type, typeLabel(type.id))}))),
       textField("filter-tags", t("notes.filterTags"), t("notes.tagHint")),
       rangeField("filter-created", lifecycleLabel("created_at"), "created_at", fieldFormat("created_at") === "date-time" ? "datetime-local" : "date"),
       rangeField("filter-updated", lifecycleLabel("updated_at"), "updated_at", fieldFormat("updated_at") === "date-time" ? "datetime-local" : "date"),
@@ -1902,11 +1903,11 @@ export function mountNotes(root, {
   };
 }
 
-function noteRow(note, action) {
+function noteRow(note, action, definition = null) {
   return createReferenceChip(note, action, {
     tagName: "button",
     className: "note-row note-chip reference-chip",
-    ariaLabel: `${typeLabel(note.type)} · ${note.name}`,
+    ariaLabel: `${typeLabel(note.type, definition)} · ${note.name}`,
   });
 }
 function unavailableRow(id) {
@@ -2518,11 +2519,11 @@ export function createReferenceChip(note, activate = null, {
   chip.append(badge, label);
   return chip;
 }
-export function typeBadge(type) {
+export function typeBadge(type, definition = null) {
   const badge = document.createElement("span");
   badge.className = `note-type type-${type}`;
   badge.append(typeIcon(type));
-  badge.setAttribute("aria-label", typeLabel(type));
+  badge.setAttribute("aria-label", typeLabel(type, definition));
   return badge;
 }
 export function typeIcon(type) {
@@ -2540,8 +2541,10 @@ export function typeIcon(type) {
   }
   return icon;
 }
-export function typeLabel(type) {
-  return type === "collection" ? t("references.group") : TYPE_PRESENTATION[type] ? t(`type.${type}`) : type.replaceAll("_", " ");
+export function typeLabel(type, definition = null) {
+  const fallback = type === "collection" ? t("references.group") : TYPE_PRESENTATION[type] ? t(`type.${type}`) : type.replaceAll("_", " ");
+  const language = document.documentElement.lang || "en";
+  return definition?.presentation?.names?.[language] || fallback;
 }
 function humanizeBacklinkHeading(segments) {
   const raw = segments.map((segment) => segment.text).join("");
