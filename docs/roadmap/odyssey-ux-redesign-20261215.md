@@ -23,7 +23,7 @@ Un único escritor y ejecución serial por límite de RAM/almacenamiento. Solo C
 ## Etapas y evidencia
 
 1. Inventario de contratos/código, rutas públicas, estado DEV y evidencias previas. **Completado.**
-2. Implementación de interfaz, almacenamiento/conversaciones, idioma/onboarding, bienvenida y retratos. **Implementado en el worktree; revisión final pendiente.**
+2. Implementación de interfaz, almacenamiento/conversaciones, idioma/onboarding, bienvenida y retratos. **Implementada y registrada en `cbab743bfd01a2f0042e7c1a8892366869236137`.**
 3. Pruebas existentes y capturas locales. **Parcial:** las suites unitarias y de servicio pasan; las capturas estáticas no son prueba física; no se ejecutó proveedor ni CLEANROOM en este turno.
 4. Integración y publicación DEV. **No iniciada:** requiere validación focal y luego revisión de concurrencia/merge. DEV no se ha modificado.
 
@@ -31,7 +31,7 @@ Capturas guardadas en `odyssey-ux-redesign-20261215/`: `candidate-mobile-dark.pn
 
 ## Estado, commits y pruebas
 
-Base actual: `8d24715a32aa7bd0c82a7c95c375b3702cb238b0`; rama `design/ux-redesign-20261215`. Aún sin commit candidato ni despliegue.
+Base actual: `8d24715a32aa7bd0c82a7c95c375b3702cb238b0`; rama `design/ux-redesign-20261215`; candidato `cbab743bfd01a2f0042e7c1a8892366869236137`. Sin merge ni despliegue.
 
 Lectura inicial de `scripts/odyssey-dev status` y `public-status` (host aprobado): fuente/checkout DEV limpios en base; runtime y n8n saludables; marcador de activos igual a base; `workflow_source_provenance=MATCH`, `public_route_provenance=MATCH`, endpoint accesible y 25 rutas inventariadas con `speaker-identities.js` ya incluida. Es solo el estado previo, no una verificación post-deploy. Cloudflare no se modificó.
 
@@ -42,7 +42,8 @@ Pruebas del candidato (15/12):
 - `/home/ragdehl/projects/odyssey/.venv/bin/python -m pytest -q tests/runtime/test_runtime_boundary.py -k 'conversation or archive or welcome'`, con aprobación nativa de sockets locales: **13 passed, 42 deselected**.
 - `node --check` de `app.js`, `preferences.js`, `speaker-identities.js`, `calendar.js` y `notes.js`, y `py_compile` de los cinco módulos Python modificados: **PASS** tras la última corrección.
 - `git diff --check`: **PASS**.
-- Revisión final de inventario/diff en progreso. El inventario antes de publicar ya confirmó que se usa el módulo estático existente.
+- Revisión final de inventario/diff: **PASS**; todos los archivos modificados corresponden a este alcance. El inventario antes de publicar ya confirmó que se usa el módulo estático existente.
+- Hooks normales de commit: `ruff check`, `ruff format`, regresión pytest completa y NoteSchema canónico: **PASS**. La primera regresión detectó cuatro doubles de Athena con firma anterior al parámetro de idioma y tres expectativas estáticas de navegación obsoletas; se actualizaron esos consumidores de prueba, los siete casos aislados pasaron y el siguiente hook completo terminó PASS.
 
 No se introdujo una ruta pública; los retratos usan el módulo existente. La preferencia se guarda con el actor autenticado de la petición. Las pruebas prueban separación de actores/restauración en servicio local, no una bóveda real ni la cuenta DEV.
 
