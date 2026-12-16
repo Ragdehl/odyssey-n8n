@@ -689,9 +689,17 @@ def application_result_to_response(result: ApplicationResult) -> dict[str, Any]:
         result.message is None
         and result.action_results
         and all(action.apolo is not None for action in result.action_results)
+        and all(
+            any(
+                isinstance(action.apolo.get(key), str) and action.apolo[key].strip()
+                for key in ("answer", "success_message")
+            )
+            for action in result.action_results
+        )
     ):
         response["message"] = "\n\n".join(
-            action.apolo["answer"] for action in result.action_results
+            action.apolo.get("answer", action.apolo.get("success_message", ""))
+            for action in result.action_results
         )
         sources = {action.apolo.get("source", "apolo") for action in result.action_results}
         if sources == {"apolo"}:

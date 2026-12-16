@@ -3586,6 +3586,52 @@ def build_runtime_from_environment() -> RuntimeComposition:
             if conversation_id is not None and request_id is not None
             else ()
         )
+        review_adapter = getattr(getattr(planner, "adapters", None), "apolo_review_write", None)
+
+        def review_write(action, proposed_changes):
+            if not callable(review_adapter):
+                raise RuntimeError("Apolo WRITE review adapter is unavailable")
+            scope = planner.write_review_scope(action)
+            return planner._invoke(
+                "apolo_write_review",
+                lambda: review_adapter(
+                    message=user_request,
+                    proposed_changes=proposed_changes,
+                    review_scope=scope,
+                ),
+            )
+
+        def replan_reviewed_write(action, feedback):
+            if (
+                not sequential_write
+                or prepared_execution is None
+                or len(prepared_execution) < 2
+                or not isinstance(prepared_execution[0], Mapping)
+                or type(prepared_execution[1]) is not int
+            ):
+                return None
+            original_scope = planner.write_review_scope(action)
+            if not isinstance(original_scope, Mapping):
+                return None
+            planner.review_feedback = feedback
+            repaired_plan = planner.plan_prepared_unit(prepared_execution[0], prepared_execution[1])
+            if not isinstance(repaired_plan, RequestPlan) or len(repaired_plan.actions) != 1:
+                return None
+            repaired_action = repaired_plan.actions[0]
+            repaired_scope = (
+                planner.write_review_scope(repaired_action)
+                if isinstance(repaired_action, WriteAction)
+                else None
+            )
+            if (
+                not isinstance(repaired_action, WriteAction)
+                or not isinstance(repaired_scope, Mapping)
+                or repaired_scope.get("unit_index") != original_scope.get("unit_index")
+                or repaired_scope.get("unit") != original_scope.get("unit")
+            ):
+                return None
+            return repaired_action
+
         result = execute_request(
             user_request,
             planner=planner,
@@ -3610,6 +3656,14 @@ def build_runtime_from_environment() -> RuntimeComposition:
             clarification_choice=clarification_choice,
             managed_resource_reader=managed_resource_reader,
             before_effect=before_effect,
+            write_review=review_write if callable(review_adapter) and resume_plan is None else None,
+            write_replan=(
+                replan_reviewed_write
+                if callable(review_adapter)
+                and resume_plan is None
+                and prepared_execution is not None
+                else None
+            ),
         )
         guide_action = next(
             (action for action in result.action_results if action.kind == "guide"), None

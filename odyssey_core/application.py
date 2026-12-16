@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import partial
 from time import perf_counter
 from typing import Any, Protocol, cast
 from uuid import uuid4
@@ -267,6 +268,9 @@ def execute_request(
     clarification_choice: ClarificationChoice | None = None,
     managed_resource_reader: Callable[[str, str], ContextPackage] | None = None,
     before_effect: Callable[[], bool] | None = None,
+    write_review: Callable[[WriteAction, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]]
+    | None = None,
+    write_replan: Callable[[WriteAction, str], WriteAction | None] | None = None,
 ) -> ApplicationResult:
     """Plan and execute one raw request through existing Odyssey Core primitives.
 
@@ -294,6 +298,12 @@ def execute_request(
         history_recorder: Optional request-level local Git history recorder.
         conversation_context: Bounded visible recent turns used only by the planner to resolve
             continuity; Core never passes this text to canonical retrieval or mutation boundaries.
+        write_review: Optional injected WRITE review. It applies only to cardinality-one
+            WriteActions; all-matching/bulk and direct mutations stay on their existing paths.
+            RuntimeComposition wires this to the existing Apolo WRITE review adapter.
+        write_replan: Optional one-shot repair callback for a queued single-unit WRITE rejected
+            by review before publication. It must return a replacement action from the same
+            prepared unit; Core reruns the ordinary preflight/prepare/review/commit path once.
 
     Returns:
         One stable request result. Clarifications and planning failures perform no actions or writes.
@@ -474,6 +484,7 @@ def execute_request(
     affected: list[str] = []
     next_fact_ordinal = 0
     for action_index, action in enumerate(plan.actions):
+        action_for_results = action
         # A request cancelled after one safe unit must not start a later unit/action.
         if action_index and before_effect is not None and not before_effect():
             break
@@ -525,6 +536,7 @@ def execute_request(
                 before_effect=before_effect,
             )
         elif isinstance(action, WriteAction):
+            action_fact_ordinal_start = next_fact_ordinal
             unit_ordinals: tuple[tuple[int, ...], ...] = tuple(
                 tuple(range(start, start + len(unit.facts)))
                 for start, unit in _fact_ordinal_starts(action, next_fact_ordinal)
@@ -553,6 +565,8 @@ def execute_request(
                 clarification_choice,
                 decisions,
                 before_effect,
+                write_review,
+                action_fact_ordinal_start,
             )
         elif isinstance(action, DirectReplaceAction):
             mutations = DirectNoteMutationService(
@@ -673,16 +687,8 @@ def execute_request(
                 if len(replacements) != 1:
                     raise DirectNoteMutationError("FACT_UNAVAILABLE")
                 replacement, replacement_references = replacements[0]
-                if before_effect is not None and not before_effect():
-                    result = ActionResult(
-                        action_index,
-                        action.kind,
-                        ActionStatus.DEFERRED,
-                        unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="CANCELLED"),),
-                    )
-                    actions.append(result)
-                    break
-                replaced = mutations.replace_fact(
+                apply_replace = partial(
+                    mutations.replace_fact,
                     note_id=action.note_id,
                     fact_locator=action.fact_locator,
                     replacement=replacement,
@@ -693,6 +699,22 @@ def execute_request(
                     now=now,
                     references=replacement_references,
                 )
+
+                if write_review is not None and callable(
+                    getattr(repository, "prepare_write_batch", None)
+                ):
+                    replaced, review, review_status = _run_reviewed_direct_mutation(
+                        repository, action, write_review, before_effect, apply_replace
+                    )
+                else:
+                    replaced, review, review_status = None, None, None
+                if review_status is None and replaced is None:
+                    if before_effect is not None and not before_effect():
+                        review_status = "CANCELLED"
+                    else:
+                        replaced = apply_replace()
+                if review_status is not None:
+                    result = _direct_review_outcome(action_index, action, review_status, review)
             except DirectNoteMutationError as error:
                 result = ActionResult(
                     action_index,
@@ -727,21 +749,25 @@ def execute_request(
                     reason="UNBOUND_REPLACEMENT_REFERENCE",
                 )
             else:
-                result = ActionResult(
-                    action_index,
-                    action.kind,
-                    ActionStatus.COMPLETED,
-                    unit_results=(
-                        UnitResult(
-                            0,
-                            UnitStatus.SUCCEEDED,
-                            replaced.operation,
-                            replaced.note_id,
-                            materially_affected=replaced.operation != "no_change",
+                if review_status is None:
+                    result = ActionResult(
+                        action_index,
+                        action.kind,
+                        ActionStatus.COMPLETED,
+                        unit_results=(
+                            UnitResult(
+                                0,
+                                UnitStatus.SUCCEEDED,
+                                replaced.operation,
+                                replaced.note_id,
+                                materially_affected=replaced.operation != "no_change",
+                            ),
                         ),
-                    ),
-                )
+                        apolo=_review_public(review) if review is not None else None,
+                    )
         elif isinstance(action, DirectMoveAction):
+            # The existing move service publishes a two-note journal transaction directly and
+            # cannot run inside repository PREPARE. Preserve that route; do not disable the move.
             mutations = DirectNoteMutationService(
                 repository,
                 schema,
@@ -815,16 +841,8 @@ def execute_request(
                     revision, source_hash, note_type = mutations.current_tokens(action.note_id)
                     if is_application_managed_type(schema, note_type):
                         raise DirectNoteMutationError("MANAGED_RESOURCE")
-                    if before_effect is not None and not before_effect():
-                        result = ActionResult(
-                            action_index,
-                            action.kind,
-                            ActionStatus.DEFERRED,
-                            unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="CANCELLED"),),
-                        )
-                        actions.append(result)
-                        break
-                    deleted = mutations.delete_note(
+                    apply_delete = partial(
+                        mutations.delete_note,
                         note_id=action.note_id,
                         expected_revision=revision,
                         expected_source_hash=source_hash,
@@ -833,16 +851,8 @@ def execute_request(
                         now=now,
                     )
                 else:
-                    if before_effect is not None and not before_effect():
-                        result = ActionResult(
-                            action_index,
-                            action.kind,
-                            ActionStatus.DEFERRED,
-                            unit_results=(UnitResult(0, UnitStatus.DEFERRED, reason="CANCELLED"),),
-                        )
-                        actions.append(result)
-                        break
-                    deleted = mutations.delete_fact(
+                    apply_delete = partial(
+                        mutations.delete_fact,
                         note_id=action.note_id,
                         fact_locator=action.fact_locator,
                         expected_revision=action.expected_revision,
@@ -851,6 +861,21 @@ def execute_request(
                         actor=actor,
                         now=now,
                     )
+                if write_review is not None and callable(
+                    getattr(repository, "prepare_write_batch", None)
+                ):
+                    deleted, review, review_status = _run_reviewed_direct_mutation(
+                        repository, action, write_review, before_effect, apply_delete
+                    )
+                else:
+                    review, review_status = None, None
+                    if before_effect is not None and not before_effect():
+                        review_status = "CANCELLED"
+                        deleted = None
+                    else:
+                        deleted = apply_delete()
+                if review_status is not None:
+                    result = _direct_review_outcome(action_index, action, review_status, review)
             except DirectNoteMutationError as error:
                 result = ActionResult(
                     action_index,
@@ -864,14 +889,16 @@ def execute_request(
                     reason=error.code,
                 )
             else:
-                result = ActionResult(
-                    action_index,
-                    action.kind,
-                    ActionStatus.COMPLETED,
-                    unit_results=(
-                        UnitResult(0, UnitStatus.SUCCEEDED, deleted.operation, deleted.note_id),
-                    ),
-                )
+                if review_status is None:
+                    result = ActionResult(
+                        action_index,
+                        action.kind,
+                        ActionStatus.COMPLETED,
+                        unit_results=(
+                            UnitResult(0, UnitStatus.SUCCEEDED, deleted.operation, deleted.note_id),
+                        ),
+                        apolo=_review_public(review) if review is not None else None,
+                    )
         elif isinstance(action, DelegateAction):
             result = ActionResult(
                 action_index,
@@ -891,6 +918,59 @@ def execute_request(
             )
         else:  # RequestPlan validation should make this unreachable.
             raise TypeError("RequestPlan contains an unsupported action type")
+        if (
+            isinstance(action, WriteAction)
+            and write_replan is not None
+            and result.reason == "WRITE_REVIEW_REVISE"
+            and result.status is ActionStatus.DEFERRED
+            and result.apolo is not None
+            and isinstance(result.apolo.get("feedback"), str)
+            and result.apolo["feedback"].strip()
+            and (before_effect is None or before_effect())
+        ):
+            feedback = result.apolo["feedback"].strip()
+            try:
+                replacement_action = write_replan(action, feedback)
+            except Exception:
+                replacement_action = None
+            if isinstance(replacement_action, WriteAction):
+                replacement_ordinals: tuple[tuple[int, ...], ...] = tuple(
+                    tuple(range(start, start + len(unit.facts)))
+                    for start, unit in _fact_ordinal_starts(
+                        replacement_action, action_fact_ordinal_start
+                    )
+                )
+                result = _execute_write(
+                    action_index,
+                    replacement_action,
+                    repository,
+                    schema,
+                    semantic_index,
+                    measured_embedder,
+                    measured_contextual_reasoner,
+                    actor,
+                    now,
+                    measured_writer,
+                    semantic_limit,
+                    preflight_id_allocator,
+                    request_id,
+                    replacement_ordinals,
+                    measured_fact_selector,
+                    measured_semantic_set_selector,
+                    authenticated_actor,
+                    self_binding_repository,
+                    action_spans,
+                    clarification_choice,
+                    decisions,
+                    before_effect,
+                    write_review,
+                    action_fact_ordinal_start,
+                )
+                action_for_results = replacement_action
+                if result.status is ActionStatus.COMPLETED:
+                    next_fact_ordinal = action_fact_ordinal_start + sum(
+                        len(unit.persisted_facts) for unit in result.unit_results
+                    )
         actions.append(result)
         _append_decision(
             decisions,
@@ -950,7 +1030,11 @@ def execute_request(
                 ),
             )
         for unit_result in result.unit_results:
-            unit = action.units[unit_result.unit_index] if isinstance(action, WriteAction) else None
+            unit = (
+                action_for_results.units[unit_result.unit_index]
+                if isinstance(action_for_results, WriteAction)
+                else None
+            )
             _append_decision(
                 decisions,
                 make_decision(
@@ -1494,6 +1578,9 @@ def _execute_write(
     clarification_choice: ClarificationChoice | None = None,
     decisions: list[OperationalDecision] | None = None,
     before_effect: Callable[[], bool] | None = None,
+    write_review: Callable[[WriteAction, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]]
+    | None = None,
+    fact_ordinal_start: int = 0,
 ) -> ActionResult:
     """Execute one write action without reopening target decisions or reference binding."""
     if any(
@@ -1523,6 +1610,7 @@ def _execute_write(
             clarification_choice,
             decisions,
             before_effect=before_effect,
+            write_review=write_review,
         )
     cardinalities = {unit.cardinality for unit in action.units}
     if len(cardinalities) != 1:
@@ -1537,6 +1625,7 @@ def _execute_write(
             reason="UNSUPPORTED_MIXED_CARDINALITY",
         )
     if cardinalities == {"all_matching"}:
+        review_outcome: dict[str, Any] | None = {} if write_review is not None else None
         return _execute_bulk(
             action_index,
             action,
@@ -1548,6 +1637,8 @@ def _execute_write(
             request_id,
             unit_ordinals[0],
             before_effect=before_effect,
+            write_review=write_review,
+            review_outcome=review_outcome,
         )
     try:
         kwargs: dict[str, Any] = {}
@@ -1600,7 +1691,11 @@ def _execute_write(
         decisions,
         action_index=action_index,
         before_effect=before_effect,
+        write_review=write_review,
+        review_outcome=(review_outcome := {}) if write_review is not None else None,
     )
+    if write_review is not None:
+        return _reviewed_write_result(action_index, action, results, review_outcome)
     return ActionResult(
         action_index, action.kind, _action_status(results), unit_results=tuple(results)
     )
@@ -1705,6 +1800,8 @@ def _execute_relational_write(
     clarification_choice: ClarificationChoice | None = None,
     decisions: list[OperationalDecision] | None = None,
     before_effect: Callable[[], bool] | None = None,
+    write_review: Callable[[WriteAction, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]]
+    | None = None,
 ) -> ActionResult:
     """Route one relational write through current evidence and relationship-only preflight."""
     relational_indexes = tuple(
@@ -1842,7 +1939,13 @@ def _execute_relational_write(
         decisions,
         action_index=action_index,
         before_effect=before_effect,
+        write_review=write_review,
+        review_outcome=(review_outcome := {}) if write_review is not None else None,
     )
+    if write_review is not None:
+        if relation.members == "complete_set":
+            results = results[:1]
+        return _reviewed_write_result(action_index, executable, results, review_outcome)
     if relation.members == "complete_set":
         results = results[:1]
     return ActionResult(
@@ -1865,6 +1968,9 @@ def _execute_bulk(
     fact_ordinals: tuple[int, ...],
     *,
     before_effect: Callable[[], bool] | None = None,
+    write_review: Callable[[WriteAction, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]]
+    | None = None,
+    review_outcome: dict[str, Any] | None = None,
 ) -> ActionResult:
     """Execute one or more independent all-matching updates through the existing bulk primitive."""
     if len(action.units) != 1:
@@ -1872,17 +1978,73 @@ def _execute_bulk(
             action_index, action.kind, ActionStatus.DEFERRED, reason="UNSUPPORTED_MULTI_UNIT_BULK"
         )
     try:
-        result = execute_bulk_update(
-            action.units[0],
-            repository=repository,
-            schema=schema,
-            actor=actor,
-            now=now,
-            writer=writer,
-            request_id=request_id,
-            fact_ordinals=fact_ordinals,
-            before_effect=before_effect,
-        )
+        if write_review is None:
+            result = execute_bulk_update(
+                action.units[0],
+                repository=repository,
+                schema=schema,
+                actor=actor,
+                now=now,
+                writer=writer,
+                request_id=request_id,
+                fact_ordinals=fact_ordinals,
+                before_effect=before_effect,
+            )
+        else:
+            prepare_factory = getattr(repository, "prepare_write_batch", None)
+            if not callable(prepare_factory):
+                raise ValueError("prepare_write_batch_unavailable")
+            with prepare_factory() as delta:
+                result = execute_bulk_update(
+                    action.units[0],
+                    repository=repository,
+                    schema=schema,
+                    actor=actor,
+                    now=now,
+                    writer=writer,
+                    request_id=request_id,
+                    fact_ordinals=fact_ordinals,
+                )
+            if result.status not in {"SUCCESS", "EMPTY_SET"} or result.failed:
+                if review_outcome is not None:
+                    review_outcome["status"] = "not_completed"
+                return ActionResult(
+                    action_index,
+                    action.kind,
+                    ActionStatus.DEFERRED
+                    if result.status.startswith("CANCELLED")
+                    else ActionStatus.FAILED,
+                    reason=f"BULK_PREPARE_{result.status}",
+                )
+            if delta:
+                review = write_review(action, dict(delta))
+                if not isinstance(review, Mapping) or review.get("decision") not in {
+                    "accept",
+                    "revise",
+                }:
+                    raise ValueError("write review must return decision accept or revise")
+                if review_outcome is not None:
+                    review_outcome.update(
+                        status="revise" if review["decision"] == "revise" else "accepted",
+                        review=dict(review),
+                    )
+                if review["decision"] == "revise":
+                    return ActionResult(
+                        action_index,
+                        action.kind,
+                        ActionStatus.DEFERRED,
+                        reason="WRITE_REVIEW_REVISE",
+                        apolo=_review_public(review),
+                    )
+                if before_effect is not None and not before_effect():
+                    if review_outcome is not None:
+                        review_outcome["status"] = "cancelled"
+                    return ActionResult(
+                        action_index, action.kind, ActionStatus.DEFERRED, reason="CANCELLED"
+                    )
+                _publish_prepared_delta(repository, delta)
+            elif review_outcome is not None:
+                review_outcome["status"] = "no_changes"
     except Exception as error:
         return ActionResult(
             action_index, action.kind, ActionStatus.FAILED, reason=_safe_reason(error)
@@ -1892,7 +2054,96 @@ def _execute_bulk(
         if result.status in {"SUCCESS", "EMPTY_SET"}
         else (ActionStatus.FAILED if result.status == "FAILURE" else ActionStatus.DEFERRED)
     )
-    return ActionResult(action_index, action.kind, status, bulk_result=result)
+    return ActionResult(
+        action_index,
+        action.kind,
+        status,
+        bulk_result=result,
+        apolo=(
+            _review_public(review_outcome.get("review"))
+            if write_review is not None
+            and review_outcome
+            and review_outcome.get("status") == "accepted"
+            else None
+        ),
+    )
+
+
+def _review_public(review: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Keep only public review fields and expose success text after commit."""
+    return {
+        key: review.get(key)
+        for key in ("decision", "feedback", "explanation", "success_message")
+        if key in review
+    }
+
+
+def _run_reviewed_direct_mutation(
+    repository: VaultRepository,
+    action: Any,
+    write_review: Callable[[Any, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]],
+    before_effect: Callable[[], bool] | None,
+    execute: Callable[[], Any],
+) -> tuple[Any | None, Mapping[str, Any] | None, str | None]:
+    """Prepare an existing direct-mutation service result, review its exact delta, then publish."""
+    with repository.prepare_write_batch() as delta:
+        mutation = execute()
+    if not delta:
+        return mutation, None, None
+    try:
+        review = write_review(action, dict(delta))
+    except Exception:
+        return None, None, "WRITE_REVIEW_FAILED"
+    if not isinstance(review, Mapping) or review.get("decision") not in {"accept", "revise"}:
+        return None, None, "WRITE_REVIEW_FAILED"
+    if review["decision"] == "revise":
+        return None, review, "WRITE_REVIEW_REVISE"
+    if before_effect is not None and not before_effect():
+        return None, None, "CANCELLED"
+    try:
+        _publish_prepared_delta(repository, delta)
+    except Exception:
+        return None, None, "WRITE_REVIEW_COMMIT_FAILED"
+    return mutation, review, None
+
+
+def _direct_review_outcome(
+    action_index: int,
+    action: Any,
+    reason: str,
+    review: Mapping[str, Any] | None,
+) -> ActionResult:
+    """Map uncommitted direct review outcomes without exposing staged effects as success."""
+    deferred = reason in {"WRITE_REVIEW_REVISE", "CANCELLED"}
+    status = ActionStatus.DEFERRED if deferred else ActionStatus.FAILED
+    unit_status = UnitStatus.DEFERRED if deferred else UnitStatus.FAILED
+    return ActionResult(
+        action_index,
+        action.kind,
+        status,
+        unit_results=(UnitResult(0, unit_status, reason=reason, materially_affected=False),),
+        reason=reason,
+        apolo=_review_public(review)
+        if reason == "WRITE_REVIEW_REVISE" and review is not None
+        else None,
+    )
+
+
+def _publish_prepared_delta(
+    repository: VaultRepository, delta: Mapping[str, tuple[str | None, str]]
+) -> None:
+    """Publish the reviewed image once through the repository's existing transaction boundary."""
+    if len(delta) >= 2:
+        repository.replace_text_batch(dict(delta))
+        return
+    if not delta:
+        return
+    path, (before, after) = next(iter(delta.items()))
+    with repository.atomic_write_batch():
+        if before is None:
+            repository.create_text(path, after)
+        else:
+            repository.replace_text_if_unchanged(path, before, after)
 
 
 def _execute_single_units(
@@ -1913,6 +2164,9 @@ def _execute_single_units(
     *,
     action_index: int = 0,
     before_effect: Callable[[], bool] | None = None,
+    write_review: Callable[[WriteAction, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]]
+    | None = None,
+    review_outcome: dict[str, Any] | None = None,
 ) -> list[UnitResult]:
     """Execute a multi-unit write as one failure-atomic repository batch."""
     if pending:
@@ -1957,6 +2211,27 @@ def _execute_single_units(
                 ),
             )
         action = replace(action, units=tuple(units))
+    if write_review is not None:
+        return _execute_prepared_single_units(
+            action,
+            preflight,
+            pending,
+            rendered_facts,
+            repository,
+            schema,
+            actor,
+            now,
+            writer,
+            request_id,
+            unit_ordinals,
+            fact_selector,
+            spans,
+            decisions,
+            action_index=action_index,
+            before_effect=before_effect,
+            write_review=write_review,
+            review_outcome=review_outcome,
+        )
     batch_factory = getattr(repository, "atomic_write_batch", None)
     if not callable(batch_factory):
         return _execute_single_units_inner(
@@ -2035,6 +2310,167 @@ def _execute_single_units(
             else result
             for result in abort.results
         ]
+
+
+def _execute_prepared_single_units(
+    action: WriteAction,
+    preflight: tuple[UnitTargetPreflight, ...],
+    pending: tuple[PendingReference, ...],
+    rendered_facts: tuple[tuple[str, ...], ...],
+    repository: VaultRepository,
+    schema: dict[str, Any],
+    actor: ActorInput,
+    now: str,
+    writer: BoundedNoteWriter | None,
+    request_id: str,
+    unit_ordinals: tuple[tuple[int, ...], ...],
+    fact_selector: AtomicFactSelector | None,
+    spans: SpanRecorder,
+    decisions: list[OperationalDecision] | None,
+    *,
+    action_index: int,
+    before_effect: Callable[[], bool] | None,
+    write_review: Callable[[WriteAction, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]],
+    review_outcome: dict[str, Any] | None,
+) -> list[UnitResult]:
+    """Materialize through existing Core logic in memory, review its final images, then publish."""
+    prepare_factory = getattr(repository, "prepare_write_batch", None)
+    if not callable(prepare_factory):
+        if review_outcome is not None:
+            review_outcome.update(status="failed", reason="prepare_write_batch_unavailable")
+        return [
+            UnitResult(i, UnitStatus.FAILED, reason="prepare_write_batch_unavailable")
+            for i in range(len(action.units))
+        ]
+
+    try:
+        with prepare_factory() as delta:
+            results = _execute_single_units_inner(
+                action,
+                preflight,
+                pending,
+                rendered_facts,
+                repository,
+                schema,
+                actor,
+                now,
+                writer,
+                request_id,
+                unit_ordinals,
+                fact_selector,
+                spans,
+                decisions,
+                action_index=action_index,
+                before_effect=before_effect,
+            )
+        if _action_status(results) is not ActionStatus.COMPLETED:
+            if review_outcome is not None:
+                review_outcome["status"] = "not_completed"
+            return _clear_prepared_effects(results, reason="PREPARED_NOT_PUBLISHED")
+        if not delta:
+            if review_outcome is not None:
+                review_outcome["status"] = "no_changes"
+            return _clear_prepared_effects(results, reason="NO_CHANGES")
+
+        review = write_review(action, dict(delta))
+        if not isinstance(review, Mapping) or review.get("decision") not in {"accept", "revise"}:
+            raise ValueError("write review must return decision accept or revise")
+        if review_outcome is not None:
+            review_outcome["review"] = dict(review)
+        if review["decision"] == "revise":
+            if review_outcome is not None:
+                review_outcome["status"] = "revise"
+            return _clear_prepared_effects(results, reason="WRITE_REVIEW_REVISE")
+        if before_effect is not None and not before_effect():
+            if review_outcome is not None:
+                review_outcome["status"] = "cancelled"
+            return _clear_prepared_effects(results, reason="CANCELLED")
+
+        _publish_prepared_delta(repository, delta)
+        if review_outcome is not None:
+            review_outcome["status"] = "accepted"
+        return results
+    except Exception as error:
+        if review_outcome is not None:
+            review_outcome.update(status="failed", reason=_safe_reason(error))
+        return [
+            UnitResult(i, UnitStatus.FAILED, reason=_safe_reason(error), materially_affected=False)
+            for i in range(len(action.units))
+        ]
+
+
+def _clear_prepared_effects(results: list[UnitResult], *, reason: str) -> list[UnitResult]:
+    """Remove evidence that describes only staged Markdown rather than published effects."""
+    return [
+        replace(
+            result,
+            status=(
+                UnitStatus.DEFERRED
+                if result.status is UnitStatus.SUCCEEDED and reason != "NO_CHANGES"
+                else result.status
+            ),
+            stable_note_id=None,
+            reason=reason if result.status is UnitStatus.SUCCEEDED else result.reason or reason,
+            materially_affected=False,
+            persisted_note_name=None,
+            persisted_note_type=None,
+            persisted_facts=(),
+            persisted_fact_locators=(),
+        )
+        for result in results
+    ]
+
+
+def _reviewed_write_result(
+    action_index: int,
+    action: WriteAction,
+    results: list[UnitResult],
+    review_outcome: Mapping[str, Any],
+) -> ActionResult:
+    """Attach the review's Circe feedback, exposing a success draft only after publication."""
+    status = review_outcome.get("status")
+    review = review_outcome.get("review")
+    apolo: Mapping[str, Any] | None = None
+    if isinstance(review, Mapping):
+        apolo_values = {
+            key: review.get(key) for key in ("decision", "feedback", "explanation") if key in review
+        }
+        if status == "accepted":
+            apolo_values["success_message"] = review.get("success_message")
+        apolo = apolo_values
+    if status == "revise":
+        return ActionResult(
+            action_index,
+            action.kind,
+            ActionStatus.DEFERRED,
+            unit_results=tuple(results),
+            reason="WRITE_REVIEW_REVISE",
+            apolo=apolo,
+        )
+    if status == "failed":
+        return ActionResult(
+            action_index,
+            action.kind,
+            ActionStatus.FAILED,
+            unit_results=tuple(results),
+            reason=str(review_outcome.get("reason") or "WRITE_REVIEW_FAILED"),
+        )
+    if status == "cancelled":
+        return ActionResult(
+            action_index,
+            action.kind,
+            ActionStatus.DEFERRED,
+            unit_results=tuple(results),
+            reason="CANCELLED",
+        )
+    return ActionResult(
+        action_index,
+        action.kind,
+        _action_status(results),
+        unit_results=tuple(results),
+        apolo=apolo,
+        reason=("NO_CHANGES" if status == "no_changes" else None),
+    )
 
 
 class _AtomicWriteAbort(Exception):

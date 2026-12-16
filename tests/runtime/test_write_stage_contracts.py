@@ -716,6 +716,7 @@ def test_vesta_prepared_schema_accepts_note_schema_string_arrays_and_remove_null
     )
 
     assert captured["stage"] == "vesta_properties"
+    assert captured["payload"]["reasoning"] == {"effort": "medium"}
     output_schema = captured["payload"]["text"]["format"]["schema"]
     property_items = output_schema["properties"]["properties"]["items"]["anyOf"]
     relationship_item = next(
@@ -2423,6 +2424,7 @@ def test_circe_responses_functions_preserve_call_id_and_return_real_tool_output(
         atlas_evidence=(),
         prior_results={},
         reference_time={},
+        review_feedback="Preserve the unit's missing qualification.",
         function_tools=tools,
         function_dispatch=dispatch,
     )
@@ -2440,6 +2442,13 @@ def test_circe_responses_functions_preserve_call_id_and_return_real_tool_output(
     assert [row["name"] for row in payloads[0]["tools"]] == ["read_atlas"]
     assert [row["name"] for row in payloads[1]["tools"]] == ["read_atlas", "prepare_vesta"]
     assert payloads[0]["parallel_tool_calls"] is False
+    circe_input = json.loads(payloads[0]["input"][0]["content"])
+    assert circe_input["message"] == "When priority is 2, increase it."
+    assert circe_input["unit"] == {
+        "fact": None,
+        "instructions": ["When true, update the priority."],
+    }
+    assert circe_input["review_feedback"] == "Preserve the unit's missing qualification."
     assert payloads[1]["input"][-1] == {
         "type": "function_call_output",
         "call_id": "call-atlas-17",

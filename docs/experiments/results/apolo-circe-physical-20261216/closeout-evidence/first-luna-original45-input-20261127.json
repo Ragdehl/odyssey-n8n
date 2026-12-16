@@ -1,0 +1,182 @@
+[
+  {
+    "case_id": "N01",
+    "text": "Inés utiliza el patinete amarillo."
+  },
+  {
+    "case_id": "N02",
+    "text": "Noa participa en el proyecto Nébula."
+  },
+  {
+    "case_id": "N03",
+    "text": "El Cuaderno Ámbar está en la Biblioteca Oeste."
+  },
+  {
+    "case_id": "N04",
+    "text": "El Acuerdo Lirio lo firmó Hugo."
+  },
+  {
+    "case_id": "N05",
+    "text": "Nadia presentó el informe Bruma para el proyecto Nébula."
+  },
+  {
+    "case_id": "N06",
+    "text": "Iris utiliza el patinete amarillo."
+  },
+  {
+    "case_id": "N07",
+    "text": "El patinete amarillo lo utiliza Iris."
+  },
+  {
+    "case_id": "N08",
+    "text": "La autora de Cuaderno Ámbar dirige Nébula."
+  },
+  {
+    "case_id": "N09",
+    "text": "La persona que utiliza el patinete amarillo trabaja en Nébula."
+  },
+  {
+    "case_id": "N10",
+    "text": "El patinete amarillo es mío."
+  },
+  {
+    "case_id": "N11",
+    "text": "Ayer entregué el Acuerdo Lirio a Inés en Estación Azul."
+  },
+  {
+    "case_id": "N12",
+    "text": "Nébula comenzó en 2023."
+  },
+  {
+    "case_id": "N13",
+    "text": "Corrige la ubicación del Acuerdo Lirio: está en Biblioteca Oeste, no en Taller Sur."
+  },
+  {
+    "case_id": "N14",
+    "text": "Iris es la usuaria del patinete amarillo."
+  },
+  {
+    "case_id": "N15",
+    "text": "Inés aprobó el Acuerdo Lirio."
+  },
+  {
+    "case_id": "N16",
+    "text": "El informe Bruma está en Prisma."
+  },
+  {
+    "case_id": "N17",
+    "text": "¿Quién utiliza el patinete amarillo?"
+  },
+  {
+    "case_id": "N18",
+    "text": "Le Carnet ambre est conservé à la Bibliothèque Ouest."
+  },
+  {
+    "case_id": "N19",
+    "text": "Inés ya no trabaja en Nébula."
+  },
+  {
+    "case_id": "N20",
+    "text": "La bicicleta Cometa es azul."
+  },
+  {
+    "case_id": "N21",
+    "text": "La persona que vive en Albi trabaja en Nébula."
+  },
+  {
+    "case_id": "N22",
+    "text": "El libro de 325 páginas está en Biblioteca Oeste."
+  },
+  {
+    "case_id": "N23",
+    "text": "El proyecto en fase piloto tiene prioridad 2."
+  },
+  {
+    "case_id": "N24",
+    "text": "El Acuerdo Lirio se firmó el 12 de junio de 2024."
+  },
+  {
+    "case_id": "N25",
+    "text": "El coche Aurora tiene cinco plazas."
+  },
+  {
+    "case_id": "N26",
+    "text": "¿Cuál es el libro en francés con 325 páginas?"
+  },
+  {
+    "case_id": "N27",
+    "text": "El Cuaderno Ámbar tiene la tapa naranja."
+  },
+  {
+    "case_id": "N28",
+    "text": "Ayer reparé la bicicleta Cometa."
+  },
+  {
+    "case_id": "N29",
+    "text": "Anteayer dejé el Cuaderno Ámbar en Biblioteca Oeste."
+  },
+  {
+    "case_id": "N30",
+    "text": "Hace tres días recibí el Acuerdo Lirio de Inés."
+  },
+  {
+    "case_id": "H01",
+    "text": "A Leire Solís le devolvió Mauro Vidal el libro Faro de Papel."
+  },
+  {
+    "case_id": "H02",
+    "text": "El libro de ISBN 9780000000002 tiene ahora ciento cuarenta y cuatro páginas."
+  },
+  {
+    "case_id": "H03",
+    "text": "El lunes pasado llevamos El Atlas Celeste al Archivo Sur."
+  },
+  {
+    "case_id": "H04",
+    "text": "Le Carnet d'hiver compte désormais 212 pages."
+  },
+  {
+    "case_id": "H05",
+    "text": "Quien maquetó el Informe Coral vive ahora en Lugo."
+  },
+  {
+    "case_id": "H06",
+    "text": "El Proyecto Trébol ya está en fase de pruebas."
+  },
+  {
+    "case_id": "H07",
+    "text": "¿En qué notas aparece mencionado el Teatro Nube?"
+  },
+  {
+    "case_id": "H08",
+    "text": "El Expediente Coral ya no lo custodia Eva."
+  },
+  {
+    "case_id": "H09",
+    "text": "El documento que está en borrador es confidencial."
+  },
+  {
+    "case_id": "H10",
+    "text": "Crea una nota de receta llamada Bizcocho de mandarina."
+  },
+  {
+    "case_id": "H11",
+    "text": "No fue el día 8: el Acta Cedro se firmó el 11 de enero de 2025."
+  },
+  {
+    "case_id": "H12",
+    "text": "El código postal del Museo Arce es 03100."
+  },
+  {
+    "case_id": "H13",
+    "text": "Which green vehicle has room for six passengers?"
+  },
+  {
+    "case_id": "H14",
+    "text": "En el documento Manual Búho deja anotado: «La versión final se entregará en papel»."
+  },
+  {
+    "case_id": "H15",
+    "text": "El coche de Alba admite siete personas."
+  }
+]

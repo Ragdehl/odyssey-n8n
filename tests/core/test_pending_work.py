@@ -31,7 +31,7 @@ from odyssey_core import (
     WriteAction,
 )
 from odyssey_core.persistence import EntityPersistenceResult, PersistenceOperation
-from odyssey_core.request_planning import GuideAction, RelationalReference
+from odyssey_core.request_planning import DirectMoveAction, GuideAction, RelationalReference
 
 
 def selection(name: str | None = "Laura") -> SelectionCriteria:
@@ -251,6 +251,36 @@ def test_pending_record_keeps_successful_source_identity_and_unresolved_link_int
         "airbus-1",
         "airbus-2",
     ]
+
+
+def test_direct_move_review_deferral_is_persistable_pending_work(tmp_path: Path) -> None:
+    action = DirectMoveAction("source-id", "destination-id", "fact-locator", 3, "source-hash")
+    result = ApplicationResult(
+        "request-direct-move",
+        ApplicationStatus.NEEDS_ATTENTION,
+        (
+            ActionResult(
+                0,
+                action.kind,
+                ActionStatus.DEFERRED,
+                reason="WRITE_REVIEW_DIRECT_MUTATION_UNSUPPORTED",
+            ),
+        ),
+        (),
+    )
+    PendingWorkRepository(tmp_path).record(
+        user_request="Move this fact.",
+        plan=RequestPlan((action,), ()),
+        result=result,
+        created_at="now",
+    )
+    saved = PendingWorkRepository(tmp_path).read("request-direct-move")
+    assert saved["incomplete_actions"][0]["planned_action"] == {
+        "kind": "direct_move",
+        "source_note_id": "source-id",
+        "destination_note_id": "destination-id",
+        "fact_locator": "fact-locator",
+    }
 
 
 def test_bulk_evidence_and_delegate_are_projected_without_execution(tmp_path: Path) -> None:

@@ -176,6 +176,7 @@ def lower_write_proposal(
     reference_unit_indexes: dict[str, int] | None = None,
     implicit_fact_references: tuple[FactReference, ...] = (),
     group_refs: frozenset[str] = frozenset(),
+    additional_fact_results: Sequence[Mapping[str, Any]] = (),
 ) -> RequestPlan | PlannerClarification:
     """Compile Nova Facts and Vesta Properties into one existing validated WRITE action.
 
@@ -301,15 +302,6 @@ def lower_write_proposal(
         for ref, members in collections.items()
     }
 
-    fact = fact_result.get("fact")
-    if fact is not None and (
-        not isinstance(fact, Mapping)
-        or set(fact) != {"destination", "text"}
-        or not isinstance(fact.get("text"), str)
-        or not fact["text"].strip()
-        or not isinstance(fact.get("destination"), str)
-    ):
-        raise WriteProposalError("Facts result has an invalid fact contract")
     property_changes = (
         property_result.get("properties") if isinstance(property_result, Mapping) else None
     )
@@ -323,221 +315,228 @@ def lower_write_proposal(
         property_changes = ()
     property_not_applied = property_result_incomplete
 
-    # Every link target, the fact owner, and each property target gets one canonical unit.
-    refs_in_fact: list[str] = []
-    pending_fact_references: list[FactReference] = []
-    pending_mentions: dict[str, str] = {}
-    group_references: list[FactReference] = []
-    if fact is not None:
-        if any(not members for members in collections.values()):
-            return PlannerClarification("WRITE_EMPTY_COLLECTION")
-        for match in _FACT_REFERENCE_START.finditer(fact["text"]):
+    def materialize_scope_text(
+        text: str, *, collection_owner: bool = False
+    ) -> tuple[str, tuple[FactReference, ...]]:
+        pending_mentions: dict[str, str] = {}
+        pending: list[FactReference] = []
+        groups: list[FactReference] = []
+        for match in _FACT_REFERENCE_START.finditer(text):
             unresolved = unresolved_by_ref.get(match.group(1))
-            if unresolved is not None:
-                candidates = unresolved.get("candidate_ids")
-                exact = _FACT_REFERENCE.match(fact["text"], match.start())
-                mention = exact.group(2) if exact is not None else unresolved.get("mention")
-                if isinstance(mention, str) and mention.strip():
-                    pending_mentions[match.group(1)] = mention
-                    pending_fact_references.append(
-                        FactReference(
-                            role="collection_member"
-                            if match.group(1) in group_refs
-                            else "pending_reference",
-                            mention=mention,
-                            group_id=f"{match.group(1)}:{match.start()}"
-                            if match.group(1) in group_refs
-                            else None,
-                            target_id=None,
-                            description=unresolved.get("description")
-                            if isinstance(unresolved.get("description"), str)
-                            else None,
-                            reason=unresolved.get("evidence")
-                            if isinstance(unresolved.get("evidence"), str)
-                            else None,
-                            candidate_ids=tuple(
-                                item for item in candidates if isinstance(item, str)
-                            )
-                            if isinstance(candidates, Sequence)
-                            and not isinstance(candidates, (str, bytes))
-                            else (),
-                        )
+            if unresolved is None:
+                continue
+            candidates = unresolved.get("candidate_ids")
+            exact = _FACT_REFERENCE.match(text, match.start())
+            mention = exact.group(2) if exact is not None else unresolved.get("mention")
+            if isinstance(mention, str) and mention.strip():
+                pending_mentions[match.group(1)] = mention
+                pending.append(
+                    FactReference(
+                        role="collection_member"
+                        if match.group(1) in group_refs
+                        else "pending_reference",
+                        mention=mention,
+                        group_id=f"{match.group(1)}:{match.start()}"
+                        if match.group(1) in group_refs
+                        else None,
+                        target_id=None,
+                        description=unresolved.get("description")
+                        if isinstance(unresolved.get("description"), str)
+                        else None,
+                        reason=unresolved.get("evidence")
+                        if isinstance(unresolved.get("evidence"), str)
+                        else None,
+                        candidate_ids=tuple(item for item in candidates if isinstance(item, str))
+                        if isinstance(candidates, Sequence)
+                        and not isinstance(candidates, (str, bytes))
+                        else (),
                     )
-        discarded = {ref: (plain_mentions or {}).get(ref, "") for ref in plain_refs}
-        fact = {
-            **fact,
-            "text": _materialize_provisional_references(
-                fact["text"],
-                binding_by_ref,
-                {**discarded, **collection_mentions},
-                collections,
-                pending_mentions,
-                group_references if fact["destination"] not in collections else None,
-            ),
-        }
-        for match in _FACT_REFERENCE.finditer(fact["text"]):
-            ref = match.group(1)
-            if ref not in binding_by_ref:
+                )
+        text = _materialize_provisional_references(
+            text,
+            binding_by_ref,
+            {
+                **{ref: (plain_mentions or {}).get(ref, "") for ref in plain_refs},
+                **collection_mentions,
+            },
+            collections,
+            pending_mentions,
+            groups if not collection_owner else None,
+        )
+        for match in _FACT_REFERENCE.finditer(text):
+            if match.group(1) not in binding_by_ref:
                 raise WriteProposalError("Fact refers to an identity without an approved binding")
-            if ref not in refs_in_fact:
-                refs_in_fact.append(ref)
-        residue = _FACT_REFERENCE.sub("", fact["text"])
+        residue = _FACT_REFERENCE.sub("", text)
         if "{" in residue or "}" in residue:
             raise WriteProposalError("Fact contains an unrecognized reference marker")
+        return text, tuple(pending + groups)
 
-    owner_ref = fact.get("destination") if fact is not None else None
-    if isinstance(owner_ref, str) and owner_ref in canonical_refs:
-        owner_ref = canonical_refs[owner_ref]
-        fact = {**fact, "destination": owner_ref}
-    collection_owner_refs = collections.get(owner_ref, ()) if isinstance(owner_ref, str) else ()
-    owner_refs = set(collection_owner_refs or ((owner_ref,) if owner_ref is not None else ()))
-    additional_owners = fact_result.get("owner_destinations", ())
-    if not isinstance(additional_owners, Sequence) or isinstance(additional_owners, (str, bytes)):
-        raise WriteProposalError("WRITE owner destinations must be a sequence")
-    if any(not isinstance(ref, str) or ref not in binding_by_ref for ref in additional_owners):
-        raise WriteProposalError("WRITE owner destination has no confirmed binding")
-    if owner_ref != "calendar" and not collection_owner_refs:
-        owner_refs.update(canonical_refs.get(ref, ref) for ref in additional_owners)
-    owner_facts = fact_result.get("owner_facts", ())
-    owner_texts: dict[str, str] = {}
-    owner_pending_metadata: dict[str, tuple[FactReference, ...]] = {}
-    if collection_owner_refs or len(owner_refs) > 1:
-        if not isinstance(owner_facts, Sequence) or isinstance(owner_facts, (str, bytes)):
-            raise WriteProposalError("Distributed WRITE requires one fact per confirmed owner")
-        for row in owner_facts:
-            if (
-                not isinstance(row, Mapping)
-                or set(row) != {"destination", "text"}
-                or not isinstance(row.get("destination"), str)
-                or not isinstance(row.get("text"), str)
-                or not row["text"].strip()
-                or canonical_refs.get(row["destination"], row["destination"]) in owner_texts
-            ):
-                raise WriteProposalError("Distributed WRITE owner fact is incomplete or duplicated")
-            owner_ref_for_text = canonical_refs.get(row["destination"], row["destination"])
-            owner_text = row["text"]
-            owner_pending_mentions: dict[str, str] = {}
-            owner_pending_rows: list[FactReference] = []
-            owner_group_rows: list[FactReference] = []
-            for match in _FACT_REFERENCE_START.finditer(owner_text):
-                unresolved = unresolved_by_ref.get(match.group(1))
-                if unresolved is None:
-                    continue
-                candidates = unresolved.get("candidate_ids")
-                exact = _FACT_REFERENCE.match(owner_text, match.start())
-                mention = exact.group(2) if exact is not None else unresolved.get("mention")
-                if isinstance(mention, str) and mention.strip():
-                    owner_pending_mentions[match.group(1)] = mention
-                    owner_pending_rows.append(
-                        FactReference(
-                            role=(
-                                "collection_member"
-                                if match.group(1) in group_refs
-                                else "pending_reference"
-                            ),
-                            mention=mention,
-                            group_id=(
-                                f"{match.group(1)}:{match.start()}"
-                                if match.group(1) in group_refs
-                                else None
-                            ),
-                            target_id=None,
-                            description=unresolved.get("description")
-                            if isinstance(unresolved.get("description"), str)
-                            else None,
-                            reason=unresolved.get("evidence")
-                            if isinstance(unresolved.get("evidence"), str)
-                            else None,
-                            candidate_ids=tuple(
-                                item for item in candidates if isinstance(item, str)
-                            )
-                            if isinstance(candidates, Sequence)
-                            and not isinstance(candidates, (str, bytes))
-                            else (),
-                        )
-                    )
-            owner_text = _materialize_provisional_references(
-                owner_text,
-                binding_by_ref,
-                {
-                    **{ref: (plain_mentions or {}).get(ref, "") for ref in plain_refs},
-                    **collection_mentions,
-                },
-                collections,
-                owner_pending_mentions,
-                owner_group_rows,
-            )
-            for match in _FACT_REFERENCE.finditer(owner_text):
-                ref = match.group(1)
-                if ref not in binding_by_ref:
-                    raise WriteProposalError(
-                        "Owner fact refers to an identity without an approved binding"
-                    )
-                if ref not in refs_in_fact:
-                    refs_in_fact.append(ref)
-            residue = _FACT_REFERENCE.sub("", owner_text)
-            if "{" in residue or "}" in residue:
-                raise WriteProposalError("Owner fact contains an unrecognized reference marker")
-            owner_texts[owner_ref_for_text] = owner_text
-            owner_pending_metadata[owner_ref_for_text] = tuple(
-                owner_pending_rows + owner_group_rows
-            )
-        if set(owner_texts) != owner_refs or not owner_refs:
-            raise WriteProposalError(
-                "Distributed WRITE does not cover the complete confirmed owner set"
-            )
-    calendar_destination = owner_ref == "calendar"
-    if (
-        owner_ref is not None
-        and not calendar_destination
-        and owner_ref not in collections
-        and owner_ref not in binding_by_ref
+    # Compile each semantic scope through the same owner/reference lowering. There
+    # is still exactly one Core unit per identity and one WriteAction per proposal.
+    # Each row carries its own reference metadata and distributed-owner link policy.
+    facts_by_owner: dict[str, list[tuple[str, tuple[FactReference, ...], bool]]] = {}
+    calendar_facts: dict[str, list[tuple[str, tuple[FactReference, ...], bool]]] = {}
+    calendar_occurrence_dates: dict[str, str | None] = {}
+    scopes = ((fact_result, calendar_date, occurrence_date),) + tuple(
+        (scope, scope.get("calendar_date"), None) for scope in additional_fact_results
+    )
+    for scope_index, (scope_result, scope_calendar_date, scope_occurrence_date) in enumerate(
+        scopes
     ):
-        unresolved = unresolved_by_ref.get(owner_ref)
-        if unresolved is not None:
-            candidates = unresolved.get("candidate_ids")
-            if (
-                unresolved.get("state") in {"ambiguous", "clarify"}
-                and isinstance(candidates, Sequence)
-                and not isinstance(candidates, (str, bytes))
-                and candidates
-                and isinstance(unresolved.get("type"), str)
-                and unresolved["type"] in definitions
-                and isinstance(unresolved.get("mention"), str)
-            ):
-                binding_by_ref[owner_ref] = {
-                    **unresolved,
-                    "name": unresolved.get("name") or unresolved["mention"],
-                }
-                ambiguous_required_refs.append(owner_ref)
-                # The ambiguous destination is a required resume-plan target even
-                # though it is not an approved identity binding.
-                canonical_refs[owner_ref] = owner_ref
-            else:
-                mention = unresolved.get("mention")
-                evidence = unresolved.get("evidence")
-                message = (
-                    f"No se puede confirmar de forma única el destino «{mention}»."
-                    if isinstance(mention, str)
-                    else "No se puede confirmar de forma única el destino del hecho."
+        additional_scope = scope_index > 0
+        fact = scope_result.get("fact")
+        # Polaris permits a null destination. Keep the entire write pending,
+        # just as for an unresolved primary destination in the planner.
+        if additional_scope and isinstance(fact, Mapping) and fact.get("destination") is None:
+            return PlannerClarification("WRITE_DESTINATION_UNRESOLVED")
+        if fact is not None and (
+            not isinstance(fact, Mapping)
+            or set(fact) != {"destination", "text"}
+            or not isinstance(fact.get("text"), str)
+            or not fact["text"].strip()
+            or not isinstance(fact.get("destination"), str)
+        ):
+            raise WriteProposalError("Facts result has an invalid fact contract")
+        primary_metadata: tuple[FactReference, ...] = ()
+        if fact is not None:
+            if any(not members for members in collections.values()):
+                return PlannerClarification("WRITE_EMPTY_COLLECTION")
+            text, primary_metadata = materialize_scope_text(
+                fact["text"], collection_owner=fact["destination"] in collections
+            )
+            fact = {**fact, "text": text}
+
+        owner_ref = fact.get("destination") if fact is not None else None
+        if isinstance(owner_ref, str) and owner_ref in canonical_refs:
+            owner_ref = canonical_refs[owner_ref]
+            fact = {**fact, "destination": owner_ref}
+        collection_owner_refs = collections.get(owner_ref, ()) if isinstance(owner_ref, str) else ()
+        owner_refs = set(collection_owner_refs or ((owner_ref,) if owner_ref is not None else ()))
+        additional_owners = scope_result.get("owner_destinations", ())
+        if not isinstance(additional_owners, Sequence) or isinstance(
+            additional_owners, (str, bytes)
+        ):
+            raise WriteProposalError("WRITE owner destinations must be a sequence")
+        if any(not isinstance(ref, str) or ref not in binding_by_ref for ref in additional_owners):
+            raise WriteProposalError("WRITE owner destination has no confirmed binding")
+        if owner_ref != "calendar" and not collection_owner_refs:
+            owner_refs.update(canonical_refs.get(ref, ref) for ref in additional_owners)
+        owner_facts = scope_result.get("owner_facts", ())
+        owner_texts: dict[str, str] = {}
+        owner_pending_metadata: dict[str, tuple[FactReference, ...]] = {}
+        if collection_owner_refs or len(owner_refs) > 1 or (additional_scope and owner_facts):
+            if not isinstance(owner_facts, Sequence) or isinstance(owner_facts, (str, bytes)):
+                raise WriteProposalError("Distributed WRITE requires one fact per confirmed owner")
+            for row in owner_facts:
+                if (
+                    not isinstance(row, Mapping)
+                    or set(row) != {"destination", "text"}
+                    or not isinstance(row.get("destination"), str)
+                    or not isinstance(row.get("text"), str)
+                    or not row["text"].strip()
+                    or canonical_refs.get(row["destination"], row["destination"]) in owner_texts
+                ):
+                    raise WriteProposalError(
+                        "Distributed WRITE owner fact is incomplete or duplicated"
+                    )
+                owner_ref_for_text = canonical_refs.get(row["destination"], row["destination"])
+                owner_text, metadata = materialize_scope_text(row["text"])
+                owner_texts[owner_ref_for_text] = owner_text
+                owner_pending_metadata[owner_ref_for_text] = metadata
+            if set(owner_texts) != owner_refs or not owner_refs:
+                raise WriteProposalError(
+                    "Distributed WRITE does not cover the complete confirmed owner set"
                 )
-                if isinstance(evidence, str) and evidence.strip():
-                    message += " " + evidence.strip()
-                return PlannerClarification("WRITE_CLARIFICATION", message)
-        if owner_ref not in binding_by_ref:
-            return PlannerClarification(
-                "WRITE_DESTINATION_UNRESOLVED",
-                "No se ha podido confirmar una nota de destino para este hecho. ¿Qué nota quieres actualizar?",
+        calendar_destination = owner_ref == "calendar"
+        if (
+            owner_ref is not None
+            and not calendar_destination
+            and owner_ref not in collections
+            and owner_ref not in binding_by_ref
+        ):
+            unresolved = unresolved_by_ref.get(owner_ref)
+            if unresolved is not None:
+                candidates = unresolved.get("candidate_ids")
+                if (
+                    unresolved.get("state") in {"ambiguous", "clarify"}
+                    and isinstance(candidates, Sequence)
+                    and not isinstance(candidates, (str, bytes))
+                    and candidates
+                    and isinstance(unresolved.get("type"), str)
+                    and unresolved["type"] in definitions
+                    and isinstance(unresolved.get("mention"), str)
+                ):
+                    binding_by_ref[owner_ref] = {
+                        **unresolved,
+                        "name": unresolved.get("name") or unresolved["mention"],
+                    }
+                    ambiguous_required_refs.append(owner_ref)
+                    # The ambiguous destination is a required resume-plan target even
+                    # though it is not an approved identity binding.
+                    canonical_refs[owner_ref] = owner_ref
+                else:
+                    mention = unresolved.get("mention")
+                    evidence = unresolved.get("evidence")
+                    message = (
+                        f"No se puede confirmar de forma única el destino «{mention}»."
+                        if isinstance(mention, str)
+                        else "No se puede confirmar de forma única el destino del hecho."
+                    )
+                    if isinstance(evidence, str) and evidence.strip():
+                        message += " " + evidence.strip()
+                    return PlannerClarification("WRITE_CLARIFICATION", message)
+            if owner_ref not in binding_by_ref:
+                return PlannerClarification(
+                    "WRITE_DESTINATION_UNRESOLVED",
+                    "No se ha podido confirmar una nota de destino para este hecho. ¿Qué nota quieres actualizar?",
+                )
+        if calendar_destination:
+            try:
+                # Polaris supplies the destination day, not necessarily the event day.
+                # Older callers supply an occurrence date as the destination key.
+                scope_day = normalize_iso_date(
+                    scope_calendar_date
+                    if scope_calendar_date is not None
+                    else scope_occurrence_date
+                )
+            except TemporalValueError:
+                return PlannerClarification("CALENDAR_DATE_UNAVAILABLE")
+
+        if fact is None:
+            continue
+        distributed = bool(collection_owner_refs or len(owner_refs) > 1)
+        per_owner_implicit = {
+            canonical_refs.get(ref, ref): rows
+            for ref, rows in scope_result.get("implicit_references_by_owner", {}).items()
+        }
+        for ref in owner_refs:
+            text = owner_texts.get(ref, fact["text"])
+            metadata = (
+                owner_pending_metadata[ref] if ref in owner_pending_metadata else primary_metadata
             )
-    if calendar_destination:
-        try:
-            # Polaris supplies the destination day, not necessarily the event day.
-            # Older callers supply an occurrence date as the destination key.
-            calendar_date = normalize_iso_date(
-                calendar_date if calendar_date is not None else occurrence_date
+            implicit = (
+                tuple(per_owner_implicit.get(ref, ()))
+                if additional_scope
+                else implicit_fact_references
             )
-        except TemporalValueError:
-            return PlannerClarification("CALENDAR_DATE_UNAVAILABLE")
+            owner_id = binding_by_ref.get(ref, {}).get("stable_id")
+            metadata += tuple(
+                row for row in implicit if row.target_id is None or row.target_id != owner_id
+            )
+            row = (text, metadata, distributed)
+            if calendar_destination:
+                existing_day_ref = stable_id_refs.get(calendar_day_id(scope_day))
+                if (
+                    existing_day_ref is not None
+                    and definitions[binding_by_ref[existing_day_ref]["type"]].get("managed_by")
+                    == "calendar"
+                ):
+                    facts_by_owner.setdefault(existing_day_ref, []).append(row)
+                    continue
+                calendar_facts.setdefault(scope_day, []).append(row)
+                calendar_occurrence_dates.setdefault(scope_day, scope_occurrence_date)
+            else:
+                facts_by_owner.setdefault(ref, []).append(row)
 
     property_rows: dict[str, list[PropertyChange]] = {}
     property_operation_kinds: dict[tuple[str, str], str] = {}
@@ -556,7 +555,8 @@ def lower_write_proposal(
             unresolved = unresolved_by_ref[ref]
             candidates = unresolved.get("candidate_ids")
             if (
-                fact is None
+                not facts_by_owner
+                and not calendar_facts
                 and unresolved.get("state") in {"ambiguous", "clarify"}
                 and isinstance(candidates, Sequence)
                 and not isinstance(candidates, (str, bytes))
@@ -705,13 +705,41 @@ def lower_write_proposal(
     units: list[KnowledgeUnit] = []
     atlas_bindings: list[tuple[int, str]] = []
     authorized_new_targets: list[tuple[int, str, str]] = []
+
+    def lower_fact_rows(
+        rows: Sequence[tuple[str, tuple[FactReference, ...], bool]], owner_ref: str | None
+    ) -> tuple[
+        tuple[str, ...], tuple[KnowledgeReference, ...], tuple[tuple[FactReference, ...], ...]
+    ]:
+        link_rows: list[KnowledgeReference] = []
+        texts: list[str] = []
+        metadata: list[tuple[FactReference, ...]] = []
+        for text, fact_metadata, distributed in rows:
+
+            def lower_marker(match: re.Match[str], distributed: bool = distributed) -> str:
+                linked_ref = canonical_refs.get(match.group(1), match.group(1))
+                if distributed and linked_ref == owner_ref:
+                    return match.group(2)
+                link_rows.append(
+                    KnowledgeReference(
+                        target_index=unit_index[linked_ref],
+                        role="reference",
+                        mention=match.group(2),
+                    )
+                )
+                return f"{{{{ref:{len(link_rows) - 1}}}}}"
+
+            texts.append(_FACT_REFERENCE.sub(lower_marker, text))
+            metadata.append(fact_metadata)
+        return tuple(texts), tuple(link_rows), tuple(metadata)
+
     for ref in refs:
         binding = binding_by_ref[ref]
         state = binding["state"]
         note_type = binding["type"]
         mention = binding["mention"]
         name = binding["name"]
-        is_owner = ref in owner_refs
+        is_owner = ref in facts_by_owner
         changes = tuple(property_rows.get(ref, ()))
         has_fact = is_owner
         intent = "record" if has_fact or state == "new" else ("amend" if changes else "record")
@@ -740,46 +768,7 @@ def lower_write_proposal(
             # Gaia's NoteSchema selection is not user-declared type evidence.
             type_explicit=False,
         )
-        references: tuple[KnowledgeReference, ...] = ()
-        facts: tuple[str, ...] = ()
-        if has_fact:
-            assert fact is not None
-            link_rows: list[KnowledgeReference] = []
-            fact_text = owner_texts.get(ref, fact["text"])
-
-            def lower_marker(match: re.Match[str], owner_ref_for_link: str = ref) -> str:
-                linked_ref = canonical_refs.get(match.group(1), match.group(1))
-                # The owning note supplies its own identity; never self-link a fact.
-                if (
-                    collection_owner_refs or len(owner_refs) > 1
-                ) and linked_ref == owner_ref_for_link:
-                    return match.group(2)
-                # Each marker is an occurrence with its own visible wording. Reusing
-                # one ref for distinct aliases must not collapse their labels.
-                link_rows.append(  # noqa: B023
-                    KnowledgeReference(
-                        target_index=unit_index[linked_ref],
-                        role="reference",
-                        mention=match.group(2),
-                    )
-                )
-                return f"{{{{ref:{len(link_rows) - 1}}}}}"  # noqa: B023
-
-            lowered = _FACT_REFERENCE.sub(lower_marker, fact_text)
-            references = tuple(link_rows)
-            facts = (lowered,)
-        fact_metadata = (
-            owner_pending_metadata.get(ref, ())
-            if collection_owner_refs or len(owner_refs) > 1
-            else tuple(pending_fact_references) + tuple(group_references)
-        )
-        owner_id = binding.get("stable_id") if has_fact else None
-        if has_fact:
-            fact_metadata += tuple(
-                reference
-                for reference in implicit_fact_references
-                if reference.target_id is None or reference.target_id != owner_id
-            )
+        facts, references, fact_metadata = lower_fact_rows(facts_by_owner.get(ref, ()), ref)
         lookup_only = not has_fact and not changes and state != "new"
         units.append(
             KnowledgeUnit(
@@ -790,7 +779,7 @@ def lower_write_proposal(
                 facts=facts,
                 references=references,
                 reference_lookup_only=lookup_only,
-                fact_references_by_fact=(fact_metadata,) if has_fact else (),
+                fact_references_by_fact=fact_metadata,
             )
         )
         if state in {"existing", "self"}:
@@ -798,41 +787,21 @@ def lower_write_proposal(
         elif state == "new":
             authorized_new_targets.append((unit_index[ref], name, note_type))
 
-    if calendar_destination:
+    for day, rows in calendar_facts.items():
         calendar_target = SelectionCriteria(
-            entity=None,
-            query=calendar_date,
-            type="calendar_day",
-            filters=(),
-            link_scope=None,
+            entity=None, query=day, type="calendar_day", filters=(), link_scope=None
         )
-        assert fact is not None
-        link_rows: list[KnowledgeReference] = []
-
-        def lower_calendar_marker(match: re.Match[str]) -> str:
-            ref = match.group(1)
-            link_rows.append(
-                KnowledgeReference(
-                    target_index=unit_index[ref], role="reference", mention=match.group(2)
-                )
-            )
-            return f"{{{{ref:{len(link_rows) - 1}}}}}"
-
-        calendar_fact = _FACT_REFERENCE.sub(lower_calendar_marker, fact["text"])
+        facts, references, fact_metadata = lower_fact_rows(rows, None)
         units.append(
             KnowledgeUnit(
                 target=calendar_target,
                 intent="record",
                 properties=(),
                 tag_changes=(),
-                facts=(calendar_fact,),
-                references=tuple(link_rows),
-                occurrence_date=occurrence_date,
-                fact_references_by_fact=(
-                    tuple(pending_fact_references)
-                    + tuple(group_references)
-                    + tuple(implicit_fact_references),
-                ),
+                facts=facts,
+                references=references,
+                occurrence_date=calendar_occurrence_dates[day],
+                fact_references_by_fact=fact_metadata,
             )
         )
 

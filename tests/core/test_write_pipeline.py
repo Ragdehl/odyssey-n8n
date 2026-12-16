@@ -1986,6 +1986,7 @@ def test_prepared_polaris_without_destination_clarifies_factual_write(authentica
         "false",
         "unsupported",
         "ordinary",
+        "review_feedback",
         "delegate_property",
         "delegate_fact",
     ],
@@ -1996,11 +1997,14 @@ def test_circe_after_atlas_consumes_only_resolved_components(mode):
     stages.context_index = object()
     fact = (
         "Ada knows Noa."
-        if mode in {"destination", "default", "ordinary", "delegate_fact"}
+        if mode in {"destination", "default", "ordinary", "review_feedback", "delegate_fact"}
         else None
     )
     message = fact or "Aumenta en uno la prioridad de Nébula."
-    unit = {"fact": fact, "instructions": [] if mode == "ordinary" else [message]}
+    unit = {
+        "fact": fact,
+        "instructions": [] if mode in {"ordinary", "review_feedback"} else [message],
+    }
     stages.orfeo_unified = lambda *a: {
         "units": [unit],
         "operations": [
@@ -2027,7 +2031,15 @@ def test_circe_after_atlas_consumes_only_resolved_components(mode):
         stages.luna = lambda *a: {"proposition": message, "references": [reference, reference2]}
     initial = {
         "status": "resolved",
-        "reference_results": [{"ref": "r0", "status": "resolved", "member_ids": ["nebula"]}],
+        "reference_results": [
+            {
+                "ref": "r0",
+                "status": "resolved",
+                "member_ids": ["nebula"],
+                "candidate_ids": [],
+                "explanation": "Atlas resolved the supplied project reference.",
+            }
+        ],
     }
     evidence = [
         {
@@ -2072,6 +2084,8 @@ def test_circe_after_atlas_consumes_only_resolved_components(mode):
 
     def circe(**kw):
         stages.calls.append("circe")
+        if mode == "review_feedback":
+            assert kw["review_feedback"] == "Preserve the prepared unit's full scope."
         assert kw["atlas_result"] is initial and kw["atlas_evidence"][0] == evidence[0]
         assert kw["message"] == message
         status, actions, resolved_props, dest = "default", [], None, None
@@ -2162,7 +2176,26 @@ def test_circe_after_atlas_consumes_only_resolved_components(mode):
         },
         reference_time={},
     )
+    if mode == "review_feedback":
+        planner.review_feedback = "Preserve the prepared unit's full scope."
     result = planner.plan_prepared_unit(planner.prepare_request(message), 0)
+    if mode == "review_feedback":
+        assert isinstance(result, RequestPlan) and len(result.actions) == 1
+        review_scope = planner.write_review_scope(result.actions[0])
+        assert review_scope["unit"] == unit
+        assert review_scope["unit_index"] == 0
+        assert review_scope["temporal_interpretation"] == {"expressions": []}
+        assert review_scope["atlas_identity_evidence"] == [
+            {
+                "ref": "r0",
+                "mention": "Nébula",
+                "description": "project",
+                "status": "resolved",
+                "member_ids": ["nebula"],
+                "candidate_ids": [],
+                "justification": "Atlas resolved the supplied project reference.",
+            }
+        ]
     if mode == "ordinary":
         assert "circe" not in stages.calls
     else:
@@ -2191,7 +2224,7 @@ def test_circe_after_atlas_consumes_only_resolved_components(mode):
         assert isinstance(result, RequestPlan) and {"gaia", "polaris", "nova", "vesta"} <= set(
             stages.calls
         )
-    assert unit["instructions"] == ([] if mode == "ordinary" else [message])
+    assert unit["instructions"] == ([] if mode in {"ordinary", "review_feedback"} else [message])
     if mode == "false":
         assert isinstance(result, RequestPlan) and result.no_op and not result.actions
     if mode in {"unsupported", "repeat"}:
@@ -3207,3 +3240,83 @@ def test_support_preparation_only_calls_orfeo_and_preserves_its_unit():
     assert isinstance(plan, RequestPlan)
     assert plan.actions == (GuideAction("Explain Notes."),)
     assert stages.calls == ["orfeo"]
+
+
+@pytest.mark.parametrize(
+    "existing,conditional,expected", [(False, True, 1), (True, True, 0), (True, False, 1)]
+)
+def test_scoped_nova_waits_for_bindings_and_preserves_conditional_owner(
+    existing, conditional, expected
+):
+    stages = Stages()
+    stages.atom = lambda message, context: {"units": [{"fact": message, "instructions": []}]}
+    stages.orfeo = lambda *args: {"operation": "WRITE", "unit_index": 0}
+    bindings = [
+        {
+            "ref": "r0",
+            "state": "existing",
+            "type": "person",
+            "mention": "Ada",
+            "name": "Ada",
+            "stable_id": "ada-id",
+        },
+        {
+            "ref": "r1",
+            "state": "existing" if existing else "new",
+            "type": "person",
+            "mention": "Noa",
+            "name": "Noa",
+            **({"stable_id": "noa-id"} if existing else {}),
+        },
+    ]
+    stages.atlas = lambda *args: stages.calls.append("atlas") or bindings
+    stages.polaris = lambda *args: (
+        stages.calls.append("polaris")
+        or {
+            "destination": "r0",
+            "calendar_date": None,
+            "additional_destinations": [],
+            "additional_fact_scopes": [
+                {
+                    "assertion": "Noa also works with Ada.",
+                    "destination": "r1",
+                    "calendar_date": None,
+                    "additional_destinations": [],
+                    "only_if_new": conditional,
+                }
+            ],
+        }
+    )
+    stages.vesta_prepared = lambda *args: {"properties": [], "search_criteria": []}
+
+    def nova(*args):
+        assert len(args) == 5
+        assert "atlas" in stages.calls and args[4][1]["state"] == bindings[1]["state"]
+        stages.calls.append("nova")
+        return {
+            "fact": {"text": "Ada knows {r1|Noa}."},
+            "owner_facts": [],
+            "clarification": None,
+            "scoped_facts": []
+            if existing and conditional
+            else [
+                {
+                    "scope_index": 0,
+                    "destination": "r1",
+                    "text": "Works with {r0|Ada}.",
+                    "self_role": "none",
+                }
+            ],
+        }
+
+    stages.nova_facts_prepared = nova
+    planner = SequentialWritePlanner(
+        stages,
+        schema={"types": [{"id": "person", "properties": []}]},
+        reference_time={"date": "2026-11-28", "time": "12:00:00", "timezone": "Europe/Paris"},
+    )
+    result = planner.plan("Ada knows Noa; Noa works with Ada.")
+    assert len(result.actions) == 1
+    assert stages.calls.count("nova") == 1
+    assert len(result.actions[0].units[1].facts) == expected
+    assert result.actions[0].units[0].facts == ("Ada knows {{ref:0}}.",)

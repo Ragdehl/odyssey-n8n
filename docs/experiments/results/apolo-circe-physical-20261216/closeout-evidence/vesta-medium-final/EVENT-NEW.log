@@ -1,0 +1,7 @@
+[0;93m2026-12-16 22:36:43.842742001 [W:onnxruntime:Default, device_discovery.cc:285 GetGpuDevices] Failed to detect devices under "/sys/class/drm/card1": device_discovery.cc:94 ReadFileContents Failed to open file: "/sys/class/drm/card1/device/vendor"[m
+[0;93m2026-12-16 22:36:43.842802778 [W:onnxruntime:Default, device_discovery.cc:285 GetGpuDevices] Failed to detect devices under "/sys/class/drm/card0": device_discovery.cc:94 ReadFileContents Failed to open file: "/sys/class/drm/card0/device/vendor"[m
+/home/ragdehl/projects/odyssey-hermes-nested-20261215/odyssey_core/semantic.py:107: UserWarning: The model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 now uses mean pooling instead of CLS embedding. In order to preserve the previous behaviour, consider either pinning fastembed version to 0.5.1 or using `add_custom_model` functionality.
+  self._model = TextEmbedding(
+/home/ragdehl/projects/odyssey-hermes-nested-20261215/odyssey_core/semantic.py:107: UserWarning: The model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 now uses mean pooling instead of CLS embedding. In order to preserve the previous behaviour, consider either pinning fastembed version to 0.5.1 or using `add_custom_model` functionality.
+  self._model = TextEmbedding(
+EVENT-NEW completed completed /tmp/odyssey-vesta-medium-final-20261216-72e3bv/backend-runtime/EVENT-NEW/evidence.json

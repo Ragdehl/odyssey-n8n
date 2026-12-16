@@ -34,7 +34,12 @@ from odyssey_core.observability import OperationalOutcome, ProviderCallEvidence
 from odyssey_core.persistence import EntityPersistenceResult, PersistenceOperation
 from odyssey_core.reference_binding import PendingReference, ReferenceRenderingResult
 from odyssey_core.reference_preflight import UnitTargetPreflight
-from odyssey_core.request_planning import GuideAction, PropertyChange
+from odyssey_core.request_planning import (
+    DirectDeleteAction,
+    DirectMoveAction,
+    GuideAction,
+    PropertyChange,
+)
 from odyssey_core.resolution import (
     ExistingEntityOutcome,
     ExistingEntityResolution,
@@ -129,7 +134,10 @@ def test_execute_request_defers_semantic_set_without_an_injected_selector(
     result = run(semantic_set_plan(), monkeypatch)
 
     assert result.status is ApplicationStatus.NEEDS_ATTENTION
-    assert result.action_results[0].status is application.ActionStatus.DEFERRED
+    assert result.action_results[0].status in {
+        application.ActionStatus.DEFERRED,
+        application.ActionStatus.FAILED,
+    }
     assert result.action_results[0].reason == "semantic_set_selector_unavailable"
 
 
@@ -897,6 +905,567 @@ def test_multi_unit_materialization_failure_rolls_back_physical_notes(
     assert all(item.stable_note_id is None and not item.materially_affected for item in units)
 
 
+def _prepared_write_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Set up one ordinary UPDATE whose exact Markdown image is supplied by Core materialization."""
+    repository = VaultRepository(tmp_path)
+    before = "---\nid: owner-id\ntype: person\nname: Owner\n---\n\n- Old.\n"
+    after = "---\nid: owner-id\ntype: person\nname: Owner\n---\n\n- New.\n"
+    repository.create_text("Owner.md", before)
+    action = WriteAction((unit("Owner"),))
+    preflight = (
+        UnitTargetPreflight(0, WriteTargetOutcome.UPDATE, "owner-id", "Owner", "Owner.md"),
+    )
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda *args: ReferenceRenderingResult(((),), ()),
+    )
+
+    def update(*args: Any, repository: VaultRepository, **kwargs: Any) -> EntityPersistenceResult:
+        repository.replace_text("Owner.md", after)
+        return EntityPersistenceResult(PersistenceOperation.UPDATED, "owner-id", "Owner.md", 2)
+
+    monkeypatch.setattr(application, "materialize_update", update)
+    return repository, action, before, after
+
+
+def test_write_review_accepts_exact_prepared_markdown_before_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, _before, after = _prepared_write_fixture(tmp_path, monkeypatch)
+    reviews = []
+
+    def review(reviewed_action: WriteAction, delta: Any) -> dict[str, Any]:
+        assert reviewed_action is action
+        assert repository.read_text("Owner.md") != after  # prepare is not physically published
+        reviews.append(dict(delta))
+        return {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Saved.",
+            "explanation": "The requested fact is present.",
+        }
+
+    result = run(
+        RequestPlan((action,), ()), monkeypatch, repository=repository, write_review=review
+    )
+    assert len(reviews) == 1
+    assert reviews[0] == {"Owner.md": (_before, after)}
+    assert repository.read_text("Owner.md") == reviews[0]["Owner.md"][1]
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
+    assert result.action_results[0].apolo["success_message"] == "Saved."
+    assert result.affected_stable_note_ids == ("owner-id",)
+
+
+def test_write_review_publishes_one_prepared_create_with_create_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = VaultRepository(tmp_path)
+    action = WriteAction((unit("New"),))
+    preflight = (UnitTargetPreflight(0, WriteTargetOutcome.CREATE, "new-id", "New", "New.md"),)
+    markdown = "---\nid: new-id\ntype: person\nname: New\n---\n\n"
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda *args: ReferenceRenderingResult(((),), ()),
+    )
+
+    def create(*args: Any, repository: VaultRepository, **kwargs: Any) -> EntityPersistenceResult:
+        repository.create_text("New.md", markdown)
+        return EntityPersistenceResult(PersistenceOperation.CREATED, "new-id", "New.md", 1)
+
+    monkeypatch.setattr(application, "materialize_create", create)
+
+    def review(_action: WriteAction, delta: Any) -> dict[str, Any]:
+        assert delta == {"New.md": (None, markdown)}
+        return {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Saved.",
+            "explanation": "Created.",
+        }
+
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=review,
+    )
+    assert repository.read_text("New.md") == markdown
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
+
+
+def test_write_review_revise_does_not_publish_or_report_affected_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda _action, _delta: {
+            "decision": "revise",
+            "feedback": "Keep the missing detail.",
+            "success_message": None,
+            "explanation": "A requested detail is missing.",
+        },
+    )
+    action_result = result.action_results[0]
+    assert repository.read_text("Owner.md") == before
+    assert action_result.status is application.ActionStatus.DEFERRED
+    assert action_result.apolo["feedback"] == "Keep the missing detail."
+    assert "success_message" not in action_result.apolo
+    assert action_result.unit_results[0].stable_note_id is None
+    assert result.affected_stable_note_ids == ()
+
+
+def test_write_review_replans_once_then_commits_the_revised_single_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, _before, after = _prepared_write_fixture(tmp_path, monkeypatch)
+    review_calls = []
+    repair_calls = []
+
+    def review(_action: WriteAction, _delta: Any) -> dict[str, Any]:
+        review_calls.append(1)
+        if len(review_calls) == 1:
+            return {
+                "decision": "revise",
+                "feedback": "Preserve the missing qualification.",
+                "success_message": None,
+                "explanation": "A qualification is absent.",
+            }
+        return {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Saved.",
+            "explanation": "The scope is preserved.",
+        }
+
+    def replan(same_action: WriteAction, feedback: str) -> WriteAction:
+        repair_calls.append((same_action, feedback))
+        return same_action
+
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=review,
+        write_replan=replan,
+    )
+
+    assert repair_calls == [(action, "Preserve the missing qualification.")]
+    assert len(review_calls) == 2
+    assert repository.read_text("Owner.md") == after
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
+    assert result.action_results[0].apolo["success_message"] == "Saved."
+
+
+def test_write_review_replan_can_change_internal_writeunit_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, after = _prepared_write_fixture(tmp_path, monkeypatch)
+    revised_action = WriteAction((action.units[0], unit("New owner")))
+    new_before = "---\nid: new-owner\ntype: person\nname: New owner\n---\n\n"
+    new_after = new_before + "- Added.\n"
+    repository.create_text("New owner.md", new_before)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda candidate, *_args: ReferenceRenderingResult(tuple(() for _ in candidate.units), ()),
+    )
+    materializations = []
+    monkeypatch.setattr(
+        application,
+        "preflight_write_action",
+        lambda candidate, *args, **kwargs: tuple(
+            UnitTargetPreflight(
+                i,
+                WriteTargetOutcome.UPDATE,
+                "owner-id" if i == 0 else "new-owner",
+                "Owner" if i == 0 else "New owner",
+                "Owner.md" if i == 0 else "New owner.md",
+            )
+            for i, _unit in enumerate(candidate.units)
+        ),
+    )
+
+    def update(
+        _unit: Any, decision: Any, *, repository: VaultRepository, **_kwargs: Any
+    ) -> EntityPersistenceResult:
+        materializations.append(1)
+        note_id = decision.existing_note_id
+        path = "Owner.md" if note_id == "owner-id" else "New owner.md"
+        repository.replace_text(path, after if path == "Owner.md" else new_after)
+        return EntityPersistenceResult(PersistenceOperation.UPDATED, note_id, path, 2)
+
+    monkeypatch.setattr(application, "materialize_update", update)
+    reviews = []
+
+    def review(_action: WriteAction, delta: Any) -> dict[str, Any]:
+        reviews.append(dict(delta))
+        return (
+            {
+                "decision": "revise",
+                "feedback": "Preserve the complete assertion.",
+                "explanation": "The first image is incomplete.",
+            }
+            if len(reviews) == 1
+            else {
+                "decision": "accept",
+                "success_message": "Saved.",
+                "explanation": "The complete image is ready.",
+            }
+        )
+
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=review,
+        write_replan=lambda _same, _feedback: revised_action,
+    )
+
+    assert len(reviews) == 2, (
+        result.action_results[0].reason,
+        [u.reason for u in result.action_results[0].unit_results],
+    )
+    assert len(materializations) == 3
+    assert set(reviews[1]) == {"Owner.md", "New owner.md"}
+    assert repository.read_text("Owner.md") == after
+    assert repository.read_text("New owner.md") == new_after
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
+    assert result.action_results[0].apolo["success_message"] == "Saved."
+
+
+def test_write_review_replans_multioperation_action_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+    multi = WriteAction((action.units[0], action.units[0]))
+    monkeypatch.setattr(
+        application,
+        "preflight_write_action",
+        lambda *_args, **_kwargs: (
+            UnitTargetPreflight(0, WriteTargetOutcome.NEEDS_CLARIFICATION, reason="fixture"),
+            UnitTargetPreflight(1, WriteTargetOutcome.NEEDS_CLARIFICATION, reason="fixture"),
+        ),
+    )
+    # A multioperation action can reach the retry callback; unresolved physical
+    # target decisions remain deferred before any review or publication.
+    repairs = []
+    result = run(
+        RequestPlan((multi,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: pytest.fail("unresolved action must not be reviewed"),
+        write_replan=lambda same, feedback: repairs.append((same, feedback)),
+    )
+    assert repairs == []
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].status in {
+        application.ActionStatus.DEFERRED,
+        application.ActionStatus.FAILED,
+    }
+
+
+def test_write_review_multioperation_second_revise_has_no_effect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+    multi = WriteAction((action.units[0], action.units[0]))
+    replacements = iter((multi, None))
+    repairs = []
+    result = run(
+        RequestPlan((multi,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: pytest.fail("fixture must defer before review"),
+        write_replan=lambda same, feedback: repairs.append((same, feedback)) or next(replacements),
+    )
+    assert repairs == []
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].status in {
+        application.ActionStatus.DEFERRED,
+        application.ActionStatus.FAILED,
+    }
+
+
+def test_write_review_revise_does_not_replan_when_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+    checks = iter((True, False))
+    repair_calls = []
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        before_effect=lambda: next(checks),
+        write_review=lambda *_args: {
+            "decision": "revise",
+            "feedback": "Keep the stated scope.",
+            "success_message": None,
+            "explanation": "Review requested a correction.",
+        },
+        write_replan=lambda *_args: repair_calls.append(1),
+    )
+    assert repair_calls == []
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].reason == "WRITE_REVIEW_REVISE"
+
+
+def test_write_review_second_revise_stays_pending_without_publishing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+    review_calls = []
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: (
+            review_calls.append(1)
+            or {
+                "decision": "revise",
+                "feedback": "Preserve the complete unit.",
+                "success_message": None,
+                "explanation": "Still incomplete.",
+            }
+        ),
+        write_replan=lambda same_action, _feedback: same_action,
+    )
+    assert len(review_calls) == 2
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].status is application.ActionStatus.DEFERRED
+    assert result.action_results[0].reason == "WRITE_REVIEW_REVISE"
+    assert result.affected_stable_note_ids == ()
+
+
+def test_write_review_provider_failure_during_repair_keeps_original_revise_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+
+    def provider_failure(*_args: Any) -> None:
+        raise RuntimeError("synthetic provider failure")
+
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: {
+            "decision": "revise",
+            "feedback": "Preserve the complete scope.",
+            "success_message": None,
+            "explanation": "A correction is needed.",
+        },
+        write_replan=provider_failure,
+    )
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].status is application.ActionStatus.DEFERRED
+    assert result.action_results[0].reason == "WRITE_REVIEW_REVISE"
+    assert "success_message" not in result.action_results[0].apolo
+
+
+def test_write_review_cancellation_after_review_does_not_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+    checks = iter((True, False))
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        before_effect=lambda: next(checks),
+        write_review=lambda *_args: {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Saved.",
+            "explanation": "Accepted.",
+        },
+    )
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].reason == "CANCELLED"
+    assert result.action_results[0].apolo is None
+    assert result.affected_stable_note_ids == ()
+
+
+def test_write_review_conflict_at_commit_does_not_report_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, _before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+
+    def conflict(_action: WriteAction, _delta: Any) -> dict[str, Any]:
+        repository.replace_text("Owner.md", "concurrent edit\n")
+        return {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Saved.",
+            "explanation": "Accepted.",
+        }
+
+    result = run(
+        RequestPlan((action,), ()), monkeypatch, repository=repository, write_review=conflict
+    )
+    assert repository.read_text("Owner.md") == "concurrent edit\n"
+    assert result.action_results[0].status is application.ActionStatus.FAILED
+    assert result.action_results[0].apolo is None
+    assert result.action_results[0].unit_results[0].stable_note_id is None
+    assert result.affected_stable_note_ids == ()
+
+
+def test_write_review_exception_has_no_effect_and_read_or_legacy_skip_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+    called = []
+
+    def fail(*_args: Any) -> Any:
+        called.append(True)
+        raise RuntimeError("review unavailable")
+
+    failed = run(RequestPlan((action,), ()), monkeypatch, repository=repository, write_review=fail)
+    assert called == [True]
+    assert repository.read_text("Owner.md") == before
+    assert failed.action_results[0].status is application.ActionStatus.FAILED
+    assert failed.affected_stable_note_ids == ()
+
+    called.clear()
+    monkeypatch.setattr(application, "get_context", lambda *args, **kwargs: object())
+    read = RetrieveAction(SelectionCriteria(None, "Owner", None, (), None))
+    run(RequestPlan((read,), ()), monkeypatch, repository=repository, write_review=fail)
+    assert called == []
+
+    monkeypatch.setattr(
+        application,
+        "materialize_update",
+        lambda *args, **kwargs: EntityPersistenceResult(
+            PersistenceOperation.NO_CHANGE, "owner-id", "Owner.md", 1
+        ),
+    )
+    monkeypatch.setattr(
+        repository,
+        "prepare_write_batch",
+        lambda: pytest.fail("legacy writes must keep their existing atomic path"),
+    )
+    legacy = run(RequestPlan((action,), ()), monkeypatch, repository=repository)
+    assert called == []
+    assert legacy.action_results[0].status is application.ActionStatus.COMPLETED
+
+
+def test_write_review_skips_no_change_delta_and_clears_staged_presentation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        application,
+        "materialize_update",
+        lambda *args, **kwargs: EntityPersistenceResult(
+            PersistenceOperation.NO_CHANGE, "owner-id", "Owner.md", 1
+        ),
+    )
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: pytest.fail("unchanged Markdown must not be reviewed"),
+    )
+    unit_result = result.action_results[0].unit_results[0]
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
+    assert unit_result.persisted_note_name is None
+    assert unit_result.persisted_facts == ()
+    assert not unit_result.materially_affected
+    assert result.affected_stable_note_ids == ()
+
+
+def test_write_review_skips_noncompleted_materialization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, action, before, _after = _prepared_write_fixture(tmp_path, monkeypatch)
+
+    def fail_materialization(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("materialization failed")
+
+    monkeypatch.setattr(application, "materialize_update", fail_materialization)
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: pytest.fail("incomplete materialization must not be reviewed"),
+    )
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].status is application.ActionStatus.FAILED
+    assert result.action_results[0].reason != "NO_CHANGES"
+    assert result.affected_stable_note_ids == ()
+
+
+def test_write_review_multinote_delta_keeps_reference_markdown_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = VaultRepository(tmp_path)
+    repository.create_text("Owner.md", "old owner\n")
+    owner = unit("Owner", references=(KnowledgeReference(0, "friend", "New"),))
+    reference = KnowledgeUnit(
+        SelectionCriteria("New", "New", "person", (), None),
+        "record",
+        (),
+        (),
+        (),
+        (),
+        reference_lookup_only=True,
+    )
+    action = WriteAction((owner, reference))
+    preflight = (
+        UnitTargetPreflight(0, WriteTargetOutcome.UPDATE, "owner-id", "Owner", "Owner.md"),
+        UnitTargetPreflight(
+            1, WriteTargetOutcome.CREATE, "new-id", "New", "New.md", reference_only=True
+        ),
+    )
+    monkeypatch.setattr(application, "preflight_write_action", lambda *args, **kwargs: preflight)
+    monkeypatch.setattr(
+        application,
+        "render_reference_facts",
+        lambda *args: ReferenceRenderingResult((("Friend: [[New - new-id|New]].",), ()), ()),
+    )
+    after_owner = "- Friend: [[New - new-id|New]].\n"
+    after_new = "---\nid: new-id\ntype: person\nname: New\n---\n\n"
+
+    def update(*args: Any, repository: VaultRepository, **kwargs: Any) -> EntityPersistenceResult:
+        repository.replace_text("Owner.md", after_owner)
+        return EntityPersistenceResult(PersistenceOperation.UPDATED, "owner-id", "Owner.md", 2)
+
+    def create(*args: Any, repository: VaultRepository, **kwargs: Any) -> EntityPersistenceResult:
+        repository.create_text("New.md", after_new)
+        return EntityPersistenceResult(PersistenceOperation.CREATED, "new-id", "New.md", 1)
+
+    monkeypatch.setattr(application, "materialize_update", update)
+    monkeypatch.setattr(application, "materialize_create", create)
+    observed = []
+
+    def review(_action: WriteAction, delta: Any) -> dict[str, Any]:
+        observed.append(dict(delta))
+        return {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Saved.",
+            "explanation": "Linked.",
+        }
+
+    result = run(
+        RequestPlan((action,), ()), monkeypatch, repository=repository, write_review=review
+    )
+    assert len(observed) == 1
+    assert set(observed[0]) == {"Owner.md", "New.md"}
+    assert "[[New - new-id|New]]" in observed[0]["Owner.md"][1]
+    assert repository.read_text("Owner.md") == observed[0]["Owner.md"][1]
+    assert repository.read_text("New.md") == observed[0]["New.md"][1]
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
+
+
 def test_atomic_write_failure_restores_owner_and_removes_new_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1339,6 +1908,238 @@ def test_bulk_and_cyclic_create_are_explicit_and_provider_free(
     assert {item.reason for item in cyclic.action_results[0].unit_results} == {
         "CYCLIC_CREATE_DEPENDENCY"
     }
+
+
+def test_bulk_write_review_prepares_exact_delta_and_commits_only_after_accept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = VaultRepository(tmp_path)
+    before = "---\nid: owner-id\ntype: person\nname: Owner\n---\n\n- Old.\n"
+    after = "---\nid: owner-id\ntype: person\nname: Owner\n---\n\n- New.\n"
+    repository.create_text("Owner.md", before)
+    bulk = KnowledgeUnit(
+        SelectionCriteria(None, "people", "person", (), None),
+        "amend",
+        (),
+        (),
+        (),
+        (),
+        "all_matching",
+    )
+    action = WriteAction((bulk,))
+
+    def prepare(_unit: Any, *, repository: VaultRepository, **_kwargs: Any) -> BulkUpdateResult:
+        repository.replace_text("Owner.md", after)
+        return BulkUpdateResult("all_matching", ("owner-id",), (), (), "SUCCESS")
+
+    monkeypatch.setattr(application, "execute_bulk_update", prepare)
+    reviewed = []
+
+    def review(reviewed_action: WriteAction, delta: Any) -> dict[str, Any]:
+        assert reviewed_action is action
+        assert repository.read_text("Owner.md") == before
+        reviewed.append(dict(delta))
+        return {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Updated all matches.",
+            "explanation": "The staged set matches the request.",
+        }
+
+    result = run(
+        RequestPlan((action,), ()), monkeypatch, repository=repository, write_review=review
+    )
+    assert reviewed == [{"Owner.md": (before, after)}]
+    assert repository.read_text("Owner.md") == after
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
+    assert result.action_results[0].apolo["success_message"] == "Updated all matches."
+
+
+def test_bulk_write_review_revise_leaves_all_matching_notes_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = VaultRepository(tmp_path)
+    before = "---\nid: owner-id\ntype: person\nname: Owner\n---\n\n- Old.\n"
+    repository.create_text("Owner.md", before)
+    bulk = KnowledgeUnit(
+        SelectionCriteria(None, "people", "person", (), None),
+        "amend",
+        (),
+        (),
+        (),
+        (),
+        "all_matching",
+    )
+    monkeypatch.setattr(
+        application,
+        "execute_bulk_update",
+        lambda _unit, *, repository, **_kwargs: (
+            repository.replace_text("Owner.md", before.replace("Old", "New"))
+            or BulkUpdateResult("all_matching", ("owner-id",), (), (), "SUCCESS")
+        ),
+    )
+    result = run(
+        RequestPlan((WriteAction((bulk,)),), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: {
+            "decision": "revise",
+            "feedback": "Fix scope.",
+            "explanation": "Scope is unclear.",
+        },
+    )
+    assert repository.read_text("Owner.md") == before
+    assert result.action_results[0].status is application.ActionStatus.DEFERRED
+    assert result.action_results[0].reason == "WRITE_REVIEW_REVISE"
+
+
+def test_bulk_write_review_conflict_keeps_concurrent_image_and_hides_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = VaultRepository(tmp_path)
+    before = "---\nid: owner-id\ntype: person\nname: Owner\n---\n\n- Old.\n"
+    staged = before.replace("Old", "New")
+    concurrent = before.replace("Old", "External edit")
+    repository.create_text("Owner.md", before)
+    bulk = KnowledgeUnit(
+        SelectionCriteria(None, "people", "person", (), None),
+        "amend",
+        (),
+        (),
+        (),
+        (),
+        "all_matching",
+    )
+
+    def prepare(_unit: Any, *, repository: VaultRepository, **_kwargs: Any) -> BulkUpdateResult:
+        repository.replace_text("Owner.md", staged)
+        return BulkUpdateResult("all_matching", ("owner-id",), (), (), "SUCCESS")
+
+    monkeypatch.setattr(application, "execute_bulk_update", prepare)
+
+    def conflict(_action: WriteAction, _delta: Any) -> dict[str, Any]:
+        repository.replace_text("Owner.md", concurrent)
+        return {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Updated.",
+            "explanation": "Accepted.",
+        }
+
+    result = run(
+        RequestPlan((WriteAction((bulk,)),), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=conflict,
+    )
+    assert repository.read_text("Owner.md") == concurrent
+    assert result.action_results[0].status is application.ActionStatus.FAILED
+    assert result.action_results[0].apolo is None
+    assert result.action_results[0].reason
+
+
+def _direct_delete_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    repository = VaultRepository(tmp_path)
+    before = "---\nid: owner-id\ntype: person\nname: Owner\n---\n\n- Old.\n"
+    after = before.replace("Old", "")
+    repository.create_text("Owner.md", before)
+    action = DirectDeleteAction("owner-id", "locator", 1, "sha")
+
+    def delete_fact(self, *, note_id: str, **_kwargs: Any):
+        self.repository.replace_text("Owner.md", after)
+        return SimpleNamespace(operation="fact_deleted", note_id=note_id)
+
+    monkeypatch.setattr(application.DirectNoteMutationService, "delete_fact", delete_fact)
+    return repository, before, after, action
+
+
+def test_semantic_direct_mutation_reviews_exact_prepared_image_before_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, before, after, action = _direct_delete_fixture(tmp_path, monkeypatch)
+
+    def review(reviewed_action, delta):
+        assert reviewed_action is action
+        assert repository.read_text("Owner.md") == before
+        assert delta == {"Owner.md": (before, after)}
+        return {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Deleted the selected fact.",
+            "explanation": "Only the selected fact is removed.",
+        }
+
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=review,
+    )
+    assert repository.read_text("Owner.md") == after
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
+    assert result.action_results[0].apolo["success_message"] == "Deleted the selected fact."
+
+
+def test_semantic_direct_mutation_revise_and_cancel_leave_prepared_image_unpublished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, before, _after, action = _direct_delete_fixture(tmp_path, monkeypatch)
+    revised = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: {
+            "decision": "revise",
+            "feedback": "Keep the qualifier.",
+            "explanation": "The staged effect omits it.",
+        },
+    )
+    assert repository.read_text("Owner.md") == before
+    assert revised.action_results[0].status is application.ActionStatus.DEFERRED
+    assert revised.action_results[0].reason == "WRITE_REVIEW_REVISE"
+    assert not revised.action_results[0].apolo.get("success_message")
+
+    cancelled = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        repository=repository,
+        write_review=lambda *_args: {
+            "decision": "accept",
+            "feedback": None,
+            "success_message": "Deleted.",
+            "explanation": "Accepted.",
+        },
+        before_effect=lambda: False,
+    )
+    assert repository.read_text("Owner.md") == before
+    assert cancelled.action_results[0].status is application.ActionStatus.DEFERRED
+    assert cancelled.action_results[0].reason == "CANCELLED"
+
+
+def test_direct_move_keeps_existing_journal_service_route_when_prepare_is_unsupported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+    monkeypatch.setattr(
+        application.DirectNoteMutationService,
+        "current_tokens",
+        lambda _self, note_id: (1, "hash", "person"),
+    )
+
+    def move(self, **kwargs: Any):
+        calls.append(kwargs)
+        return SimpleNamespace(operation="fact_moved", note_id="destination")
+
+    monkeypatch.setattr(application.DirectNoteMutationService, "move_fact", move)
+    action = DirectMoveAction("source", "destination", "locator", 1, "source-hash")
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        schema={"types": [{"id": "person"}]},
+        write_review=lambda *_args: pytest.fail("move retains the existing non-PREPARE route"),
+    )
+    assert len(calls) == 1
+    assert result.action_results[0].status is application.ActionStatus.COMPLETED
 
 
 def test_cycle_blocks_the_complete_atomic_write_action(

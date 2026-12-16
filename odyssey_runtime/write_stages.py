@@ -73,6 +73,7 @@ _ORFEO_UNIFIED_INSTRUCTIONS_PROMPT = (
     _ROOT / "odyssey_runtime/prompts/orfeo-unified-instructions-d2.txt"
 )
 _APOLO_PROMPT = _ROOT / "odyssey_runtime/prompts/apolo.txt"
+_APOLO_WRITE_REVIEW_PROMPT = _ROOT / "odyssey_runtime/prompts/apolo-write-review.txt"
 _VESTA_PRE_ATLAS_PROMPT = _ROOT / "odyssey_runtime/prompts/vesta-pre-atlas.txt"
 _GAIA_PRE_ATLAS_PROMPT = _ROOT / "odyssey_runtime/prompts/gaia-identity.txt"
 
@@ -697,6 +698,7 @@ class GuardedWriteStageAdapters:
         atlas_evidence: Sequence[Mapping[str, Any]],
         prior_results: Mapping[str, Any],
         reference_time: Mapping[str, str],
+        review_feedback: str | None = None,
         function_tools: Sequence[Mapping[str, Any]] = (),
         function_dispatch: Callable[[str, Mapping[str, Any]], Mapping[str, Any]] | None = None,
     ) -> Mapping[str, Any]:
@@ -835,6 +837,8 @@ class GuardedWriteStageAdapters:
             "reference_time": reference_time,
             "note_schema": _schema_for_model(self.schema),
         }
+        if review_feedback is not None:
+            input_value["review_feedback"] = review_feedback
         output_schema = {
             "type": "object",
             "additionalProperties": False,
@@ -997,16 +1001,47 @@ class GuardedWriteStageAdapters:
                         "items": {"type": "string", "enum": destinations},
                     },
                     "calendar_date": {"type": ["string", "null"]},
+                    "primary_assertion": {"type": ["string", "null"]},
+                    "additional_fact_scopes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "assertion": {"type": "string"},
+                                "destination": {
+                                    "type": ["string", "null"],
+                                    "enum": destinations + [None],
+                                },
+                                "additional_destinations": {
+                                    "type": "array",
+                                    "items": {"type": "string", "enum": destinations},
+                                },
+                                "calendar_date": {"type": ["string", "null"]},
+                                "only_if_new": {"type": "boolean"},
+                            },
+                            "required": [
+                                "assertion",
+                                "destination",
+                                "additional_destinations",
+                                "calendar_date",
+                                "only_if_new",
+                            ],
+                        },
+                    },
                     "explanation": {"type": "string"},
                 },
                 "required": [
                     "destination",
                     "additional_destinations",
                     "calendar_date",
+                    "primary_assertion",
+                    "additional_fact_scopes",
                     "explanation",
                 ],
             },
             reasoning_effort="medium",
+            max_output_tokens=4096,
         )
 
     def authenticated_self_binding(self) -> Mapping[str, str] | None:
@@ -1284,6 +1319,42 @@ class GuardedWriteStageAdapters:
             },
         )
 
+    def apolo_review_write(
+        self,
+        message: str,
+        proposed_changes: Sequence[Mapping[str, Any]],
+        review_scope: Mapping[str, Any] | None = None,
+    ) -> Mapping[str, Any]:
+        """Review a proposed WRITE result without executing or changing it."""
+        input_value: dict[str, Any] = {
+            "message": message,
+            "proposed_changes": proposed_changes,
+        }
+        if review_scope is not None:
+            input_value["review_scope"] = review_scope
+        if self.interface_language is not None:
+            input_value["interface_language"] = self.interface_language
+        authenticated_self = self.authenticated_self_binding()
+        if authenticated_self is not None:
+            input_value["authenticated_self"] = authenticated_self
+        return self._structured_stage(
+            "apolo_write_review",
+            _APOLO_WRITE_REVIEW_PROMPT,
+            input_value,
+            "apolo_write_review",
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "decision": {"type": "string", "enum": ["accept", "revise"]},
+                    "feedback": {"type": ["string", "null"]},
+                    "success_message": {"type": ["string", "null"]},
+                    "explanation": {"type": "string"},
+                },
+                "required": ["decision", "feedback", "success_message", "explanation"],
+            },
+        )
+
     def nova_facts_prepared(
         self,
         hermes: Mapping[str, Any],
@@ -1292,6 +1363,8 @@ class GuardedWriteStageAdapters:
         provisional_destination: Mapping[str, Any] | None = None,
         resolved_bindings: Sequence[Mapping[str, Any]] | None = None,
     ) -> Mapping[str, Any]:
+        fact_scopes = tuple((provisional_destination or {}).get("additional_fact_scopes", ()))
+        scope_owners = []
         refs = tuple(
             {
                 "ref": f"r{index}",
@@ -1406,6 +1479,37 @@ class GuardedWriteStageAdapters:
                     for row in distributed_owners
                     if row["ref"] not in {item["ref"] for item in refs}
                 )
+        if fact_scopes and resolved_bindings is not None:
+            by_ref = {row.get("ref"): row for row in expanded}
+            for index, scope in enumerate(fact_scopes):
+                destination_ref = scope.get("destination")
+                owners = (
+                    *collection_refs.get(destination_ref, (destination_ref,)),
+                    *scope.get("additional_destinations", ()),
+                )
+                if destination_ref in collection_refs or scope.get("additional_destinations"):
+                    scope_owners.append(
+                        {
+                            "scope_index": index,
+                            "owners": [
+                                self_ref if ref == "self" and self_ref is not None else ref
+                                for ref in owners
+                            ],
+                        }
+                    )
+            known_refs = {item["ref"] for item in refs}
+            refs += tuple(
+                {
+                    "ref": ref,
+                    "mention": row["name"],
+                    "description": None,
+                    "state": row["state"],
+                    "name": row["name"],
+                    "type": row["type"],
+                }
+                for ref, row in by_ref.items()
+                if ref not in known_refs and row.get("state") in {"existing", "new", "self"}
+            )
         authenticated_self = (
             {
                 "ref": self_ref,
@@ -1466,6 +1570,25 @@ class GuardedWriteStageAdapters:
                 *(["self_role"] if authenticated_self is not None else []),
             ],
         }
+        if fact_scopes:
+            output_schema["properties"]["scoped_facts"] = {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "scope_index": {"type": "integer"},
+                        "destination": {"type": ["string", "null"]},
+                        "text": {"type": "string"},
+                        "self_role": {
+                            "type": "string",
+                            "enum": ["participant", "identifying_anchor", "none"],
+                        },
+                    },
+                    "required": ["scope_index", "destination", "text", "self_role"],
+                },
+            }
+            output_schema["required"].append("scoped_facts")
         temporal = (
             {}
             if temporal_interpretation is None
@@ -1475,7 +1598,7 @@ class GuardedWriteStageAdapters:
             "model": "gpt-5.6-luna",
             "reasoning": {"effort": "low"},
             "store": False,
-            "max_output_tokens": 1400,
+            "max_output_tokens": 4096 if fact_scopes else 1400,
             "instructions": _NOVA_FACT_PROMPT.read_text(encoding="utf-8"),
             "input": json.dumps(
                 {
@@ -1503,6 +1626,9 @@ class GuardedWriteStageAdapters:
             value = json.loads(payload["input"])
             value.pop("provisional_references")
             value["interpretation"] = {"proposition": hermes.get("proposition")}
+            reference_by_ref = {
+                f"r{index}": row for index, row in enumerate(hermes.get("references", ()))
+            }
             value["resolved_references"] = [
                 {
                     **{
@@ -1510,11 +1636,9 @@ class GuardedWriteStageAdapters:
                         for key in ("ref", "mention", "description", "state", "name")
                         if key in binding
                     },
-                    "self_claim": reference.get("self_claim"),
+                    "self_claim": reference_by_ref.get(binding.get("ref"), {}).get("self_claim"),
                 }
-                for binding, reference in zip(
-                    resolved_bindings, hermes.get("references", ()), strict=False
-                )
+                for binding in resolved_bindings
             ]
             value["resolved_references"].extend(
                 {
@@ -1528,6 +1652,12 @@ class GuardedWriteStageAdapters:
                 for row in distributed_owners
                 if row["ref"] not in {item["ref"] for item in value["resolved_references"]}
             )
+            if fact_scopes:
+                value["scope_owners"] = scope_owners
+                known_refs = {item["ref"] for item in value["resolved_references"]}
+                value["resolved_references"].extend(
+                    row for row in refs if row["ref"] not in known_refs
+                )
             if authenticated_self is not None and authenticated_self["ref"] not in {
                 item["ref"] for item in value["resolved_references"]
             }:
@@ -1547,7 +1677,7 @@ class GuardedWriteStageAdapters:
             if authenticated_self is not None:
                 instructions = payload["instructions"]
                 old_self_instruction = "A supplied self_claim identifies the authenticated speaker. Link SELF whenever they participate, including when first-person inflection or possession conveys that participation. Preserve original wording, number, and possession; when no separate pronoun or possessive can be linked, use a natural visible first-person label of matching number. Do not add a parenthetical, link an action verb, or make related people part of SELF."
-                new_self_instruction = "The separate authenticated_self context is an authenticated identity available even when Hermes omitted it. Do not treat availability or a first-person request as evidence of participation. In self_role report participant when the factual assertion itself concerns the speaker as an actor, experiencer, possessor, or party to an asserted relation; identifying_anchor when the speaker is used only to identify another entity, even though the speaker does not participate in the newly asserted relation; none only when the speaker neither participates nor serves as an identifying anchor. A fact about a relative whose identity is established by a possessive does not by itself assert the family relationship again. Keep the factual text natural and faithful. For SELF that participates, a natural explicit pronoun or possessive may be linked with authenticated_self.ref, if not already represented by a supplied SELF reference. Never add a word or change a verb merely to display SELF; if participation is only implicit, retain the original wording and report participant in self_role. Do not link SELF just because it is available or is the owner. Do not link an identifying_anchor as a participant. Keep all other reference rules unchanged."
+                new_self_instruction = "The separate authenticated_self context is an authenticated identity available even when Hermes omitted it. Do not treat availability or a first-person request as evidence of participation. In self_role report participant when the factual assertion itself concerns the speaker as an actor, experiencer, possessor, or party to an asserted relation; identifying_anchor when the speaker is used only to identify another entity, even though the speaker does not participate in the newly asserted relation; none only when the speaker neither participates nor serves as an identifying anchor. A factual scope about a related identity does not by itself assert the identifying relationship again; only a separate applicable identifying relationship scope asserts that relationship. Keep the factual text natural and faithful. For SELF that participates, a natural explicit pronoun or possessive may be linked with authenticated_self.ref, if not already represented by a supplied SELF reference. Never add a word or change a verb merely to display SELF; if participation is only implicit, retain the original wording and report participant in self_role. Do not link SELF just because it is available or is the owner. Do not link an identifying_anchor as a participant. Keep all other reference rules unchanged."
                 payload["instructions"] = instructions.replace(
                     old_self_instruction, new_self_instruction, 1
                 )
@@ -1841,9 +1971,9 @@ class GuardedWriteStageAdapters:
             instructions += "\n\nThe separate authenticated_self context is a confirmed existing person and an available property target with the supplied local ref, type and NoteSchema fields, even if Hermes omitted it. Propose a change to that target only if the original assertion or explicit instruction attributes that property to the authenticated speaker. Availability, a possessive used only to identify another person, or ownership of the fact is not evidence that a property concerns SELF. Preserve existing rules for current versus historical values and all other reference targets."
         payload = {
             "model": "gpt-5.6-luna",
-            "reasoning": {"effort": "low"},
+            "reasoning": {"effort": "medium" if write_only else "low"},
             "store": False,
-            "max_output_tokens": 1400,
+            "max_output_tokens": 4096 if write_only else 1400,
             "instructions": instructions,
             "input": json.dumps(input_value, ensure_ascii=False, separators=(",", ":")),
             "text": {
@@ -1868,12 +1998,13 @@ class GuardedWriteStageAdapters:
         output_schema: Mapping[str, Any],
         *,
         reasoning_effort: str = "low",
+        max_output_tokens: int = 1200,
     ) -> dict[str, Any]:
         payload = {
             "model": "gpt-5.6-luna",
             "reasoning": {"effort": reasoning_effort},
             "store": False,
-            "max_output_tokens": 1200,
+            "max_output_tokens": max_output_tokens,
             "instructions": prompt.read_text(encoding="utf-8"),
             "input": json.dumps(input_value, ensure_ascii=False, separators=(",", ":")),
             "text": {

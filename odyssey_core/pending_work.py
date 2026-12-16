@@ -15,6 +15,7 @@ from .context import ContextFilter, ContextItem, ContextPackage, RelatedContextI
 from .request_planning import (
     DelegateAction,
     DirectDeleteAction,
+    DirectMoveAction,
     DirectReplaceAction,
     GuideAction,
     KnowledgeUnit,
@@ -292,6 +293,13 @@ def _action(value: Any) -> dict[str, Any]:
     if isinstance(value, (DirectDeleteAction, DirectReplaceAction)):
         # Diagnostic pending record only; old continuation does not execute this action kind.
         return {"kind": value.kind, "note_id": value.note_id, "fact_locator": value.fact_locator}
+    if isinstance(value, DirectMoveAction):
+        return {
+            "kind": value.kind,
+            "source_note_id": value.source_note_id,
+            "destination_note_id": value.destination_note_id,
+            "fact_locator": value.fact_locator,
+        }
     if isinstance(value, DelegateAction):
         return {
             "kind": value.kind,

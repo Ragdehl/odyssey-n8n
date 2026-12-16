@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 
 _CONDITIONAL_REPLACE_LOCK = threading.RLock()
 _WRITE_BATCH_LOCAL = threading.local()
+_UNSTAGED = object()
 
 
 class InvalidNotePath(ValueError):
@@ -42,14 +43,15 @@ class VaultBatchRollbackError(VaultAccessError):
 
 
 class _WriteBatch:
-    def __init__(self, repository: "VaultRepository") -> None:
+    def __init__(self, repository: VaultRepository, *, prepare: bool = False) -> None:
         self.repository = repository
         self.before: dict[str, str | None] = {}
         self.after: dict[str, str] = {}
+        self.prepare = prepare
 
 
 @contextmanager
-def _atomic_write_batch(repository: "VaultRepository") -> Iterator[None]:
+def _atomic_write_batch(repository: VaultRepository) -> Iterator[None]:
     """Rollback this repository's writes if an ordinary exception escapes the batch.
 
     This is request-level failure atomicity, not crash/recovery atomicity. Each individual file
@@ -57,8 +59,8 @@ def _atomic_write_batch(repository: "VaultRepository") -> Iterator[None]:
     """
     active = getattr(_WRITE_BATCH_LOCAL, "batch", None)
     if active is not None:
-        if active.repository is not repository:
-            raise VaultAccessError("Nested write batches cannot span repositories")
+        if active.repository is not repository or active.prepare:
+            raise VaultAccessError("Nested write batches are unsupported")
         yield
         return
     batch = _WriteBatch(repository)
@@ -90,6 +92,31 @@ def _atomic_write_batch(repository: "VaultRepository") -> Iterator[None]:
         except BaseException as rollback_error:
             raise VaultBatchRollbackError("Vault write batch rollback failed") from rollback_error
         raise original_error
+    finally:
+        _WRITE_BATCH_LOCAL.batch = None
+
+
+@contextmanager
+def _prepare_write_batch(
+    repository: VaultRepository,
+) -> Iterator[dict[str, tuple[str | None, str]]]:
+    """Stage this thread's note changes in memory and return their final physical delta."""
+    if getattr(_WRITE_BATCH_LOCAL, "batch", None) is not None:
+        raise VaultAccessError("Nested write batches are unsupported")
+    batch = _WriteBatch(repository, prepare=True)
+    result: dict[str, tuple[str | None, str]] = {}
+    _WRITE_BATCH_LOCAL.batch = batch
+    try:
+        yield result
+    except BaseException:
+        raise
+    else:
+        result.clear()
+        result.update(
+            (path, (batch.before[path], after))
+            for path, after in batch.after.items()
+            if batch.before[path] != after
+        )
     finally:
         _WRITE_BATCH_LOCAL.batch = None
 
@@ -195,6 +222,11 @@ class VaultRepository:
                 markdown = repository.read_text("people/ada.md")
         """
         with self._transaction_guard(), _CONDITIONAL_REPLACE_LOCK:
+            batch = self._active_prepare_batch()
+            if batch is not None and batch.repository is self:
+                canonical_path = self._validate_note_path(path).as_posix()
+                if canonical_path in batch.after:
+                    return batch.after[canonical_path]
             return self._read_text_unlocked(path)
 
     def _read_text_unlocked(self, path: str) -> str:
@@ -242,6 +274,9 @@ class VaultRepository:
         if not isinstance(content, str):
             raise TypeError("Note content must be text")
         with self._transaction_guard(write=True), _CONDITIONAL_REPLACE_LOCK:
+            if self._active_prepare_batch() is not None:
+                self._prepare_create_text(path, content, relative_path.as_posix())
+                return
             self._record_batch_before(path)
             directory_fd, locked_parent = self._lock_note_parent(relative_path.as_posix())
             try:
@@ -269,32 +304,54 @@ class VaultRepository:
         except (OSError, RuntimeError):
             raise VaultAccessError("Note parent is unavailable") from None
 
-        if (
-            not parent.is_relative_to(self._root)
-            or not parent.is_dir()
-            or parent != locked_parent
-        ):
+        if not parent.is_relative_to(self._root) or not parent.is_dir() or parent != locked_parent:
             raise VaultAccessError("Note parent is unavailable")
 
         target = parent / relative_path.name
-        created = False
+        temporary_path: str | None = None
+        published_identity: tuple[int, int] | None = None
         try:
-            with target.open("xb") as note_file:
-                created = True
+            descriptor, temporary_path = tempfile.mkstemp(
+                prefix=f".{target.name}.", suffix=".tmp", dir=parent
+            )
+            with os.fdopen(descriptor, "wb") as note_file:
                 note_file.write(encoded_content)
                 note_file.flush()
                 os.fsync(note_file.fileno())
+            # link() publishes the complete inode atomically and fails if any entry,
+            # including a symlink, already occupies the destination.
+            os.link(temporary_path, target, follow_symlinks=False)
+            published_stat = target.lstat()
+            published_identity = (published_stat.st_dev, published_stat.st_ino)
+            os.unlink(temporary_path)
+            temporary_path = None
+            self._fsync_directory(parent)
         except FileExistsError:
             raise NoteAlreadyExistsError(
                 f"Note already exists: {relative_path.as_posix()}"
             ) from None
         except OSError:
-            if created:
+            if published_identity is not None:
                 try:
-                    target.unlink(missing_ok=True)
-                except OSError:
-                    raise VaultAccessError("Unable to clean up incomplete note creation") from None
+                    current_stat = target.lstat()
+                    if (current_stat.st_dev, current_stat.st_ino) == published_identity:
+                        target.unlink()
+                        self._fsync_directory(parent)
+                except FileNotFoundError:
+                    pass
+                except OSError as cleanup_error:
+                    raise VaultAccessError(
+                        "Unable to create note and clean up published note"
+                    ) from cleanup_error
             raise VaultAccessError("Unable to create note") from None
+        finally:
+            if temporary_path is not None:
+                try:
+                    os.unlink(temporary_path)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    pass
 
     def replace_text(self, path: str, content: str) -> None:
         """Atomically replace one existing contained Markdown file with UTF-8 text.
@@ -316,6 +373,9 @@ class VaultRepository:
         if not isinstance(content, str):
             raise TypeError("Note content must be text")
         with self._transaction_guard(write=True), _CONDITIONAL_REPLACE_LOCK:
+            if self._active_prepare_batch() is not None:
+                self._prepare_replace_text(path, content, relative_path.as_posix())
+                return
             directory_fd, locked_parent = self._lock_note_parent(
                 relative_path.as_posix(), missing_parent_is_unavailable=True
             )
@@ -330,6 +390,8 @@ class VaultRepository:
 
     def _delete_text_if_unchanged(self, path: str, expected_content: str) -> None:
         """Remove a note during rollback only while it still matches this batch's write."""
+        if self._active_prepare_batch() is not None:
+            raise VaultAccessError("Physical deletion is unavailable inside a prepare batch")
         relative_path = self._validate_note_path(path)
         with self._transaction_guard(write=True), _CONDITIONAL_REPLACE_LOCK:
             directory_fd, locked_parent = self._lock_note_parent(
@@ -351,29 +413,72 @@ class VaultRepository:
         """Return a context manager that rolls back all this request's note mutations on failure."""
         return _atomic_write_batch(self)
 
-    def replace_text_batch(self, changes: dict[str, tuple[str, str]]) -> None:
+    def prepare_write_batch(self) -> Iterator[dict[str, tuple[str | None, str]]]:
+        """Stage note mutations in memory and yield their final ``(before, after)`` delta."""
+        return _prepare_write_batch(self)
+
+    def replace_text_batch(self, changes: dict[str, tuple[str | None, str]]) -> None:
         """Durably roll forward an exact multi-note Markdown transaction after interruption.
 
         The journal is written and fsynced before the first note changes. Recovery applies each
         desired image only when the current file still equals its recorded before image; already
-        applied images are accepted. Any third image is an external conflict and fails closed.
+        applied images are accepted. A ``None`` before image means the target must not exist and
+        is recorded in a version 2 journal. Any third image is an external conflict and fails closed.
         """
+        active_batch = getattr(_WRITE_BATCH_LOCAL, "batch", None)
+        if active_batch is not None and active_batch.prepare:
+            raise VaultAccessError("Durable publication is unavailable inside a prepare batch")
         if not isinstance(changes, dict) or len(changes) < 2:
             raise TypeError("A durable note transaction requires at least two changed paths")
         normalized = {}
         for path, pair in changes.items():
-            self._validate_note_path(path)
-            if not isinstance(pair, tuple) or len(pair) != 2 or not all(isinstance(v, str) for v in pair):
-                raise TypeError("Transaction changes must map paths to (before, after) text")
+            canonical_path = self._validate_note_path(path).as_posix()
+            if (
+                not isinstance(pair, tuple)
+                or len(pair) != 2
+                or (pair[0] is not None and not isinstance(pair[0], str))
+                or not isinstance(pair[1], str)
+            ):
+                raise TypeError(
+                    "Transaction changes must map paths to (before or None, after) text"
+                )
             if pair[0] == pair[1]:
                 raise ValueError("Transaction contains an unchanged note")
-            normalized[path] = {"before": pair[0], "after": pair[1]}
+            if canonical_path in normalized:
+                raise ValueError("Transaction contains duplicate note paths")
+            normalized[canonical_path] = {"before": pair[0], "after": pair[1]}
         self.recover_transactions()
         with self._transaction_lock():
+            # Reject the entire request before creating a durable intent if any current
+            # image, target kind, or parent differs from the caller's reviewed snapshot.
+            for path, images in normalized.items():
+                directory_fd, locked_parent = self._lock_note_parent(path)
+                try:
+                    relative = self._validate_note_path(path)
+                    target = locked_parent / relative.name
+                    try:
+                        mode = target.lstat().st_mode
+                    except FileNotFoundError:
+                        current = None
+                    else:
+                        if not stat.S_ISREG(mode):
+                            raise NoteUnavailableError("Transaction target is not a regular note")
+                        current = self._read_text_unlocked(path)
+                    if current != images["before"]:
+                        raise ConcurrentNoteUpdateError(
+                            "Note changed before durable transaction intent"
+                        )
+                finally:
+                    self._unlock_note_parent(directory_fd)
             self._ensure_transaction_root()
             journal = self._transaction_root / f"{uuid.uuid4().hex}.json"
-            payload = json.dumps({"version": 1, "changes": normalized}, ensure_ascii=False,
-                                 sort_keys=True, separators=(",", ":")).encode("utf-8")
+            version = 2 if any(images["before"] is None for images in normalized.values()) else 1
+            payload = json.dumps(
+                {"version": version, "changes": normalized},
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
             self._write_durable_file(journal, payload)
             self._fsync_directory(self._transaction_root)
             previous_recovery = self._is_recovering()
@@ -401,17 +506,32 @@ class VaultRepository:
                             raise ValueError("transaction journal is not a regular file")
                         payload = json.loads(journal.read_text(encoding="utf-8"))
                         changes = payload["changes"]
-                        if payload.get("version") != 1 or not isinstance(changes, dict) or len(changes) < 2:
+                        version = payload.get("version")
+                        if (
+                            version not in (1, 2)
+                            or not isinstance(changes, dict)
+                            or len(changes) < 2
+                        ):
                             raise ValueError("invalid transaction journal")
                         for path, images in changes.items():
                             self._validate_note_path(path)
-                            if set(images) != {"before", "after"} or not all(isinstance(v, str) for v in images.values()):
+                            if (
+                                set(images) != {"before", "after"}
+                                or not isinstance(images["after"], str)
+                                or (
+                                    images["before"] is not None
+                                    and not isinstance(images["before"], str)
+                                )
+                                or (version == 1 and images["before"] is None)
+                            ):
                                 raise ValueError("invalid transaction images")
                         self._apply_journal(journal, changes)
                         journal.unlink()
                         self._fsync_directory(self._transaction_root)
                     except Exception as error:
-                        raise VaultAccessError("Pending note transaction conflicts with current vault state") from error
+                        raise VaultAccessError(
+                            "Pending note transaction conflicts with current vault state"
+                        ) from error
         finally:
             self._transaction_local.recovering = previous_recovery
 
@@ -430,7 +550,11 @@ class VaultRepository:
             return
         if create:
             self._ensure_transaction_root()
-        descriptor = os.open(self._transaction_root / ".lock", os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        descriptor = os.open(
+            self._transaction_root / ".lock",
+            os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             self._transaction_local.lock_depth = 1
@@ -445,6 +569,11 @@ class VaultRepository:
 
     @contextmanager
     def _transaction_guard(self, *, write: bool = False) -> Iterator[None]:
+        batch = getattr(_WRITE_BATCH_LOCAL, "batch", None)
+        if batch is not None and batch.prepare and batch.repository is self:
+            with self._transaction_lock(create=write):
+                yield
+            return
         if self._is_recovering():
             yield
             return
@@ -463,18 +592,36 @@ class VaultRepository:
             raise VaultAccessError("Transaction journal directory is unsafe")
         self._fsync_directory(self._transaction_root.parent)
 
-    def _apply_journal(self, journal: Path, changes: dict[str, dict[str, str]]) -> None:
+    def _apply_journal(self, journal: Path, changes: dict[str, dict[str, str | None]]) -> None:
         for path, images in changes.items():
-            current = self._read_text_unlocked(path)
+            relative = self._validate_note_path(path)
+            directory_fd, locked_parent = self._lock_note_parent(path)
+            try:
+                target = locked_parent / relative.name
+                try:
+                    mode = target.lstat().st_mode
+                except FileNotFoundError:
+                    current = None
+                else:
+                    if not stat.S_ISREG(mode):
+                        raise NoteUnavailableError("Transaction target is not a regular note")
+                    current = self._read_text_unlocked(path)
+            finally:
+                self._unlock_note_parent(directory_fd)
             if current == images["after"]:
                 continue
             if current != images["before"]:
                 raise ConcurrentNoteUpdateError("Note changed after durable transaction intent")
-            self.replace_text_if_unchanged(path, images["before"], images["after"])
+            if images["before"] is None:
+                self.create_text(path, images["after"])
+            else:
+                self.replace_text_if_unchanged(path, images["before"], images["after"])
 
     @staticmethod
     def _write_durable_file(path: Path, payload: bytes) -> None:
-        descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+        )
         try:
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(payload)
@@ -510,6 +657,77 @@ class VaultRepository:
         batch = getattr(_WRITE_BATCH_LOCAL, "batch", None)
         if batch is not None and batch.repository is self:
             batch.after[path] = content
+
+    @staticmethod
+    def _active_prepare_batch() -> _WriteBatch | None:
+        batch = getattr(_WRITE_BATCH_LOCAL, "batch", None)
+        return batch if batch is not None and batch.prepare else None
+
+    def _prepare_create_text(self, path: str, content: str, canonical_path: str) -> None:
+        try:
+            content.encode("utf-8")
+        except UnicodeEncodeError:
+            raise VaultAccessError("Unable to create note") from None
+        batch = self._active_prepare_batch()
+        if batch is None or batch.repository is not self:
+            raise VaultAccessError("Prepared writes cannot span repositories")
+        directory_fd, parent = self._lock_note_parent(canonical_path)
+        try:
+            target = parent / self._validate_note_path(canonical_path).name
+            previous = batch.after.get(canonical_path)
+            if previous is not None:
+                raise NoteAlreadyExistsError(f"Note already exists: {canonical_path}")
+            try:
+                target.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise NoteAlreadyExistsError(f"Note already exists: {canonical_path}")
+            batch.before.setdefault(canonical_path, None)
+            batch.after[canonical_path] = content
+        finally:
+            self._unlock_note_parent(directory_fd)
+
+    def _prepare_replace_text(
+        self, path: str, content: str, canonical_path: str, expected_content: str | None = None
+    ) -> None:
+        try:
+            content.encode("utf-8")
+        except UnicodeEncodeError:
+            raise VaultAccessError("Unable to replace note") from None
+        batch = self._active_prepare_batch()
+        if batch is None or batch.repository is not self:
+            raise VaultAccessError("Prepared writes cannot span repositories")
+        directory_fd, parent = self._lock_note_parent(
+            canonical_path, missing_parent_is_unavailable=True
+        )
+        try:
+            target = parent / self._validate_note_path(canonical_path).name
+            original = batch.before.get(canonical_path, _UNSTAGED)
+            staged = batch.after.get(canonical_path, _UNSTAGED)
+            try:
+                status = target.lstat()
+            except FileNotFoundError:
+                physical = None
+            else:
+                if not stat.S_ISREG(status.st_mode):
+                    raise NoteUnavailableError(f"Note is unavailable: {canonical_path}")
+                physical = self._read_text_unlocked(canonical_path)
+
+            if original is _UNSTAGED:
+                if physical is None:
+                    raise NoteUnavailableError(f"Note is unavailable: {canonical_path}")
+                original = physical
+            elif physical != original:
+                raise ConcurrentNoteUpdateError("Note changed during prepared write")
+
+            current = staged if staged is not _UNSTAGED else original
+            if expected_content is not None and current != expected_content:
+                raise ConcurrentNoteUpdateError("Note changed before conditional replacement")
+            batch.before.setdefault(canonical_path, original)
+            batch.after[canonical_path] = content
+        finally:
+            self._unlock_note_parent(directory_fd)
 
     def _replace_text_unlocked(self, path: str, content: str, locked_parent: Path) -> None:
         """Perform the validated atomic replacement while the parent directory is locked."""
@@ -609,6 +827,11 @@ class VaultRepository:
         if not isinstance(content, str):
             raise TypeError("Note content must be text")
         with self._transaction_guard(write=True), _CONDITIONAL_REPLACE_LOCK:
+            if self._active_prepare_batch() is not None:
+                self._prepare_replace_text(
+                    path, content, relative_path.as_posix(), expected_content=expected_content
+                )
+                return
             directory_fd, locked_parent = self._lock_note_parent(
                 relative_path.as_posix(), missing_parent_is_unavailable=True
             )
@@ -627,9 +850,16 @@ class VaultRepository:
             versions: dict[str, tuple[int, ...]] = {}
             directories = [self._root]
             visited = []
+
             def fingerprint(status):
-                return (status.st_dev, status.st_ino, status.st_size,
-                        status.st_mtime_ns, status.st_ctime_ns)
+                return (
+                    status.st_dev,
+                    status.st_ino,
+                    status.st_size,
+                    status.st_mtime_ns,
+                    status.st_ctime_ns,
+                )
+
             try:
                 while directories:
                     folder = directories.pop()
@@ -641,7 +871,10 @@ class VaultRepository:
                         for entry in entries:
                             status = entry.stat(follow_symlinks=False)
                             if stat.S_ISDIR(status.st_mode):
-                                if Path(entry.path) != self._transaction_root and entry.name != ".git":
+                                if (
+                                    Path(entry.path) != self._transaction_root
+                                    and entry.name != ".git"
+                                ):
                                     directories.append(Path(entry.path))
                             elif stat.S_ISREG(status.st_mode) and entry.name.endswith(".md"):
                                 path = Path(entry.path).relative_to(self._root).as_posix()
@@ -668,7 +901,13 @@ class VaultRepository:
                 ["index.md", "people/ada.md"]
         """
         with self._transaction_guard(), _CONDITIONAL_REPLACE_LOCK:
-            return self._list_markdown_paths_unlocked()
+            paths = set(self._list_markdown_paths_unlocked())
+            batch = self._active_prepare_batch()
+            if batch is not None and batch.repository is self:
+                for path, _after in batch.after.items():
+                    if batch.before[path] is None:
+                        paths.add(path)
+            return sorted(paths)
 
     def _list_markdown_paths_unlocked(self) -> list[str]:
         paths: list[str] = []

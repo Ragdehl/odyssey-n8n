@@ -30,6 +30,7 @@ from .request_planning import (
     RequestPlan,
     RetrieveAction,
     SelectionCriteria,
+    WriteAction,
 )
 from .write_proposals import lower_write_proposal
 
@@ -220,6 +221,12 @@ class SequentialWritePlanner:
         self._last_queue_confirmed_effects: tuple[Mapping[str, Any], ...] = ()
         self.last_shared_targets: dict[int, tuple[int, int]] = {}
         self._prior_shared_identity_ids: dict[int, str] = {}
+        self._write_review_scopes: dict[int, Mapping[str, Any]] = {}
+        self.review_feedback: str | None = None
+
+    def write_review_scope(self, action: WriteAction) -> Mapping[str, Any] | None:
+        """Return semantic scope captured from the prepared unit for this exact action."""
+        return self._write_review_scopes.get(id(action))
 
     def _begin_plan(
         self, user_request: str, conversation_context: Sequence[Mapping[str, str]]
@@ -1160,6 +1167,7 @@ class SequentialWritePlanner:
                 and callable(recovery)
                 and getattr(self.adapters, "context_index", None) is not None
             )
+            atlas_result_for_review: Mapping[str, Any] | None = None
             atenea_call = getattr(self.adapters, "atenea", None)
             recovery_bindings = None
             circe_destination = None
@@ -1191,10 +1199,15 @@ class SequentialWritePlanner:
                         ),
                     },
                 )
+                atlas_result_for_review = result if isinstance(result, Mapping) else None
                 circe_call = getattr(self.adapters, "circe_after_atlas", None)
                 if (
                     use_unified
-                    and (selected_unit.get("instructions") or unit_requires_prior_result)
+                    and (
+                        selected_unit.get("instructions")
+                        or unit_requires_prior_result
+                        or self.review_feedback
+                    )
                     and callable(circe_call)
                 ):
                     bindings_call = getattr(self.adapters, "atlas_write_bindings", None)
@@ -1598,21 +1611,23 @@ class SequentialWritePlanner:
                         return output
 
                     while True:
+                        circe_arguments = {
+                            "unit": selected_unit,
+                            "message": unit_request if len(unit_rows) > 1 else user_request,
+                            "hermes": hermes,
+                            "temporal_interpretation": temporal_interpretation,
+                            "atlas_result": result,
+                            "atlas_evidence": tuple(atlas_evidence),
+                            "prior_results": dependency_results,
+                            "reference_time": self.reference_time,
+                            "function_tools": circe_function_tools,
+                            "function_dispatch": dispatch_circe_tool,
+                        }
+                        if self.review_feedback is not None:
+                            circe_arguments["review_feedback"] = self.review_feedback
                         circe = invoke(
                             "circe",
-                            partial(
-                                circe_call,
-                                unit=selected_unit,
-                                message=unit_request if len(unit_rows) > 1 else user_request,
-                                hermes=hermes,
-                                temporal_interpretation=temporal_interpretation,
-                                atlas_result=result,
-                                atlas_evidence=tuple(atlas_evidence),
-                                prior_results=dependency_results,
-                                reference_time=self.reference_time,
-                                function_tools=circe_function_tools,
-                                function_dispatch=dispatch_circe_tool,
-                            ),
+                            partial(circe_call, **circe_arguments),
                         )
                         if circe.get("status") != "needs_evidence":
                             break
@@ -2284,7 +2299,7 @@ class SequentialWritePlanner:
                     nova_unit,
                     temporal_interpretation,
                     destination,
-                    bindings,
+                    (*bindings, *unbound_mentions),
                 )
 
             resolved_nova = getattr(self.adapters, "nova_facts_resolved", None)
@@ -2484,6 +2499,59 @@ class SequentialWritePlanner:
                 if destination is not None
                 else ()
             )
+            # Scope ownership comes from Polaris, not the wording model. Use the same
+            # lowering contract for each scope and preserve per-fact SELF participation.
+            additional_fact_results = []
+            if destination is not None and destination.get("additional_fact_scopes"):
+
+                def resolved_owner_ref(
+                    ref: str | None, self_ref: str | None = authenticated_self_ref
+                ) -> str | None:
+                    return self_ref if ref == "self" and self_ref is not None else ref
+
+                binding_states = {row.get("ref"): row.get("state") for row in lowering_bindings}
+                for scope_index, scope in enumerate(destination["additional_fact_scopes"]):
+                    scope_destination = resolved_owner_ref(scope.get("destination"))
+                    if scope.get("only_if_new") and binding_states.get(scope_destination) != "new":
+                        continue
+                    scope_rows = []
+                    implicit_by_owner = {}
+                    for row in facts.get("scoped_facts", ()):
+                        if row.get("scope_index") != scope_index:
+                            continue
+                        owner_ref = resolved_owner_ref(row.get("destination"))
+                        text = row.get("text")
+                        scope_rows.append({"destination": owner_ref, "text": text})
+                        if (
+                            isinstance(text, str)
+                            and row.get("self_role") == "participant"
+                            and authenticated_self_ref is not None
+                            and owner_ref != authenticated_self_ref
+                            and f"{{{authenticated_self_ref}|" not in text
+                            and f"{{{authenticated_self_ref}}}" not in text
+                        ):
+                            implicit_by_owner[owner_ref] = (
+                                FactReference(
+                                    role="implicit_self_participant",
+                                    mention=None,
+                                    target_id=authenticated_self["stable_id"],
+                                ),
+                            )
+                    additional_fact_results.append(
+                        {
+                            "fact": {
+                                "destination": scope_destination,
+                                "text": scope_rows[0]["text"] if scope_rows else None,
+                            },
+                            "owner_destinations": tuple(
+                                resolved_owner_ref(ref)
+                                for ref in scope.get("additional_destinations", ())
+                            ),
+                            "owner_facts": tuple(scope_rows),
+                            "calendar_date": scope.get("calendar_date"),
+                            "implicit_references_by_owner": implicit_by_owner,
+                        }
+                    )
             try:
                 reference_unit_indexes: dict[str, int] = {}
                 lowered = lower_write_proposal(
@@ -2531,6 +2599,7 @@ class SequentialWritePlanner:
                     ),
                     reference_unit_indexes=reference_unit_indexes,
                     implicit_fact_references=implicit_fact_references,
+                    additional_fact_results=additional_fact_results,
                     group_refs=frozenset(
                         f"r{index}"
                         for index, row in enumerate(hermes.get("references", ()))
@@ -2635,6 +2704,57 @@ class SequentialWritePlanner:
                         if len(targets) == 1
                     }
                 )
+            for lowered_action in lowered.actions:
+                if isinstance(lowered_action, WriteAction):
+                    reference_results = (
+                        atlas_result_for_review.get("reference_results", ())
+                        if atlas_result_for_review is not None
+                        else ()
+                    )
+                    hermes_references = hermes.get("references", ())
+                    identity_evidence = []
+                    for evidence_row in reference_results:
+                        if not isinstance(evidence_row, Mapping):
+                            continue
+                        ref = evidence_row.get("ref")
+                        ref_index = (
+                            int(ref[1:])
+                            if isinstance(ref, str) and ref.startswith("r") and ref[1:].isdigit()
+                            else -1
+                        )
+                        if not 0 <= ref_index < len(hermes_references):
+                            continue
+                        reference = hermes_references[ref_index]
+                        if not isinstance(reference, Mapping):
+                            continue
+                        identity_evidence.append(
+                            {
+                                "ref": ref,
+                                "mention": reference.get("mention"),
+                                "description": reference.get("description"),
+                                "status": evidence_row.get("status"),
+                                "member_ids": list(evidence_row.get("member_ids", ())),
+                                "candidate_ids": list(evidence_row.get("candidate_ids", ())),
+                                "justification": evidence_row.get("explanation"),
+                            }
+                        )
+                    self._write_review_scopes[id(lowered_action)] = {
+                        "unit": dict(selected_unit),
+                        "unit_message": unit_request,
+                        "hermes": dict(prepared.hermes),
+                        "atlas_identity_evidence": identity_evidence,
+                        "authorized_new_identities": [
+                            {
+                                "unit_index": target_index,
+                                "name": name,
+                                "type": note_type,
+                            }
+                            for target_index, name, note_type in lowered_action.authorized_new_targets
+                        ],
+                        "temporal_interpretation": prepared.temporal,
+                        "reference_time": dict(self.reference_time),
+                        "unit_index": unit_index,
+                    }
             planned_actions.extend(lowered.actions)
             plan_limitations.extend(
                 item for item in lowered.limitations if item not in plan_limitations
@@ -2725,6 +2845,8 @@ def _nova_requires_atlas_bindings(
     """Whether Polaris selected owners whose identities are unavailable before Atlas."""
     if not isinstance(destination, Mapping):
         return False
+    if destination.get("additional_fact_scopes"):
+        return True
     additional = destination.get("additional_destinations", ())
     if isinstance(additional, Sequence) and not isinstance(additional, (str, bytes)) and additional:
         return True

@@ -1128,3 +1128,83 @@ def test_d4_recorded_resolved_owner_facts_replay_with_secondary_reference_links(
     assert [reference.target_index for reference in noa.references] == [0]
     assert [reference.mention for reference in ada.references] == ["Nébula"]
     assert [reference.mention for reference in noa.references] == ["Nébula"]
+
+
+def test_multiple_scopes_share_canonical_owner_and_keep_fact_metadata_separate() -> None:
+    from odyssey_core.atomic_facts import FactReference
+
+    schema = {
+        "types": [
+            {"id": "person", "properties": []},
+            {"id": "calendar_day", "properties": [], "managed_by": "calendar"},
+        ]
+    }
+    bindings = (
+        {
+            "ref": "r0",
+            "state": "self",
+            "type": "person",
+            "name": "Self",
+            "mention": "I",
+            "stable_id": "self-id",
+        },
+        {"ref": "r1", "state": "new", "type": "person", "name": "Marta", "mention": "Marta"},
+        {"ref": "r2", "state": "new", "type": "person", "name": "Pau", "mention": "Pau"},
+        {"ref": "r3", "state": "ambiguous", "mention": "Leo", "candidate_ids": ["leo-a", "leo-b"]},
+    )
+    self_ref = FactReference(role="implicit_self_participant", mention=None, target_id="self-id")
+    plan = lower_write_proposal(
+        bindings=bindings,
+        schema=schema,
+        calendar_date="2026-12-19",
+        occurrence_date=None,
+        fact_result={
+            "fact": {"destination": "calendar", "text": "Haremos una cena con {r1|Marta}."}
+        },
+        property_result={"properties": []},
+        implicit_fact_references=(self_ref,),
+        additional_fact_results=(
+            {
+                "fact": {"destination": "r1", "text": "Es amiga mía."},
+                "owner_facts": [{"destination": "r1", "text": "Es amiga mía."}],
+                "implicit_references_by_owner": {"r1": (self_ref,)},
+            },
+            {
+                "fact": {"destination": "r1", "text": "Con {r2|Pau} tiene a {r3|Leo}."},
+                "owner_facts": [{"destination": "r1", "text": "Con {r2|Pau} tiene a {r3|Leo}."}],
+            },
+        ),
+    )
+    assert len(plan.actions) == 1
+    action = plan.actions[0]
+    assert len(action.units) == 4
+    assert action.authorized_new_targets == ((1, "Marta", "person"), (2, "Pau", "person"))
+    owner = action.units[1]
+    assert owner.facts == ("Es amiga mía.", "Con {{ref:0}} tiene a Leo.")
+    assert owner.references[0].target_index == 2
+    assert owner.fact_references_by_fact[0] == (self_ref,)
+    (pending,) = owner.fact_references_by_fact[1]
+    assert pending.role == "pending_reference" and pending.candidate_ids == ("leo-a", "leo-b")
+    assert action.units[-1].fact_references_by_fact == ((self_ref,),)
+
+
+def test_unassigned_additional_fact_defers_the_whole_proposal() -> None:
+    """A nullable Polaris destination is unresolved, even with a valid primary owner."""
+    result = lower_write_proposal(
+        bindings=(
+            {"ref": "r0", "state": "new", "type": "person", "name": "Ada", "mention": "Ada"},
+        ),
+        schema={"types": [{"id": "person", "properties": []}]},
+        occurrence_date=None,
+        fact_result={"fact": {"destination": "r0", "text": "Ada viaja."}},
+        property_result={"properties": []},
+        additional_fact_results=(
+            {
+                "fact": {"destination": None, "text": "El equipo se reúne."},
+                "owner_facts": ({"destination": None, "text": "El equipo se reúne."},),
+            },
+        ),
+    )
+    assert isinstance(result, PlannerClarification)
+    assert result.code == "WRITE_DESTINATION_UNRESOLVED"
+    assert result.resume_plan is None

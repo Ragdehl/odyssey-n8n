@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-import tempfile
 import subprocess
 import sys
+import tempfile
+import threading
 import unittest
 from pathlib import Path
 
+import pytest
+
 from odyssey_core.storage import (
+    ConcurrentNoteUpdateError,
     InvalidNotePath,
     NoteAlreadyExistsError,
     NoteUnavailableError,
-    ConcurrentNoteUpdateError,
     VaultAccessError,
     VaultRepository,
 )
@@ -46,6 +49,22 @@ class VaultRepositoryTests(unittest.TestCase):
                 raise RuntimeError("later unit failed")
         self.assertEqual(self.repository.read_text("existing.md"), "before")
         self.assertEqual(self.repository.list_markdown_paths(), ["existing.md"])
+
+    def test_batch_create_fsync_failure_after_publication_removes_its_note(self) -> None:
+        target = self.vault / "new.md"
+        original_fsync = self.repository._fsync_directory
+
+        def fail_after_publication(path: Path) -> None:
+            if path == self.vault and target.exists():
+                raise OSError("synthetic directory fsync failure")
+            original_fsync(path)
+
+        self.repository._fsync_directory = fail_after_publication
+        with pytest.raises(VaultAccessError):
+            with self.repository.atomic_write_batch():
+                self.repository.create_text("new.md", "new")
+
+        self.assertFalse(target.exists())
 
     def test_failed_conditional_write_does_not_claim_or_rollback_external_change(self) -> None:
         """A rejected CAS has no batch effect and must leave the concurrent content intact."""
@@ -137,6 +156,21 @@ class VaultRepositoryTests(unittest.TestCase):
         self.repository.create_text("created.md", content)
 
         self.assertEqual((self.vault / "created.md").read_text(encoding="utf-8"), content)
+
+    def test_create_fsync_failure_after_publication_removes_its_note(self) -> None:
+        target = self.vault / "new.md"
+        original_fsync = self.repository._fsync_directory
+
+        def fail_after_publication(path: Path) -> None:
+            if path == self.vault and target.exists():
+                raise OSError("synthetic directory fsync failure")
+            original_fsync(path)
+
+        self.repository._fsync_directory = fail_after_publication
+        with self.assertRaises(VaultAccessError):
+            self.repository.create_text("new.md", "new")
+
+        self.assertFalse(target.exists())
 
     def test_creates_nested_note_only_when_parent_exists(self) -> None:
         """Create within an existing parent and never invent a missing directory tree."""
@@ -257,18 +291,18 @@ class VaultRepositoryTests(unittest.TestCase):
 
 
 def _crash_child(vault: Path, hook: str, expected: int) -> None:
-    code = f'''import os, sys
+    code = f"""import os, sys
 from odyssey_core.storage import VaultRepository
 repo = VaultRepository(sys.argv[1])
 {hook}
 repo.replace_text_batch({{"a.md": ("a0", "a1"), "b.md": ("b0", "b1")}})
-'''
+"""
     result = subprocess.run([sys.executable, "-c", code, str(vault)], check=False)
     assert result.returncode == expected
 
 
 def _crash_during_recovery(vault: Path) -> None:
-    code = '''import os, sys
+    code = """import os, sys
 from odyssey_core.storage import VaultRepository
 original = VaultRepository.replace_text_if_unchanged
 c = [0]
@@ -278,7 +312,7 @@ def stop_after_recovery_write(self, *args):
  if c[0] == 1: os._exit(74)
 VaultRepository.replace_text_if_unchanged = stop_after_recovery_write
 VaultRepository(sys.argv[1])
-'''
+"""
     result = subprocess.run([sys.executable, "-c", code, str(vault)], check=False)
     assert result.returncode == 74
 
@@ -312,6 +346,187 @@ def test_durable_batch_crash_recovery_and_idempotence(tmp_path: Path) -> None:
     _crash_child(vault, hook, 73)
     final = VaultRepository(vault)
     assert (final.read_text("a.md"), final.read_text("b.md")) == ("a1", "b1")
+    assert not list((vault / ".odyssey-transactions").glob("*.json"))
+
+
+def test_durable_batch_creates_and_replaces_exact_text(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("existing.md", "antes\r\n☕")
+
+    repo.replace_text_batch(
+        {"existing.md": ("antes\r\n☕", "después\n"), "new.md": (None, "# nuevo\r\n")}
+    )
+
+    assert (vault / "existing.md").read_bytes() == "después\n".encode()
+    assert (vault / "new.md").read_bytes() == b"# nuevo\r\n"
+    assert not list((vault / ".odyssey-transactions").glob("*.json"))
+
+
+def test_durable_batch_preflight_conflict_has_no_effect_or_journal(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("existing.md", "external")
+
+    try:
+        repo.replace_text_batch({"existing.md": ("expected", "ours"), "new.md": (None, "new")})
+    except ConcurrentNoteUpdateError:
+        pass
+    else:
+        raise AssertionError("preflight conflict must fail")
+
+    assert (vault / "existing.md").read_bytes() == b"external"
+    assert not (vault / "new.md").exists()
+    assert not list((vault / ".odyssey-transactions").glob("*.json"))
+
+
+def test_durable_batch_crash_after_create_recovers_idempotently(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("existing.md", "before")
+    code = """import os, sys
+from odyssey_core.storage import VaultRepository
+repo = VaultRepository(sys.argv[1])
+original = repo.create_text
+def create_then_exit(*args):
+ original(*args)
+ os._exit(75)
+repo.create_text = create_then_exit
+repo.replace_text_batch({"existing.md": ("before", "after"), "new.md": (None, "created")})
+"""
+    result = subprocess.run([sys.executable, "-c", code, str(vault)], check=False)
+    assert result.returncode == 75
+
+    recovered = VaultRepository(vault)
+    assert recovered.read_text("existing.md") == "after"
+    assert recovered.read_text("new.md") == "created"
+    recovered.recover_transactions()
+    assert not list((vault / ".odyssey-transactions").glob("*.json"))
+
+
+def test_durable_batch_creation_collision_and_symlink_fail_before_journal(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("existing.md", "keep")
+    outside = tmp_path / "outside.md"
+    outside.write_text("outside", encoding="utf-8")
+    (vault / "linked.md").symlink_to(outside)
+
+    for path, error in (
+        ("existing.md", ConcurrentNoteUpdateError),
+        ("linked.md", NoteUnavailableError),
+    ):
+        with pytest.raises(error):
+            repo.replace_text_batch({"safe.md": (None, "safe"), path: (None, "new")})
+        assert not (vault / "safe.md").exists()
+        assert not list((vault / ".odyssey-transactions").glob("*.json"))
+    assert (vault / "existing.md").read_bytes() == b"keep"
+    assert outside.read_bytes() == b"outside"
+
+
+def test_prepare_batch_stages_create_and_repeated_updates_until_explicit_commit(
+    tmp_path: Path,
+) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("existing.md", "before")
+
+    with repo.prepare_write_batch() as changes:
+        repo.create_text("new.md", "start\r\n☕")
+        repo.replace_text("new.md", "middle\n")
+        repo.replace_text_if_unchanged("new.md", "middle\n", "final\r\n")
+        repo.replace_text("existing.md", "updated")
+        assert repo.read_text("new.md") == "final\r\n"
+        assert repo.read_text("existing.md") == "updated"
+        assert repo.list_markdown_paths() == ["existing.md", "new.md"]
+        assert not (vault / "new.md").exists()
+        assert (vault / "existing.md").read_bytes() == b"before"
+        assert not list((vault / ".odyssey-transactions").glob("*.json"))
+
+    assert changes == {
+        "new.md": (None, "final\r\n"),
+        "existing.md": ("before", "updated"),
+    }
+    repo.replace_text_batch(changes)
+    assert (vault / "new.md").read_bytes() == b"final\r\n"
+    assert (vault / "existing.md").read_bytes() == b"updated"
+
+
+def test_prepare_batch_noops_conflicts_and_exception_have_no_effect(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("existing.md", "same")
+
+    with repo.prepare_write_batch() as changes:
+        repo.replace_text("existing.md", "intermediate")
+        repo.replace_text("existing.md", "same")
+    assert changes == {}
+    assert (vault / "existing.md").read_bytes() == b"same"
+
+    with pytest.raises(ConcurrentNoteUpdateError):
+        with repo.prepare_write_batch():
+            repo.replace_text_if_unchanged("existing.md", "stale", "never")
+    assert (vault / "existing.md").read_bytes() == b"same"
+
+    with pytest.raises(RuntimeError, match="discard"):
+        with repo.prepare_write_batch() as discarded:
+            repo.create_text("new.md", "staged")
+            repo.replace_text("existing.md", "staged")
+            raise RuntimeError("discard")
+    assert discarded == {}
+    assert not (vault / "new.md").exists()
+    assert (vault / "existing.md").read_bytes() == b"same"
+
+
+def test_prepare_batch_is_thread_local_and_rejects_publication_bypass(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    other = VaultRepository(vault)
+
+    with repo.prepare_write_batch() as changes:
+        repo.create_text("new.md", "staged")
+        assert repo.read_text("new.md") == "staged"
+        assert other.list_markdown_paths() == []
+        with pytest.raises(NoteUnavailableError):
+            other.read_text("new.md")
+
+        observations: list[list[str]] = []
+        thread = threading.Thread(target=lambda: observations.append(repo.list_markdown_paths()))
+        thread.start()
+        thread.join()
+        assert observations == [[]]
+        with pytest.raises(VaultAccessError):
+            repo.replace_text_batch({"a.md": (None, "a"), "b.md": (None, "b")})
+
+    assert not (vault / "new.md").exists()
+    assert changes == {"new.md": (None, "staged")}
+    repo.create_text("new.md", changes["new.md"][1])
+    assert (vault / "new.md").read_bytes() == b"staged"
+
+
+def test_prepare_batch_commit_conflict_does_not_publish_other_changes(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    repo = VaultRepository(vault)
+    repo.create_text("existing.md", "before")
+
+    with repo.prepare_write_batch() as changes:
+        repo.replace_text("existing.md", "prepared")
+        repo.create_text("new.md", "also prepared")
+    other = VaultRepository(vault)
+    other.replace_text("existing.md", "external")
+
+    with pytest.raises(ConcurrentNoteUpdateError):
+        repo.replace_text_batch(changes)
+    assert (vault / "existing.md").read_bytes() == b"external"
+    assert not (vault / "new.md").exists()
     assert not list((vault / ".odyssey-transactions").glob("*.json"))
 
 

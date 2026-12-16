@@ -89,6 +89,56 @@ def test_application_result_serialization_exposes_only_public_evidence() -> None
     assert "prompt" not in json.dumps(response)
 
 
+def test_committed_write_review_sentence_serializes_from_success_message() -> None:
+    response = application_result_to_response(
+        ApplicationResult(
+            request_id="write-reviewed",
+            status=ApplicationStatus.COMPLETED,
+            action_results=(
+                ActionResult(
+                    0,
+                    "write",
+                    ActionStatus.COMPLETED,
+                    apolo={
+                        "decision": "accept",
+                        "success_message": "He guardado el dato.",
+                        "explanation": "El cambio revisado se confirmó.",
+                    },
+                ),
+            ),
+            affected_stable_note_ids=("note-1",),
+        )
+    )
+
+    assert response["message"] == "He guardado el dato."
+    assert response["speaker_id"] == "apolo"
+
+
+def test_revised_write_review_never_serializes_a_success_message() -> None:
+    response = application_result_to_response(
+        ApplicationResult(
+            request_id="write-revise",
+            status=ApplicationStatus.NEEDS_ATTENTION,
+            action_results=(
+                ActionResult(
+                    0,
+                    "write",
+                    ActionStatus.DEFERRED,
+                    reason="WRITE_REVIEW_REVISE",
+                    apolo={
+                        "decision": "revise",
+                        "feedback": "Preserve the qualification.",
+                        "explanation": "The staged proposal omits a detail.",
+                    },
+                ),
+            ),
+            affected_stable_note_ids=(),
+        )
+    )
+    assert response["status"] == "needs_attention"
+    assert "message" not in response
+
+
 def test_application_result_serialization_exposes_bounded_operational_evidence() -> None:
     """Serialize stage timing and counters while excluding provider payload details."""
     result = ApplicationResult(
