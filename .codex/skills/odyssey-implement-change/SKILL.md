@@ -22,7 +22,7 @@ Leer [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodol
 - Cambiar el dueño compartido mínimo y reusar Core/Writer, recuperación/backlinks, NoteSchema dinámico, validación de Calendar, idempotencia y observabilidad ya existentes.
 - IA interpreta significado; código ejecuta y valida integridad/seguridad. Sin branches por ejemplos, frases, nombres, verbos, idiomas, orden sintáctico, tipo ordinario o resultado literal del test.
 - No agregar validadores de outputs IA→IA ni duplicar campos/estructura que controla el proveedor. Pasar outputs incompletos a la siguiente IA cuando sean útiles, con mensaje/contexto, sin defaults semánticos ni omisión=negación; validar en Core solo argumentos indispensables para la operación concreta y reutilizar el contrato técnico existente.
-- Fact append-only: una corrección agrega fact. Replay del mismo `request_id` es idempotencia técnica, no deduplicación semántica. No aplicar supresión literal general.
+- Fact ordinario append-only: una corrección histórica agrega fact. Para reemplazo/supresión explícitos reutilizar la mutación exacta autorizada. Replay del mismo `request_id` es idempotencia técnica, no deduplicación semántica. No aplicar supresión literal general.
 - Conservar permisos, separación DEV/PROD, schema autorizado, autenticación SELF, control de gasto nativo y persistencia segura. No añadir supervisor, coordinador, wrapper, gate textual ni validador semántico.
 - La especialización legítima es por contrato de aplicación (`managed_by`); no usarla para introducir capacidades no aprobadas.
 
