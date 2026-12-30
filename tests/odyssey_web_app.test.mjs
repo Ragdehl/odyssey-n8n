@@ -2995,13 +2995,13 @@ test("a note's + opens a new thread whose origin is that note: text unchanged, t
 });
 
 // #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
-function fakeInstancesBackend({unavailable = false} = {}) {
+function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = []} = {}) {
   const calls = [];
   const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
   const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
     permissions: {"notes.read": {mode: "consult"}}, permission_history: [], space: []};
   const agents = [
-    {...base, agent_id: "pa-00000000000000a1", revision: 2, scope: {root: "ga", exclude: []}, label: "Quirón · Aprender cerámica"},
+    {...base, agent_id: "pa-00000000000000a1", revision: 2, scope: {root: "ga", exclude: [...storedExclude]}, label: "Quirón · Aprender cerámica", scope_label: "Aprender cerámica"},
     {...base, agent_id: "pa-00000000000000b2", revision: 3, alias: "Maratón", scope: {root: "gb", exclude: []}, label: "Quirón · Maratón"},
   ];
   const candidates = [{id: "ga", name: "Aprender cerámica", type: "goal"}, {id: "gb", name: "Correr un maratón", type: "goal"}];
@@ -3022,9 +3022,14 @@ function fakeInstancesBackend({unavailable = false} = {}) {
     if (operation === "agent_memory") return {kind: operation, memory: {revision: 0, entries: []}};
     if (operation === "agent_activation") return {kind: operation, agent: agents[0], granted: false, preview: []};
     if (operation === "agent_instance") {
-      const excluded = (payload.scope?.exclude ?? []).map(id => ({id, name: id === "ga2" ? "Torno básico" : id, type: "goal"}));
+      // As the server: only the excluded notes the traversal meets now (ga2 and k1 are linked).
+      const excluded = (payload.scope?.exclude ?? []).filter(id => ["ga2", "k1"].includes(id)).map(id => ({id, name: id === "ga2" ? "Torno básico" : id, type: "goal"}));
       if (unavailable) return {kind: operation, agent: agents[0], label: agents[0].label, scope_label: "Aprender cerámica", root_types: ["goal"], candidates,
         scope: {state: "unavailable", root: candidates[0], notes: [], count: 0, excluded: [], omitted: 0}};
+      if (rootUnreadable && !payload.scope) return {kind: operation, agent: agents[0], label: agents[0].label, scope_label: "Aprender cerámica", root_types: ["goal"],
+        candidates: [candidates[1]], candidates_unreadable: 1,
+        scope: {state: "root_unreadable", root: null, notes: [], count: 0, excluded: [], omitted: 0}};
+      if (payload.scope) agents[0].scope = payload.scope;
       return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates,
         scope: {state: "ok", root: candidates[0], notes: [{id: "ga2", name: "Torno básico", type: "goal"}, {id: "k1", name: "Esmaltes", type: "knowledge"}].filter(row => !excluded.some(other => other.id === row.id)),
           count: 2, excluded, omitted: 0}};
@@ -3145,4 +3150,88 @@ test("the scope part comes from the server's scope_label when it sends one", asy
   assert.equal(instanceScopeText({name: "Quirón", label: "Quirón · Maratón (2)", scope_label: "Maratón (2)"}), "Maratón (2)");
   assert.equal(instanceScopeText({name: "Quirón", label: "Quirón · Aprender cerámica"}), "Aprender cerámica");
   assert.equal(instanceScopeText({name: "Mi agente", label: "Mi agente", scope_label: ""}), "");
+});
+
+test("«@Name» shared by several of the person's agents waits for an explicit choice among them; nothing is chosen for the person", async () => {
+  // #177 review B1: with two Quirón instances «@Quirón …» reached neither (and went to Hermes).
+  const backend = fakeInstancesBackend();
+  let productCalls = 0;
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle},
+    requestProductResult: async () => { productCalls += 1; throw new Error("Hermes must not receive «@Quirón»"); }});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  page.elements.form.append(page.elements.input);
+  // The suggestions name each instance by its label.
+  page.elements.input.value = "@Qui";
+  page.elements.input.emit("input");
+  const suggested = page.elements.form.querySelectorAll(".mention-option").filter(option => option.dataset.personal === "true");
+  assert.deepEqual(suggested.map(option => option.textContent), ["Quirón · Aprender cerámica", "Quirón · Maratón"]);
+  // Typed in full, the message is not sent: the person is asked which one, and keeps the text.
+  page.elements.input.value = "@Quirón ¿qué me toca hoy?";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(backend.calls.some(call => call.operation.startsWith("agent_chat")), false);
+  assert.equal(productCalls, 0);
+  assert.equal(page.elements.input.value, "@Quirón ¿qué me toca hoy?");
+  const hint = page.elements.form.querySelector(".mention-hint");
+  assert.equal(hint.dataset.kind, "choose");
+  assert.match(hint.textContent, /Tienes varios Quirón/);
+  const options = hint.querySelectorAll(".mention-option");
+  assert.deepEqual(options.map(option => option.dataset.agent), ["pa-00000000000000a1", "pa-00000000000000b2"]);
+  options[1].click();
+  assert.equal(page.elements.input.value, "@Quirón ¿qué me toca hoy?");
+  assert.equal(page.elements.form.querySelector(".mention-personal").dataset.agent, "pa-00000000000000b2");
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(backend.calls.find(call => call.operation === "agent_chat_begin").payload.agent_id, "pa-00000000000000b2");
+  assert.equal(productCalls, 0);
+});
+
+test("«@Name» resolution: one agent by its name; several only by the person's explicit choice", () => {
+  const agents = [{agent_id: "pa-1", name: "Quirón"}, {agent_id: "pa-2", name: "Quirón"}, {agent_id: "pa-3", name: "Clío"}];
+  assert.deepEqual(personalAgentMention("@Clio hola", agents), {agent: agents[2], request: "hola"});
+  assert.deepEqual(personalAgentMention("@quiron hola", agents), {ambiguous: [agents[0], agents[1]], request: "hola"});
+  assert.deepEqual(personalAgentMention("@quiron hola", agents, "pa-2"), {agent: agents[1], request: "hola"});
+  // A choice that is not one of those agents settles nothing.
+  assert.deepEqual(personalAgentMention("@quiron hola", agents, "pa-3"), {ambiguous: [agents[0], agents[1]], request: "hola"});
+});
+
+test("an instance's exclusions are kept as saved, also those not linked now; a gesture changes only its own note", async () => {
+  // #177 review B2: «kgone» was left out earlier and is not linked to the goal now.
+  const backend = fakeInstancesBackend({storedExclude: ["kgone"]});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  surface.querySelector(".personal-sheet").querySelector(".instance-exclude").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const left = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
+  assert.deepEqual(left.payload.scope, {root: "ga", exclude: ["kgone", "ga2"]});
+  surface.querySelector(".personal-sheet").querySelector(".instance-include").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const back = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
+  assert.deepEqual(back.payload.scope, {root: "ga", exclude: ["kgone"]});
+});
+
+test("a root note that cannot be read can be replaced from the sheet; unreadable candidates are counted, not shown", async () => {
+  // #177 review B4: the person corrects the root; memory and threads are the server's and stay.
+  const backend = fakeInstancesBackend({rootUnreadable: true});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
+  assert.match(scope.querySelector(".instance-scope-state").textContent, /La nota raíz no se puede leer ahora/);
+  assert.match(scope.querySelector(".instance-unreadable").textContent, /1 notas no se pueden leer/);
+  const radio = scope.querySelectorAll("input").find(input => input.dataset.root === "gb");
+  radio.checked = true; radio.emit("change");
+  scope.querySelector(".instance-save").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const saved = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
+  assert.deepEqual(saved.payload.scope, {root: "gb", exclude: []});
+  assert.equal("permissions" in saved.payload, false);
 });

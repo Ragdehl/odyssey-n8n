@@ -144,6 +144,9 @@ const journeyViewsByRequest = new Map();
 const submissionErrors = new Map();
 const threadStates = new Map();
 let resendDraft = null;
+// The personal agent the person picked among the «@» suggestions: it settles a name several of
+// their agents share (#177), and is used only while the mention still names it.
+let chosenPersonalAgent = null;
 let archiveTargetId = null;
 let archiveReturnFocus = null;
 let feedLongPress = null;
@@ -256,20 +259,30 @@ function paintMentionHint() {
   // Odyssey's own agents first, then the person's own agents (Olimpo phase 3).
   const suggestions = mentionsApply() ? [
     ...suggestAgents(input.value, language).map(identity => ({id: identity.id, name: identity.name, handle: identity.name, avatar: () => createSpeakerAvatarFor(identity.id)})),
-    ...suggestPersonalAgents(input.value).map(agent => ({id: agent.agent_id, name: agent.name, handle: agent.name.replace(/\s+/g, ""), personal: true, avatar: () => createPersonalAvatar(agent, document)})),
+    ...suggestPersonalAgents(input.value).map(agent => ({id: agent.agent_id, name: agent.label || agent.name, handle: agent.name.replace(/\s+/g, ""), personal: true, avatar: () => createPersonalAvatar(agent, document)})),
   ] : [];
+  const personal = mentionsApply() && parseAgentMention(input.value).kind === "unknown" ? personalAgentMention(input.value, undefined, chosenPersonalAgent) : null;
+  // A name several of the person's agents share: they choose which one, among the same options.
+  const choices = !suggestions.length && personal?.ambiguous ? personal.ambiguous.map(agent => ({id: agent.agent_id, name: agent.label || agent.name,
+    handle: agent.name.replace(/\s+/g, ""), personal: true, keep: personal.request, avatar: () => createPersonalAvatar(agent, document)})) : [];
   const parsed = mentionsApply() ? parseAgentMention(input.value) : {kind: "none"};
-  if (!suggestions.length && parsed.kind === "none") { mentionHint?.remove(); return; }
+  if (!suggestions.length && !choices.length && parsed.kind === "none") { mentionHint?.remove(); return; }
   if (!mentionHint) {
     mentionHint = document.createElement("div");
     mentionHint.className = "mention-hint";
     mentionHint.setAttribute("aria-live", "polite");
   }
   mentionHint.replaceChildren();
-  mentionHint.dataset.kind = suggestions.length ? "suggestions" : parsed.kind;
-  if (suggestions.length) {
+  mentionHint.dataset.kind = suggestions.length ? "suggestions" : choices.length ? "choose" : parsed.kind;
+  if (suggestions.length || choices.length) {
     mentionHint.setAttribute("aria-label", t("mention.suggestions"));
-    for (const identity of suggestions) {
+    if (choices.length) {
+      const note = document.createElement("span");
+      note.className = "mention-note";
+      note.textContent = t("mention.chooseInstance", {name: personal.ambiguous[0].name});
+      mentionHint.append(note);
+    }
+    for (const identity of suggestions.length ? suggestions : choices) {
       const option = document.createElement("button");
       option.type = "button";
       option.className = "mention-option";
@@ -279,7 +292,8 @@ function paintMentionHint() {
       name.textContent = identity.name;
       option.append(identity.avatar(), name);
       option.addEventListener("click", () => {
-        input.value = `@${identity.handle} `;
+        chosenPersonalAgent = identity.personal ? identity.id : null;
+        input.value = identity.keep ? `@${identity.handle} ${identity.keep}` : `@${identity.handle} `;
         input.focus?.();
         paintMentionHint();
       });
@@ -305,10 +319,11 @@ function paintMentionHint() {
     });
     chip.append(createSpeakerAvatarFor(parsed.agent), label, remove);
     mentionHint.append(chip);
-  } else if (parsed.kind === "unknown" && personalAgentMention(input.value)) {
+  } else if (personal?.agent) {
     const chip = document.createElement("span");
     chip.className = "mention-chip mention-personal";
-    chip.textContent = t("mention.toPersonal", {name: personalAgentMention(input.value).agent.name});
+    chip.dataset.agent = personal.agent.agent_id;
+    chip.textContent = t("mention.toPersonal", {name: personal.agent.label || personal.agent.name});
     mentionHint.append(chip);
   } else {
     const note = document.createElement("span");
@@ -2720,10 +2735,17 @@ form.addEventListener("submit", (event) => {
   }
   // «@Name» of one of the person's own agents: the message goes to that agent's own thread
   // (Olimpo phase 3). Hermes' routing and prompt do not change.
-  const personal = mention.kind === "unknown" && mentionsApply() ? personalAgentMention(input.value) : null;
+  const personal = mention.kind === "unknown" && mentionsApply() ? personalAgentMention(input.value, undefined, chosenPersonalAgent) : null;
+  if (personal?.ambiguous) {
+    // Not sent until the person picks which of their agents with that name (nothing is lost).
+    paintMentionHint();
+    input.focus();
+    return;
+  }
   if (personal) {
     if (!personal.request) { input.focus(); return; }
     input.value = "";
+    chosenPersonalAgent = null;
     mentionHint?.remove();
     selectSurface("olimpo");
     void openPersonalChat(olimpoSurface, document, {agentId: personal.agent.agent_id, request: olimpoRequest, message: personal.request});

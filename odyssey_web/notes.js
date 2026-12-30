@@ -5337,6 +5337,7 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
     const scope = element(documentImpl, "section", "instance-scope");
     scope.append(scopeChooser(documentImpl, {name: draft.definition.name, candidates: state.scope.candidates ?? [],
       current: state.scope.root ?? null, onChange: (root) => { state.scope.root = root; }}));
+    if (state.scope.unreadable) scope.append(element(documentImpl, "p", "gaia-hint instance-unreadable", t("instance.unreadable", {count: state.scope.unreadable})));
     scope.append(aliasField(documentImpl, state.scope.alias, (value) => { state.scope.alias = value; }).wrap);
     sheet.append(scope);
   }
@@ -5509,17 +5510,29 @@ function instanceSection(agent, view, documentImpl, save) {
   const chooser = () => scopeChooser(documentImpl, {name: agent.name, candidates: view.candidates ?? [], current: chosen,
     onChange: (root) => { chosen = root; }, legend: false});
   const saveScope = (next) => void save({scope: next});
+  // The exclusions the person saved, not only those met this time: a note left out that is not
+  // linked now stays left out (#177 review B2). A gesture adds or removes only its own note.
+  const stored = view.agent?.scope ?? agent.scope ?? null;
+  const storedRoot = stored?.root ?? null;
+  const savedExclude = Array.isArray(stored?.exclude) ? stored.exclude : [];
   const saveButton = () => {
     const button = element(documentImpl, "button", "gaia-primary instance-save", t("instance.save")); button.type = "button";
-    button.addEventListener("click", () => saveScope({root: chosen, exclude: scope?.root && chosen === scope.root.id ? scope.excluded.map((row) => row.id) : []}));
+    // A root of null is «a new goal, to be chosen» (the chooser's last option).
+    button.addEventListener("click", () => saveScope({root: chosen, exclude: chosen && chosen === storedRoot ? savedExclude : []}));
     return button;
   };
+  if (view.candidates_unreadable) block.dataset.unreadable = String(view.candidates_unreadable);
+  const unreadableHint = () => view.candidates_unreadable
+    ? [element(documentImpl, "p", "gaia-hint instance-unreadable", t("instance.unreadable", {count: view.candidates_unreadable}))] : [];
   if (scope?.state === "unavailable") {
     // The scope cannot be read now: say so and offer nothing that would replace the root.
     block.append(element(documentImpl, "p", "instance-scope-state", t("instance.unavailable", {name: agent.name})));
+  } else if (scope?.state === "root_unreadable") {
+    // The root's own note cannot be read: the person may choose another (memory is kept).
+    block.append(element(documentImpl, "p", "instance-scope-state", t("instance.rootUnreadable", {name: agent.name})), chooser(), ...unreadableHint(), saveButton());
   } else if (!scope || scope.state !== "ok") {
     const key = !scope ? "instance.whole" : scope.state === "pending" ? "instance.pending" : "instance.missing";
-    block.append(element(documentImpl, "p", "instance-scope-state", t(key, {name: agent.name})), chooser(), saveButton());
+    block.append(element(documentImpl, "p", "instance-scope-state", t(key, {name: agent.name})), chooser(), ...unreadableHint(), saveButton());
   } else {
     block.append(element(documentImpl, "p", "instance-scope-root", t("instance.root", {name: scope.root.name})));
     block.append(element(documentImpl, "p", "gaia-hint", t("instance.count", {count: scope.count})));
@@ -5527,26 +5540,27 @@ function instanceSection(agent, view, documentImpl, save) {
     for (const row of scope.notes) {
       const item = element(documentImpl, "li", ""); item.dataset.noteId = row.id;
       const leave = element(documentImpl, "button", "gaia-secondary instance-exclude", t("instance.exclude")); leave.type = "button";
-      leave.addEventListener("click", () => saveScope({root: scope.root.id, exclude: [...scope.excluded.map((other) => other.id), row.id]}));
+      leave.addEventListener("click", () => saveScope({root: scope.root.id, exclude: [...new Set([...savedExclude, row.id])]}));
       item.append(element(documentImpl, "span", "", row.name), leave);
       list.append(item);
     }
     block.append(list);
     if (scope.omitted) block.append(element(documentImpl, "p", "gaia-hint", t("instance.omitted", {count: scope.omitted})));
+    if (scope.unreadable) block.append(element(documentImpl, "p", "gaia-hint instance-unreadable", t("instance.unreadable", {count: scope.unreadable})));
     if (scope.excluded.length) {
       block.append(element(documentImpl, "h4", "gaia-field-label", t("instance.excluded")));
       const out = element(documentImpl, "ul", "instance-scope-excluded");
       for (const row of scope.excluded) {
         const item = element(documentImpl, "li", ""); item.dataset.noteId = row.id;
         const back = element(documentImpl, "button", "gaia-secondary instance-include", t("instance.include")); back.type = "button";
-        back.addEventListener("click", () => saveScope({root: scope.root.id, exclude: scope.excluded.filter((other) => other.id !== row.id).map((other) => other.id)}));
+        back.addEventListener("click", () => saveScope({root: scope.root.id, exclude: savedExclude.filter((id) => id !== row.id)}));
         item.append(element(documentImpl, "span", "", row.name), back);
         out.append(item);
       }
       block.append(out);
     }
     const change = element(documentImpl, "details", "instance-change");
-    change.append(element(documentImpl, "summary", "", t("instance.choose")), chooser(), saveButton());
+    change.append(element(documentImpl, "summary", "", t("instance.choose")), chooser(), ...unreadableHint(), saveButton());
     block.append(change);
   }
   let alias = agent.alias ?? "";
@@ -5767,13 +5781,18 @@ export function agentSpaceSection(space, documentImpl, actions = null) {
 // and the page shows the proposals that wait for the person's explicit answer.
 
 /** The personal agent a leading «@Name» names (accent- and space-insensitive), or null. */
-export function personalAgentMention(text, agents = olimpoPersonal.agents) {
+export function personalAgentMention(text, agents = olimpoPersonal.agents, chosen = null) {
   const match = /^\s*@([\p{L}\p{N}_-]+)(?=[\s,:;.!?]|$)[,:;.!?]?/u.exec(String(text ?? ""));
   if (!match || !Array.isArray(agents)) return null;
   const key = (value) => String(value).normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, "").toLowerCase();
   const found = agents.filter((agent) => key(agent.name) === key(match[1]));
-  if (found.length !== 1) return null;
-  return {agent: found[0], request: String(text).slice(match[0].length).trim()};
+  if (!found.length) return null;
+  const request = String(text).slice(match[0].length).trim();
+  if (found.length === 1) return {agent: found[0], request};
+  // Several of the person's agents share that name (instances of one template, or homonyms):
+  // only the one the person picked among the suggestions; never one chosen for them (#177).
+  const picked = found.find((agent) => agent.agent_id === chosen);
+  return picked ? {agent: picked, request} : {ambiguous: found, request};
 }
 
 /** The person's own agents whose name starts with what follows a lone leading «@» (suggestions). */
@@ -5987,7 +6006,8 @@ export async function openGaiaDraft(surface, documentImpl = globalThis.document,
     openGaia.draft = result.draft;
     if (Array.isArray(result.scope_candidates)) {
       // #177: the first goal the person has is preselected; «a new goal» is always offered.
-      openGaia.scope = {candidates: result.scope_candidates, root: result.scope_candidates[0]?.id ?? null, alias: ""};
+      openGaia.scope = {candidates: result.scope_candidates, root: result.scope_candidates[0]?.id ?? null, alias: "",
+        unreadable: result.scope_candidates_unreadable ?? 0};
     }
   } catch {
     openGaia = null;

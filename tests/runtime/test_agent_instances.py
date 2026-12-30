@@ -426,11 +426,23 @@ def test_the_plan_relates_its_calendar_rows_without_failing_the_space(world) -> 
 
 def test_a_note_that_cannot_be_read_leaves_the_scope_unavailable_not_the_chat(world) -> None:
     """REG-AGENT-SCOPE-UNREADABLE (#177 review, 30/12): the scope is read from the whole vault,
-    and one invalid note elsewhere made the instance's chat turn and its space fail."""
+    and one invalid note elsewhere made the instance's chat turn and its space fail. Since the
+    second review, an unreadable note is left out of the traversal and counted; a read that
+    cannot be done at all leaves the scope unavailable, never the chat or the space."""
     runtime = world["runtime"]
     agent = _activate(runtime, "gaia-q1", {"scope": {"root": "ga", "exclude": ["k1"]}})
     agent_id = agent["agent_id"]
     (world["tmp_path"] / "vault" / "broken.md").write_text("---\nid: broken\n---\nsin tipo\n")
+    # One unreadable note elsewhere: the scope is followed without it, and says how many.
+    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id, message="hola",
+        request_id="agent-turn-u0")  # fmt: skip
+    assert world["contexts"][-1]["scope"]["state"] == "ok"
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id)
+    assert shown["scope"]["state"] == "ok" and shown["scope"]["unreadable"] == 1
+    assert {row["id"] for row in shown["scope"]["notes"]} >= {"ga2", "t1"}
+    # A vault that cannot be read as a whole (here two notes claim one identity).
+    (world["tmp_path"] / "vault" / "broken.md").unlink()
+    _write_note(world["tmp_path"] / "vault", "goals/copy.md", "ga3", "Copia", "", type="goal")
     # The turn goes on; the agent is told the scope cannot be read now, with its root named.
     _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id, message="hola",
         request_id="agent-turn-u1")  # fmt: skip
@@ -499,3 +511,52 @@ def test_a_template_name_follows_the_page_language_without_changing_the_agent(wo
               "name": "Mi guía", "description": "Mía"}  # fmt: skip
     assert personal_agents.presented(edited, "es")["name"] == "Mi guía"
     assert personal_agents.presented(edited, "es")["description"] == "Mía"
+
+
+def _break_note(world, note_id: str) -> None:
+    """Make an indexed note invalid in Markdown (an edit outside Odyssey, synthetic)."""
+    path = next(p for p, nid, *_ in NOTES if nid == note_id)
+    (world["tmp_path"] / "vault" / path).write_text(f"---\nid: {note_id}\n---\nsin tipo\n")
+
+
+def test_an_unreadable_goal_never_blocks_choosing_a_root(world) -> None:
+    """REG-AGENT-ROOT-CANDIDATES (#177 review B4, 30/12): one indexed goal that could not be read
+    made gaia_begin fail (no Quirón could be activated) and hid the sheet's scope section. The
+    candidates are read note by note: the unreadable one is left out and counted."""
+    runtime = world["runtime"]
+    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "ga"}})
+    _break_note(world, "gb")
+    begun = _op(runtime, ALEX, "gaia_begin", draft_id="gaia-q9", template_id="quiron")
+    assert [row["id"] for row in begun["scope_candidates"]] == ["ga", "ga2", "ga3"]
+    assert begun["scope_candidates_unreadable"] == 1
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"], candidates=True)
+    assert "gb" not in [row["id"] for row in shown["candidates"]]
+    assert shown["candidates_unreadable"] == 1
+    # Activating a second instance still works, with a readable root.
+    second = _activate(runtime, "gaia-q8", {"scope": {"root": "ga2"}})
+    assert second["scope"] == {"root": "ga2", "exclude": []}
+
+
+def test_an_unreadable_root_can_be_replaced_keeping_memory_threads_and_exclusions(world) -> None:
+    """#177 review B2/B4: the person corrects an instance whose root cannot be read; its memory and
+    threads stay. Exclusions are stored as given, also those the traversal does not meet now."""
+    runtime = world["runtime"]
+    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})
+    agent_id = agent["agent_id"]
+    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id,
+        message="recuerda: correr los jueves", request_id="agent-turn-r1")  # fmt: skip
+    _break_note(world, "gb")
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id, candidates=True)
+    assert shown["scope"]["state"] == "root_unreadable"
+    changed = _op(runtime, ALEX, "agent_instance", agent_id=agent_id,
+                  expected_revision=shown["agent"]["revision"],
+                  scope={"root": "ga", "exclude": ["k1", "kb"]})  # fmt: skip
+    assert changed["scope"]["state"] == "ok"
+    # «kb» is not linked to «ga»: not met now, yet kept as the person saved it.
+    assert changed["agent"]["scope"] == {"root": "ga", "exclude": ["k1", "kb"]}
+    assert [row["id"] for row in changed["scope"]["excluded"]] == ["k1"]
+    memory = _op(runtime, ALEX, "agent_memory", agent_id=agent_id, action="list")["memory"]
+    assert [entry["text"] for entry in memory["entries"]] == ["correr los jueves"]
+    assert [row["number"] for row in _op(runtime, ALEX, "agent_chat_begin",
+                                         agent_id=agent_id)["threads"]] == [1]  # fmt: skip
+    assert changed["agent"]["permissions"] == agent["permissions"]

@@ -29,6 +29,11 @@ Revisión crítica (30/12, segundo commit de la rama):
 
 El recorrido del ámbito sigue leyendo la bóveda entera, una vez por espacio, turno o activación, igual que las consultas de feed existentes.
 
+Revisión del PR #191 (30/12):
+- una mención compartida por varios agentes propios espera a que la persona elija entre las sugerencias;
+- las exclusiones guardadas se conservan;
+- las notas ilegibles se dejan fuera del ámbito y de los candidatos de raíz, y se cuentan (estado `root_unreadable` si la ilegible es la raíz).
+
 ## 1. Pregunta
 
 ¿Puede una persona tener varias instancias de un agente nativo, por ejemplo un Quirón por cada objetivo de aprendizaje? Cada instancia tendría:

@@ -2636,7 +2636,10 @@ class RuntimeComposition:
             if scope is None
             else [*([scope["root"]] if scope.get("root") is not None else []), *scope["members"]]
         )
-        scope_unreadable = scope is not None and scope["state"] == "unavailable"
+        scope_unreadable = scope is not None and scope["state"] in {
+            "unavailable",
+            "root_unreadable",
+        }
 
         sections: list[dict[str, object]] = []
         for section in agent.get("space") or []:
@@ -2810,7 +2813,8 @@ class RuntimeComposition:
                 root_note = self.notes_service.summaries([scope["root"]]).get(scope["root"])
             except (NotesQueryError, OSError):
                 root_note = None
-            return {"state": "unavailable", "root": root_note, "members": [], "excluded": [],
+            state = "unavailable" if root_note is not None else "root_unreadable"
+            return {"state": state, "root": root_note, "members": [], "excluded": [],
                     "omitted": 0}  # fmt: skip
 
     def _root_types(self, agent: Mapping[str, Any]) -> list[str]:
@@ -2879,23 +2883,24 @@ class RuntimeComposition:
         scope = self._instance_scope(agent)
         result["scope"] = _scope_view(scope) if scope is not None else None
         if payload.get("candidates") is True:
-            result["candidates"] = self._scope_candidates(agent)
+            result["candidates"], result["candidates_unreadable"] = self._scope_candidates(agent)
         return result
 
-    def _scope_candidates(self, agent: Mapping[str, Any]) -> list[dict[str, object]]:
-        """The person's notes that may be this instance's root, newest first (a read)."""
+    def _scope_candidates(self, agent: Mapping[str, Any]) -> tuple[list[dict[str, object]], int]:
+        """The person's notes that may be this instance's root, newest first, and how many could
+        not be read now (left out: an invalid note never blocks activating or changing a root)."""
         if self.notes_service is None:
-            raise ValueError("Notes service is unavailable")
+            return [], 0
         rows: list[dict[str, object]] = []
+        unreadable = 0
         for type_id in self._root_types(agent):
-            page = self.notes_service.query(
-                mode="feed",
-                filters=[ContextFilter("type", "eq", type_id)],
-                sort="updated_desc",
-                page_size=40,
-            )
-            rows.extend({"id": i.id, "name": i.name, "type": i.type} for i in page.items)
-        return rows
+            try:
+                items, skipped = self.notes_service.readable_of_type(type_id, 40)
+            except (NotesQueryError, OSError):
+                continue
+            unreadable += skipped
+            rows.extend({"id": i.id, "name": i.name, "type": i.type} for i in items)
+        return rows, unreadable
 
     def _scope_context(self, agent: Mapping[str, Any]) -> dict[str, Any] | None:
         """What the agent receives of its scope (only with ``notes.read``; see turn_context)."""
@@ -4027,7 +4032,10 @@ class RuntimeComposition:
             }
             if payload.get("template_id") and _template_scope(draft) is not None:
                 # #177: what may be the new instance's root, read before anything is saved.
-                result["scope_candidates"] = self._scope_candidates(draft)
+                (
+                    result["scope_candidates"],
+                    result["scope_candidates_unreadable"],
+                ) = self._scope_candidates(draft)
             return result
         if operation == "gaia_load":
             draft = pa.load_draft(root, workspace, draft_id)
@@ -8639,6 +8647,8 @@ def _scope_view(scope: Mapping[str, Any], limit: int | None = None) -> dict[str,
         "count": len(members),
         "excluded": [row(item) for item in scope.get("excluded") or []],
         "omitted": int(scope.get("omitted") or 0) + len(members) - len(shown),
+        # Notes that cannot be read now are left out of the scope and counted (#177 review).
+        "unreadable": int(scope.get("unreadable") or 0),
     }
 
 

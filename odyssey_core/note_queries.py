@@ -1403,6 +1403,40 @@ class NotesQueryService:
                 result[str(note.metadata["id"])] = _note_summary(note)
         return result
 
+    def readable_of_type(self, type_id: str, limit: int = 40) -> tuple[list[NoteSummary], int]:
+        """Notes of one type, most recently updated first, and how many could not be read.
+
+        Each note is read on its own through the index (as ``summaries``): one that cannot be
+        read now is left out and counted instead of failing the list (#177: the roots a person
+        may choose; an invalid goal must not block choosing another one).
+        """
+        index_path = getattr(self.context_index, "path", None)
+        if index_path is None:
+            raise NotesQueryError("Notes index is unavailable")
+        try:
+            with sqlite3.connect(f"file:{index_path}?mode=ro", uri=True) as connection:
+                ids = [
+                    str(row[0])
+                    for row in connection.execute(
+                        "SELECT n.id FROM notes n JOIN note_projection p ON p.note_id = n.id "
+                        "WHERE n.type = ? ORDER BY p.updated_at DESC, n.id LIMIT ?",
+                        (type_id, max(1, min(int(limit), 200))),
+                    )
+                ]
+        except sqlite3.Error as error:
+            raise NotesQueryError("Notes index is unavailable") from error
+        found: list[NoteSummary] = []
+        unreadable = 0
+        for note_id in ids:
+            try:
+                current = self.summaries([note_id]).get(note_id)
+            except NotesQueryError:
+                unreadable += 1
+                continue
+            if current is not None and current.type == type_id:
+                found.append(current)
+        return found, unreadable
+
     def reference_scope(
         self,
         root_id: str,
@@ -1414,9 +1448,15 @@ class NotesQueryService:
         """A root note and the notes its declared relations reach (``ProgressReader.scope``).
 
         One grounded snapshot; ``root`` and ``members`` are current summaries with their computed
-        progress. Nothing is stored: the scope follows the notes as they are now.
+        progress. Nothing is stored: the scope follows the notes as they are now. A note that
+        cannot be read now is left out of the traversal and counted (``unreadable``); when it is
+        the root itself the state is ``root_unreadable``, so the person can choose another.
         """
-        notes = self._grounded_vault_notes()
+        skipped: list[str | None] = []
+        notes = self._grounded_vault_notes(skipped)
+        if root_id not in notes and root_id in skipped:
+            return {"state": "root_unreadable", "root": None, "members": [], "excluded": [],
+                    "omitted": 0, "unreadable": len(skipped)}  # fmt: skip
         reader = property_progress.ProgressReader(
             self.schema, {key: item.summary for key, item in notes.items()}
         )
@@ -1435,6 +1475,7 @@ class NotesQueryService:
             "root": summary(root_id) if found["state"] == "ok" else None,
             "members": [summary(note_id) for note_id in found["members"]],
             "excluded": [summary(note_id) for note_id in found["excluded"]],
+            "unreadable": len(skipped),
         }
 
     def _with_progress(
@@ -1995,16 +2036,33 @@ class NotesQueryService:
             digester.update(source_hash.encode())
         return digester.hexdigest(), notes
 
-    def _grounded_vault_notes(self) -> dict[str, _GroundedNote]:
-        """Read every active canonical note for one current link-resolution boundary."""
+    def _grounded_vault_notes(
+        self, unreadable: list[str | None] | None = None
+    ) -> dict[str, _GroundedNote]:
+        """Read every active canonical note for one current link-resolution boundary.
+
+        With ``unreadable`` (a list), a note that cannot be read or validated is left out and
+        recorded there (its id when its front matter names one, else ``None``) instead of
+        failing the read: only for a bounded focus such as an instance scope (#177 review).
+        """
         result: dict[str, _GroundedNote] = {}
         for path in self.repository.list_markdown_paths():
             try:
                 raw = self.repository.read_text(path)
                 note = parse_note(raw)
+            except (NoteUnavailableError, NoteFormatError) as error:
+                if unreadable is None:
+                    raise NotesQueryError("Canonical note is unavailable or invalid") from error
+                unreadable.append(None)
+                continue
+            try:
                 validate_note(note, self.schema)
-            except (NoteUnavailableError, NoteFormatError, NoteValidationError) as error:
-                raise NotesQueryError("Canonical note is unavailable or invalid") from error
+            except NoteValidationError as error:
+                if unreadable is None:
+                    raise NotesQueryError("Canonical note is unavailable or invalid") from error
+                named = note.metadata.get("id")
+                unreadable.append(named if isinstance(named, str) else None)
+                continue
             if note.metadata.get("deleted") is True:
                 continue
             note_id = str(note.metadata["id"])
