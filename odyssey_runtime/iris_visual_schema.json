@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "explanation": {"type": "string"},
+    "status": {"type": "string", "enum": ["ready", "needs_data", "clarify", "unsupported"]},
+    "message": {"type": "string"},
+    "visual_json": {"type": "string"}
+  },
+  "required": ["explanation", "status", "message", "visual_json"]
+}

@@ -1,0 +1,21 @@
+{
+ "run": "run2a",
+ "case": "W1",
+ "message": "Ana Navas se ha mudado a Valencia.",
+ "elapsed_s": 13.0,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que Ana Navas se ha mudado a Valencia en la nota de Ana Navas y he creado la nota de ubicación Valencia.",
+ "agent_usage": {
+  "input": 109496,
+  "output": 1647,
+  "calls": 5,
+  "cached": 0
+ },
+ "changed_notes": {
+  "Valencia - 15a6ea79-6ad8-41bb-8c50-56b3d5127cd3.md": "---\ncreated_at: \"2026-12-19T19:55:20+01:00\"\ncreated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\nid: \"15a6ea79-6ad8-41bb-8c50-56b3d5127cd3\"\nname: \"Valencia\"\nrevision: 1\nschema_version: 3\ntype: \"location\"\nupdated_at: \"2026-12-19T19:55:20+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n",
+  "people/ana-navas.md": "---\nbirth_date: \"1990-03-31\"\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"ana-navas\"\nname: \"Ana Navas\"\nrevision: 2\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-19T19:55:20+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n- Ana Navas es amiga de Alex Test.\n\n# Added 19-12-2026\n- Ana Navas se ha mudado a [[Valencia - 15a6ea79-6ad8-41bb-8c50-56b3d5127cd3|Valencia]].\n  <!-- odyssey:fact request=unit-f97e3f5d1ca0c8137bfeb806de2ecc01b755aa3d158d5e32769fac8a62ad6e7d ordinal=0 -->"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

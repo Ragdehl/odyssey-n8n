@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -132,6 +133,52 @@ def test_optional_enum_property_can_be_explicitly_unset(tmp_path: Path) -> None:
     assert "category" not in parse_note(repository.read_text(path)).metadata
 
 
+def test_task_completion_and_reopening_use_status_and_completed_at(tmp_path: Path) -> None:
+    """Checkbox route (21/12): done sets status and completed_at; reopening clears the instant."""
+    repository, _notes, service, _schema = build(tmp_path)
+    task = Note(
+        {
+            "id": "plan-trip",
+            "name": "Plan trip",
+            "type": "task",
+            "created_at": NOW,
+            "updated_at": NOW,
+            "created_by": {"human": None, "app": "test"},
+            "updated_by": {"human": None, "app": "test"},
+            "revision": 1,
+            "schema_version": 3,
+            "aliases": [],
+            "tags": [],
+            "status": "pending",
+        },
+        "",
+    )
+    path = "people/plan-trip.md"  # any existing folder: the type lives in the metadata
+    repository.create_text(path, serialize_note(task))
+
+    def edit(changes, request_id):
+        revision, source_hash = mutation_tokens(repository, path)
+        return service.edit_metadata(
+            note_id="plan-trip",
+            changes=changes,
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id=request_id,
+            actor="test",
+            now=NOW,
+        )
+
+    edit({"status": "completed", "completed_at": "2026-12-21T10:00:00+01:00"}, "done")
+    done = parse_note(repository.read_text(path)).metadata
+    assert (done["status"], done["completed_at"]) == ("completed", "2026-12-21T10:00:00+01:00")
+    edit({"status": "pending", "completed_at": None}, "reopen")
+    reopened = parse_note(repository.read_text(path)).metadata
+    assert reopened["status"] == "pending" and "completed_at" not in reopened
+    # Free text keeps its rule: an explicit null is still refused.
+    with pytest.raises(DirectNoteMutationError, match="INVALID_METADATA_VALUE"):
+        edit({"name": None}, "unset-name")
+
+
 def test_optional_note_property_can_be_explicitly_unset(tmp_path: Path) -> None:
     repository, notes, service, schema = build(tmp_path)
     definition = {
@@ -179,7 +226,7 @@ def test_direct_notes_editor_accumulates_note_array_member_changes_in_order(tmp_
         }
     )
     write(repository.root, "people/grace.md", "grace", "Grace", "")
-    write(repository.root, "people/bea.md", "bea", "Bea", "")
+    write(repository.root, "people/rita.md", "rita", "Rita", "")
     write(repository.root, "people/noa.md", "noa", "Noa", "")
     write(repository.root, "people/cora.md", "cora", "Cora", "")
     path = "people/ada.md"
@@ -194,7 +241,7 @@ def test_direct_notes_editor_accumulates_note_array_member_changes_in_order(tmp_
         note_id="ada",
         changes={},
         member_changes=[
-            {"field": "related", "op": "add_member", "value": "bea"},
+            {"field": "related", "op": "add_member", "value": "rita"},
             {"field": "related", "op": "add_member", "value": "noa"},
         ],
         expected_revision=revision,
@@ -205,7 +252,7 @@ def test_direct_notes_editor_accumulates_note_array_member_changes_in_order(tmp_
     )
 
     assert result.operation == "metadata_updated"
-    assert parse_note(repository.read_text(path)).metadata["related"] == ["grace", "bea", "noa"]
+    assert parse_note(repository.read_text(path)).metadata["related"] == ["grace", "rita", "noa"]
 
     _notes.context_index.rebuild(repository, schema, Embedder())
     revision, source_hash = mutation_tokens(repository, path)
@@ -223,7 +270,7 @@ def test_direct_notes_editor_accumulates_note_array_member_changes_in_order(tmp_
         now=NOW,
     )
     assert result.operation == "metadata_updated"
-    assert parse_note(repository.read_text(path)).metadata["related"] == ["bea", "noa", "cora"]
+    assert parse_note(repository.read_text(path)).metadata["related"] == ["rita", "noa", "cora"]
 
 
 def test_direct_notes_editor_rejects_mixed_replacement_and_rolls_back_invalid_destination(
@@ -239,7 +286,7 @@ def test_direct_notes_editor_rejects_mixed_replacement_and_rolls_back_invalid_de
             "constraints": {"target_types": ["person"], "unique_items": True},
         }
     )
-    write(repository.root, "people/bea.md", "bea", "Bea", "")
+    write(repository.root, "people/rita.md", "rita", "Rita", "")
     path = "people/ada.md"
     original = repository.read_text(path)
     note = parse_note(original)
@@ -251,9 +298,9 @@ def test_direct_notes_editor_rejects_mixed_replacement_and_rolls_back_invalid_de
     with pytest.raises(DirectNoteMutationError, match="INVALID_METADATA_CHANGES"):
         service.edit_metadata(
             note_id="ada",
-            changes={"related": ["bea"]},
+            changes={"related": ["rita"]},
             member_changes=[
-                {"field": "related", "op": "add_member", "value": "bea"},
+                {"field": "related", "op": "add_member", "value": "rita"},
             ],
             expected_revision=revision,
             expected_source_hash=source_hash,
@@ -1407,3 +1454,288 @@ def test_group_membership_mutation_is_bounded_and_preserves_independent_links(
     assert fact.text == text
     assert fact.references[0].group_id == "r1:1" and fact.references[0].target_id is None
     assert change(["grace"], "resolve-again").operation == "reference_updated"
+
+
+def test_completion_capability_is_derived_from_declared_status_values_only() -> None:
+    from odyssey_core.note_queries import completion_of
+
+    schema = json.loads((ROOT / "config/note-schema.json").read_text(encoding="utf-8"))
+    derived = {item["id"]: completion_of(item) for item in schema["types"]}
+    assert derived["task"] == {
+        "completion": {
+            "status": "status",
+            "done": "completed",
+            "reopen": "pending",
+            "open": ["pending", "in_progress", "in_review", "blocked"],
+            "completed_at": "completed_at",
+        }
+    }
+    # Types without declared open values get no checkbox; nothing is assumed per type.
+    assert {key for key, value in derived.items() if value} == {"task"}
+    ambiguous = {
+        "id": "x",
+        "properties": [
+            {
+                "id": "state",
+                "calendar_role": "status",
+                "calendar_open_values": ["open"],
+                "constraints": {"enum": ["open", "done", "dropped"]},
+            }
+        ],
+    }
+    assert completion_of(ambiguous) == {}, "two non-open values: no single done value"
+
+
+def test_anchor_fact_span_links_groups_pends_and_undoes_without_changing_wording(
+    tmp_path: Path,
+) -> None:
+    """Regression 21/12 (DEV, «mi familia» left as plain text): explicit span anchoring."""
+    repository, notes, service, schema = build(tmp_path)
+    for name in ("grace", "bob", "mara"):
+        write(repository.root, f"people/{name}.md", name, name.title(), "")
+    path = "people/ada.md"
+    original = "Ada fue al cine con su familia y con [[people/bob|Bob]]."
+    write(
+        repository.root,
+        path,
+        "ada",
+        "Ada",
+        append_atomic_facts(
+            "",
+            (original, "Ada vio a su vecina y luego a su vecina otra vez."),
+            "span",
+            (0, 1),
+            NOW,
+            references_by_fact=((FactReference("reference", "lejano", "owner-x"),), ()),
+        ),
+    )
+    shown = "Ada fue al cine con su familia y con Bob."
+
+    def anchor(locator, mention, request_id, **mode):
+        revision, source_hash = mutation_tokens(repository, path)
+        return service.anchor_fact_span(
+            note_id="ada",
+            fact_locator=locator,
+            mention=mention,
+            expected_revision=revision,
+            expected_source_hash=source_hash,
+            request_id=request_id,
+            actor="test",
+            now=NOW,
+            **mode,
+        )
+
+    def fact(index=0):
+        return parse_atomic_facts(parse_note(repository.read_text(path)).content)[index]
+
+    def visible(text):
+        return re.sub(r"\[\[[^\]|]+\|([^\]]*)\]\]", r"\1", text)
+
+    # Group of several notes: manual group rows, wording intact, backlinks for every member.
+    assert anchor("span:0", "su familia", "g1", target_ids=["grace", "mara"]).operation == (
+        "reference_updated"
+    )
+    rows = [ref for ref in fact().references if ref.group_id == "manual:g1"]
+    assert [(r.role, r.mention, r.target_id) for r in rows] == [
+        ("collection_member", "su familia", "grace"),
+        ("collection_member", "su familia", "mara"),
+    ]
+    assert visible(fact().text) == shown
+    notes.context_index.rebuild(repository, schema, Embedder())
+    assert notes.backlinks("grace").total == 1 and notes.backlinks("mara").total == 1
+    # The anchored fragment now overlaps a reference: editing goes through its chip.
+    with pytest.raises(DirectNoteMutationError, match="FACT_SPAN_OVERLAP"):
+        anchor("span:0", "familia", "g2", pending=True)
+    # Undo is the explicit inverse for the same fragment; other references stay.
+    assert anchor("span:0", "su familia", "g1-undo", clear=True).operation == "reference_updated"
+    assert all(ref.mention != "su familia" for ref in fact().references)
+    assert [ref.target_id for ref in fact().references] == ["owner-x"]
+
+    # One existing note: inline link at the exact place, same visible text, backlink.
+    assert anchor("span:0", "su familia", "l1", target_id="grace").operation == (
+        "reference_updated"
+    )
+    assert (
+        fact().text == "Ada fue al cine con [[people/grace|su familia]] y con [[people/bob|Bob]]."
+    )
+    notes.context_index.rebuild(repository, schema, Embedder())
+    assert notes.backlinks("grace").total == 1
+    with pytest.raises(DirectNoteMutationError, match="FACT_SPAN_OVERLAP"):
+        anchor("span:0", "Bob", "l2", target_id="mara")
+    with pytest.raises(DirectNoteMutationError, match="FACT_SPAN_TARGET_PRESENT"):
+        anchor("span:0", "cine", "l3", target_id="bob")
+    assert anchor("span:0", "su familia", "l1-undo", clear=True).operation == "reference_updated"
+    assert fact().text == original
+
+    # Grey pending reference without candidates; undo removes only it.
+    assert anchor("span:0", "su familia", "p1", pending=True).operation == "reference_updated"
+    pending = [ref for ref in fact().references if ref.mention == "su familia"]
+    assert [(r.role, r.target_id, r.candidate_ids) for r in pending] == [
+        ("pending_reference", None, ())
+    ]
+    anchor("span:0", "su familia", "p1-undo", clear=True)
+
+    # Technical refusals only: repeated, absent, owner, unsafe, several modes, stale tokens.
+    with pytest.raises(DirectNoteMutationError, match="FACT_SPAN_NOT_UNIQUE"):
+        anchor("span:1", "su vecina", "r1", pending=True)
+    assert anchor("span:1", "luego a su vecina", "r2", pending=True).operation == (
+        "reference_updated"
+    )
+    for mention, mode, code in (
+        ("su prima", {"pending": True}, "FACT_SPAN_ABSENT"),
+        ("cine", {"target_id": "ada"}, "FACT_REFERENCE_OWNER_LINK"),
+        ("cine", {"target_ids": ["grace", "ada"]}, "FACT_REFERENCE_OWNER_LINK"),
+        (" cine", {"pending": True}, "FACT_SPAN_UNAVAILABLE"),
+        ("cine|x", {"pending": True}, "FACT_SPAN_UNAVAILABLE"),
+        ("cine", {"pending": True, "clear": True}, "FACT_SPAN_UNAVAILABLE"),
+        ("cine", {"target_ids": []}, "FACT_SPAN_UNAVAILABLE"),
+        ("cine", {"target_id": "nobody"}, "NOTE_UNAVAILABLE"),
+        ("cine", {"clear": True}, "FACT_SPAN_ABSENT"),
+    ):
+        with pytest.raises(DirectNoteMutationError, match=code):
+            anchor("span:0", mention, "bad", **mode)
+    before = repository.read_text(path)
+    with pytest.raises(DirectNoteMutationError, match="STALE_NOTE"):
+        service.anchor_fact_span(
+            note_id="ada",
+            fact_locator="span:0",
+            mention="cine",
+            expected_revision=1,
+            expected_source_hash="0" * 64,
+            request_id="stale",
+            actor="test",
+            now=NOW,
+            pending=True,
+        )
+    assert repository.read_text(path) == before
+
+
+def test_create_note_for_pending_reference_is_atomic_allows_homonyms_and_undoes(
+    tmp_path: Path,
+) -> None:
+    """Edgar 25/12/2026: «Crear nueva nota» from a grey reference, confirmed by the person."""
+    repository, notes, service, schema = build(tmp_path)
+    write(repository.root, "people/tomeu.md", "tomeu-casals", "Tomeu", "")
+    write(
+        repository.root,
+        "people/ada.md",
+        "ada",
+        "Ada",
+        append_atomic_facts(
+            "",
+            ("Ada dined with Edurne and her partner Tomeu.",),
+            "pending-tomeu",
+            (0,),
+            NOW,
+            references_by_fact=(
+                (
+                    FactReference(
+                        "participant",
+                        "Tomeu",
+                        None,
+                        "partner of Edurne",
+                        "ambiguous",
+                        ("tomeu-casals",),
+                    ),
+                ),
+            ),
+        ),
+    )
+    notes.context_index.rebuild(repository, schema, Embedder())
+    fact = parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)[0]
+    before_paths = set(repository.list_markdown_paths())
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    arguments = {
+        "note_id": "ada",
+        "fact_locator": fact.locator,
+        "reference_index": 0,
+        "new_type": "person",
+        "new_name": "Tomeu",
+        "expected_revision": revision,
+        "expected_source_hash": source_hash,
+        "request_id": "create-tomeu",
+        "actor": "test",
+        "now": NOW,
+    }
+    result = service.create_note_for_reference(**arguments)
+    assert result.operation == "note_created_for_reference"
+    created_id = result.note_id
+    assert created_id != "tomeu-casals"
+    assert result.details["previous_reference"] == {
+        "role": "participant",
+        "reason": "ambiguous",
+        "candidate_ids": ["tomeu-casals"],
+    }
+    new_paths = set(repository.list_markdown_paths()) - before_paths
+    assert len(new_paths) == 1
+    created = parse_note(repository.read_text(next(iter(new_paths))))
+    assert (created.metadata["id"], created.metadata["name"], created.metadata["type"]) == (
+        created_id,
+        "Tomeu",
+        "person",
+    )
+    assert created.content.strip() == ""
+    updated = parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)[0]
+    assert updated.text == fact.text
+    assert updated.references[0].target_id == created_id
+    assert updated.references[0].role == "participant"
+    assert updated.references[0].candidate_ids == ()
+    assert updated.references[0].mention == "Tomeu"
+    notes.context_index.rebuild(repository, schema, Embedder())
+    assert notes.backlinks(created_id).total == 1
+    assert notes.backlinks("tomeu-casals").total == 0
+
+    # A retried request with the old tokens cannot create a second note.
+    with pytest.raises(DirectNoteMutationError) as stale:
+        service.create_note_for_reference(**arguments)
+    assert stale.value.code == "STALE_NOTE"
+    assert set(repository.list_markdown_paths()) - before_paths == new_paths
+
+    revision, source_hash = mutation_tokens(repository, "people/ada.md")
+    undone = service.undo_create_note_for_reference(
+        note_id="ada",
+        fact_locator=fact.locator,
+        reference_index=0,
+        created_note_id=created_id,
+        previous_reference=result.details["previous_reference"],
+        expected_revision=revision,
+        expected_source_hash=source_hash,
+        request_id="undo-create-tomeu",
+        actor="test",
+        now=NOW,
+    )
+    assert undone.operation == "note_creation_undone"
+    restored = parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)[0]
+    assert restored.references[0] == fact.references[0]
+    assert parse_note(repository.read_text(next(iter(new_paths)))).metadata["deleted"] is True
+    notes.context_index.rebuild(repository, schema, Embedder())
+    assert notes.backlinks("tomeu-casals").total == 0
+
+
+def test_create_note_for_reference_refuses_resolved_managed_or_empty_input(tmp_path: Path) -> None:
+    repository, notes, service, schema = build(tmp_path)
+    fact = parse_atomic_facts(parse_note(repository.read_text("people/ada.md")).content)[0]
+    managed = next(item["id"] for item in schema["types"] if item.get("managed_by"))
+    before = set(repository.list_markdown_paths())
+    for new_type, new_name, index in (
+        ("person", "Tomeu", 0),  # the fact has no reference
+        (managed, "Tomeu", 0),
+        ("person", "   ", 0),
+        ("no-such-type", "Tomeu", 0),
+        ("person", "Tomeu", -1),
+    ):
+        revision, source_hash = mutation_tokens(repository, "people/ada.md")
+        with pytest.raises(DirectNoteMutationError):
+            service.create_note_for_reference(
+                note_id="ada",
+                fact_locator=fact.locator,
+                reference_index=index,
+                new_type=new_type,
+                new_name=new_name,
+                expected_revision=revision,
+                expected_source_hash=source_hash,
+                request_id="refused",
+                actor="test",
+                now=NOW,
+            )
+    assert set(repository.list_markdown_paths()) == before

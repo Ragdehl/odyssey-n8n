@@ -219,3 +219,14 @@ test("edited default questions/layout are preserved and do not trigger migration
   assert.match(treeText(grid.children[1]), /my saved question/);
   assert.equal(grid.children[1].className.includes("insight-wide"), true);
 });
+
+test("a bar or KPI whose measure column is missing says so instead of drawing an empty axis or 0 (Iris DEV 25/12)", () => {
+  const base = {columns: ["week", "notes_created"], rows: [["2026-44", 2], ["2026-45", 25], ["2026-46", 51], ["2026-47", 17]]};
+  for (const type of ["bar", "kpi"]) {
+    const figure = renderInsightsChart({...base, chart: {type, title: "Notes", x_column: "week", value_column: null}}, (key) => key);
+    assert.equal(figure.children.length, 1);
+    assert.equal(figure.children[0].textContent, "insights.chartIncomplete");
+  }
+  const drawn = renderInsightsChart({...base, chart: {type: "bar", title: "Notes", x_column: "week", value_column: "notes_created"}}, (key) => key);
+  assert.ok(drawn.children.some((child) => child.tagName === "svg"));
+});

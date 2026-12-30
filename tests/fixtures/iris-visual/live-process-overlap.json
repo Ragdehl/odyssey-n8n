@@ -1,0 +1,350 @@
+{
+ "title": "Proceso de un pedido online",
+ "description": "Flujo general: el pedido se confirma y se intenta cobrar. Si el pago se aprueba, pasa a preparación y envío; si falla, se puede reintentar, cambiar el método de pago o cancelar el pedido.",
+ "viewBox": [
+  0,
+  0,
+  400,
+  610
+ ],
+ "params": [],
+ "derived": [],
+ "elements": [
+  {
+   "type": "rect",
+   "x": 115,
+   "y": 24,
+   "width": 170,
+   "height": 58,
+   "rx": 12,
+   "fill": "paper",
+   "stroke": "accent",
+   "stroke_width": 2,
+   "label": "Inicio: pedido confirmado"
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 49,
+   "text": "Pedido confirmado",
+   "anchor": "middle",
+   "font_size": 15,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 69,
+   "text": "Se registra la compra",
+   "anchor": "middle",
+   "font_size": 13,
+   "fill": "ink"
+  },
+  {
+   "type": "arrow",
+   "x1": 200,
+   "y1": 82,
+   "x2": 200,
+   "y2": 109,
+   "stroke": "muted",
+   "stroke_width": 2
+  },
+  {
+   "type": "rect",
+   "x": 115,
+   "y": 110,
+   "width": 170,
+   "height": 58,
+   "rx": 12,
+   "fill": "paper",
+   "stroke": "accent",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 135,
+   "text": "Intentar el pago",
+   "anchor": "middle",
+   "font_size": 15,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 155,
+   "text": "Se valida el método elegido",
+   "anchor": "middle",
+   "font_size": 13,
+   "fill": "ink"
+  },
+  {
+   "type": "arrow",
+   "x1": 200,
+   "y1": 168,
+   "x2": 200,
+   "y2": 196,
+   "stroke": "muted",
+   "stroke_width": 2
+  },
+  {
+   "type": "path",
+   "d": "M200 196 L270 235 L200 274 L130 235 Z",
+   "fill": "paper",
+   "stroke": "accent",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 232,
+   "text": "¿Pago aprobado?",
+   "anchor": "middle",
+   "font_size": 14,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "text",
+   "x": 128,
+   "y": 220,
+   "text": "Sí",
+   "anchor": "end",
+   "font_size": 13,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "arrow",
+   "x1": 270,
+   "y1": 235,
+   "x2": 327,
+   "y2": 235,
+   "stroke": "accent",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 297,
+   "y": 222,
+   "text": "Sí",
+   "anchor": "middle",
+   "font_size": 13,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "rect",
+   "x": 300,
+   "y": 204,
+   "width": 92,
+   "height": 62,
+   "rx": 10,
+   "fill": "#d9f2e3",
+   "stroke": "#23834d",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 346,
+   "y": 229,
+   "text": "Preparar",
+   "anchor": "middle",
+   "font_size": 14,
+   "font_weight": "bold",
+   "fill": "#174c2e"
+  },
+  {
+   "type": "text",
+   "x": 346,
+   "y": 249,
+   "text": "y enviar",
+   "anchor": "middle",
+   "font_size": 13,
+   "fill": "#174c2e"
+  },
+  {
+   "type": "arrow",
+   "x1": 130,
+   "y1": 235,
+   "x2": 74,
+   "y2": 235,
+   "stroke": "#c65a3a",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 102,
+   "y": 222,
+   "text": "No",
+   "anchor": "middle",
+   "font_size": 13,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "rect",
+   "x": 12,
+   "y": 204,
+   "width": 92,
+   "height": 62,
+   "rx": 10,
+   "fill": "#fbe5df",
+   "stroke": "#c65a3a",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 58,
+   "y": 229,
+   "text": "Pago fallido",
+   "anchor": "middle",
+   "font_size": 14,
+   "font_weight": "bold",
+   "fill": "#7a3020"
+  },
+  {
+   "type": "text",
+   "x": 58,
+   "y": 249,
+   "text": "Avisar al cliente",
+   "anchor": "middle",
+   "font_size": 13,
+   "fill": "#7a3020"
+  },
+  {
+   "type": "arrow",
+   "x1": 58,
+   "y1": 266,
+   "x2": 58,
+   "y2": 298,
+   "stroke": "#c65a3a",
+   "stroke_width": 2
+  },
+  {
+   "type": "rect",
+   "x": 12,
+   "y": 300,
+   "width": 160,
+   "height": 70,
+   "rx": 10,
+   "fill": "paper",
+   "stroke": "#c65a3a",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 92,
+   "y": 326,
+   "text": "Reintentar pago",
+   "anchor": "middle",
+   "font_size": 14,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "text",
+   "x": 92,
+   "y": 348,
+   "text": "o cambiar método",
+   "anchor": "middle",
+   "font_size": 13,
+   "fill": "ink"
+  },
+  {
+   "type": "arrow",
+   "x1": 92,
+   "y1": 370,
+   "x2": 92,
+   "y2": 400,
+   "stroke": "muted",
+   "stroke_width": 2
+  },
+  {
+   "type": "path",
+   "d": "M92 400 L151 433 L92 466 L33 433 Z",
+   "fill": "paper",
+   "stroke": "accent",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 92,
+   "y": 430,
+   "text": "¿Reintentar?",
+   "anchor": "middle",
+   "font_size": 13,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "arrow",
+   "x1": 92,
+   "y1": 400,
+   "x2": 200,
+   "y2": 139,
+   "stroke": "muted",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 142,
+   "y": 382,
+   "text": "Sí: volver al pago",
+   "anchor": "middle",
+   "font_size": 13,
+   "fill": "ink"
+  },
+  {
+   "type": "arrow",
+   "x1": 92,
+   "y1": 466,
+   "x2": 92,
+   "y2": 496,
+   "stroke": "muted",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 104,
+   "y": 488,
+   "text": "No",
+   "anchor": "start",
+   "font_size": 13,
+   "font_weight": "bold",
+   "fill": "ink"
+  },
+  {
+   "type": "rect",
+   "x": 22,
+   "y": 498,
+   "width": 140,
+   "height": 58,
+   "rx": 10,
+   "fill": "#fbe5df",
+   "stroke": "#c65a3a",
+   "stroke_width": 2
+  },
+  {
+   "type": "text",
+   "x": 92,
+   "y": 523,
+   "text": "Cancelar pedido",
+   "anchor": "middle",
+   "font_size": 14,
+   "font_weight": "bold",
+   "fill": "#7a3020"
+  },
+  {
+   "type": "text",
+   "x": 92,
+   "y": 543,
+   "text": "y cerrar el proceso",
+   "anchor": "middle",
+   "font_size": 13,
+   "fill": "#7a3020"
+  }
+ ]
+}

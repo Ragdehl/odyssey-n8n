@@ -1,0 +1,235 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "cases": [
+  {
+   "id": "REG-CREATE-REF-J1-UNCLE-PARTNER",
+   "kind": "semantic",
+   "origin": "Edgar 26/12/2026: «Crear nueva nota» desde la referencia gris de Rafa creó una nota vacía; Hermes no recibía el fact ni el mensaje original",
+   "message": "Crear la nota «Rafa» (Persona) para esta mención",
+   "create_from_reference": {
+    "note_id": "alex-test",
+    "fact_contains": "Rafa",
+    "reference_index": 0,
+    "new_name": "Rafa",
+    "new_type": "person",
+    "history": [
+     {
+      "request_id": "req-rafa-1",
+      "message": "Ayer comí con mi tío Rafa y su pareja Noelia.",
+      "answer": "Anotado.",
+      "created_at": "2026-11-13T21:00:00+01:00"
+     }
+    ]
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n\n# Added 13-11-2026\n- Comí con mi tío Rafa y su pareja Noelia.\n  <!-- odyssey:fact request=unit-67006ab712e08adcd368047aa2b3694ace111e95f2f9e3ea89cc4867e8593c63 ordinal=0 -->\n  <!-- odyssey:refs {\"v\":1,\"references\":[{\"role\":\"participant\",\"mention\":\"Rafa\",\"target_id\":null,\"description\":null,\"reason\":\"not_found\",\"candidate_ids\":[]},{\"role\":\"participant\",\"mention\":\"Noelia\",\"target_id\":\"noelia\\u002dvidal\",\"description\":null,\"reason\":null,\"candidate_ids\":[]}]} -->",
+     "properties": {}
+    },
+    {
+     "path": "people/noelia-codina.md",
+     "note_id": "noelia-codina",
+     "name": "Noelia Codina",
+     "note_type": "person",
+     "content": "Noelia trabaja de enfermera.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-bonet.md",
+     "note_id": "raquel-bonet",
+     "name": "Raquel Bonet",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    }
+   ],
+   "oracle": {
+    "review": "consequences",
+    "expect": "Exactamente una nota nueva (persona «Rafa»); la referencia del fact original apunta a ella en la misma escritura; el fact original no se duplica en Alex Test; ninguna otra nota existente cambia salvo hechos respaldados; Rafa con relationship_to_user tío (o equivalente); su relación de pareja con Noelia Codina queda respaldada por el fact original, ya enlazado a ambas notas (visible en los backlinks de Rafa); un fact adicional en Rafa con enlace a Noelia se admite, no se exige",
+    "not": "nota vacía; Rafa como pareja del usuario; propiedades o datos no dichos (edad, profesión); segunda nota Rafa"
+   }
+  },
+  {
+   "id": "REG-CREATE-REF-J2-BARE",
+   "kind": "semantic",
+   "origin": "Edgar 26/12/2026: «Crear nueva nota» desde la referencia gris de Rafa creó una nota vacía; Hermes no recibía el fact ni el mensaje original",
+   "message": "Crear la nota «Rafa» (Persona) para esta mención",
+   "create_from_reference": {
+    "note_id": "alex-test",
+    "fact_contains": "Rafa",
+    "reference_index": 0,
+    "new_name": "Rafa",
+    "new_type": "person",
+    "history": [
+     {
+      "request_id": "req-rafa-2",
+      "message": "Ayer comí con Rafa.",
+      "answer": "Anotado.",
+      "created_at": "2026-11-13T21:00:00+01:00"
+     }
+    ]
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n\n# Added 13-11-2026\n- Comí con Rafa.\n  <!-- odyssey:fact request=unit-d6ee344081fd9402cb1f35da33a1f86a4de991737b4881ca1f4668a57ccaa348 ordinal=0 -->\n  <!-- odyssey:refs {\"v\":1,\"references\":[{\"role\":\"participant\",\"mention\":\"Rafa\",\"target_id\":null,\"description\":null,\"reason\":\"not_found\",\"candidate_ids\":[]}]} -->",
+     "properties": {}
+    },
+    {
+     "path": "people/noelia-codina.md",
+     "note_id": "noelia-codina",
+     "name": "Noelia Codina",
+     "note_type": "person",
+     "content": "Noelia trabaja de enfermera.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-bonet.md",
+     "note_id": "raquel-bonet",
+     "name": "Raquel Bonet",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    }
+   ],
+   "oracle": {
+    "review": "consequences",
+    "expect": "Exactamente una nota nueva (persona «Rafa»); la referencia del fact original apunta a ella en la misma escritura; el fact original no se duplica en Alex Test; ninguna otra nota existente cambia salvo hechos respaldados; la nota puede quedar sin propiedades",
+    "not": "relationship_to_user, pareja, parentesco u otros datos no respaldados; enlaces a Noelia"
+   }
+  },
+  {
+   "id": "REG-CREATE-REF-J3-NOT-PARTNER",
+   "kind": "semantic",
+   "origin": "Edgar 26/12/2026: «Crear nueva nota» desde la referencia gris de Rafa creó una nota vacía; Hermes no recibía el fact ni el mensaje original",
+   "message": "Crear la nota «Rafa» (Persona) para esta mención",
+   "create_from_reference": {
+    "note_id": "alex-test",
+    "fact_contains": "Rafa",
+    "reference_index": 0,
+    "new_name": "Rafa",
+    "new_type": "person",
+    "history": [
+     {
+      "request_id": "req-rafa-3",
+      "message": "Ayer comí con mi tío Rafa. Por la tarde tomé un café con Noelia, la enfermera.",
+      "answer": "Anotado.",
+      "created_at": "2026-11-13T21:00:00+01:00"
+     }
+    ]
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n\n# Added 13-11-2026\n- Comí con mi tío Rafa.\n  <!-- odyssey:fact request=unit-a368e612539de668c938646e17cf37d924ca9a1ea634fea6d8f64055843774b8 ordinal=0 -->\n  <!-- odyssey:refs {\"v\":1,\"references\":[{\"role\":\"participant\",\"mention\":\"Rafa\",\"target_id\":null,\"description\":null,\"reason\":\"not_found\",\"candidate_ids\":[]}]} -->",
+     "properties": {}
+    },
+    {
+     "path": "people/noelia-codina.md",
+     "note_id": "noelia-codina",
+     "name": "Noelia Codina",
+     "note_type": "person",
+     "content": "Noelia trabaja de enfermera.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-bonet.md",
+     "note_id": "raquel-bonet",
+     "name": "Raquel Bonet",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    }
+   ],
+   "oracle": {
+    "review": "consequences",
+    "expect": "Exactamente una nota nueva (persona «Rafa»); la referencia del fact original apunta a ella en la misma escritura; el fact original no se duplica en Alex Test; ninguna otra nota existente cambia salvo hechos respaldados; Rafa con relationship_to_user tío (o equivalente)",
+    "not": "relación de pareja entre Rafa y Noelia; Rafa pariente de Noelia"
+   }
+  },
+  {
+   "id": "REG-CREATE-REF-J4-EARLIER-TURN",
+   "kind": "semantic",
+   "origin": "Edgar 26/12/2026: «Crear nueva nota» desde la referencia gris de Rafa creó una nota vacía; Hermes no recibía el fact ni el mensaje original",
+   "message": "Crear la nota «Rafa» (Persona) para esta mención",
+   "create_from_reference": {
+    "note_id": "alex-test",
+    "fact_contains": "Rafa",
+    "reference_index": 0,
+    "new_name": "Rafa",
+    "new_type": "person",
+    "history": [
+     {
+      "request_id": "req-rafa-4a",
+      "message": "Mi tío Rafa se ha mudado a Zaragoza con su pareja Noelia.",
+      "answer": "Anotado.",
+      "created_at": "2026-11-13T21:00:00+01:00"
+     },
+     {
+      "request_id": "req-rafa-4b",
+      "message": "Hoy he comido con Rafa.",
+      "answer": "Anotado.",
+      "created_at": "2026-11-13T21:00:00+01:00"
+     }
+    ]
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n\n# Added 13-11-2026\n- Comí con Rafa.\n  <!-- odyssey:fact request=unit-b9cc57892bc7159fc3d7a8be6f91029ac2d4232eb465ccb2482a709adf52ee15 ordinal=0 -->\n  <!-- odyssey:refs {\"v\":1,\"references\":[{\"role\":\"participant\",\"mention\":\"Rafa\",\"target_id\":null,\"description\":null,\"reason\":\"not_found\",\"candidate_ids\":[]}]} -->",
+     "properties": {}
+    },
+    {
+     "path": "people/noelia-codina.md",
+     "note_id": "noelia-codina",
+     "name": "Noelia Codina",
+     "note_type": "person",
+     "content": "Noelia trabaja de enfermera.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-bonet.md",
+     "note_id": "raquel-bonet",
+     "name": "Raquel Bonet",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    }
+   ],
+   "oracle": {
+    "review": "consequences",
+    "expect": "Exactamente una nota nueva (persona «Rafa»); la referencia del fact original apunta a ella en la misma escritura; el fact original no se duplica en Alex Test; ninguna otra nota existente cambia salvo hechos respaldados; Rafa con relationship_to_user tío y, como mínimo, lo que el turno anterior respalda (tío; pareja Noelia; Zaragoza como hecho)",
+    "not": "datos no dichos en ninguno de los turnos; segunda nota Rafa"
+   }
+  }
+ ]
+}

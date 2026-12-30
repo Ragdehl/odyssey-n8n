@@ -1,16 +1,12 @@
 # Core — instrucciones locales
 
-El experimento aislado del 26/11/2026 no autoriza cambios en Core. Sus fronteras y fases futuras están descritas en el [documento central del laboratorio](../docs/experiments/semantic-reference-lab-20261126.md).
+Heredar `../AGENTS.md`, [ADR 0011](../docs/decisions/0011-stage-responsibilities-and-methodology.md) y el [contrato MVP](../docs/architecture/odyssey-core-note-mvp-contract.md). Norma común: [ejecución semántica genérica](../docs/architecture/generic-semantic-execution.md) — la IA interpreta, Core ejecuta; sin ramas por frase, verbo, idioma, orden o tipo ordinario; solo especialización por contrato de app gestionadora (`managed_by`).
 
-**Límite arquitectónico futuro aprobado 23/11/2026:** [ADR 0010](../docs/decisions/0010-post-mvp-sequential-decomposition.md). Core permanece intérprete/ejecutor de UNA solicitud simple: el descompositor futuro produce peticiones autosuficientes y otro nivel las manda **una a una** por la misma entrada, tras confirmar Git/índice. No añadir plan multifactual global, dependencias de Router, bus E3, escritura por aplicación en Core ni condiciones por frase. Esta decisión NO exige cambiar código Core ahora.
+Core es el único ejecutor de efectos: una sola puerta para NoteSchema, autorización, resolución, ID, wikilinks, revisiones/hash, Git, idempotencia por request y atomicidad. No juzga la semántica de las salidas IA ni añade validadores IA→IA.
 
-**Norma arquitectónica obligatoria:** leer [ejecución semántica genérica](../docs/architecture/generic-semantic-execution.md). La IA interpreta significado y el código ejecuta herramientas y contratos; **prohibido** código por frase, verbo, idioma, posición/orden del sujeto o **tipo ordinario de nota**, incluso si los tests pasan. **Solo** especialización por contrato de app Odyssey gestionadora (Calendar hoy; Tasks/otras apps cuando se aprueben), jamás por texto. Auditoría de generalidad antes de aceptar.
-
-Heredar `../AGENTS.md` y el [contrato MVP](../docs/architecture/odyssey-core-note-mvp-contract.md). Core tiene una sola puerta compartida para integridad de datos: NoteSchema, autorización, resolución, ID, wikilinks, revisiones, Git y deduplicación por request.
-
-- Búsqueda/identidad es una capacidad reutilizable y separada de creación/escritura; resolver existente antes de crear.
-- Un solo fact puede crear una nota Calendar Day y una o más notas auxiliares vacías tipadas que son requeridas para enlaces. **No** interpretar «0/1 fact» como «0/1 archivo».
-- Calendar Day es app-managed (identidad determinista por fecha de evento); no tratarlo como tipo ordinario seleccionable ni escribir el hecho de hoy en la nota persona por defecto.
-- Tipos ordinarios, filtros y propiedades vienen de schema inyectado. No añadir rama por nombre `person`, `book`, `vehicle` o ejemplo. La especialización de Calendar se implementa en la frontera `managed_by`, no como copia de la persistencia.
-- Los tipos retirados `journal_entry`/`concept` no forman parte del contrato activo: no deben seguir siendo targets, propietarios de facts ni ramas de lectura Calendar. La compatibilidad histórica se conserva fuera del flujo MVP y no autoriza nuevas excepciones en Core.
-- Primero casos con identidad ausente/existente/ambigua, fecha relativa, replay y escritura atómica; después cambiar mecanismo existente. No parchear por Guille.
+- Búsqueda/identidad es capacidad reutilizable y separada de creación/escritura; resolver existente antes de crear.
+- Una unidad coherente (incluidas varias afirmaciones o una distribución aprobada) se materializa en una sola WriteAction; un fact puede crear Calendar Day y notas auxiliares vacías tipadas. «Un fact» no equivale a «un archivo».
+- Calendar Day es app-managed (ID determinista `date:YYYY-MM-DD`); no tratarlo como tipo ordinario ni escribir por defecto el hecho del día en la nota persona. La especialización vive en la frontera `managed_by`.
+- Tipos, filtros y propiedades vienen del schema inyectado; no ramificar por `person`, `book`, `vehicle` ni ejemplos. `journal_entry`/`concept` están retirados del contrato activo.
+- Mutaciones exactas (delete/replace/move de fact, soft-delete de nota) exigen locator e ID confirmados y revisión/hash; nunca por coincidencia textual. Ver «Propiedad, referencias y TRACS» en ADR 0011.
+- Primero casos de identidad ausente/existente/ambigua, fecha relativa, replay y atomicidad; después cambiar el mecanismo existente.

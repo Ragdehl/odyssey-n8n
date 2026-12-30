@@ -44,7 +44,7 @@ from odyssey_core.observability import (
     ProviderCallEvidence,
 )
 from odyssey_runtime import __main__ as runtime_main
-from odyssey_runtime import composition
+from odyssey_runtime import composition, conversation_agents
 from odyssey_runtime.composition import RuntimeComposition
 from odyssey_runtime.serialization import application_result_to_response
 from odyssey_runtime.server import _handler_for
@@ -1744,6 +1744,9 @@ def test_runtime_composition_builds_from_environment(
     indexes = []
 
     class FakeIndex:
+        def attach_progress(self, reader, declared):  # read-only SQL progress
+            self.progress = (reader, declared)
+
         def __init__(self, path):
             self.path = path
             self.rebuild_calls = 0
@@ -2148,6 +2151,123 @@ def test_http_existing_account_welcome_is_opt_in_and_does_not_auto_open(tmp_path
         assert welcome["turn_count"] == 5
         assert reloaded["open_welcome"] is False
         conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_index_refresh_shows_the_path_that_ran_without_vault_details() -> None:
+    """Timed refresh substeps name the path and a fixed reason code, never a vault path."""
+    from odyssey_core.observability import OperationalOutcome, OperationalSpan
+    from odyssey_runtime.composition import _index_refresh_error_code
+
+    spans = (
+        OperationalSpan(
+            "semantic.incremental",
+            OperationalOutcome.FAILED,
+            1.0,
+            2.0,
+            "SemanticIndexError:source_drift",
+        ),
+        OperationalSpan("semantic.rebuild", OperationalOutcome.COMPLETED, 3.0, 4.0),
+    )
+    runtime = RuntimeComposition(
+        core_execute=lambda request, request_id: _result(),
+        refresh_indexes=lambda: None,
+        refresh_affected_indexes=lambda ids: spans,
+    )
+    stage = runtime.execute("remember this").operational.stages[-1]
+    assert stage.name == "index_refresh" and stage.substeps == spans
+    legacy = RuntimeComposition(
+        core_execute=lambda request, request_id: _result(),
+        refresh_indexes=lambda: None,
+        refresh_affected_indexes=lambda ids: None,
+    )
+    assert legacy.execute("remember this").operational.stages[-1].substeps == ()
+    leaked = ValueError("Cannot safely index invalid note: people/Private Name.md")
+    assert _index_refresh_error_code(leaked) == "ValueError:invalid_note"
+    drift = RuntimeError("Incremental refresh detected unrelated source drift")
+    assert _index_refresh_error_code(drift) == "RuntimeError:source_drift"
+    assert _index_refresh_error_code(OSError("disk")) == "OSError:other"
+
+
+def test_index_refresh_resources_are_metrics_beside_unchanged_substeps() -> None:
+    """Resource counts travel as one metrics decision; the substeps and result stay as before."""
+    from odyssey_core.observability import OperationalDecision, OperationalOutcome, OperationalSpan
+    from odyssey_runtime.composition import _process_memory_kb, _thread_count
+    from odyssey_runtime.serialization import operational_to_response
+
+    spans = (OperationalSpan("context.incremental", OperationalOutcome.COMPLETED, 0.0, 5.0),)
+    resources = OperationalDecision(
+        stage="index_refresh",
+        decision="resources",
+        outcome="measured",
+        counts=(("context.incremental.cpu_ms", 4), ("context.incremental.major_faults", 0)),
+    )
+    runtime = RuntimeComposition(
+        core_execute=lambda request, request_id: _result(),
+        refresh_indexes=lambda: None,
+        refresh_affected_indexes=lambda ids: (*spans, resources),
+    )
+    result = runtime.execute("remember this")
+    plain = RuntimeComposition(
+        core_execute=lambda request, request_id: _result(),
+        refresh_indexes=lambda: None,
+        refresh_affected_indexes=lambda ids: spans,
+    ).execute("remember this")
+    assert result.operational.stages[-1].substeps == spans
+    assert result.operational.decisions == (*plain.operational.decisions, resources)
+    assert result.status == plain.status
+    assert result.affected_stable_note_ids == plain.affected_stable_note_ids
+    payload = operational_to_response(result.operational)
+    assert payload["decisions"][-1]["counts"] == {
+        "context.incremental.cpu_ms": 4,
+        "context.incremental.major_faults": 0,
+    }
+    assert _thread_count() >= 1
+    memory = _process_memory_kb()
+    assert set(memory) <= {"rss_kb", "swap_kb"}
+    assert all(isinstance(value, int) and value >= 0 for value in memory.values())
+
+
+def test_http_boundary_forwards_an_explicit_agent_only_with_a_safe_id_in_a_conversation() -> None:
+    """«@Name» (22/12/2026): ``addressed_agent`` reaches the runtime; malformed ones never do."""
+    seen: list[dict[str, object]] = []
+
+    class Recording:
+        def execute_product(self, request, request_id, conversation_id, actor, principal, **kw):
+            seen.append({"request": request, "conversation_id": conversation_id, **kw})
+            if kw.get("addressed_agent") == "gaia":
+                raise conversation_agents.AddressedAgentError("not addressable")
+            return {"request_id": request_id, "status": "completed"}
+
+    server = _test_server(Recording())
+    try:
+
+        def post(body: dict[str, object]) -> int:
+            connection = HTTPConnection("127.0.0.1", server.server_port)
+            connection.request(
+                "POST",
+                "/execute",
+                body=json.dumps(body),
+                headers={"Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            response.read()
+            return response.status
+
+        base = {"request": "hola", "request_id": "r1", "conversation_id": "thread-a"}
+        assert post({**base, "addressed_agent": "athena_guide"}) == 200
+        assert post(base) == 200
+        assert post({**base, "addressed_agent": "a b"}) == 400
+        assert post({**base, "addressed_agent": None}) == 400
+        assert post({"request": "hola", "request_id": "r2", "addressed_agent": "hefesto"}) == 400
+        assert post({**base, "addressed_agent": "gaia"}) == 400
+        assert seen[:2] == [
+            {"request": "hola", "conversation_id": "thread-a", "addressed_agent": "athena_guide"},
+            {"request": "hola", "conversation_id": "thread-a"},
+        ]
+        assert len(seen) == 3  # only the refused «gaia» reached the runtime besides the two
     finally:
         server.shutdown()
         server.server_close()

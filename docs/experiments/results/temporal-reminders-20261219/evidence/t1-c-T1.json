@@ -1,0 +1,19 @@
+{
+ "run": "t1-c",
+ "case": "T1",
+ "message": "Tengo que sacar la basura cada lunes a las 20:00.",
+ "elapsed_s": 18.5,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que tienes que sacar la basura cada lunes a las 20:00 en tu nota personal.",
+ "agent_usage": {
+  "input": 66232,
+  "output": 2817,
+  "calls": 3
+ },
+ "changed_notes": {
+  "people/alex-test.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"alex-test\"\nname: \"Alex Test\"\nrevision: 2\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-19T18:36:18+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- Tengo que sacar la basura cada lunes a las 20:00.\n  <!-- odyssey:fact request=unit-cb253c61c6e67299f453feaec5210e0a476d8b54ca73d927d0f738f660ab6d14 ordinal=0 -->"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

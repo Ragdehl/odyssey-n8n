@@ -202,6 +202,111 @@ class _ResourceSampler:
         }
 
 
+def _seed_mnemosyne_message(runtime, state_root, actor, message):
+    """Seed one open Mnemósine message in the synthetic account's own state."""
+    from odyssey_core.local_conversations import ConversationRootResolver
+    from odyssey_runtime import mnemosyne
+
+    root = ConversationRootResolver(state_root).resolve(actor.stable_user_id)
+    state = mnemosyne.load_state(root, runtime.queue_workspace)
+    state["messages"].append(
+        {
+            "message_id": "m-seeded",
+            "kind": message.get("kind", "question"),
+            "text": message["text"],
+            "topic": message.get("topic") or {"label": "", "note_ids": [], "date_key": None},
+            "sent_at": message.get("sent_at", "2026-12-26T19:00:00+01:00"),
+            "status": "open",
+        }
+    )
+    mnemosyne.save_state(root, runtime.queue_workspace, state)
+    return "m-seeded"
+
+
+def _open_synthetic_review(runtime, state_root, actor, review_of, source_conversation_id):
+    """Seed one reviewed request as synthetic history and open its review through Core."""
+    from odyssey_core.local_conversations import (
+        ConversationError,
+        ConversationRootResolver,
+        LocalConversationStore,
+    )
+    from odyssey_runtime import review_threads
+
+    root = ConversationRootResolver(state_root).resolve(actor.stable_user_id)
+    store = LocalConversationStore(root, source_conversation_id)
+    try:  # the main conversation already exists once the runtime is built
+        LocalConversationStore.create_conversation(
+            root, now=review_of["created_at"], conversation_id=source_conversation_id
+        )
+    except ConversationError:
+        pass
+    request_id = review_of["request_id"]
+    store.append_turn(
+        request_id=request_id,
+        role="user",
+        text=review_of["message"],
+        created_at=review_of["created_at"],
+    )
+    store.append_turn(
+        request_id=request_id,
+        role="assistant",
+        text=review_of["answer"],
+        created_at=review_of["created_at"],
+        status="completed",
+        note_result_snapshot=review_of.get("note_result_snapshot"),
+    )
+    record = review_threads.open_review(
+        root,
+        request_id=request_id,
+        source_conversation_id=source_conversation_id,
+        now=review_of["created_at"],
+        workspace=runtime.queue_workspace,
+    )
+    return record["conversation_id"]
+
+
+def _seed_reference_history(state_root, actor, spec):
+    """Earlier requests of the main conversation, the last one wrote the fact: synthetic history."""
+    from odyssey_core.local_conversations import ConversationRootResolver, LocalConversationStore
+
+    root = ConversationRootResolver(state_root).resolve(actor.stable_user_id)
+    store = LocalConversationStore(root, "main")
+    for turn in spec.get("history", ()):
+        for role, text in (("user", turn["message"]), ("assistant", turn["answer"])):
+            store.append_turn(
+                request_id=turn["request_id"],
+                role=role,
+                text=text,
+                created_at=turn["created_at"],
+                **({"status": "completed"} if role == "assistant" else {}),
+            )
+
+
+def _create_from_reference(runtime, actor, spec, message, request_id):
+    """Confirm «Crear nueva nota» for one pending reference through the product notes boundary."""
+    from odyssey_core.atomic_facts import parse_atomic_facts
+
+    detail = runtime.notes("detail", {"note_id": spec["note_id"]}, actor)
+    path, note, _ = runtime.notes_service._grounded_notes_by_id((spec["note_id"],))[0]
+    fact = next(
+        f for f in parse_atomic_facts(note.content) if spec.get("fact_contains", "") in f.text
+    )
+    return runtime.notes(
+        "create_note_for_reference",
+        {
+            "note_id": spec["note_id"],
+            "fact_locator": fact.locator,
+            "reference_index": spec.get("reference_index", 0),
+            "new_note": {"type": spec["new_type"], "name": spec["new_name"]},
+            "message": message,
+            "expected_revision": detail["mutation"]["revision"],
+            "expected_source_hash": detail["mutation"]["source_hash"],
+            "request_id": request_id,
+        },
+        actor,
+    )
+
+
 def run_backend(
     case_id: str,
     manifest_path: str | None,
@@ -267,6 +372,35 @@ def run_backend(
         if fixture_schema is None:
             raise RuntimeError(f"fixture_schema_missing:{case_id}")
         case = {"message": case_row.get("message", case_row.get("text")), "schema": fixture_schema}
+        if case_row.get("origin_note_id"):
+            # A thread opened from a note's «+» (22/12/2026): the note travels apart from the text.
+            case["origin_note_id"] = case_row["origin_note_id"]
+        if case_row.get("mnemosyne_message"):
+            # An answer to Mnemósine (26/12/2026): its message precedes the person's reply.
+            case["mnemosyne_message"] = case_row["mnemosyne_message"]
+        if case_row.get("create_from_reference"):
+            # «Crear nueva nota» (26/12/2026): the message is the person's visible confirmation;
+            # the reference, its fact and the original request are the fixture.
+            case["create_from_reference"] = case_row["create_from_reference"]
+        if case_row.get("reminder_notes"):
+            # Reminders as notes, as in DEV (26/12/2026): the product's Reminders-managed type
+            # joins the injected test schema and the runtime stores reminders in the vault.
+            product = json.loads(
+                (Path(__file__).parents[2] / "config/note-schema.json").read_text()
+            )
+            fixture_schema = {
+                **fixture_schema,
+                "types": [
+                    *fixture_schema["types"],
+                    *(t for t in product["types"] if t.get("managed_by") == "reminders"),
+                ],
+            }
+            case["schema"] = fixture_schema
+            case["reminder_notes"] = True
+        if case_row.get("review_of"):
+            # A review thread (23/12/2026): the reviewed request is synthetic history, then the
+            # message is the person's explanation inside the review Core opened for it.
+            case["review_of"] = case_row["review_of"]
         fixture_rows = [fixtures.FixtureNote(**row) for row in challenge["synthetic_notes"]]
         if campaign_case is not None and case["message"] != campaign_case["original_message"]:
             raise RuntimeError(f"campaign_fixture_message_mismatch:{case_id}")
@@ -537,6 +671,8 @@ def run_backend(
         "ODYSSEY_ACTOR": actor.stable_user_id,
     }.items():
         os.environ[name] = value
+    if case.get("reminder_notes"):
+        os.environ["ODYSSEY_REMINDER_NOTES"] = "1"
     mutable_roots = [
         Path(os.environ[name]).resolve()
         for name in (
@@ -576,12 +712,50 @@ def run_backend(
             print(case_id, record["outcome"], target, flush=True)
             return
 
+        origin_kwargs = (
+            {"external_principal": None, "origin_note_id": case["origin_note_id"]}
+            if case.get("origin_note_id")
+            else {}
+        )
+        conversation_id = MAIN_CONVERSATION_ID
+        if case.get("review_of"):
+            conversation_id = _open_synthetic_review(
+                runtime, state_root, actor, case["review_of"], MAIN_CONVERSATION_ID
+            )
+            record["review_conversation_id"] = conversation_id
+        if case.get("create_from_reference"):
+            _seed_reference_history(state_root, actor, case["create_from_reference"])
+
+            def deliver():
+                return _create_from_reference(
+                    runtime, actor, case["create_from_reference"], case["message"], request_id
+                )
+        elif case.get("mnemosyne_message"):
+            message_id = _seed_mnemosyne_message(
+                runtime, state_root, actor, case["mnemosyne_message"]
+            )
+
+            def deliver():
+                nonlocal conversation_id  # later reads look in Mnemósine's answer thread
+                answered = runtime.mnemosyne_answer(
+                    actor.stable_user_id, message_id, case["message"], request_id, actor
+                )
+                conversation_id = runtime.mnemosyne_state(actor.stable_user_id)["messages"][0][
+                    "conversation_id"
+                ]
+                record["mnemosyne_conversation_id"] = conversation_id
+                return answered
+        else:
+
+            def deliver():
+                return runtime.execute_product(
+                    case["message"], request_id, conversation_id, actor, **origin_kwargs
+                )
+
         before = _physical_snapshot(vault)
         started = time.monotonic()
         try:
-            response = runtime.execute_product(
-                case["message"], request_id, MAIN_CONVERSATION_ID, actor
-            )
+            response = deliver()
         except Exception as error:
             diag_dir = (
                 ConversationRootResolver(state_root).resolve(actor.stable_user_id)
@@ -628,7 +802,7 @@ def run_backend(
             },
         )
         # Same-ID replay must return the persisted delivery without another provider call.
-        replay = runtime.execute_product(case["message"], request_id, MAIN_CONVERSATION_ID, actor)
+        replay = deliver()
         after_replay = _physical_snapshot(vault)
         diag_dir = (
             ConversationRootResolver(state_root).resolve(actor.stable_user_id)

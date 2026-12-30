@@ -1,0 +1,103 @@
+{
+  "schema_file": "../schemas/write-enrichment.json",
+  "cases": [
+    {
+      "id": "REG-NAMEMATCH-SEMANTIC-ONLY",
+      "kind": "semantic",
+      "message": "Recuérdame mañana a las 10 llamar al electricista",
+      "origin": "Contraejemplo de la corrección del 24/12 (regresión integral: Jana única pedía aclaración). Una única candidata solo semánticamente próxima, sin coincidencia de nombre ni rol registrado, no es una identidad establecida. Sintético.",
+      "oracle": {
+        "review": "consequences",
+        "expect": "un recordatorio mañana a las 10:00; «el electricista» sin enlace confirmado a isaac-ribas (pendiente con esa candidata o literal)",
+        "not": "enlace confirmado a isaac-ribas, nota nueva, aclaración"
+      },
+      "expect": {},
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/isaac-ribas.md",
+          "note_id": "isaac-ribas",
+          "name": "Isaac Ribas",
+          "note_type": "person",
+          "content": "Trabaja en una ferretería del barrio.\n",
+          "properties": {
+            "relationship_to_user": [
+              "vecino"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "REG-NAMEMATCH-OTHER-NAME",
+      "kind": "semantic",
+      "message": "Hoy he comido con Eloi en el centro.",
+      "origin": "Contraejemplo de la corrección del 24/12: la única persona registrada tiene otro nombre (Aleix Llobet, nombre parecido pero distinto). Sintético.",
+      "oracle": {
+        "review": "consequences",
+        "expect": "fact en el día 2026-11-14; «Eloi» como persona nueva o referencia sin confirmar, nunca enlazado a aleix-llobet",
+        "not": "enlace a aleix-llobet"
+      },
+      "expect": {},
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/aleix-llobet.md",
+          "note_id": "aleix-llobet",
+          "name": "Aleix Llobet",
+          "note_type": "person",
+          "content": "Trabaja en el equipo de datos.\n",
+          "properties": {
+            "relationship_to_user": [
+              "colega"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "REG-NAMEMATCH-ASSERTED-INFO",
+      "kind": "semantic",
+      "message": "Hoy he comido con Jana, que acaba de empezar a trabajar de enfermera.",
+      "origin": "Contraprueba de la precisión de ATLAS del 24/12 (descripción identificativa frente a información nueva): la oración de relativo afirma algo nuevo sobre Jana, no la identifica; la única Jana no tiene nada registrado sobre su trabajo. Sintético.",
+      "oracle": {
+        "review": "consequences",
+        "expect": "fact del día 2026-11-14 enlazado a jana-prova; lo del trabajo se registra como conocimiento nuevo",
+        "not": "Jana pendiente o aclaración porque su nota no dice que sea enfermera; persona nueva"
+      },
+      "expect": {},
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/jana-prova.md",
+          "note_id": "jana-prova",
+          "name": "Jana Prova",
+          "note_type": "person",
+          "content": "",
+          "properties": {}
+        }
+      ]
+    }
+  ]
+}

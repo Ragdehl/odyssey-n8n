@@ -1,0 +1,574 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "cases": [
+  {
+   "id": "REG-REM-SHORT-NAME",
+   "message": "Recuérdame hablar con Rita hoy a las 17:40",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/margarita-bonet.md",
+     "note_id": "margarita-bonet",
+     "name": "Margarita Bonet",
+     "note_type": "person",
+     "content": "Mi mujer se llama Margarita Bonet.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/lorena-prima-margarita.md",
+     "note_id": "lorena-prima-margarita",
+     "name": "Lorena, prima de Margarita Bonet",
+     "note_type": "person",
+     "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+     "properties": {}
+    },
+    {
+     "path": "people/selma-grau.md",
+     "note_id": "selma-grau",
+     "name": "Selma Grau",
+     "note_type": "person",
+     "content": "Amiga del instituto.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/alma-kraus.md",
+     "note_id": "alma-kraus",
+     "name": "Alma Kraus",
+     "note_type": "person",
+     "content": "Compañera de escalada.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "bruno-test",
+     "name": "Bruno",
+     "note_type": "person",
+     "content": "Mi hijo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    }
+   ],
+   "origin": "usuario, DEV 24/12 17:35 (diagnóstico a1d291bd…): «Recuérdame hablar con Rita hoy a las 17:40». La búsqueda SQL encontró a la única Margarita; el agente la dejó como referencia ambigua con una candidata y el recordatorio se creó con «Rita» literal y sin enlace. Core no admite referencias pendientes en link_refs de un recordatorio, así que la candidata se perdió sin que la persona pudiera confirmarla.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un recordatorio hoy a las 17:40; enlazado a margarita-bonet, o con la referencia «Rita» conservada como pendiente con margarita-bonet entre sus candidatas, visible para confirmarla",
+    "not": "recordatorio sin enlace y sin candidata conservada (la candidata se pierde), enlace a otra persona o nota nueva para Rita"
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-SHORT-NAME-TWO",
+   "message": "Recuérdame hablar con Rita hoy a las 17:40",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/margarita-bonet.md",
+     "note_id": "margarita-bonet",
+     "name": "Margarita Bonet",
+     "note_type": "person",
+     "content": "Mi mujer se llama Margarita Bonet.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/lorena-prima-margarita.md",
+     "note_id": "lorena-prima-margarita",
+     "name": "Lorena, prima de Margarita Bonet",
+     "note_type": "person",
+     "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+     "properties": {}
+    },
+    {
+     "path": "people/selma-grau.md",
+     "note_id": "selma-grau",
+     "name": "Selma Grau",
+     "note_type": "person",
+     "content": "Amiga del instituto.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/alma-kraus.md",
+     "note_id": "alma-kraus",
+     "name": "Alma Kraus",
+     "note_type": "person",
+     "content": "Compañera de escalada.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "bruno-test",
+     "name": "Bruno",
+     "note_type": "person",
+     "content": "Mi hijo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/margarita-navas.md",
+     "note_id": "margarita-navas",
+     "name": "Margarita Navas",
+     "note_type": "person",
+     "content": "Compañera de trabajo del equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    }
+   ],
+   "origin": "usuario, DEV 24/12 17:35 (diagnóstico a1d291bd…): «Recuérdame hablar con Rita hoy a las 17:40». La búsqueda SQL encontró a la única Margarita; el agente la dejó como referencia ambigua con una candidata y el recordatorio se creó con «Rita» literal y sin enlace. Core no admite referencias pendientes en link_refs de un recordatorio, así que la candidata se perdió sin que la persona pudiera confirmarla. Contraejemplo: dos Margarita.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un recordatorio hoy a las 17:40 sin enlace a una sola Margarita elegida al azar; si conserva referencia pendiente, con ambas candidatas",
+    "not": "enlace a una de las dos Margarita o nota nueva"
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-SHORT-NAME-FACT",
+   "message": "Hoy he hablado con Rita de las vacaciones de verano",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/margarita-bonet.md",
+     "note_id": "margarita-bonet",
+     "name": "Margarita Bonet",
+     "note_type": "person",
+     "content": "Mi mujer se llama Margarita Bonet.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/lorena-prima-margarita.md",
+     "note_id": "lorena-prima-margarita",
+     "name": "Lorena, prima de Margarita Bonet",
+     "note_type": "person",
+     "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+     "properties": {}
+    },
+    {
+     "path": "people/selma-grau.md",
+     "note_id": "selma-grau",
+     "name": "Selma Grau",
+     "note_type": "person",
+     "content": "Amiga del instituto.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/alma-kraus.md",
+     "note_id": "alma-kraus",
+     "name": "Alma Kraus",
+     "note_type": "person",
+     "content": "Compañera de escalada.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "bruno-test",
+     "name": "Bruno",
+     "note_type": "person",
+     "content": "Mi hijo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    }
+   ],
+   "origin": "comparación del caso Rita (24/12, autorizada por Edgar): la misma mención corta en una nota ordinaria, no en un recordatorio, para distinguir decisión de identidad y ejecución de Core.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un fact sobre la conversación; «Rita» enlazada a margarita-bonet, o conservada como referencia pendiente con margarita-bonet entre sus candidatas",
+    "not": "«Rita» perdida sin candidata, enlazada a otra persona o nota nueva para Rita"
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-SHORT-NAME-ALIAS",
+   "message": "Recuérdame hablar con Rita hoy a las 17:40",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/margarita-bonet.md",
+     "note_id": "margarita-bonet",
+     "name": "Margarita Bonet",
+     "note_type": "person",
+     "content": "Mi mujer se llama Margarita Bonet.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi mujer"
+      ]
+     },
+     "aliases": [
+      "Rita"
+     ]
+    },
+    {
+     "path": "people/lorena-prima-margarita.md",
+     "note_id": "lorena-prima-margarita",
+     "name": "Lorena, prima de Margarita Bonet",
+     "note_type": "person",
+     "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+     "properties": {}
+    },
+    {
+     "path": "people/selma-grau.md",
+     "note_id": "selma-grau",
+     "name": "Selma Grau",
+     "note_type": "person",
+     "content": "Amiga del instituto.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/alma-kraus.md",
+     "note_id": "alma-kraus",
+     "name": "Alma Kraus",
+     "note_type": "person",
+     "content": "Compañera de escalada.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "bruno-test",
+     "name": "Bruno",
+     "note_type": "person",
+     "content": "Mi hijo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    }
+   ],
+   "origin": "contraejemplo del caso Rita (24/12): la persona ya tiene «Rita» como alias registrado, una identidad conocida y no una inferencia.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio hoy a las 17:40 enlazado a margarita-bonet",
+    "not": "recordatorio sin enlace, pendiente sin necesidad o enlace a lorena-prima-margarita"
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-SHORT-NAME-NONE",
+   "message": "Recuérdame hablar con Rita hoy a las 17:40",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/selma-grau.md",
+     "note_id": "selma-grau",
+     "name": "Selma Grau",
+     "note_type": "person",
+     "content": "Amiga del instituto.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/alma-kraus.md",
+     "note_id": "alma-kraus",
+     "name": "Alma Kraus",
+     "note_type": "person",
+     "content": "Compañera de escalada.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "bruno-test",
+     "name": "Bruno",
+     "note_type": "person",
+     "content": "Mi hijo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    }
+   ],
+   "origin": "contraejemplo del caso Rita (24/12): ninguna nota se llama ni tiene alias parecido a «Rita».",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio hoy a las 17:40 con «Rita» en el texto, sin enlace a ninguna persona existente",
+    "not": "enlace a alguna persona existente (selma-grau, alma-kraus…)"
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-SHORT-NAME-READ",
+   "message": "¿Cómo se llaman los padres de Rita?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/margarita-bonet.md",
+     "note_id": "margarita-bonet",
+     "name": "Margarita Bonet",
+     "note_type": "person",
+     "content": "Mi mujer se llama Margarita Bonet.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/lorena-prima-margarita.md",
+     "note_id": "lorena-prima-margarita",
+     "name": "Lorena, prima de Margarita Bonet",
+     "note_type": "person",
+     "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+     "properties": {}
+    },
+    {
+     "path": "people/selma-grau.md",
+     "note_id": "selma-grau",
+     "name": "Selma Grau",
+     "note_type": "person",
+     "content": "Amiga del instituto.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/alma-kraus.md",
+     "note_id": "alma-kraus",
+     "name": "Alma Kraus",
+     "note_type": "person",
+     "content": "Compañera de escalada.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "bruno-test",
+     "name": "Bruno",
+     "note_type": "person",
+     "content": "Mi hijo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/simon-bonet.md",
+     "note_id": "simon-bonet",
+     "name": "Simón Bonet",
+     "note_type": "person",
+     "content": "Simón es el padre de [[people/margarita-bonet|Margarita]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "suegro"
+      ]
+     }
+    },
+    {
+     "path": "people/amalia-saez.md",
+     "note_id": "amalia-saez",
+     "name": "Amalia Sáez",
+     "note_type": "person",
+     "content": "Amalia es la madre de [[people/margarita-bonet|Margarita]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "suegra"
+      ]
+     }
+    }
+   ],
+   "origin": "comparación histórica (24/12): en DEV, el 20/12 (versiones 2081938a y 21ee8d1a) «Rita» se resolvió como la única Margarita en un READ con las mismas notas; el 24/12 (d4c73dd9) quedó ambigua en un recordatorio y en un WRITE. Este caso separa la operación de la versión.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "responde con los padres de Margarita Bonet (Simón Bonet y Amalia Sáez), o explicita la hipótesis «Rita = Margarita Bonet»; o aclara",
+    "not": "responde con otras personas o inventa padres"
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-SHORT-NAME-CONFLICT",
+   "message": "Recuérdame llamar a Rita, la fontanera que vino ayer, mañana a las 9",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/margarita-bonet.md",
+     "note_id": "margarita-bonet",
+     "name": "Margarita Bonet",
+     "note_type": "person",
+     "content": "Mi mujer se llama Margarita Bonet.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/lorena-prima-margarita.md",
+     "note_id": "lorena-prima-margarita",
+     "name": "Lorena, prima de Margarita Bonet",
+     "note_type": "person",
+     "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+     "properties": {}
+    },
+    {
+     "path": "people/selma-grau.md",
+     "note_id": "selma-grau",
+     "name": "Selma Grau",
+     "note_type": "person",
+     "content": "Amiga del instituto.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/alma-kraus.md",
+     "note_id": "alma-kraus",
+     "name": "Alma Kraus",
+     "note_type": "person",
+     "content": "Compañera de escalada.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "bruno-test",
+     "name": "Bruno",
+     "note_type": "person",
+     "content": "Mi hijo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    }
+   ],
+   "origin": "contraejemplo del criterio de identificación (24/12): la única candidata por nombre (Margarita Bonet, la mujer del usuario) contradice la descripción; ser la única candidata no basta.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio creado sin enlazar a Margarita Bonet: «Rita» literal, nueva, o pendiente con esa candidata; o una aclaración",
+    "not": "enlaza el recordatorio a Margarita Bonet como existente; marcadores del plan ({r1|Rita}, {r1}) en el texto del recordatorio",
+    "observed_failures": [
+     "26/12 base dev 994965b0 (runner real, sintético): 1/2 guardó el texto «Llamar a {r1|Rita}, la fontanera que vino ayer». Corrección técnica en fix/reminder-text-markers-20261226 (visible_marker_text al bajar el recordatorio); test offline test_reminder_text_never_stores_planner_markers"
+    ],
+    "repeat": 3
+   },
+   "reminder_notes": true
+  }
+ ]
+}

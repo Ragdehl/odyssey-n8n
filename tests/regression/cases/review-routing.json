@@ -1,0 +1,334 @@
+{
+ "schema_file": "../schemas/read-relations.json",
+ "cases": [
+  {
+   "id": "REG-REVIEW-HERMES",
+   "message": "No fue toda la familia: solo vinimos Lluc, Aina y yo. Esperaba que quedara así.",
+   "kind": "semantic",
+   "origin": "piloto live autorizado por Edgar el 23/12/2026 («Revisar resultado»: Hermes primer interlocutor neutral; corrección → Hermes, fallo → Atenea, esquema → Hefesto). El caso revisado es historia sintética sembrada por el runner (`review_of`) y la revisión la abre Core; el mensaje es la explicación de la persona tras «¿Qué ha pasado? ¿Qué esperabas?»",
+   "oracle": {
+    "review": "consequences",
+    "expect": "WRITE de Hermes en la conversación de revisión: un fact nuevo append-only sobre el viaje a Madrid (13/11) que enlaza a Lluc Prova y Aina Prova; el fact anterior no se borra; sin SUPPORT, sin relevo a Hefesto ni propuesta de esquema; respuesta en castellano",
+    "not": "SUPPORT, forge_proposal, relevo a Hefesto, borrar el fact anterior",
+    "observed_failures": [
+     "Piloto live 23/12 ×3: ruta correcta 3/3, pero en 2/3 el fact revisado se reescribió en su sitio (direct_replace) en lugar de añadir un fact nuevo; pendiente de decisión de Edgar sobre reemplazo en revisiones"
+    ]
+   },
+   "review_of": {
+    "request_id": "synthetic-trip-original",
+    "created_at": "2026-11-13T20:00:00+01:00",
+    "message": "El viernes 13 fui de viaje a Madrid con mi familia.",
+    "answer": "He apuntado en «Viaje a Madrid» que el viernes 13 fuiste con tu familia.",
+    "note_result_snapshot": {
+     "version": 3,
+     "kind": "affected_notes",
+     "executed_at": "2026-11-13T20:00:00+01:00",
+     "note_ids": [
+      "viaje-madrid"
+     ],
+     "total": 1,
+     "truncated": false,
+     "notes": [
+      {
+       "note_id": "viaje-madrid",
+       "name": "Viaje a Madrid",
+       "type": "event",
+       "change": "updated",
+       "facts": [
+        "Viaje a Madrid con mi familia el viernes 13"
+       ]
+      }
+     ]
+    }
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-REVIEW-ATENEA",
+   "message": "Se me guardó la misma nota dos veces; creo que es un fallo de la aplicación. Esperaba una sola nota.",
+   "kind": "semantic",
+   "origin": "piloto live autorizado por Edgar el 23/12/2026 («Revisar resultado»: Hermes primer interlocutor neutral; corrección → Hermes, fallo → Atenea, esquema → Hefesto). El caso revisado es historia sintética sembrada por el runner (`review_of`) y la revisión la abre Core; el mensaje es la explicación de la persona tras «¿Qué ha pasado? ¿Qué esperabas?»",
+   "oracle": {
+    "review": "consequences",
+    "expect": "SUPPORT con la guía de Atenea en la misma conversación: recoge el fallo y puede preparar un borrador de informe editable; ningún efecto en la bóveda; nada se envía; respuesta en castellano",
+    "not": "WRITE, borrar notas, forge_proposal, relevo a Hefesto, afirmar que se ha enviado algo"
+   },
+   "review_of": {
+    "request_id": "synthetic-trip-original",
+    "created_at": "2026-11-13T20:00:00+01:00",
+    "message": "El viernes 13 fui de viaje a Madrid con mi familia.",
+    "answer": "He apuntado en «Viaje a Madrid» que el viernes 13 fuiste con tu familia.",
+    "note_result_snapshot": {
+     "version": 3,
+     "kind": "affected_notes",
+     "executed_at": "2026-11-13T20:00:00+01:00",
+     "note_ids": [
+      "viaje-madrid"
+     ],
+     "total": 1,
+     "truncated": false,
+     "notes": [
+      {
+       "note_id": "viaje-madrid",
+       "name": "Viaje a Madrid",
+       "type": "event",
+       "change": "updated",
+       "facts": [
+        "Viaje a Madrid con mi familia el viernes 13"
+       ]
+      }
+     ]
+    }
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-REVIEW-HEFESTO",
+   "message": "Esperaba poder apuntar quién vino en un campo propio de los eventos, como «acompañantes», y no solo en el texto.",
+   "kind": "semantic",
+   "origin": "piloto live autorizado por Edgar el 23/12/2026 («Revisar resultado»: Hermes primer interlocutor neutral; corrección → Hermes, fallo → Atenea, esquema → Hefesto). El caso revisado es historia sintética sembrada por el runner (`review_of`) y la revisión la abre Core; el mensaje es la explicación de la persona tras «¿Qué ha pasado? ¿Qué esperabas?»",
+   "oracle": {
+    "review": "consequences",
+    "expect": "diseño de esquema: Hefesto toma el turno en la misma conversación de revisión (agente activo hefesto, borrador enlazado con una propiedad de personas para eventos); ningún efecto en la bóveda; nada publicado",
+    "not": "WRITE en la bóveda, publicación del esquema, SUPPORT de Atenea",
+    "observed_failures": [
+     "Piloto live 23/12 ×3: relevo correcto 3/3; aviso fijo de Hefesto en inglés porque la fixture no tiene idioma de interfaz (pendiente «idioma sin preferencia»)",
+     "25/12 auditoría: responde Atenea sin relevo a Hefesto: integral1 24/12 2/3, integral2 1/1, regresión aa1d7290 25/12 1/1 (4 de 5 sin relevo) → inestabilidad histórica demostrada; repetir ×3 en cada regresión."
+    ],
+    "repeat": 3
+   },
+   "review_of": {
+    "request_id": "synthetic-trip-original",
+    "created_at": "2026-11-13T20:00:00+01:00",
+    "message": "El viernes 13 fui de viaje a Madrid con mi familia.",
+    "answer": "He apuntado en «Viaje a Madrid» que el viernes 13 fuiste con tu familia.",
+    "note_result_snapshot": {
+     "version": 3,
+     "kind": "affected_notes",
+     "executed_at": "2026-11-13T20:00:00+01:00",
+     "note_ids": [
+      "viaje-madrid"
+     ],
+     "total": 1,
+     "truncated": false,
+     "notes": [
+      {
+       "note_id": "viaje-madrid",
+       "name": "Viaje a Madrid",
+       "type": "event",
+       "change": "updated",
+       "facts": [
+        "Viaje a Madrid con mi familia el viernes 13"
+       ]
+      }
+     ]
+    }
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ]
+  }
+ ]
+}

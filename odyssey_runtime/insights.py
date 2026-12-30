@@ -18,7 +18,11 @@ from uuid import uuid4
 from odyssey_core.context import ContextIndex, ContextIndexError, query_readonly_sql
 from odyssey_core.identity_boundary import AuthenticatedActorContext, ExternalPrincipal
 from odyssey_core.local_conversations import ConversationRootResolver
-from odyssey_core.observability import normalize_provider_usage
+from odyssey_core.observability import (
+    OperationalOutcome,
+    ProviderCallEvidence,
+    normalize_provider_usage,
+)
 
 _MAX_CHART_ROWS = 200
 _MAX_THREAD_CHART_BYTES = 48 * 1024
@@ -65,7 +69,58 @@ _SUPPORTED_CHART_TYPES = {
 }
 
 
+# Roles a chart kind cannot be drawn without (Iris DEV bug 25/12/2026: a bar saved without
+# ``value_column`` drew an empty axis). A missing one makes the chart contract unusable for Core,
+# exactly like a role naming a column the query does not return.
+_MANDATORY_CHART_ROLES = {
+    "bar": ("x_column", "value_column"),
+    "line": ("x_column", "value_column"),
+    "donut": ("x_column", "value_column"),
+    "kpi": ("value_column",),
+    "heatmap": ("x_column", "value_column"),
+    "bubble": ("x_column", "value_column"),
+    "treemap": ("x_column", "value_column"),
+    "stacked_bar": ("x_column", "value_column", "series_column"),
+    "scatter": ("x_measure_column", "y_measure_column"),
+    "timeline": ("x_column", "label_column"),
+    "gantt": ("x_column",),
+    "map": ("latitude_column", "longitude_column"),
+}
+# Kinds whose contract has a single measure and no ``y_column`` role.
+_SINGLE_MEASURE_CHART_TYPES = frozenset({"bar", "line", "donut", "kpi"})
+
+
+def _normalize_chart_roles(chart: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the chart with its measure in the role its kind reads.
+
+    For a single-measure kind (bar, line, donut, kpi) ``y_column`` is not a role; a recipe that
+    named its measure there and left ``value_column`` empty (recipes saved before 25/12/2026)
+    keeps meaning that column, now as ``value_column``. Nothing else is inferred.
+    """
+    normalized = dict(chart)
+    y_column = normalized.get("y_column")
+    if (
+        normalized.get("type") in _SINGLE_MEASURE_CHART_TYPES
+        and not normalized.get("value_column")
+        and isinstance(y_column, str)
+        and y_column
+    ):
+        normalized["value_column"] = y_column
+        normalized["y_column"] = None
+    return normalized
+
+
+def _missing_chart_roles(chart: Mapping[str, Any]) -> tuple[str, ...]:
+    roles = list(_MANDATORY_CHART_ROLES.get(str(chart.get("type")), ()))
+    if chart.get("type") == "heatmap" and chart.get("mode") == "matrix":
+        roles.append("y_column")
+    return tuple(role for role in roles if not (isinstance(chart.get(role), str) and chart[role]))
+
+
 def _chart_columns(chart: Mapping[str, Any]) -> tuple[str, ...]:
+    if _missing_chart_roles(chart):
+        # An unusable contract: no set of columns can satisfy it.
+        return ("",)
     roles = list(_CHART_COLUMN_ROLES.get(str(chart.get("type")), ()))
     if chart.get("type") == "heatmap" and chart.get("mode") == "matrix":
         roles.append("y_column")
@@ -362,8 +417,11 @@ class InsightsService:
         ]
         | None = None,
         clock: Callable[[], Mapping[str, str]],
+        iris_visual_interpreter: Callable[..., Mapping[str, Any]] | None = None,
     ) -> None:
         self.context_index = context_index
+        # Iris's visual mode (Quirón v1, 28/12/2026): its own instructions; charts keep theirs.
+        self.iris_visual_interpreter = iris_visual_interpreter or OpenAIIrisVisual()
         self.root_resolver = root_resolver
         self.atlas_reader = atlas_reader
         self.iris_interpreter = iris_interpreter or OpenAIInsightsIris()
@@ -485,7 +543,7 @@ class InsightsService:
                 else widget["recipe_sql"]
             )
             result = self.context_index.query_sql(sql, params, row_limit=_MAX_CHART_ROWS)
-            chart = dict(widget["chart"])
+            chart = _normalize_chart_roles(widget["chart"])
             columns = result["columns"]
             if chart.get("type") not in _SUPPORTED_CHART_TYPES:
                 raise InsightsError("Saved chart format is not enabled in this block")
@@ -563,7 +621,7 @@ class InsightsService:
                 "id": widget["id"],
                 "kind": widget["kind"],
                 "question": question,
-                "chart": dict(widget["chart"]),
+                "chart": _normalize_chart_roles(widget["chart"]),
                 "layout": dict(widget["layout"]),
                 "state": "error",
                 "columns": [],
@@ -608,6 +666,8 @@ class InsightsService:
                 else "Iris could not form a reproducible chart."
             )
         chart = proposal.get("chart")
+        if isinstance(chart, Mapping):
+            chart = _normalize_chart_roles(chart)
         if (
             isinstance(chart, Mapping)
             and chart.get("type") == "gantt"
@@ -615,7 +675,6 @@ class InsightsService:
         ):
             raise InsightsProviderUnavailable("Iris returned an incomplete Gantt date range")
         recipe_sql = proposal.get("sql")
-        chart = proposal.get("chart")
         if (
             not isinstance(recipe_sql, str)
             or not recipe_sql.strip()
@@ -639,6 +698,119 @@ class InsightsService:
                 "The chart recipe could not be reproduced against current evidence"
             )
         return widget, rendered
+
+    def consult(self, question: str, *, actor_id: str) -> dict[str, Any]:
+        """Iris's chart for one question, computed as a widget is but never saved (read only).
+
+        Used when a personal agent consults Iris: the same Atlas evidence, Iris recipe and
+        reproduction as ``create``; the dashboard is not touched. Bounded like a thread chart.
+        """
+        with self._lock:
+            widget, rendered = self._create(
+                question, actor_id, None, self._interface_language(actor_id)
+            )
+            calls = [
+                call
+                for call in getattr(self.atlas_reader, "last_provider_calls", ())
+                if isinstance(call, ProviderCallEvidence)
+            ]
+            chart_call = provider_call("iris_chart", self.iris_interpreter)
+            if chart_call is not None:
+                calls.append(chart_call)
+        rendered.pop("layout", None)
+        result = {"chart": rendered, "explanation": widget.get("explanation", "")}
+        if len(json.dumps(result, ensure_ascii=False, default=str).encode()) > (
+            _MAX_THREAD_CHART_BYTES
+        ):
+            raise InsightsProviderUnavailable("The chart is too large to show in a thread")
+        # Kept out of the size bound and of what the thread shows: only for the request's cost.
+        return {**result, "provider_calls": calls}
+
+    def illustrate(
+        self,
+        request: str,
+        *,
+        actor_id: str,
+        conversation: Sequence[Mapping[str, Any]] = (),
+        previous_visual: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Iris's answer to a request for a picture: an illustration, a chart, or words.
+
+        Iris decides in visual mode. ``ready``: Core checks that the specification can be drawn
+        (leaving out an element it cannot draw, as the page does) and marks it as Iris's
+        illustration. ``needs_data``: the request is about the person's recorded information,
+        so chart mode answers it exactly as a consulted chart (Atlas, recipe, reproduction).
+        Nothing is saved; nothing judges what the picture means.
+        """
+        from odyssey_core import visual_spec
+
+        request = request.strip()
+        if not request or len(request) > _MAX_QUESTION_LENGTH:
+            raise InsightsError("The request is empty or too long")
+        language = self._interface_language(actor_id)
+        context = [
+            {"role": str(turn.get("role", "")), "text": str(turn.get("text", ""))[:600]}
+            for turn in list(conversation)[-6:]
+            if isinstance(turn, Mapping)
+        ]
+        # Every provider call this answer made, for its cost: the visual call and, on the chart
+        # path, Atlas's calls and the chart recipe call.
+        calls: list[ProviderCallEvidence] = []
+        try:
+            output = self.iris_visual_interpreter(
+                request,
+                conversation_context=context,
+                previous_visual=dict(previous_visual) if previous_visual else None,
+                interface_language=language,
+                grammar=visual_grammar(),
+            )
+        except InsightsProviderUnavailable:
+            raise
+        except Exception as error:
+            raise InsightsProviderUnavailable("Iris could not prepare this visual") from error
+        finally:
+            visual_call = provider_call("iris_visual", self.iris_visual_interpreter)
+            if visual_call is not None:
+                calls.append(visual_call)
+        status = output.get("status")
+        explanation = str(output.get("explanation") or "")
+        message = str(output.get("message") or "").strip()
+        if status == "needs_data":
+            consulted = self.consult(request, actor_id=actor_id)
+            calls.extend(consulted.pop("provider_calls", ()))
+            return {
+                "kind": "chart",
+                **consulted,
+                "visual_explanation": explanation,
+                "provider_calls": calls,
+            }
+        if status != "ready":
+            return {
+                "kind": "text",
+                "status": status,
+                "message": message,
+                "explanation": explanation,
+                "provider_calls": calls,
+            }
+        try:
+            spec = json.loads(output.get("visual_json") or "")
+        except (TypeError, json.JSONDecodeError) as error:
+            raise InsightsProviderUnavailable("Iris returned an unreadable visual") from error
+        if isinstance(spec, dict):
+            spec = {**spec, "origin": "iris"}
+        checked = visual_spec.check(spec, lenient=True)
+        if not checked.ok or checked.spec is None:
+            raise InsightsProviderUnavailable(
+                "Iris's visual cannot be drawn: " + "; ".join(checked.errors)
+            )
+        return {
+            "kind": "visual",
+            "spec": checked.spec,
+            "message": message or checked.spec.get("title", ""),
+            "explanation": explanation,
+            "dropped": checked.dropped,
+            "provider_calls": calls,
+        }
 
     def present_existing_read(
         self,
@@ -690,6 +862,8 @@ class InsightsService:
                 else "Iris could not form a reproducible visualization."
             )
         chart = proposal.get("chart")
+        if isinstance(chart, Mapping):
+            chart = _normalize_chart_roles(chart)
         if (
             isinstance(chart, Mapping)
             and chart.get("type") == "gantt"
@@ -1046,6 +1220,8 @@ class InsightsService:
                     else "Iris could not prepare this example."
                 )
             chart = proposal.get("chart")
+            if isinstance(chart, Mapping):
+                chart = _normalize_chart_roles(chart)
             sql = proposal.get("sql")
             if (
                 not isinstance(sql, str)
@@ -1156,6 +1332,58 @@ class InsightsService:
             raise
 
 
+def _structured_call(
+    holder: Any, client_class: Any, payload: dict[str, Any], *, empty: str, unreadable: str
+) -> Mapping[str, Any]:
+    """One Structured Outputs call for either Iris mode: the same transport and evidence.
+
+    Records on ``holder`` what each mode always recorded (request, raw response, usage,
+    latency, error kind) so traces and costs read both modes alike; prompts, schemas and
+    limits stay with each mode.
+    """
+    holder.last_request = payload
+    holder.last_response = None
+    holder.last_usage = None
+    holder.last_error = None
+    started = time.perf_counter()
+    try:
+        response = client_class(max_retries=0).responses.create(**payload)
+    except Exception as error:
+        holder.last_error = {
+            "type": type(error).__name__,
+            "code": getattr(error, "code", None),
+            "status_code": getattr(error, "status_code", None),
+        }
+        raise
+    finally:
+        holder.last_latency_ms = (time.perf_counter() - started) * 1000
+    holder.last_usage = normalize_provider_usage(response)
+    text = getattr(response, "output_text", "")
+    if not isinstance(text, str) or not text:
+        raise InsightsProviderUnavailable(empty)
+    holder.last_response = text
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        raise InsightsProviderUnavailable(unreadable) from error
+
+
+def provider_call(name: str, interpreter: Any) -> ProviderCallEvidence | None:
+    """The last call an Iris interpreter made, as the operational trace records calls."""
+    request = getattr(interpreter, "last_request", None)
+    usage = getattr(interpreter, "last_usage", None)
+    error = getattr(interpreter, "last_error", None)
+    if not isinstance(request, Mapping) and usage is None and error is None:
+        return None
+    return ProviderCallEvidence(
+        name=name,
+        outcome=OperationalOutcome.FAILED if error else OperationalOutcome.COMPLETED,
+        duration_ms=getattr(interpreter, "last_latency_ms", None),
+        model=request.get("model") if isinstance(request, Mapping) else None,
+        usage=dict(usage) if isinstance(usage, Mapping) else None,
+    )
+
+
 class OpenAIInsightsIris:
     """One low-effort Structured Outputs call, made only for explicit widget creation/editing."""
 
@@ -1232,31 +1460,92 @@ class OpenAIInsightsIris:
             raise InsightsProviderUnavailable(
                 "Iris request exceeds the configured request-size ceiling"
             )
-        self.last_request = payload
-        self.last_response = None
-        self.last_usage = None
-        self.last_error = None
-        started = time.perf_counter()
-        try:
-            response = OpenAI(max_retries=0).responses.create(**payload)
-        except Exception as error:
-            self.last_error = {
-                "type": type(error).__name__,
-                "code": getattr(error, "code", None),
-                "status_code": getattr(error, "status_code", None),
-            }
-            raise
-        finally:
-            self.last_latency_ms = (time.perf_counter() - started) * 1000
-        self.last_usage = normalize_provider_usage(response)
-        text = getattr(response, "output_text", "")
-        if not isinstance(text, str) or not text:
-            raise InsightsProviderUnavailable("Iris returned no structured chart recipe")
-        self.last_response = text
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError as error:
-            raise InsightsProviderUnavailable("Iris returned an unreadable chart recipe") from error
+        return _structured_call(
+            self,
+            OpenAI,
+            payload,
+            empty="Iris returned no structured chart recipe",
+            unreadable="Iris returned an unreadable chart recipe",
+        )
+
+
+def visual_grammar() -> dict[str, Any]:
+    """The drawable limits Core enforces, as Iris's visual mode receives them (one source)."""
+    from odyssey_core import visual_spec
+
+    return {
+        "element_types": sorted(visual_spec.ELEMENT_TYPES),
+        "control_kinds": ["slider", "toggle", "select", "buttons", "state"],
+        "functions": sorted(visual_spec.FUNCTIONS),
+        "max_controls": visual_spec.MAX_PARAMS,
+        "max_derived": visual_spec.MAX_DERIVED,
+        "max_elements": visual_spec.MAX_ELEMENTS,
+        "max_group_depth": visual_spec.MAX_DEPTH,
+        "max_expression_length": visual_spec.MAX_EXPR,
+        "max_text_length": visual_spec.MAX_TEXT,
+        "max_points": visual_spec.MAX_POINTS,
+        "max_options": visual_spec.MAX_OPTIONS,
+        "font_weights": list(visual_spec.FONT_WEIGHTS),
+        "text_anchors": ["start", "middle", "end"],
+    }
+
+
+class OpenAIIrisVisual:
+    """Iris in visual mode: one Structured Outputs call with its own instructions and schema."""
+
+    def __init__(self) -> None:
+        self.last_usage: dict[str, int] | None = None
+        self.last_request: dict[str, Any] | None = None
+        self.last_response: str | None = None
+        self.last_latency_ms: float | None = None
+        self.last_error: dict[str, object] | None = None
+
+    def __call__(
+        self,
+        request: str,
+        *,
+        conversation_context: Sequence[Mapping[str, str]] = (),
+        previous_visual: Mapping[str, Any] | None = None,
+        interface_language: str | None = None,
+        grammar: Mapping[str, Any],
+    ) -> Mapping[str, Any]:
+        from openai import OpenAI
+
+        root = Path(__file__).parent
+        input_data: dict[str, Any] = {
+            "grammar": dict(grammar),
+            "conversation_context": list(conversation_context),
+        }
+        if previous_visual:
+            input_data["previous_visual"] = dict(previous_visual)
+        if interface_language in {"es", "ca", "fr", "en"}:
+            input_data["interface_language"] = interface_language
+        input_data["request"] = request  # variable data last, after the stable part
+        payload = {
+            "model": os.environ.get("ODYSSEY_IRIS_MODEL", "gpt-6-luna"),
+            "reasoning": {"effort": "low"},
+            "store": False,
+            "max_output_tokens": 9000,
+            "instructions": (root / "prompts/iris-visual.txt").read_text(encoding="utf-8"),
+            "input": json.dumps(input_data, ensure_ascii=False, separators=(",", ":")),
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "iris_visual",
+                    "strict": True,
+                    "schema": json.loads(
+                        (root / "iris_visual_schema.json").read_text(encoding="utf-8")
+                    ),
+                }
+            },
+        }
+        return _structured_call(
+            self,
+            OpenAI,
+            payload,
+            empty="Iris returned no visual",
+            unreadable="Iris returned an unreadable visual",
+        )
 
 
 def _bounded_sql_evidence(

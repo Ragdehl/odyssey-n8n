@@ -1,0 +1,4 @@
+# Web Push (ODYSSEY_WEB_PUSH=1): RFC 8291 payload encryption and VAPID ES256 signatures.
+cryptography==51.0.1
+cffi==2.1.1
+pycparser==3.12

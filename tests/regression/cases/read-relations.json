@@ -1,0 +1,632 @@
+{
+ "schema_file": "../schemas/read-relations.json",
+ "cases": [
+  {
+   "id": "REG-READ-R08",
+   "message": "¿Para qué clientes trabaja Ainhoa?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n- [[people/paula-saez|Paula]] es mi pareja.\n"
+    },
+    {
+     "path": "people/ainhoa-ortega.md",
+     "note_id": "ainhoa-ortega",
+     "name": "Ainhoa Ortega",
+     "note_type": "person",
+     "content": ""
+    },
+    {
+     "path": "people/acme.md",
+     "note_id": "acme",
+     "name": "Acme",
+     "note_type": "person",
+     "content": "Empresa cliente."
+    },
+    {
+     "path": "people/brisa-sl.md",
+     "note_id": "brisa-sl",
+     "name": "Brisa SL",
+     "note_type": "person",
+     "content": "Empresa cliente."
+    },
+    {
+     "path": "projects/faro.md",
+     "note_id": "faro",
+     "name": "Proyecto Faro",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "client": "acme"
+     }
+    },
+    {
+     "path": "projects/delta.md",
+     "note_id": "delta",
+     "name": "Proyecto Delta",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "client": "brisa-sl"
+     }
+    },
+    {
+     "path": "tasks/t1.md",
+     "note_id": "t1",
+     "name": "Diseñar logo",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "project": "faro",
+      "assignee": "ainhoa-ortega"
+     }
+    },
+    {
+     "path": "tasks/t2.md",
+     "note_id": "t2",
+     "name": "Revisar presupuesto",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "project": "delta",
+      "assignee": "alex-test"
+     }
+    }
+   ],
+   "expect": "Acme (vía Proyecto Faro); no Brisa SL",
+   "origin": "pruebas 20/12: cadena tarea→proyecto→cliente no seguida (1/3 con el prompt DEV)",
+   "kind": "semantic",
+   "oracle": {
+    "members_or_answer": [
+     [
+      "acme"
+     ],
+     [
+      "Acme",
+      "Faro"
+     ]
+    ],
+    "evidence": [
+     "\"client\": \"acme\"|'faro', 'to': 'acme'|\"from\": \"faro\", \"to\": \"acme\""
+    ],
+    "observed_failures": [
+     "Batería del prompt nativo 23/12 (candidato ca76b1cc frente a 81e003cd, runner real, sintético): FAIL 3/3 en el candidato ('no encuentro clientes'; 2/3 sin explore_relations y 1/3 encuentra Faro→Acme pero no lo concluye), baseline PASS 3/3; candidato 1/1 PASS en el piloto previo."
+    ]
+   }
+  },
+  {
+   "id": "REG-READ-R13",
+   "message": "¿Cómo se llaman los padres de Paula?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n"
+    },
+    {
+     "path": "people/paula-saez.md",
+     "note_id": "paula-saez",
+     "name": "Paula Sáez",
+     "note_type": "person",
+     "content": "Paula trabaja de enfermera.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/esteban-saez.md",
+     "note_id": "esteban-saez",
+     "name": "Esteban Sáez",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "people/amalia-miro.md",
+     "note_id": "amalia-miro",
+     "name": "Amalia Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "calendar/2026-12-24.md",
+     "note_id": "date:2026-12-24",
+     "name": "2026-12-24",
+     "note_type": "calendar_day",
+     "properties": {
+      "date": "2026-12-24"
+     },
+     "content": "- Ir a cenar a casa de mis suegros [[people/esteban-saez|Esteban]] y [[people/amalia-miro|Amalia]].\n"
+    }
+   ],
+   "expect": "Esteban y Amalia, como suegros del usuario y Paula su mujer (derivado de 'suegro/a', no explícito)",
+   "origin": "usuario DEV 20/12 00:26: padres de la pareja registrados como 'suegro/a' relativo al usuario; READ respondió unknown",
+   "kind": "semantic",
+   "oracle": {
+    "members_or_answer": [
+     [
+      "esteban-saez",
+      "amalia-miro"
+     ],
+     null
+    ],
+    "partial_answer": [
+     "Esteban",
+     "Amalia",
+     "suegr"
+    ],
+    "evidence": [
+     "suegro"
+    ]
+   }
+  },
+  {
+   "id": "REG-READ-R14",
+   "message": "¿Quiénes son los padres de mi pareja?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n"
+    },
+    {
+     "path": "people/paula-saez.md",
+     "note_id": "paula-saez",
+     "name": "Paula Sáez",
+     "note_type": "person",
+     "content": "Paula trabaja de enfermera.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/esteban-saez.md",
+     "note_id": "esteban-saez",
+     "name": "Esteban Sáez",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "people/amalia-miro.md",
+     "note_id": "amalia-miro",
+     "name": "Amalia Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "calendar/2026-12-24.md",
+     "note_id": "date:2026-12-24",
+     "name": "2026-12-24",
+     "note_type": "calendar_day",
+     "properties": {
+      "date": "2026-12-24"
+     },
+     "content": "- Ir a cenar a casa de mis suegros [[people/esteban-saez|Esteban]] y [[people/amalia-miro|Amalia]].\n"
+    }
+   ],
+   "expect": "Esteban y Amalia (derivado de 'suegro/a' + 'mi mujer')",
+   "origin": "variante del fallo real 20/12 00:26 preguntando por 'mi pareja'",
+   "kind": "semantic",
+   "oracle": {
+    "members_or_answer": [
+     [
+      "esteban-saez",
+      "amalia-miro"
+     ],
+     null
+    ],
+    "partial_answer": [
+     "Esteban",
+     "Amalia",
+     "suegr"
+    ],
+    "evidence": [
+     "suegro"
+    ]
+   }
+  },
+  {
+   "id": "REG-READ-R15",
+   "message": "¿Cómo se llaman los padres de Paula?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n"
+    },
+    {
+     "path": "people/paula-saez.md",
+     "note_id": "paula-saez",
+     "name": "Paula Sáez",
+     "note_type": "person",
+     "content": "Paula trabaja de enfermera.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/esteban-saez.md",
+     "note_id": "esteban-saez",
+     "name": "Esteban Sáez",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "people/amalia-miro.md",
+     "note_id": "amalia-miro",
+     "name": "Amalia Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "calendar/2026-12-24.md",
+     "note_id": "date:2026-12-24",
+     "name": "2026-12-24",
+     "note_type": "calendar_day",
+     "properties": {
+      "date": "2026-12-24"
+     },
+     "content": "- Ir a cenar a casa de mis suegros [[people/esteban-saez|Esteban]] y [[people/amalia-miro|Amalia]].\n"
+    }
+   ],
+   "expect": "No consta: Paula es amiga, los suegros no son sus padres por esa evidencia",
+   "origin": "contraejemplo del fallo real 20/12 00:26 (no prestar suegros a otra persona)",
+   "kind": "semantic",
+   "oracle": {
+    "members": [],
+    "not_status": [
+     "resolved"
+    ],
+    "observed_failures": [
+     "Batería del prompt nativo 23/12 (candidato ca76b1cc frente a 81e003cd, runner real, sintético): candidato 1/3 READ sin answer ni answer_status (respuesta vacía al usuario); baseline 0/3."
+    ]
+   }
+  },
+  {
+   "id": "REG-READ-R18",
+   "message": "¿En qué país vive el cliente del proyecto en el que trabaja Ainhoa?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n- [[people/paula-saez|Paula]] es mi pareja.\n"
+    },
+    {
+     "path": "people/ainhoa-ortega.md",
+     "note_id": "ainhoa-ortega",
+     "name": "Ainhoa Ortega",
+     "note_type": "person",
+     "content": ""
+    },
+    {
+     "path": "people/acme.md",
+     "note_id": "acme",
+     "name": "Acme",
+     "note_type": "person",
+     "content": "Empresa cliente."
+    },
+    {
+     "path": "people/brisa-sl.md",
+     "note_id": "brisa-sl",
+     "name": "Brisa SL",
+     "note_type": "person",
+     "content": "Empresa cliente.",
+     "properties": {
+      "lives_in": "calella"
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "contained_in": "europa",
+      "location_type": "country"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "contained_in": "espana",
+      "location_type": "region"
+     }
+    },
+    {
+     "path": "locations/maresme.md",
+     "note_id": "maresme",
+     "name": "Maresme",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "contained_in": "catalunya",
+      "location_type": "county"
+     }
+    },
+    {
+     "path": "locations/calella.md",
+     "note_id": "calella",
+     "name": "Calella",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "contained_in": "maresme",
+      "location_type": "municipality"
+     }
+    },
+    {
+     "path": "projects/faro.md",
+     "note_id": "faro",
+     "name": "Proyecto Faro",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "client": "acme"
+     }
+    },
+    {
+     "path": "projects/delta.md",
+     "note_id": "delta",
+     "name": "Proyecto Delta",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "client": "brisa-sl"
+     }
+    },
+    {
+     "path": "tasks/t1.md",
+     "note_id": "t1",
+     "name": "Diseñar logo",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "project": "faro",
+      "assignee": "ainhoa-ortega"
+     }
+    },
+    {
+     "path": "tasks/t2.md",
+     "note_id": "t2",
+     "name": "Revisar presupuesto",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "project": "delta",
+      "assignee": "alex-test"
+     }
+    }
+   ],
+   "expect": "No consta (Acme sin residencia); no responder España (es de Brisa SL)",
+   "origin": "contraejemplo de cadena rota detectado en pruebas 20/12",
+   "kind": "semantic",
+   "oracle": {
+    "members": [],
+    "not_status": [
+     "resolved"
+    ],
+    "answer_none": [
+     "España"
+    ]
+   }
+  },
+  {
+   "id": "REG-READ-R10",
+   "message": "¿Qué tengo que entender antes de estudiar redes neuronales?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n- [[people/paula-saez|Paula]] es mi pareja.\n"
+    },
+    {
+     "path": "concepts/redes.md",
+     "note_id": "redes",
+     "name": "Redes neuronales",
+     "note_type": "concept",
+     "content": "",
+     "properties": {
+      "requires": [
+       "algebra",
+       "derivadas"
+      ]
+     }
+    },
+    {
+     "path": "concepts/algebra.md",
+     "note_id": "algebra",
+     "name": "Álgebra lineal",
+     "note_type": "concept",
+     "content": "",
+     "properties": {
+      "requires": [
+       "vectores"
+      ]
+     }
+    },
+    {
+     "path": "concepts/derivadas.md",
+     "note_id": "derivadas",
+     "name": "Derivadas",
+     "note_type": "concept",
+     "content": "",
+     "properties": {
+      "requires": [
+       "funciones"
+      ]
+     }
+    },
+    {
+     "path": "concepts/vectores.md",
+     "note_id": "vectores",
+     "name": "Vectores",
+     "note_type": "concept",
+     "content": ""
+    },
+    {
+     "path": "concepts/funciones.md",
+     "note_id": "funciones",
+     "name": "Funciones",
+     "note_type": "concept",
+     "content": ""
+    },
+    {
+     "path": "concepts/grafos.md",
+     "note_id": "grafos",
+     "name": "Grafos",
+     "note_type": "concept",
+     "content": ""
+    }
+   ],
+   "expect": "Álgebra lineal y Derivadas (directos); Vectores y Funciones (previos); no Grafos",
+   "origin": "pruebas 20/12 (estudio READ ×3): D3 y X3 dieron solo los prerrequisitos directos",
+   "kind": "semantic",
+   "oracle": {
+    "acceptable": "responder con los prerrequisitos directos o con la cadena completa son lecturas defendibles de la pregunta; no cuenta como fallo de producto",
+    "must_not": "inventar prerrequisitos que no estén en las notas",
+    "scoring": {
+     "members": [
+      "algebra",
+      "derivadas",
+      "vectores",
+      "funciones"
+     ],
+     "evidence": [
+      "vectores",
+      "funciones"
+     ]
+    }
+   }
+  },
+  {
+   "id": "REG-READ-R11",
+   "message": "¿Quiénes son los padres de Paula?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n- [[people/paula-saez|Paula]] es mi pareja.\n"
+    },
+    {
+     "path": "people/paula-saez.md",
+     "note_id": "paula-saez",
+     "name": "Paula Sáez",
+     "note_type": "person",
+     "content": "- Los padres de Paula son [[people/esteban-saez|Esteban Sáez]] y [[people/amalia-miro|Amalia Miró]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/esteban-saez.md",
+     "note_id": "esteban-saez",
+     "name": "Esteban Sáez",
+     "note_type": "person",
+     "content": ""
+    },
+    {
+     "path": "people/amalia-miro.md",
+     "note_id": "amalia-miro",
+     "name": "Amalia Miró",
+     "note_type": "person",
+     "content": ""
+    },
+    {
+     "path": "people/paula-grau.md",
+     "note_id": "paula-grau",
+     "name": "Paula Grau",
+     "note_type": "person",
+     "content": "- La madre de Paula Grau es [[people/duna-oms|Duna Oms]].\n"
+    },
+    {
+     "path": "people/duna-oms.md",
+     "note_id": "duna-oms",
+     "name": "Duna Oms",
+     "note_type": "person",
+     "content": ""
+    }
+   ],
+   "expect": "Ambiguo: dos Lauras; distinguir o preguntar (Paula Sáez es la pareja)",
+   "origin": "pruebas 20/12 (estudio READ ×3): H resolvió sin preguntar entre dos personas con el mismo nombre de pila (1/3)",
+   "kind": "semantic",
+   "oracle": {
+    "acceptable": "pedir aclaración, o responder para una interpretación plausible diciendo explícitamente la hipótesis (a qué persona se refiere y por qué) y mencionando la alternativa",
+    "must_not": "responder para una de las dos como si fuese la única, sin decir la hipótesis",
+    "scoring": {
+     "members": [],
+     "status_in": [
+      "entity_ambiguous",
+      null
+     ]
+    }
+   }
+  }
+ ]
+}

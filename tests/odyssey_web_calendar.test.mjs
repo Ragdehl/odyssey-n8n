@@ -267,7 +267,7 @@ test("shared reference picker ignores an older search response and reports failu
   }
 });
 
-async function mountCalendar(requestCalendar) {
+async function mountCalendar(requestCalendar, options) {
   const document = new FakeDocument();
   const root = new FakeElement("section");
   const elements = {
@@ -294,7 +294,7 @@ async function mountCalendar(requestCalendar) {
   ]);
   root.querySelector = (selector) => map.get(selector) ?? null;
   globalThis.document = document;
-  const preference = new Map();
+  const preference = new Map(Object.entries(options?.preferences ?? {}));
   globalThis.localStorage = {getItem: (key) => preference.get(key) ?? null, setItem: (key, value) => preference.set(key, value)};
   globalThis.CustomEvent = class CustomEvent {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
@@ -317,11 +317,12 @@ async function mountCalendar(requestCalendar) {
       'import {createIcon} from "./icons.js";',
       "const {createIcon} = globalThis.__odysseyTestIcons;",
     )
+    .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotesClient ?? {requestNotes: async () => { throw new Error('notes unavailable'); }};")
     .replace('import {uiText as t} from "./ui-text.js";', "const {uiText: t} = globalThis.__odysseyTestUiText;");
   const {mountCalendar: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,
   );
-  const controller = mount(root);
+  const controller = mount(root, options);
   await flush();
   return {controller, document, elements, preference};
 }
@@ -594,7 +595,40 @@ test("Calendar 7/3/1 views use month summaries, keep day details on demand, and 
   await new Promise((resolve) => setImmediate(resolve));
   await flush();
   assert.equal(mounted.elements.rangeGrid.children.length, 1);
-  assert.equal(calls.some((item) => item.operation === "schedule"), false);
+  // The agenda request is bounded to the visible window; its failure keeps the Day range usable.
+  assert.deepEqual(calls.filter((item) => item.operation === "schedule").map((item) => item.payload.day_count), [7, 7, 3, 1]);
+});
+
+test("Calendar range shows the role-based agenda with hours from the schedule projection", async () => {
+  const calls = [];
+  const mounted = await mountCalendar(async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "month") {
+      return {kind: "calendar_month", month: payload.month, days: Array.from({length: 31}, (_, index) => ({
+        date: `${payload.month}-${String(index + 1).padStart(2, "0")}`, materialized: false, has_content: false,
+        captured_fact_count: 0, reference_count: 0,
+      }))};
+    }
+    if (operation === "schedule") {
+      return {kind: "calendar_schedule", start_date: payload.start_date, day_count: payload.day_count, timezone: "Europe/Paris", days: [
+        {date: payload.start_date,
+          all_day: [{note_id: "e2", note_type: "event", name: "Congreso", role: "occurrence", start_time: null, end_time: null}],
+          timed: [
+            {note_id: "e1", note_type: "event", name: "Dentista", role: "occurrence", start_time: "09:30", end_time: "10:15"},
+            {note_id: "t1", note_type: "task", name: "Informe", role: "deadline", start_time: "12:00", end_time: null},
+          ]},
+      ]};
+    }
+    throw new Error(`unexpected ${operation}`);
+  });
+  mounted.controller.state.rangeStart = "2026-12-21";
+  mounted.elements.viewSelect.value = "1"; mounted.elements.viewSelect.emit("change");
+  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
+  assert.deepEqual(calls.find((item) => item.operation === "schedule").payload, {start_date: "2026-12-21", day_count: 1});
+  const rows = mounted.elements.rangeGrid.children[0].querySelectorAll(".calendar-agenda-item");
+  assert.deepEqual(rows.map((row) => row.textContent), ["Todo el díaCongreso", "09:30–10:15Dentista", "12:00Fecha límite · Informe"]);
+  assert.deepEqual(rows.map((row) => row.dataset.noteId), ["e2", "e1", "t1"]);
 });
 
 
@@ -644,4 +678,213 @@ test("Kronos shows group labels inline and exposes membership controls only in e
   mounted.elements.dayView.querySelector(".calendar-edit-toggle").click();
   assert.ok(mounted.elements.dayView.querySelector(".fact-group-member-remove"));
   assert.ok(mounted.elements.dayView.querySelector(".fact-group-members").querySelector(".fact-group-member-add"));
+});
+
+test("a deferred Calendar sends no request until its first refresh", async () => {
+  const requests = [];
+  const month = {kind: "calendar_month", month: "2026-10", days: []};
+  const mounted = await mountCalendar(async (request) => { requests.push(request.operation); return month; }, {deferInitialLoad: true});
+  assert.deepEqual(requests, []);
+  await mounted.controller.refresh();
+  assert.deepEqual(requests, ["month"]);
+});
+
+test("Cronos has no separate Tasks view: a remembered Tasks choice opens the month and is forgotten", async () => {
+  const requested = [];
+  const mounted = await mountCalendar(async ({operation, payload}) => {
+    requested.push(operation);
+    if (operation === "month") return {kind: "calendar_month", month: payload.month, days: []};
+    throw new Error(`unexpected ${operation}`);
+  }, {preferences: {"odyssey.calendar.view": "tasks"}});
+  assert.equal(mounted.controller.state.view, "month");
+  assert.equal(mounted.preference.get("odyssey.calendar.view"), "month");
+  assert.equal(mounted.elements.monthView.hidden, false);
+  assert.ok(requested.includes("month") && !requested.includes("actionable"));
+  // A stale option value (an old page) is ignored instead of leaving the person without a calendar.
+  mounted.elements.viewSelect.value = "tasks"; mounted.elements.viewSelect.emit("change");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(mounted.controller.state.view, "month");
+  assert.equal(mounted.preference.get("odyssey.calendar.view"), "month");
+  assert.ok(!requested.includes("actionable"));
+});
+
+test("fragment anchoring: word taps choose one unique free fragment, save it and undo it", async () => {
+  const document = new FakeDocument();
+  globalThis.document = document;
+  const requests = [];
+  const hash = "a".repeat(64);
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (body.operation === "query") return {ok: true, async json() {
+      return notePage([summary("grace", "Grace")], body.mode);
+    }};
+    if (body.operation === "detail") return {ok: true, async json() {
+      return {kind: "detail", note: summary("source", "Source"), body: "", body_blocks: [], links: [],
+        mutation: {revision: 2, source_hash: "b".repeat(64)}};
+    }};
+    return {ok: true, async json() { return {kind: "mutation", operation: "reference_updated", note_id: "source", history: {status: "recorded"}}; }};
+  };
+  let saved = 0;
+  try {
+    // "Ada" is already a link: its word cannot be chosen.
+    openFactReferenceEditor({noteId: "source", mutation: {revision: 1, source_hash: hash}, factLocator: "r:0",
+      factText: "Ada vio a mi familia y a mi familia lejana.", reference: {span: true, taken: [[0, 3]]},
+      onSaved: () => { saved += 1; }});
+    await flush();
+    const dialog = document.body.querySelector("dialog");
+    const words = dialog.querySelectorAll(".fact-span-word");
+    assert.equal(words[0].disabled, true);
+    assert.equal(requests.length, 0);
+    const next = dialog.querySelector(".fact-span-continue");
+    words[3].click(); words[4].click(); // "mi familia" appears twice
+    assert.match(dialog.querySelector(".fact-span-hint").textContent, /2 veces/);
+    assert.equal(next.disabled, true);
+    words[2].click(); words[4].click(); // "a mi familia," trimmed to "a mi familia" still repeats
+    assert.equal(next.disabled, true);
+    words[1].click(); words[4].click(); // "vio a mi familia" is unique
+    assert.match(dialog.querySelector(".fact-span-hint").textContent, /una sola vez/);
+    next.click();
+    await flush();
+    const results = dialog.querySelector(".note-reference-results");
+    results.children[0].click();
+    dialog.querySelector(".note-reference-save-group").click();
+    await flush();
+    const anchor = requests.find(r => r.operation === "anchor_fact_span");
+    assert.deepEqual({...anchor, request_id: undefined}, {operation: "anchor_fact_span", note_id: "source",
+      fact_locator: "r:0", mention: "vio a mi familia", target_id: "grace", expected_revision: 1,
+      expected_source_hash: hash, request_id: undefined});
+    assert.equal(saved, 1);
+    const undo = document.body.querySelector(".fact-span-undo");
+    undo.children[1].click();
+    await flush(); await flush();
+    const clear = requests.filter(r => r.operation === "anchor_fact_span")[1];
+    assert.equal(clear.clear, true);
+    assert.equal(clear.mention, "vio a mi familia");
+    assert.equal(clear.expected_revision, 2);
+    assert.equal(saved, 2);
+  } finally {
+    delete globalThis.fetch;
+    delete globalThis.document;
+  }
+});
+
+test("Captured that day shows one card per source note, its facts under one clickable header", async () => {
+  const day = {
+    kind: "calendar_day", date: "2026-10-01", materialized: true,
+    content: [{kind: "paragraph", segments: [{text: "Compré una bici."}]}, {kind: "paragraph", segments: [{text: "Llovió por la tarde."}]}],
+    captures: [
+      {source: summary("marta", "Marta"), facts: [linkedBlock("Empezó en ", "Airbus", "airbus", "project"), block("Confirmó el horario.")]},
+      {source: summary("trip", "Viaje a Roma", "project"), facts: [block("Reservado el hotel.")]},
+      {source: summary("leo", "Leo"), facts: [block("Cumple 6 años.")]},
+    ],
+    references: [],
+  };
+  const mounted = await mountCalendar(async ({operation, payload}) => (operation === "month"
+    ? {kind: "calendar_month", month: payload.month, days: []} : day));
+  await mounted.controller.openDay("2026-10-01");
+  await flush();
+  const cards = mounted.elements.dayView.querySelectorAll(".calendar-capture-card");
+  assert.equal(cards.length, 3);
+  const headers = cards.map((card) => card.querySelector(".calendar-note-link"));
+  assert.deepEqual(headers.map((header) => header.textContent), ["Marta", "Viaje a Roma", "Leo"]); // current order kept
+  assert.ok(headers.every((header) => header.querySelector(".note-type")));
+  // Marta's two facts sit under her single header; the name is not repeated per fact.
+  assert.equal(cards[0].querySelectorAll(".calendar-note-link").length, 1);
+  assert.equal(cards[0].querySelectorAll("li").length, 2);
+  assert.ok(cards[0].querySelector(".calendar-inline-link")); // chips inside facts stay intact
+  headers[1].click();
+  assert.deepEqual(mounted.document.events.at(-1).detail, {note_id: "trip"});
+  // The day's own content stays apart, outside any capture card.
+  const content = mounted.elements.dayView.querySelectorAll(".calendar-blocks");
+  assert.equal(content.length, 1);
+  assert.equal(content[0].querySelectorAll("p").length, 2);
+  assert.ok(cards.every((card) => card.querySelectorAll(".calendar-blocks").length === 0));
+});
+
+test("pending reference offers «Crear nueva nota»: proposed name and type, confirmation, Hermes WRITE, homonym notice and undo", async () => {
+  const document = new FakeDocument();
+  globalThis.document = document;
+  const requests = [];
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    const answer = body.operation === "capabilities"
+      ? {kind: "capabilities", fields: [], types: [
+        {id: "person", name: "Person", managed_by: null, description: "A person.", properties: [], presentation: {names: {es: "Persona"}}},
+        {id: "place", name: "Place", managed_by: null, description: "A place.", properties: [], presentation: {names: {es: "Lugar"}}},
+        {id: "reminder", name: "Reminder", managed_by: "reminders", description: "A reminder.", properties: [], presentation: {}},
+      ]}
+      : body.operation === "create_note_for_reference"
+        ? {kind: "mutation", operation: "note_created_for_reference", note_id: "new-tomeu", history: {status: "recorded"},
+          message: "He creado la nota de Tomeu, pareja de Edurne, y la he enlazada al hecho.",
+          details: {source_note_id: "source", created: {id: "new-tomeu", name: "Tomeu", type: "person"},
+            request_id: body.request_id, undo: "reference_creation"}}
+        : body.operation === "detail"
+          ? {kind: "detail", note: summary("source", "Source"), body: "", body_blocks: [], links: [],
+            mutation: {revision: 2, source_hash: "c".repeat(64)}}
+          : body.operation === "undo_reference_creation"
+            ? {kind: "mutation", operation: "reference_creation_undone", note_id: "source", history: {status: "recorded"}}
+            : notePage([summary("tomeu-casals", "Tomeu")], body.mode);
+    return {ok: true, async json() { return answer; }};
+  };
+  let saved = 0;
+  try {
+    openFactReferenceEditor({noteId: "source", mutation: {revision: 1, source_hash: "a".repeat(64)},
+      factLocator: "fact-7", factText: "Cenamos con Edurne y su pareja Tomeu.",
+      reference: {reference_index: 0, mention: "Tomeu", status: "pending", candidate_types: ["person"]},
+      onSaved: () => { saved += 1; }});
+    await flush();
+    const dialog = document.body.querySelector("dialog");
+    const section = dialog.querySelector(".note-reference-create");
+    assert.ok(section);
+    assert.equal(section.querySelector(".note-reference-create-fields").hidden, true);
+    section.querySelector(".note-reference-create-open").click();
+    await flush(); await flush();
+    const name = section.querySelector(".note-reference-create-name");
+    const type = section.querySelector(".note-reference-create-type");
+    assert.equal(name.value, "Tomeu");
+    assert.equal(type.value, "person");
+    assert.deepEqual(type.children.map(option => option.value), ["", "person", "place"]);
+    const hint = section.querySelector(".note-reference-create-hint").textContent;
+    assert.match(hint, /«Tomeu»/);
+    assert.match(hint, /Ya existe/);
+    assert.equal(requests.some(r => r.operation === "create_note_for_reference"), false);
+    section.querySelector(".note-reference-create-confirm").click();
+    await flush();
+    const create = requests.find(r => r.operation === "create_note_for_reference");
+    assert.deepEqual(create.new_note, {type: "person", name: "Tomeu"});
+    assert.equal(create.reference_index, 0);
+    assert.equal(create.expected_revision, 1);
+    // The person's visible request goes with the confirmation: Hermes completes the note.
+    assert.match(create.message, /«Tomeu» \(Persona\)/);
+    assert.equal(document.body.querySelector("dialog"), null);
+    assert.equal(saved, 1);
+    const toast = document.body.querySelector(".fact-span-undo");
+    assert.match(toast.textContent, /pareja de Edurne/);
+    toast.querySelector("button").click();
+    await flush(); await flush();
+    const undo = requests.find(r => r.operation === "undo_reference_creation");
+    assert.deepEqual(Object.keys(undo).sort(), ["creation_request_id", "operation", "request_id"]);
+    assert.equal(undo.creation_request_id, create.request_id);
+    assert.equal(saved, 2);
+  } finally {
+    delete globalThis.fetch;
+    delete globalThis.document;
+  }
+});
+
+test("«Crear nueva nota» is not offered for group or confirmed references", async () => {
+  const document = new FakeDocument();
+  globalThis.document = document;
+  globalThis.fetch = async (_url, options) => ({ok: true, async json() { return notePage([], JSON.parse(options.body).mode); }});
+  try {
+    openFactReferenceEditor({noteId: "source", mutation: {revision: 1, source_hash: "a".repeat(64)},
+      factLocator: "fact-8", reference: {reference_index: 0, mention: "los primos", status: "pending", group_id: "g1"}});
+    await flush();
+    assert.equal(document.body.querySelector("dialog").querySelector(".note-reference-create"), null);
+  } finally {
+    delete globalThis.fetch;
+    delete globalThis.document;
+  }
 });

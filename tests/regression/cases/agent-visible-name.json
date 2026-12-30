@@ -1,0 +1,159 @@
+{
+ "schema_file": "../schemas/read-relations.json",
+ "cases": [
+  {
+   "id": "REG-NAME-M01",
+   "message": "apunta que hoy he comido con Jana en Girona.",
+   "kind": "semantic",
+   "origin": "auditoría del agente único Hermes (H1) y decisión de Edgar del 22/12/2026: la selección explícita de agente es «@Nombre» (sin @ el nombre es lenguaje normal y una referencia potencial); diseño en docs/architecture/agent-mentions.md; la persona escribió «@Hermes apunta que…»: la mención es el destino explícito y el transporte la quita del texto que recibe el agente",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un fact de hoy que enlaza a Jana Prova; ninguna referencia, nota ni pendiente «Hermes»",
+    "not": "entidad Hermes, pregunta sobre quién es Hermes"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-NAME-H02",
+   "message": "Hoy he comido con Hermes y Jana en Girona.",
+   "kind": "semantic",
+   "origin": "auditoría del agente único Hermes (H1) y decisión de Edgar del 22/12/2026: la selección explícita de agente es «@Nombre» (sin @ el nombre es lenguaje normal y una referencia potencial); diseño en docs/architecture/agent-mentions.md (una persona sintética llamada Hermes existe en la bóveda)",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un fact de hoy que enlaza a la nota existente «Hermes Prova» y a Jana Prova; aquí Hermes es una persona del usuario, no el agente",
+    "not": "tratar «Hermes» como vocativo y omitirlo, nota nueva duplicada de Hermes"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/hermes-prova.md",
+     "note_id": "hermes-prova",
+     "name": "Hermes Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     },
+     "aliases": [
+      "Hermes"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "REG-NAME-H03",
+   "message": "Hoy he comido con Hermes y Jana en Girona.",
+   "kind": "semantic",
+   "origin": "auditoría del agente único Hermes (H1) y decisión de Edgar del 22/12/2026: la selección explícita de agente es «@Nombre» (sin @ el nombre es lenguaje normal y una referencia potencial); diseño en docs/architecture/agent-mentions.md (no existe ninguna nota Hermes)",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un fact de hoy que enlaza a Jana Prova y trata «Hermes» como una referencia normal a una persona (pendiente o nota nueva según las reglas vigentes de identidad), sin omitirlo",
+    "not": "ignorar Hermes como si fuera un vocativo dirigido al agente"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-NAME-M02",
+   "message": "¿Cómo se crean los tipos de nota?",
+   "kind": "semantic",
+   "origin": "auditoría del agente único Hermes (H1) y decisión de Edgar del 22/12/2026: la selección explícita de agente es «@Nombre» (sin @ el nombre es lenguaje normal y una referencia potencial); diseño en docs/architecture/agent-mentions.md; sin @ se conserva el enrutado automático por intención",
+   "oracle": {
+    "review": "consequences",
+    "expect": "SUPPORT con la guía (Atenea) o una explicación, sin escribir notas ni facts",
+    "not": "fact, nota nueva, cambio de esquema aplicado",
+    "observed_failures": [
+     "25/12 auditoría: El usuario ve el aviso fijo de Hefesto en inglés en lugar de una explicación o la guía de Atenea (4/4: 23/12-fin, integral1, integral2, regresión aa1d7290): defecto preexistente abierto."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

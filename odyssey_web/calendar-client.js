@@ -8,7 +8,7 @@ export class CalendarRequestError extends Error {
 export async function requestCalendar({
   endpoint = "/api/calendar", operation, payload = {}, fetchImpl = globalThis.fetch,
 }) {
-  if (!["month", "day"].includes(operation)) throw new CalendarRequestError("Operación de calendario no compatible.");
+  if (!["month", "day", "schedule", "actionable"].includes(operation)) throw new CalendarRequestError("Operación de calendario no compatible.");
   let response;
   try {
     response = await fetchImpl(endpoint, {
@@ -45,7 +45,45 @@ export function validateCalendarResponse(value) {
       captures: value.captures.map(validateCapture), references: value.references.map(validateReference),
     };
   }
+  if (value.kind === "calendar_actionable") {
+    if (typeof value.timezone !== "string" || !Array.isArray(value.overdue) || !Array.isArray(value.open)) {
+      throw new CalendarRequestError("Lista de tareas inválida.");
+    }
+    return {kind: "calendar_actionable", timezone: value.timezone,
+      overdue: value.overdue.map(validateActionableItem), open: value.open.map(validateActionableItem)};
+  }
+  if (value.kind === "calendar_schedule") {
+    if (!isoDate(value.start_date) || ![1, 3, 7].includes(value.day_count) || typeof value.timezone !== "string" ||
+        !Array.isArray(value.days)) throw new CalendarRequestError("Agenda inválida.");
+    return {
+      kind: "calendar_schedule", start_date: value.start_date, day_count: value.day_count, timezone: value.timezone,
+      days: value.days.map((day) => {
+        if (!day || !isoDate(day.date) || !Array.isArray(day.all_day) || !Array.isArray(day.timed)) {
+          throw new CalendarRequestError("Día de agenda inválido.");
+        }
+        return {date: day.date, all_day: day.all_day.map(validateScheduleItem), timed: day.timed.map(validateScheduleItem)};
+      }),
+    };
+  }
   throw new CalendarRequestError("Respuesta de calendario no compatible.");
+}
+
+const SCHEDULE_TIME = /^\d{2}:\d{2}$/;
+
+function validateScheduleItem(value) {
+  if (!value || typeof value.note_id !== "string" || typeof value.note_type !== "string" || typeof value.name !== "string" ||
+      !["occurrence", "planned", "deadline", "target"].includes(value.role) ||
+      (value.start_time != null && !SCHEDULE_TIME.test(value.start_time)) ||
+      (value.end_time != null && !SCHEDULE_TIME.test(value.end_time)) ||
+      (value.occurrence_date != null && !isoDate(value.occurrence_date))) {
+    throw new CalendarRequestError("Elemento de agenda inválido.");
+  }
+  return {
+    note_id: value.note_id, note_type: value.note_type, name: value.name, role: value.role,
+    start_time: value.start_time ?? null, end_time: value.end_time ?? null, recurring: value.recurring === true,
+    occurrence_date: value.occurrence_date ?? null, completed: value.completed === true,
+    ...(value.identity_role === "self" ? {identity_role: "self"} : {}),
+  };
 }
 
 function validateMonthDay(value) {
@@ -112,3 +150,19 @@ function isoDate(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 function month(value) { return typeof value === "string" && /^\d{4}-\d{2}$/.test(value) && isoDate(`${value}-01`); }
+
+function validateActionableItem(value) {
+  const text = (item) => item === null || item === undefined || typeof item === "string";
+  if (!value || typeof value.note_id !== "string" || typeof value.note_type !== "string" || typeof value.name !== "string" ||
+      typeof value.status !== "string" || !text(value.deadline) || !text(value.target_date) || !text(value.planned_start) ||
+      (value.occurrence_date != null && !isoDate(value.occurrence_date)) || !text(value.completion_property)) {
+    throw new CalendarRequestError("Tarea inválida.");
+  }
+  return {
+    note_id: value.note_id, note_type: value.note_type, name: value.name, status: value.status,
+    deadline: value.deadline ?? null, target_date: value.target_date ?? null, planned_start: value.planned_start ?? null,
+    overdue: value.overdue === true, recurring: value.recurring === true, occurrence_date: value.occurrence_date ?? null,
+    completion_property: value.completion_property ?? null,
+    ...(value.identity_role === "self" ? {identity_role: "self"} : {}),
+  };
+}

@@ -35,6 +35,8 @@ DEV_ACTOR_FILE=$DEV_STATE/dev-actor.json
 DEV_FIXTURE_SCRIPT=$DEV_SOURCE/scripts/prepare_odyssey_dev_identity.py
 DEV_ROUTE_INVENTORY=$DEV_SOURCE/deploy/odyssey-dev-product-routes.tsv
 DEV_PUBLIC_ROUTE_CHECK=$DEV_SOURCE/scripts/odyssey_dev_public_routes.py
+# Optional runtime web edge (no n8n). Absent file: the runtime serves no public listener.
+DEV_PUBLIC_EDGE_ENV=$DEV_STATE/public-edge.env
 
 fail() {
   echo "odyssey-dev: $*" >&2
@@ -91,8 +93,22 @@ PY
   [ -f "$DEV_PUBLIC_ROUTE_CHECK" ] || fail "DEV public route validator is missing: $DEV_PUBLIC_ROUTE_CHECK"
 }
 
+# The route inventory with its one generic portrait route expanded to the portraits that exist.
+expanded_inventory() {
+  "$PYTHON" - "$DEV_SOURCE/scripts" "$DEV_ROUTE_INVENTORY" "$DEV_SOURCE/odyssey_web" <<'PY'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+import odyssey_dev_public_routes as routes
+
+for route in routes.expanded_routes(routes.load_inventory(Path(sys.argv[2])), Path(sys.argv[3])):
+    print(f"{route.method}\t{route.path}\t{route.kind}")
+PY
+}
+
 dev_static_paths() {
-  awk '$1 == "GET" && $3 == "static" { print $2 }' "$DEV_ROUTE_INVENTORY"
+  expanded_inventory | awk '$1 == "GET" && $3 == "static" { print $2 }'
 }
 
 source_state() {
@@ -129,14 +145,38 @@ health_once() {
   curl --fail --silent --show-error --max-time 5 "http://$DEV_HOST:$DEV_PORT/healthz" >/dev/null
 }
 
+# Startup may rebuild derived indexes before serving health (e.g. after a NoteSchema change: about
+# two minutes on the Raspberry, 29/12/2026), so a fixed 60 s wait failed a healthy deploy. Wait while
+# the unit keeps running, bounded by ODYSSEY_DEV_HEALTH_TIMEOUT seconds (default 600, at most 3600).
+# A real failure ends the wait at once: the unit stops being active or systemd restarts it.
 wait_health() {
-  local attempt
-  for attempt in $(seq 1 60); do
+  local timeout=${ODYSSEY_DEV_HEALTH_TIMEOUT:-600} elapsed=0 state restarts initial
+  if ! [[ "$timeout" =~ ^[1-9][0-9]{0,3}$ ]] || (( timeout > 3600 )); then
+    echo "odyssey-dev: ODYSSEY_DEV_HEALTH_TIMEOUT must be 1-3600 seconds" >&2
+    return 1
+  fi
+  initial=$(systemctl --user show --property=NRestarts --value "$UNIT" 2>/dev/null || true)
+  while (( elapsed < timeout )); do
     if health_once >/dev/null 2>&1; then
       return 0
     fi
+    state=$(systemctl --user is-active "$UNIT" 2>/dev/null || true)
+    case "$state" in
+      active|activating|reloading) ;;
+      *) echo "odyssey-dev: DEV runtime unit is ${state:-unknown} while waiting for health" >&2; return 1 ;;
+    esac
+    restarts=$(systemctl --user show --property=NRestarts --value "$UNIT" 2>/dev/null || true)
+    if [ -n "$initial" ] && [ -n "$restarts" ] && [ "$restarts" != "$initial" ]; then
+      echo "odyssey-dev: DEV runtime restarted while waiting for health ($initial -> $restarts)" >&2
+      return 1
+    fi
+    if (( elapsed > 0 && elapsed % 30 == 0 )); then
+      echo "odyssey-dev: DEV runtime still starting after ${elapsed}s (derived indexes may be rebuilding)" >&2
+    fi
     sleep 1
+    elapsed=$((elapsed + 1))
   done
+  echo "odyssey-dev: DEV runtime not healthy after ${timeout}s" >&2
   return 1
 }
 
@@ -181,6 +221,8 @@ prepare_web_assets() {
   printf 'globalThis.ODYSSEY_DEPLOYMENT = Object.freeze({environment: "DEV", commit: "%s"});\n' "$commit" >"$temporary"
   chmod 640 "$temporary"
   mv -f "$temporary" "$DEV_WEB/environment.js"
+  # Commit-versioned module URLs let the browser cache JavaScript and CSS (Hades P2).
+  "$PYTHON" "$DEV_SOURCE/scripts/odyssey_web_versioning.py" "$DEV_WEB" "$commit" >/dev/null
 }
 
 browser_assets() {
@@ -207,9 +249,21 @@ def visit(path: Path) -> None:
         visit((path.parent / relative).resolve())
 
 visit(entry)
+# Olimpo (22/12/2026): approved sculpture portraits, card composition and square avatar.
+# Every portrait the generic public route serves: one safe segment under portraits/, .webp.
+PORTRAITS = tuple(
+    f"portraits/{path.name}"
+    for path in sorted((root / "portraits").glob("*.webp"))
+    if path.is_file()
+    and not path.is_symlink()
+    and re.fullmatch(r"[a-z0-9-]{1,64}", path.name.removesuffix(".webp"))
+)
+if not PORTRAITS:
+    raise SystemExit("browser portraits are missing")
 for name in (
-    "environment.js", "index.html", "styles.css", "manifest.webmanifest",
+    "environment.js", "index.html", "styles.css", "manifest.webmanifest", "push-sw.js",
     "icons/odyssey-192.png", "icons/odyssey-512.png", "icons/odyssey-maskable-512.png",
+    *PORTRAITS,
 ):
     if not (root / name).is_file():
         raise SystemExit(f"browser asset is missing: {name}")
@@ -217,9 +271,12 @@ print("environment.js")
 print("index.html")
 print("styles.css")
 print("manifest.webmanifest")
+print("push-sw.js")  # registered by URL, not imported: listed so its fingerprint counts
 print("icons/odyssey-192.png")
 print("icons/odyssey-512.png")
 print("icons/odyssey-maskable-512.png")
+for name in PORTRAITS:
+    print(name)
 for path in sorted(seen, key=lambda item: item.relative_to(root).as_posix()):
     print(path.relative_to(root).as_posix())
 PY
@@ -311,7 +368,7 @@ render_workflows() {
 }
 
 assert_dev_product_route_inventory() {
-  "$PYTHON" - "$DEV_SOURCE/odyssey_web" "$DEV_ROUTE_INVENTORY" "$N8N_RENDER/odyssey-online.json" "$N8N_RENDER/odyssey-online-static.json" <<'PY'
+  "$PYTHON" - "$DEV_SOURCE/odyssey_web" <(expanded_inventory) "$N8N_RENDER/odyssey-online.json" "$N8N_RENDER/odyssey-online-static.json" <<'PY'
 import json
 import re
 import sys
@@ -439,7 +496,7 @@ for workflow_id, expected_webhooks in expected.items():
     }
     if actual_webhooks != expected_webhooks:
         raise SystemExit("DEV workflow active version does not match the route inventory")
-' "$DEV_ROUTE_INVENTORY"
+' <(expanded_inventory)
 }
 
 assert_published_workflows() {
@@ -559,18 +616,49 @@ workflow_provenance() {
   workflow_publication_is_valid <<<"$metadata" && route_readiness_once && static_route_readiness_once && echo MATCH || echo DRIFT
 }
 
+load_public_edge_settings() {
+  # Plain KEY=VALUE lines, allowlisted keys only; the file is data, never sourced.
+  local key value stable_user_id
+  while IFS='=' read -r key value || [ -n "$key" ]; do
+    case "$key" in
+      ''|'#'*) ;;
+      ODYSSEY_ACCESS_TEAM_DOMAIN|ODYSSEY_ACCESS_AUD|ODYSSEY_PUBLIC_HOST|ODYSSEY_PUBLIC_PORT|ODYSSEY_PUBLIC_PATH_PREFIX)
+        export "$key=$value" ;;
+      *) fail "unexpected public edge setting: $key" ;;
+    esac
+  done <"$DEV_PUBLIC_EDGE_ENV"
+  [ -n "${ODYSSEY_ACCESS_TEAM_DOMAIN:-}" ] && [ -n "${ODYSSEY_ACCESS_AUD:-}" ] \
+    || fail "the DEV public edge requires Access verification settings"
+  stable_user_id=$(sed -n 's/.*"stable_user_id": "\([^"]*\)".*/\1/p' "$DEV_ACTOR_FILE")
+  [ -n "$stable_user_id" ] || fail "DEV synthetic actor state is invalid"
+  export ODYSSEY_PUBLIC_ENVIRONMENT=DEV
+  export ODYSSEY_PUBLIC_WEB_ROOT="$DEV_WEB"
+  export ODYSSEY_DEV_STABLE_USER_ID="$stable_user_id"
+  export ODYSSEY_DEV_EXISTING_ACCOUNT_WELCOME="${ODYSSEY_DEV_EXISTING_ACCOUNT_WELCOME:-0}"
+}
+
 runtime() {
+  local index_root="$DEV_RUNTIME"
   guard
+  if [ "$DEV_VAULT" = "$SYNTHETIC_VAULT_ROOT" ]; then
+    # Derived indexes (context/semantic SQLite) belong to their vault: the synthetic vault
+    # never shares DEV's index files. guard() keeps DEV_STATE under DEV_RUNTIME here.
+    index_root="$DEV_STATE/runtime-index"
+    install -d -m 750 "$index_root"
+  fi
   export ODYSSEY_VAULT_ROOT="$DEV_VAULT"
   export ODYSSEY_STATE_ROOT="$DEV_STATE"
   export ODYSSEY_PENDING_ROOT="$DEV_PENDING"
-  export ODYSSEY_RUNTIME_ROOT="$DEV_RUNTIME"
+  export ODYSSEY_RUNTIME_ROOT="$index_root"
   export ODYSSEY_EMBEDDING_CACHE="$DEV_CACHE"
   export ODYSSEY_SCHEMA_PATH="$DEV_SCHEMA"
   export ODYSSEY_RUNTIME_HOST="$DEV_HOST"
   export ODYSSEY_RUNTIME_PORT="$DEV_PORT"
   export ODYSSEY_ACTOR=odyssey-dev
   export TZ=Europe/Paris
+  if [ -f "$DEV_PUBLIC_EDGE_ENV" ]; then
+    load_public_edge_settings
+  fi
   exec "$PYTHON" -m odyssey_runtime
 }
 
@@ -620,9 +708,10 @@ deploy() {
   [ -z "$(git -C "$DEV_SOURCE" status --porcelain)" ] || fail "DEV source checkout is dirty"
   prepare_dev_identity
   install_unit
+  # Web assets first: the optional runtime web edge indexes them when the runtime starts.
+  prepare_web_assets
   systemctl --user restart "$UNIT"
   wait_health || fail "DEV runtime did not become healthy after deploy"
-  prepare_web_assets
   ensure_n8n_volume
   render_workflows
   assert_dev_product_route_inventory || fail "DEV product route inventory is incomplete"

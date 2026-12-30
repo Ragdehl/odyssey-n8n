@@ -417,6 +417,17 @@ class VaultRepository:
         """Stage note mutations in memory and yield their final ``(before, after)`` delta."""
         return _prepare_write_batch(self)
 
+    def active_write_batch_delta(self) -> dict[str, tuple[str | None, str]]:
+        """The ``(before, after)`` images this thread's open batch has changed so far."""
+        batch = getattr(_WRITE_BATCH_LOCAL, "batch", None)
+        if batch is None or batch.repository is not self:
+            return {}
+        return {
+            path: (batch.before[path], after)
+            for path, after in batch.after.items()
+            if batch.before[path] != after
+        }
+
     def replace_text_batch(self, changes: dict[str, tuple[str | None, str]]) -> None:
         """Durably roll forward an exact multi-note Markdown transaction after interruption.
 

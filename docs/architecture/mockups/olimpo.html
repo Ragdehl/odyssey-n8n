@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Olimpo · maqueta (sintética, no funcional)</title>
+<!--
+  Static design mockup for Olimpo, Gaia and Quirón (22/12/2026). Synthetic data only; nothing here
+  talks to Odyssey. Portraits are parametric SVG placeholders for the approved identity "C"
+  (classical sculpture reinterpreted, sober, pastel tone + accent per god); final art is pending.
+  Views: ?view=welcome | olimpo | variants | gaia | quiron   ·   &theme=light
+-->
+<style>
+:root { color-scheme: dark; --page:#15121c; --surface:#211b2b; --surface-raised:#2b2338; --ink:#f0ebf7; --muted:#c0b4d0;
+  --accent:#7653a6; --accent-strong:#b69ae3; --control:#382c49; --border:rgba(217,198,243,.2);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--page); }
+:root[data-theme="light"] { color-scheme: light; --page:#f6f3fa; --surface:#fff; --surface-raised:#f0eaf8; --ink:#292234; --muted:#625a6e;
+  --accent:#674395; --accent-strong:#7049a4; --control:#e9e1f2; --border:rgba(65,45,86,.18); }
+* { box-sizing: border-box; }
+body { margin:0; min-height:100dvh; background: radial-gradient(circle at top right, rgba(142,100,194,.16), transparent 34rem), var(--page); }
+[hidden] { display:none !important; }
+.app { max-width: 64rem; margin: 0 auto; }
+/* Header: same compact pattern as today, with Olimpo next to Hades, Cronos and Iris. */
+.hdr { display:flex; align-items:center; gap:.6rem; padding:.6rem .8rem; border-bottom:1px solid var(--border); }
+.hdr .menu { width:2.25rem; height:2.25rem; border-radius:.6rem; background:var(--control); display:grid; place-items:center; }
+.hdr .menu i { display:block; width:1rem; height:2px; background:var(--ink); box-shadow:0 5px 0 var(--ink),0 -5px 0 var(--ink); }
+.hdr .title { flex:1; min-width:0; display:flex; align-items:center; gap:.55rem; }
+.hdr .title h1 { margin:0; font-size:1.05rem; } .hdr .title p { margin:0; font-size:.75rem; color:var(--muted); }
+.hdr nav { display:flex; gap:.3rem; }
+.navb { width:2.4rem; height:2.4rem; border-radius:.7rem; border:1px solid transparent; background:transparent; display:grid; place-items:center; color:var(--muted); }
+.navb.on { background:var(--control); color:var(--ink); border-color:var(--border); }
+.navb svg { width:1.25rem; height:1.25rem; }
+main { padding: .9rem; display:grid; gap:1rem; }
+h2.sec { margin:.2rem 0 0; font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+/* Olimpo catalogue: compact square cards. */
+.grid { display:grid; gap:.5rem; grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr)); }
+.card { aspect-ratio:1/1; border-radius:.9rem; overflow:hidden; position:relative; border:1px solid var(--border); background:var(--surface); display:flex; flex-direction:column; }
+.card .art { flex:1; min-height:0; }
+.card .art svg { width:100%; height:100%; display:block; }
+.card .lbl { position:absolute; inset:auto 0 0 0; padding:.8rem .45rem .4rem; background:linear-gradient(transparent, rgba(12,10,18,.82) 45%); color:#f6f1fb; }
+.card .lbl b { display:block; font-size:.8rem; } .card .lbl span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:.62rem; opacity:.88; line-height:1.15; }
+.card .lock { position:absolute; top:.3rem; right:.3rem; font-size:.55rem; padding:.1rem .35rem; border-radius:1rem; background:rgba(12,10,18,.55); color:#efe8f7; }
+.card.new { border-style:dashed; background:transparent; align-items:center; justify-content:center; gap:.3rem; color:var(--muted); }
+.card.new .plus { width:2.6rem; height:2.6rem; border-radius:50%; display:grid; place-items:center; font-size:1.6rem; background:var(--control); color:var(--ink); }
+.card.new small { font-size:.72rem; text-align:center; padding:0 .4rem; }
+.hint { margin:0; font-size:.8rem; color:var(--muted); }
+/* Variants */
+.var { display:grid; gap:.6rem; grid-template-columns: repeat(3, minmax(0,1fr)); }
+.var figure { margin:0; display:grid; gap:.3rem; justify-items:center; }
+.var figcaption { font-size:.72rem; color:var(--muted); text-align:center; }
+.var .sq { width:100%; aspect-ratio:1/1; border-radius:.8rem; overflow:hidden; }
+.var .ci { width:78%; aspect-ratio:1/1; border-radius:50%; overflow:hidden; box-shadow:0 0 0 2px var(--border); }
+.row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+.chipav { width:2rem; height:2rem; border-radius:50%; overflow:hidden; flex:none; box-shadow:0 0 0 1.5px var(--tone,#999); }
+.chipav svg { width:100%; height:100%; display:block; }
+/* Threads */
+.thread { display:grid; gap:.55rem; }
+.who { display:flex; align-items:center; gap:.45rem; font-size:.75rem; color:var(--muted); }
+.bub { max-width: 34rem; padding:.6rem .75rem; border-radius:.9rem; background:var(--surface); border:1px solid var(--border); font-size:.9rem; line-height:1.35; }
+.bub.me { justify-self:end; background:var(--control); }
+.bub.ag { border-left:3px solid var(--tone); }
+.panel { border:1px solid var(--border); border-radius:.9rem; background:var(--surface-raised); padding:.7rem; display:grid; gap:.55rem; font-size:.86rem; }
+.panel h3 { margin:0; font-size:.88rem; }
+.cap { display:flex; gap:.45rem; align-items:flex-start; } .cap input { margin-top:.2rem; accent-color: var(--tone); }
+.cap em { color:var(--muted); font-style:normal; font-size:.78rem; display:block; }
+.pick { display:flex; gap:.5rem; } .pick .ci { width:3.4rem; height:3.4rem; border-radius:50%; overflow:hidden; box-shadow:0 0 0 2px var(--border); }
+.pick .ci.sel { box-shadow:0 0 0 3px var(--tone); }
+.btns { display:flex; gap:.5rem; flex-wrap:wrap; }
+.btn { flex:1 1 auto; min-height:2.5rem; padding:.45rem .8rem; border-radius:.6rem; border:1px solid var(--border); background:var(--control); color:var(--ink); font:inherit; font-weight:600; }
+.btn.pri { background:var(--tone); color:#141018; border-color:transparent; }
+.btn[disabled] { opacity:.45; }
+.ok { color:#5cc489; } :root[data-theme="light"] .ok { color:#1f7a47; }
+input.name { font:inherit; padding:.45rem .6rem; border-radius:.5rem; border:1px solid var(--border); background:var(--surface); color:var(--ink); width:100%; }
+.test { border:1px dashed var(--border); border-radius:.7rem; padding:.55rem; display:grid; gap:.35rem; font-size:.84rem; }
+/* Quirón sheet */
+.sheet { display:grid; gap:.8rem; }
+.sheet .head { display:flex; gap:.8rem; align-items:center; }
+.sheet .head .ci { width:4.5rem; height:4.5rem; border-radius:1rem; overflow:hidden; flex:none; }
+.sheet .head h3 { margin:0; font-size:1.1rem; } .sheet .head p { margin:.15rem 0 0; font-size:.8rem; color:var(--muted); }
+.steps { list-style:none; margin:0; padding:0; display:grid; gap:.35rem; }
+.steps li { display:flex; gap:.5rem; align-items:center; font-size:.85rem; }
+.steps i { width:1.1rem; height:1.1rem; border-radius:50%; border:2px solid var(--tone); flex:none; }
+.steps .done i { background:var(--tone); } .steps .now i { box-shadow:0 0 0 3px color-mix(in srgb, var(--tone) 35%, transparent); }
+.mem { display:grid; gap:.3rem; font-size:.82rem; } .mem div { padding:.35rem .5rem; border-radius:.5rem; background:var(--surface); border:1px solid var(--border); }
+.perm { display:grid; gap:.3rem; font-size:.82rem; } .perm label { display:flex; justify-content:space-between; gap:.5rem; }
+.follow { display:inline-flex; gap:.35rem; align-items:center; font-size:.78rem; color:var(--muted); }
+.follow b { width:.7rem; height:.7rem; border-radius:50%; box-shadow:0 0 0 2px #d9a441 inset; display:inline-block; }
+/* Atenea welcome */
+.hero { position:relative; border-radius:1.1rem; overflow:hidden; border:1px solid var(--border); min-height: 15rem; }
+.hero svg.sea { position:absolute; inset:0; width:100%; height:100%; }
+.hero .txt { position:relative; padding:1.1rem 1rem 1rem; display:grid; gap:.25rem; color:#f4efe6; text-shadow:0 1px 8px rgba(0,0,0,.45); }
+.hero .brand { font-family: "Cormorant Garamond", "EB Garamond", Georgia, serif; font-size:2rem; letter-spacing:.06em; margin:0; }
+.hero .tag { margin:0; font-size:1rem; letter-spacing:.04em; opacity:.95; }
+.athena { display:flex; gap:.7rem; align-items:flex-start; }
+.athena .ci { width:3.6rem; height:3.6rem; border-radius:50%; overflow:hidden; flex:none; box-shadow:0 0 0 2px #b7c8a0; }
+.realms { display:grid; gap:.45rem; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); }
+.realm { display:flex; gap:.55rem; align-items:center; padding:.5rem; border-radius:.8rem; background:var(--surface); border:1px solid var(--border); font-size:.8rem; }
+.realm .chipav { width:2.4rem; height:2.4rem; } .realm b { display:block; font-size:.88rem; }
+@media (min-width: 900px) { .grid { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); } .hero { min-height: 19rem; } .hero .brand { font-size:2.6rem; } }
+</style>
+</head>
+<body>
+<script>const q = new URLSearchParams(location.search); if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme");</script>
+<div class="app">
+  <header class="hdr">
+    <span class="menu"><i></i></span>
+    <div class="title"><span class="chipav" id="hdr-av"></span><div><h1 id="hdr-title">Olimpo</h1><p id="hdr-sub">Los dioses que te acompañan</p></div></div>
+    <nav aria-label="Secciones">
+      <button class="navb" title="Hades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 4h11l3 3v13H5z"/><path d="M8 10h8M8 14h8M8 18h5"/></svg></button>
+      <button class="navb" title="Cronos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></button>
+      <button class="navb" title="Iris"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V11M10 19V6M16 19v-9M22 19H2"/></svg></button>
+      <button class="navb on" title="Olimpo" id="olimpo-tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8l9-5 9 5z"/><path d="M5 8v10M9.5 8v10M14.5 8v10M19 8v10M3 20h18"/></svg></button>
+    </nav>
+  </header>
+  <main id="main"></main>
+</div>
+<script>
+// ---- Gods: visible identity only. Internal IDs/prompts are not touched by this mockup. ----
+const GODS = {
+  hermes:  {name:"Hermes",  role:"Busca y crea notas; te deriva", tone:"#9cc3e6", accent:"#3f79b5", head:"petasos", beard:false, native:true},
+  hades:   {name:"Hades",   role:"Memoria: tus notas y sus vínculos",               tone:"#aa9dcb", accent:"#5f4b92", head:"crown",   beard:true,  native:true},
+  cronos:  {name:"Cronos",  role:"Calendario y el paso del tiempo",                 tone:"#dcc69c", accent:"#9c7a35", head:"veil",    beard:true,  native:true},
+  iris:    {name:"Iris",    role:"Visualiza relaciones",                 tone:"#e6adc9", accent:"#a84f84", head:"bun",     beard:false, native:true},
+  atenea:  {name:"Atenea",  role:"Guía y soporte de Odyssey",                       tone:"#b9cba2", accent:"#62803f", head:"helmet",  beard:false, native:true},
+  hefesto: {name:"Hefesto", role:"Forja tipos y propiedades",                       tone:"#e3ab8c", accent:"#a9582f", head:"pileus",  beard:true,  native:true},
+  gaia:    {name:"Gaia",    role:"Crea y prueba tus agentes",                       tone:"#a9d3b4", accent:"#3f8656", head:"wreath",  beard:false, native:true},
+  quiron:  {name:"Quirón",  role:"Mentor: tu recorrido",                 tone:"#a3d3d2", accent:"#357f7d", head:"laurel",  beard:true,  native:false},
+};
+let uid = 0;
+// Parametric bust: marble texture, warm key light from the upper left, pastel ground per god.
+function bust(key, variant = "bust") {
+  const g = GODS[key], id = `b${uid++}`;
+  const relief = variant === "relief";
+  const zoom = variant === "medal" ? "26 14 68 68" : "0 0 120 120";
+  const stone = relief ? g.tone : "#efe9e1";
+  const headgear = {
+    petasos: `<path d="M34 40c4-14 48-14 52 0c6 1 9 4 9 6H25c0-2 3-5 9-6z" fill="${stone}" filter="url(#m${id})"/><path d="M86 36c8-8 18-10 22-8c-6 2-10 6-12 10zM34 36c-8-8-18-10-22-8c6 2 10 6 12 10z" fill="${g.accent}" opacity=".8"/>`,
+    crown:   `<path d="M39 38l5-10 5 7 6-10 5 10 6-10 5 7 5-10v12z" fill="${g.accent}" opacity=".85"/>`,
+    veil:    `<path d="M30 58c-2-30 14-40 30-40s32 10 30 40c-6-14-14-20-30-20s-24 6-30 20z" fill="${stone}" filter="url(#m${id})" opacity=".95"/>`,
+    bun:     `<circle cx="60" cy="22" r="8" fill="${stone}" filter="url(#m${id})"/><path d="M28 30a34 34 0 0 1 64 0" fill="none" stroke="url(#r${id})" stroke-width="3" opacity=".9"/>`,
+    helmet:  `<path d="M36 44c0-18 10-26 24-26s24 8 24 26z" fill="${stone}" filter="url(#m${id})"/><path d="M44 20c6-12 26-14 34-4c-8-2-18 0-22 8z" fill="${g.accent}" opacity=".85"/>`,
+    pileus:  `<path d="M40 42c2-18 10-26 20-26s18 8 20 26z" fill="${g.accent}" opacity=".75"/>`,
+    wreath:  [0,1,2,3,4,5,6].map(i => `<ellipse cx="${36+i*8}" cy="${30-Math.sin(i/6*Math.PI)*6}" rx="4.5" ry="2.6" transform="rotate(${-30+i*10} ${36+i*8} ${30-Math.sin(i/6*Math.PI)*6})" fill="${g.accent}" opacity=".85"/>`).join("") + `<circle cx="60" cy="24" r="3" fill="#f3d9e4"/>`,
+    laurel:  [0,1,2,3,4,5].map(i => `<ellipse cx="${38+i*9}" cy="${32-Math.sin(i/5*Math.PI)*5}" rx="4" ry="2" transform="rotate(${i<3?-35:35} ${38+i*9} ${32-Math.sin(i/5*Math.PI)*5})" fill="${g.accent}" opacity=".9"/>`).join(""),
+  }[g.head];
+  const shade = relief ? g.accent : "#d6cbbd";
+  // Hair and beard as carved curls: a darker stone so they read against the face.
+  const curls = (cx, cy, n, step, r) => Array.from({length:n}, (_, i) => `<circle cx="${cx+i*step}" cy="${cy+(i%2)*1.6}" r="${r}" fill="${shade}" stroke="#a89c8c" stroke-opacity=".45" stroke-width=".6"/>`).join("");
+  const hair = g.beard ? curls(42, 36, 8, 5.2, 3.4) : `<path d="M39 50c-2-16 8-25 21-25s23 9 21 25c-4-8-12-13-21-13s-17 5-21 13z" fill="${shade}" stroke="#a89c8c" stroke-opacity=".4" stroke-width=".6"/>`;
+  const beard = g.beard ? `<path d="M41 60c0 18 9 28 19 28s19-10 19-28c-4 7-10 10-19 10s-15-3-19-10z" fill="${shade}" filter="url(#m${id})"/>` + curls(44, 74, 7, 5.3, 2.6) + curls(48, 81, 5, 6, 2.4) + `<path d="M53 66q7-3 14 0" stroke="#9d907f" stroke-width="1.4" fill="none"/>` : "";
+  return `<svg viewBox="${zoom}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${g.name}">
+  <defs>
+    <radialGradient id="bg${id}" cx="35%" cy="25%" r="85%"><stop offset="0" stop-color="${g.tone}"/><stop offset="1" stop-color="color-mix(in srgb, ${g.tone} 45%, #1b1622)"/></radialGradient>
+    <linearGradient id="l${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff6e8" stop-opacity=".55"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#2a2033" stop-opacity=".5"/></linearGradient>
+    <linearGradient id="r${id}" x1="0" x2="1"><stop offset="0" stop-color="#f6b3c8"/><stop offset=".33" stop-color="#f8e2a0"/><stop offset=".66" stop-color="#a8dcc4"/><stop offset="1" stop-color="#a9b9f1"/></linearGradient>
+    <filter id="m${id}" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency=".9 .35" numOctaves="3" seed="${uid}" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 .55  0 0 0 0 .5  0 0 0 0 .48  0 0 0 .22 0" result="veins"/>
+      <feComposite in="veins" in2="SourceGraphic" operator="in" result="v"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="v"/></feMerge>
+      ${relief ? `<feDiffuseLighting in="SourceAlpha" surfaceScale="2.5" lighting-color="#fff" result="emb"><feDistantLight azimuth="225" elevation="45"/></feDiffuseLighting><feComposite in="emb" in2="SourceGraphic" operator="arithmetic" k1="1" k2="0" k3="0" k4="0"/>` : ""}
+    </filter>
+    <clipPath id="c${id}"><rect width="120" height="120"/></clipPath>
+  </defs>
+  <g clip-path="url(#c${id})">
+    <rect width="120" height="120" fill="url(#bg${id})"/>
+    <circle cx="96" cy="24" r="30" fill="${g.accent}" opacity=".12"/>
+    <path d="M18 124c2-22 18-32 42-32s40 10 42 32z" fill="${stone}" filter="url(#m${id})"/>
+    <path d="M30 110c10-8 22-10 30-10s22 2 32 12" fill="none" stroke="${g.accent}" stroke-opacity=".35" stroke-width="2"/>
+    <rect x="51" y="70" width="18" height="26" rx="6" fill="${stone}" filter="url(#m${id})"/>
+    <ellipse cx="60" cy="54" rx="21" ry="25" fill="${stone}" filter="url(#m${id})"/>
+    <path d="M49 50q4-2 8 0M63 50q4-2 8 0" stroke="#8d8479" stroke-width="1.2" fill="none" opacity=".7"/>
+    <path d="M60 52v9q-2 2 0 3" stroke="#8d8479" stroke-width="1" fill="none" opacity=".55"/>
+    <path d="M54 68q6 3 12 0" stroke="#8d8479" stroke-width="1.1" fill="none" opacity=".55"/>
+    ${hair}${beard}${headgear}
+    <rect width="120" height="120" fill="url(#l${id})" style="mix-blend-mode:soft-light"/>
+  </g></svg>`;
+}
+const av = (k, v) => `<span class="chipav" style="--tone:${GODS[k].tone}">${bust(k, v || "medal")}</span>`;
+const card = k => `<div class="card" style="--tone:${GODS[k].tone}"><div class="art">${bust(k)}</div>${GODS[k].native ? '<span class="lock" title="Nativo: no editable">nativo</span>' : '<span class="lock">tuyo</span>'}<div class="lbl"><b>${GODS[k].name}</b><span>${GODS[k].role}</span></div></div>`;
+
+const views = {
+  olimpo: () => `
+    <h2 class="sec">Nativos</h2>
+    <div class="grid">${["hermes","hades","cronos","iris","atenea","hefesto","gaia"].map(card).join("")}</div>
+    <p class="hint">Los nativos forman parte de Odyssey: se pueden consultar, no editar.</p>
+    <h2 class="sec">Tus agentes</h2>
+    <div class="grid">${card("quiron")}<div class="card new"><span class="plus">+</span><small>Nuevo agente<br>con Gaia</small></div></div>`,
+  variants: () => `
+    <h2 class="sec">Variantes de retrato (misma pieza)</h2>
+    ${["atenea","hefesto","quiron"].map(k => `<div class="var">
+      <figure><div class="sq">${bust(k,"bust")}</div><figcaption>A · busto</figcaption></figure>
+      <figure><div class="ci">${bust(k,"medal")}</div><figcaption>B · medallón</figcaption></figure>
+      <figure><div class="sq">${bust(k,"relief")}</div><figcaption>C · relieve tonal</figcaption></figure></div>`).join("")}
+    <h2 class="sec">Avatar en hilo y cabecera</h2>
+    <div class="row">${Object.keys(GODS).map(k => av(k)).join("")}</div>`,
+  gaia: () => `
+    <div class="thread" style="--tone:${GODS.gaia.tone}">
+      <div class="who">${av("gaia")} Gaia · creando un agente</div>
+      <div class="bub ag">¿Qué quieres que haga tu nuevo agente? Cuéntamelo con tus palabras; después lo probamos juntos antes de guardarlo.</div>
+      <div class="bub me">Quiero un mentor que me ayude a aprender guitarra: que me proponga un recorrido, recuerde lo que ya practiqué y me pregunte cómo voy.</div>
+      <div class="bub ag">Te propongo esto. Puedes cambiar cualquier cosa.</div>
+      <div class="panel" style="--tone:${GODS.gaia.tone}">
+        <h3>Capacidades</h3>
+        <label class="cap"><input type="checkbox" checked><span>Leer tus notas relacionadas con lo que aprendes<em>Solo lectura, como Hermes. Ve lo que tú ves.</em></span></label>
+        <label class="cap"><input type="checkbox" checked><span>Recordar tu progreso en su propia memoria<em>Visible y borrable desde su ficha.</em></span></label>
+        <label class="cap"><input type="checkbox" checked><span>Proponer notas o tareas<em>Nada se guarda sin tu confirmación.</em></span></label>
+        <label class="cap"><input type="checkbox"><span>Recordatorios en el calendario<em>Desactivado: actívalo si lo quieres.</em></span></label>
+        <h3>Nombre</h3>
+        <input class="name" value="Quirón"><p class="hint">Sugerido: el centauro que fue maestro de héroes. Puedes llamarlo como quieras.</p>
+        <h3>Imagen</h3>
+        <div class="pick"><span class="ci sel">${bust("quiron","medal")}</span><span class="ci">${bust("quiron","relief")}</span><span class="ci" style="display:grid;place-items:center;background:var(--control);font-size:1.3rem">↻</span></div>
+        <h3>Probar</h3>
+        <div class="test"><div><b>Tú:</b> Hoy practiqué 20 minutos los acordes de la primera lección.</div>
+          <div><b>Quirón:</b> Bien hecho. Lo anoto en tu recorrido: la lección 1 queda a medias. ¿Pasamos a los cambios entre acordes mañana?</div>
+          <div class="ok">✓ Prueba correcta: no escribió nada en tus notas sin preguntar.</div></div>
+        <div class="btns"><button class="btn">Seguir ajustando</button><button class="btn pri">Guardar agente</button></div>
+      </div>
+    </div>`,
+  quiron: () => `
+    <div class="sheet" style="--tone:${GODS.quiron.tone}">
+      <div class="head"><span class="ci">${bust("quiron")}</span><div><h3>Quirón</h3><p>Tu mentor de guitarra · creado con Gaia el 22/12</p>
+        <span class="follow"><b></b> 1 sesión pendiente de seguimiento</span></div></div>
+      <div class="panel"><h3>Recorrido</h3><ul class="steps">
+        <li class="done"><i></i>Postura y afinación</li><li class="now"><i></i>Acordes abiertos (lección 1)</li><li><i></i>Cambios entre acordes</li><li><i></i>Primer acompañamiento</li></ul></div>
+      <div class="panel"><h3>Su memoria</h3><div class="mem"><div>Practica mejor por la tarde, 20 minutos.</div><div>Le cuesta el cambio a fa mayor.</div><div>Objetivo: acompañar una canción en marzo.</div></div>
+        <p class="hint">Solo la usa Quirón. Puedes corregir o borrar cualquier recuerdo.</p></div>
+      <div class="panel"><h3>Permisos</h3><div class="perm">
+        <label>Leer tus notas <input type="checkbox" checked></label><label>Proponer escrituras (con tu confirmación) <input type="checkbox" checked></label><label>Calendario <input type="checkbox"></label></div></div>
+      <div class="btns"><button class="btn pri">Hablar con Quirón</button><button class="btn">Editar con Gaia</button></div>
+    </div>`,
+  welcome: () => `
+    <section class="hero">
+      <svg class="sea" viewBox="0 0 400 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2140"/><stop offset=".55" stop-color="#7a5a7d"/><stop offset=".72" stop-color="#e2a982"/><stop offset=".73" stop-color="#3b4766"/><stop offset="1" stop-color="#1b2033"/></linearGradient>
+          <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3b0"/><stop offset="1" stop-color="#f0a77f" stop-opacity="0"/></linearGradient></defs>
+        <rect width="400" height="240" fill="url(#sky)"/>
+        <circle cx="300" cy="172" r="26" fill="url(#sun)" opacity=".9"/>
+        <path d="M0 176h400" stroke="#f3c79e" stroke-opacity=".5"/>
+        ${[0,1,2,3,4,5,6].map(i => `<path d="M${40+i*48} ${190+i%3*12}h${18+i%2*14}" stroke="#f3c79e" stroke-opacity="${.18+i%3*.08}"/>`).join("")}
+        <path d="M18 168q30-10 52 0z" fill="#2b2a3c"/><path d="M340 170q24-14 60-4v4z" fill="#2b2a3c"/>
+        <g transform="translate(0 26)"><path d="M70 120 C120 70, 170 150, 220 96 S 300 60, 330 110" fill="none" stroke="#f6e7c8" stroke-opacity=".55" stroke-dasharray="2 5"/>
+        ${[[70,120],[132,104],[220,96],[276,74],[330,110]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="#fff4d8"/>`).join("")}</g>
+        <g transform="translate(150 150)"><path d="M0 22h44l-6 7H6z" fill="#3a2c2a"/><path d="M22 -14v36" stroke="#3a2c2a" stroke-width="1.5"/><path d="M23 -12q16 14 0 30z" fill="#f2e2c8"/><path d="M21 -8q-12 12 0 26z" fill="#e8d2b4"/></g>
+      </svg>
+      <div class="txt"><p class="brand">Odyssey</p><p class="tag">Tu vida. Tu viaje. Tu memoria.</p></div>
+    </section>
+    <div class="athena"><span class="ci">${bust("atenea","medal")}</span>
+      <div class="bub ag" style="--tone:${GODS.atenea.tone}">Soy Atenea. Te acompaño en el comienzo: escribe lo que vives, piensas o quieres recordar, y Hermes lo guardará donde corresponde. Cuando quieras, te enseño el Olimpo.</div></div>
+    <div class="realms">
+      ${[["hermes","Hermes","escribe o pregunta; él busca y crea tus notas."],["hades","Hades","el reino de la memoria donde tus notas se conservan y conectan."],["cronos","Cronos","el curso del tiempo y el calendario de lo que sucede."],["iris","Iris","los colores del conocimiento para descubrir relaciones."]]
+        .map(([k,n,d]) => `<div class="realm">${av(k)}<span><b>${n}</b>${d}</span></div>`).join("")}
+    </div>`,
+};
+const view = q.get("view") || "olimpo";
+const heads = {olimpo:["gaia","Olimpo","Los dioses que te acompañan"], variants:["atenea","Olimpo","Variantes de retrato"], gaia:["gaia","Gaia","Nuevo agente"], quiron:["quiron","Quirón","Agente personal"], welcome:["atenea","Odyssey","Bienvenida"]}[view];
+document.getElementById("hdr-av").outerHTML = av(heads[0]);
+document.getElementById("hdr-title").textContent = heads[1];
+document.getElementById("hdr-sub").textContent = heads[2];
+document.getElementById("olimpo-tab").classList.toggle("on", view !== "welcome");
+document.getElementById("main").innerHTML = views[view]();
+</script>
+</body>
+</html>

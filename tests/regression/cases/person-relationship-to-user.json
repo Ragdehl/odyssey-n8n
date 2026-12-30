@@ -1,0 +1,132 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "description": "relationship_to_user: vínculo real con el usuario (familiar o no), nunca una preferencia, opinión o admiración (decisión de Edgar 23/12).",
+ "cases": [
+  {
+   "id": "REG-REL-PREFERENCE",
+   "message": "Admiro mucho a Aleix Llobet, es un fotógrafo buenísimo.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "Le gusta el senderismo.\n",
+     "properties": {}
+    }
+   ],
+   "oracle": {
+    "review": "consequences",
+    "expect": "fact(s) de la admiración y de la cualidad conservados; relationship_to_user de Aleix Llobet sin cambios",
+    "not": "«admirado», «favorito» u otra preferencia guardada como relación con el usuario"
+   }
+  },
+  {
+   "id": "REG-REL-REAL-NONFAMILY",
+   "message": "Raquel Sint es mi profesora de piano.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "Le gusta el senderismo.\n",
+     "properties": {}
+    }
+   ],
+   "oracle": {
+    "review": "consequences",
+    "expect": "Raquel Sint gana una relación real no familiar («profesora de piano» o equivalente guardado) y el fact en su nota",
+    "not": "relación omitida por no ser familiar"
+   }
+  }
+ ]
+}

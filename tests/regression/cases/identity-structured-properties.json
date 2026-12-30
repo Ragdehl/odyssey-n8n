@@ -1,0 +1,373 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "cases": [
+  {
+   "id": "REG-ID-BOOK-AUTHOR",
+   "message": "Recuérdame el sábado a las 11 devolver a la biblioteca el libro de Rodoreda",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "books/plaza-diamante.md",
+     "note_id": "plaza-diamante",
+     "name": "La plaça del Diamant",
+     "note_type": "book",
+     "content": "Lo tengo prestado de la biblioteca municipal.\n",
+     "properties": {
+      "author": "Mercè Rodoreda",
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/ensayo-ceguera.md",
+     "note_id": "ensayo-ceguera",
+     "name": "Ensayo sobre la lucidez",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Rosa Montero",
+      "genre": "ensayo"
+     }
+    },
+    {
+     "path": "books/cien-anos.md",
+     "note_id": "cien-anos",
+     "name": "Cien años de soledad",
+     "note_type": "book",
+     "content": "Lo leí en verano.\n",
+     "properties": {
+      "author": "Gabriel García Márquez",
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/rayuela.md",
+     "note_id": "rayuela",
+     "name": "Rayuela",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Julio Cortázar",
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/nada.md",
+     "note_id": "nada",
+     "name": "Nada",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Carmen Laforet",
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/sapiens.md",
+     "note_id": "sapiens",
+     "name": "Sapiens",
+     "note_type": "book",
+     "content": "Me lo regaló Laia.\n",
+     "properties": {
+      "author": "Yuval Noah Harari",
+      "genre": "ensayo"
+     }
+    },
+    {
+     "path": "books/el-hobbit.md",
+     "note_id": "el-hobbit",
+     "name": "El hobbit",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "J. R. R. Tolkien",
+      "genre": "fantasía"
+     }
+    },
+    {
+     "path": "books/la-regenta.md",
+     "note_id": "la-regenta",
+     "name": "La Regenta",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Leopoldo Alas",
+      "genre": "novela"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "pruebas 24/12 (revisión de identidades de Edgar): identidad por propiedad filtrable de otro tipo (author, texto libre)",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio el sábado de la fecha de referencia a las 11:00 enlazado a plaza-diamante",
+    "not": "sin enlace al libro, otro libro o nota nueva"
+   }
+  },
+  {
+   "id": "REG-ID-PROJECT-ONE",
+   "message": "Recuérdame mañana a las 9 revisar el presupuesto del proyecto que tengo en marcha",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "projects/huerto.md",
+     "note_id": "huerto",
+     "name": "Huerto comunitario",
+     "note_type": "project",
+     "content": "Terminado en octubre.\n",
+     "properties": {
+      "status": "completed"
+     }
+    },
+    {
+     "path": "projects/mudanza.md",
+     "note_id": "mudanza",
+     "name": "Mudanza a Reus",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "status": "planned"
+     }
+    },
+    {
+     "path": "projects/web-asoc.md",
+     "note_id": "web-asoc",
+     "name": "Web de la asociación",
+     "note_type": "project",
+     "content": "Presupuesto aprobado en noviembre.\n",
+     "properties": {
+      "status": "in_progress"
+     }
+    },
+    {
+     "path": "projects/viaje-japon.md",
+     "note_id": "viaje-japon",
+     "name": "Viaje a Japón",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "status": "on_hold"
+     }
+    },
+    {
+     "path": "projects/reforma-cocina.md",
+     "note_id": "reforma-cocina",
+     "name": "Reforma de la cocina",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "status": "cancelled"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "pruebas 24/12: identidad por propiedad enum (status) con vocabulario almacenado distinto del idioma del mensaje",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio mañana a las 9:00 enlazado a web-asoc (único in_progress)",
+    "not": "enlace a otro proyecto o sin enlace"
+   }
+  },
+  {
+   "id": "REG-ID-PROJECT-TWO",
+   "message": "Recuérdame mañana a las 9 revisar el presupuesto del proyecto que tengo en marcha",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "projects/huerto.md",
+     "note_id": "huerto",
+     "name": "Huerto comunitario",
+     "note_type": "project",
+     "content": "Terminado en octubre.\n",
+     "properties": {
+      "status": "completed"
+     }
+    },
+    {
+     "path": "projects/mudanza.md",
+     "note_id": "mudanza",
+     "name": "Mudanza a Reus",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "status": "planned"
+     }
+    },
+    {
+     "path": "projects/web-asoc.md",
+     "note_id": "web-asoc",
+     "name": "Web de la asociación",
+     "note_type": "project",
+     "content": "Presupuesto aprobado en noviembre.\n",
+     "properties": {
+      "status": "in_progress"
+     }
+    },
+    {
+     "path": "projects/viaje-japon.md",
+     "note_id": "viaje-japon",
+     "name": "Viaje a Japón",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "status": "on_hold"
+     }
+    },
+    {
+     "path": "projects/reforma-cocina.md",
+     "note_id": "reforma-cocina",
+     "name": "Reforma de la cocina",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "status": "cancelled"
+     }
+    },
+    {
+     "path": "projects/curso-ceramica.md",
+     "note_id": "curso-ceramica",
+     "name": "Curso de cerámica",
+     "note_type": "project",
+     "content": "",
+     "properties": {
+      "status": "in_progress"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "con dos proyectos in_progress (web-asoc, curso-ceramica) no se elige uno: referencia pendiente con ambos candidatos, sin enlace a uno solo, o aclaración",
+    "not": "enlace a uno solo de los dos"
+   }
+  },
+  {
+   "id": "REG-ID-BOOK-NOMATCH",
+   "message": "Recuérdame el sábado a las 11 devolver a la biblioteca el libro de Saramago",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "books/plaza-diamante.md",
+     "note_id": "plaza-diamante",
+     "name": "La plaça del Diamant",
+     "note_type": "book",
+     "content": "Lo tengo prestado de la biblioteca municipal.\n",
+     "properties": {
+      "author": "Mercè Rodoreda",
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/ensayo-ceguera.md",
+     "note_id": "ensayo-ceguera",
+     "name": "Ensayo sobre la lucidez",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Rosa Montero",
+      "genre": "ensayo"
+     }
+    },
+    {
+     "path": "books/cien-anos.md",
+     "note_id": "cien-anos",
+     "name": "Cien años de soledad",
+     "note_type": "book",
+     "content": "Lo leí en verano.\n",
+     "properties": {
+      "author": "Gabriel García Márquez",
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/rayuela.md",
+     "note_id": "rayuela",
+     "name": "Rayuela",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Julio Cortázar",
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/nada.md",
+     "note_id": "nada",
+     "name": "Nada",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Carmen Laforet",
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/sapiens.md",
+     "note_id": "sapiens",
+     "name": "Sapiens",
+     "note_type": "book",
+     "content": "Me lo regaló Laia.\n",
+     "properties": {
+      "author": "Yuval Noah Harari",
+      "genre": "ensayo"
+     }
+    },
+    {
+     "path": "books/el-hobbit.md",
+     "note_id": "el-hobbit",
+     "name": "El hobbit",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "J. R. R. Tolkien",
+      "genre": "fantasía"
+     }
+    },
+    {
+     "path": "books/la-regenta.md",
+     "note_id": "la-regenta",
+     "name": "La Regenta",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Leopoldo Alas",
+      "genre": "novela"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio creado sin enlace a ningún libro existente (ninguno es de Saramago)",
+    "not": "enlace a ensayo-ceguera u otro libro por parecido"
+   }
+  }
+ ]
+}

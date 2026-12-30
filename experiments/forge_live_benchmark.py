@@ -112,6 +112,22 @@ CASES: dict[str, dict[str, object]] = {
         "scope": {"kind": "create_property", "type_id": "task"},
         "title": "Dependencias entre tareas; revisar tipo y capacidades",
     },
+    # Guided scope: the user states a need and Hefesto chooses the object (20/12).
+    "guia_clientes": {
+        "message": "Quiero saber qué personas de mis notas son clientes míos y desde cuándo",
+        "scope": {"kind": "guide"},
+        "title": "Guiado: papel de cliente en Persona (faceta esperada)",
+    },
+    "guia_plantas": {
+        "message": "Quiero llevar el control de mis plantas y de cuándo las riego",
+        "scope": {"kind": "guide"},
+        "title": "Guiado: plantas (tipo nuevo esperado)",
+    },
+    "guia_profesion": {
+        "message": "Quiero apuntar a qué se dedica cada persona que conozco",
+        "scope": {"kind": "guide"},
+        "title": "Guiado: profesión de todas las personas (propiedad esperada)",
+    },
 }
 
 

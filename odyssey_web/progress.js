@@ -27,6 +27,7 @@ const AI_PRESENTATION = Object.freeze({
   apolo: {paths: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z", "M12 7v10M7 12h10"]},
   circe: {paths: ["M12 2 4 12l8 10 8-10L12 2Z", "M12 7v10M8 12h8"]},
   iris: {paths: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"]},
+  agent: {paths: ["M4 5h16v11H9l-5 4V5Z", "M12 8l1 2 2 1-2 1-1 2-1-2-2-1 2-1 1-2Z"]},
 });
 const COLORED_NOTE_TYPES = new Set(["person", "project", "document", "calendar_day"]);
 
@@ -288,7 +289,13 @@ export function renderJourneyFlow(doc, operational = {}) {
     title.textContent = key === "other" ? t("journey.ai.other") : t(`journey.ai.${key}.name`, {}, doc);
     const status = doc.createElement("span");
     status.className = "journey-step-status";
-    const statusKey = `journey.outcome.${last?.outcome ?? "observed"}`;
+    // A finished request closes an agent whose last round never reported its end: it is not
+    // still running. After a failure it reads as interrupted; otherwise as recorded.
+    const terminalKind = operational?.terminal?.kind;
+    const outcome = last?.outcome === "started" && terminalKind
+      ? (["error", "cancelled"].includes(terminalKind) ? "interrupted" : "observed")
+      : last?.outcome ?? "observed";
+    const statusKey = `journey.outcome.${outcome}`;
     status.textContent = t(statusKey, {}, doc) === statusKey ? t("journey.outcome.observed", {}, doc) : t(statusKey, {}, doc);
     header.append(title, status);
     const description = doc.createElement("p");
@@ -411,7 +418,17 @@ function summarizeJourneyActivity(entry, key) {
   }
   if (key === "nova" || key === "nova_facts") return display(summary.fact);
   if (key === "apolo") return display(summary.answer);
+  if (key === "agent") {
+    const tools = Array.isArray(summary.tools) ? summary.tools.map(localizedTool).filter(Boolean) : [];
+    return [Number.isSafeInteger(summary.round) && t("journey.round", {value: summary.round}), tools.join(", ")].filter(Boolean).join(" · ");
+  }
   return "";
+}
+
+function localizedTool(value) {
+  if (typeof value !== "string") return "";
+  const key = `journey.tool.${value}`;
+  return t(key) === key ? value : t(key);
 }
 
 function localizedOutcome(value) {
@@ -440,4 +457,65 @@ function localizedDestination(value) {
   if (normalized === "self" || normalized === "user") return t("journey.self");
   const noteType = localizedNoteType(value);
   return noteType || value;
+}
+
+// Discreet estimated cost of one message: total beside the journey title, one line per agent.
+// The numbers come from the server's estimate; nothing here prices or counts anything again.
+
+export function formatUsd(amount, doc = globalThis.document) {
+  const language = doc?.documentElement?.lang || "es";
+  const digits = amount >= 1 ? {minimumFractionDigits: 2, maximumFractionDigits: 2} : {maximumSignificantDigits: 2};
+  return new Intl.NumberFormat(language, {style: "currency", currency: "USD", ...digits}).format(amount);
+}
+
+export function compactTokens(count) {
+  if (!Number.isInteger(count) || count < 0) return "?";
+  if (count < 1000) return String(count);
+  if (count < 1_000_000) return `${count < 10_000 ? (count / 1000).toFixed(1).replace(/\.0$/u, "") : Math.round(count / 1000)}K`;
+  return `${(count / 1_000_000).toFixed(1).replace(/\.0$/u, "")}M`;
+}
+
+function amountLabel(value, doc) {
+  if (value.status === "unavailable" || typeof value.amount_usd !== "number") return t("cost.unknown", {}, doc);
+  return t(value.status === "partial" ? "cost.partial" : "cost.total", {amount: formatUsd(value.amount_usd, doc)}, doc);
+}
+
+// The short text shown beside the journey title, or null when no cost was recorded.
+export function costSummaryText(cost, doc = globalThis.document) {
+  if (!cost) return null;
+  const amount = amountLabel(cost, doc);
+  return cost.replayed ? `${amount} · ${t("cost.replayed", {}, doc)}` : amount;
+}
+
+export function renderCostSummary(doc, cost) {
+  const text = costSummaryText(cost, doc);
+  if (!text) return null;
+  const element = doc.createElement("span");
+  element.className = `journey-cost journey-cost-${cost.status}`;
+  element.textContent = text;
+  element.title = t("cost.basis", {date: cost.pricing_basis}, doc);
+  return element;
+}
+
+export function renderCostBreakdown(doc, cost) {
+  if (!cost || !Array.isArray(cost.by_agent) || !cost.by_agent.length) return null;
+  const list = doc.createElement("ul");
+  list.className = "journey-costs";
+  list.setAttribute("aria-label", t("cost.title", {}, doc));
+  for (const row of cost.by_agent) {
+    const item = doc.createElement("li");
+    item.className = `journey-cost-row journey-cost-${row.status}`;
+    const key = `cost.agent.${row.agent}`;
+    const name = t(key, {}, doc);
+    const parts = [`${name === key ? row.agent : name} ${amountLabel(row, doc)}`];
+    if (row.tokens) {
+      parts.push(t("cost.tokens", {
+        input: compactTokens(row.tokens.input), cached: compactTokens(row.tokens.cached_input), output: compactTokens(row.tokens.output),
+      }, doc));
+    }
+    if (row.unknown_calls) parts.push(t("cost.partialNote", {count: row.unknown_calls}, doc));
+    item.textContent = parts.join(" · ");
+    list.append(item);
+  }
+  return list;
 }

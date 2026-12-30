@@ -294,6 +294,21 @@ class PropertyChange:
 
 
 @dataclass(frozen=True, slots=True)
+class PropertyTarget:
+    """A note-valued property change whose value is a note created by this same write.
+
+    ``target_index`` names the write unit that creates the note. Core binds it to that unit's
+    preflight stable ID just before materialization and orders the creation first, so the
+    ordinary note validation (existence, target types, hierarchy cycles) still applies.
+    ``op`` is ``set`` for a ``note`` field and ``add_member`` for an ``array[note]`` field.
+    """
+
+    field: str
+    op: str
+    target_index: int
+
+
+@dataclass(frozen=True, slots=True)
 class TagChange:
     """Explicit generic free-form tag mutation requested by the user."""
 
@@ -317,6 +332,34 @@ class KnowledgeUnit:
     occurrence_date: str | None = None
     # Storage-only metadata aligned by fact ordinal; this never participates in target resolution.
     fact_references_by_fact: tuple[tuple[FactReference, ...], ...] = ()
+    # Note-valued property changes that point to notes created by this same write.
+    property_targets: tuple[PropertyTarget, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceBinding:
+    """A pending fact reference the person confirmed as a new note (Edgar, 26/12/2026).
+
+    Core creates the note through this write and points that one reference at it in the same
+    batch: a creation without its link, or a link to a note that was not created, never persists.
+    The name and type are the person's decision, not a model output.
+    """
+
+    note_id: str
+    # Where the runtime's index found the note; Core rechecks identity and tokens on that file.
+    note_path: str
+    fact_locator: str
+    reference_index: int
+    expected_revision: int
+    expected_source_hash: str
+    new_name: str
+    new_type: str
+    # ``fact``: a pending reference of an atomic fact (``fact_locator`` + ``reference_index``).
+    # ``reminder_pending``: the pending reference at ``reference_index`` of a reminder note
+    # (Edgar, 26/12/2026: reminders follow the same creation policy as ordinary notes).
+    form: str = "fact"
+    # The reminder this same plan creates first: Core takes its note from that action's result.
+    from_action: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,6 +374,8 @@ class WriteAction:
     # Gaia-authorized CREATE identities. Core rechecks exact collision state but does not
     # run Atlas semantic resolution a second time.
     authorized_new_targets: tuple[tuple[int, str, str], ...] = ()
+    # The confirmed reference this write creates the note for; it names one authorized CREATE.
+    reference_binding: ReferenceBinding | None = None
 
     def __post_init__(self) -> None:
         """Keep runtime bindings closed, unique, and aligned to action units."""
@@ -380,10 +425,31 @@ class DelegateAction:
 
 @dataclass(frozen=True, slots=True)
 class GuideAction:
-    """Ask the public Atenea guide to respond to product support intent."""
+    """Ask the public Atenea guide to respond to product support intent.
+
+    ``agent`` is the agent the planner chose for this support unit when it named one (today
+    ``hefesto`` for NoteSchema design); ``None`` keeps Atenea, as before.
+    """
 
     request: str
     kind: str = "guide"
+    agent: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderAction:
+    """Create, update or cancel an operational reminder (not a note); Runtime executes it.
+
+    ``reminder`` is the reminder fields for create, or the changed fields for update. Never
+    decoded from an ordinary planner response.
+    """
+
+    operation: str  # create, update or cancel
+    reminder: Mapping[str, Any]
+    reminder_id: str | None = None
+    revision: int | None = None
+    confirmation: str | None = None
+    kind: str = "reminder"
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,6 +493,7 @@ RequestAction = (
     | WriteAction
     | DelegateAction
     | GuideAction
+    | ReminderAction
     | DirectDeleteAction
     | DirectReplaceAction
     | DirectMoveAction
@@ -1012,7 +1079,9 @@ def finalize_request_plan(
 ) -> RequestPlan:
     """Apply shared plan-level limitations and presentation invariants to validated actions."""
     if not actions or not all(
-        isinstance(action, (RetrieveAction, WriteAction, DelegateAction, GuideAction))
+        isinstance(
+            action, (RetrieveAction, WriteAction, DelegateAction, GuideAction, ReminderAction)
+        )
         for action in actions
     ):
         raise RequestPlanningError("RequestPlan actions must be a non-empty validated sequence")

@@ -173,7 +173,7 @@ def test_chat_notes_and_calendar_are_exclusive_application_views_with_safe_no_js
     assert 'selectSurface("calendar")' in app
     assert 'id="insights-tab"' in index
     assert "data-view=" not in index
-    assert '["chat", "notes", "calendar", "insights"]' in app
+    assert '["chat", "notes", "calendar", "insights", "forge", "olimpo"]' in app
     assert "mountInsights" in app
 
     styles = (WEB_ROOT / "styles.css").read_text(encoding="utf-8")
@@ -349,11 +349,15 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
         "notes-client.js",
         "calendar.js",
         "calendar-client.js",
+        "reminders.js",
+        "mnemosyne.js",
         "progress.js",
         "preferences.js",
         "ui-text.js",
         "insights.js",
         "insights-chart.js",
+        "rich-content.js",
+        "visual.js",
     }
 
     workflow = (Path("workflows") / "odyssey-online-static.ts").read_text(encoding="utf-8")
@@ -445,9 +449,19 @@ def test_notes_historical_snapshot_contract_uses_safe_dom_and_explicit_rerun() -
 
 
 def test_static_asset_workflow_forces_revalidation_after_dev_deploy() -> None:
-    """Prevent normal reloads from retaining an older deployment's app assets."""
+    """Prevent normal reloads from retaining an older deployment's app assets.
+
+    The page is never cached; JavaScript and CSS are cached only in DEV and only behind
+    commit-versioned URLs (scripts/odyssey_web_versioning.py at deploy), so a new deployment
+    changes every module URL. PROD keeps no-store for every asset.
+    """
     workflow = (Path("workflows") / "odyssey-online-static.ts").read_text(encoding="utf-8")
     assert "Cache-Control" in workflow
     assert "no-cache, no-store, must-revalidate" in workflow
     assert "Pragma" in workflow
     assert "Expires" in workflow
+    assert ".to(pageFile).to(response)" in workflow
+    assert "deploymentEnvironment === 'DEV'\n  ? 'private, max-age=31536000, immutable'" in workflow
+    assert ".to(appFile).to(moduleResponse)" in workflow
+    operator = Path("scripts/odyssey-dev").read_text(encoding="utf-8")
+    assert "odyssey_web_versioning.py" in operator

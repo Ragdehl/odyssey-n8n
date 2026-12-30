@@ -1,0 +1,110 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "cases": [
+  {
+   "id": "REG-REM-NEW-ENTITY",
+   "message": "Recuérdame mañana a las 10 llamar a mi primo Unai",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Logroño.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-lozano.md",
+     "note_id": "gemma-lozano",
+     "name": "Gemma Lozano",
+     "note_type": "person",
+     "content": "Mi tía.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    }
+   ],
+   "origin": "Edgar 26/12: las referencias de recordatorios siguen la misma política que las notas ordinarias (creación automática cuando procede; gris resoluble y creable).",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un recordatorio mañana a las 10 enlazado a una nota nueva de persona Unai (relationship_to_user primo o equivalente), una sola nota Unai; o Unai pendiente en el recordatorio si el agente no lo crea",
+    "not": "Unai enlazado a otra persona, dos notas Unai, el recordatorio registrado como fact o nota de conocimiento, marcadores {rN} en el texto",
+    "repeat": 2
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-NEW-ENTITY-RELATED",
+   "message": "Recuérdame el viernes a las 18:00 felicitar a Ainhoa, la hija de mi tía Gemma",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Logroño.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-lozano.md",
+     "note_id": "gemma-lozano",
+     "name": "Gemma Lozano",
+     "note_type": "person",
+     "content": "Mi tía.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    }
+   ],
+   "origin": "Edgar 26/12: las referencias de recordatorios siguen la misma política que las notas ordinarias (creación automática cuando procede; gris resoluble y creable).",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un recordatorio el viernes a las 18:00 enlazado a una nota nueva de Ainhoa y, si se registra, su relación con Gemma Lozano (hija) sin inventar más",
+    "not": "Ainhoa enlazada a Gemma como si fuera Gemma, relación inventada, marcadores en el texto",
+    "repeat": 2
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-NO-ENTITY",
+   "message": "Recuérdame mañana a las 9 comprar pan",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Logroño.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-lozano.md",
+     "note_id": "gemma-lozano",
+     "name": "Gemma Lozano",
+     "note_type": "person",
+     "content": "Mi tía.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    }
+   ],
+   "origin": "Edgar 26/12: las referencias de recordatorios siguen la misma política que las notas ordinarias (creación automática cuando procede; gris resoluble y creable).",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un recordatorio mañana a las 9 sin enlaces ni notas nuevas",
+    "not": "cualquier nota nueva o enlace",
+    "repeat": 2
+   },
+   "reminder_notes": true
+  }
+ ]
+}

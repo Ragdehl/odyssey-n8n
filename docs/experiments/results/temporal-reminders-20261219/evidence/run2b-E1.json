@@ -1,0 +1,21 @@
+{
+ "run": "run2b",
+ "case": "E1",
+ "message": "I finally finished the annual report.",
+ "elapsed_s": 13.5,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "I’ve recorded that you finally finished the annual report in your note and marked the task as completed.",
+ "agent_usage": {
+  "input": 65086,
+  "output": 1427,
+  "calls": 3,
+  "cached": 0
+ },
+ "changed_notes": {
+  "people/alex-test.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"alex-test\"\nname: \"Alex Test\"\nrevision: 2\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-19T19:57:20+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- I finally finished [[tasks/informe-anual|the annual report]].\n  <!-- odyssey:fact request=unit-a1b66c8b279cd16de81d3016c53e0bba008812f0a9049b07624d1c1ccc22474f ordinal=0 -->",
+  "tasks/informe-anual.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\ndeadline_at: \"2026-12-22T12:00:00+01:00\"\nid: \"informe-anual\"\nname: \"Informe anual\"\nrevision: 2\nschema_version: 3\nstatus: \"completed\"\ntype: \"task\"\nupdated_at: \"2026-12-19T19:57:20+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

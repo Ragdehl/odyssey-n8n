@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import json
 import math
+import re
 import sqlite3
 import subprocess
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
+from odyssey_core import property_progress, rich_blocks
 from odyssey_core.atomic_facts import (
     AtomicFact,
     AtomicFactError,
@@ -34,7 +38,11 @@ from odyssey_core.context import (
 )
 from odyssey_core.filtering import supported_filter_operators
 from odyssey_core.notes import Note, NoteFormatError, NoteValidationError, parse_note, validate_note
-from odyssey_core.schema_types import is_application_managed_type, ordinary_type_definitions
+from odyssey_core.schema_types import (
+    LISTED_MANAGED_APPS,
+    is_application_managed_type,
+    listed_type_definitions,
+)
 from odyssey_core.semantic import TextEmbedder
 from odyssey_core.storage import NoteUnavailableError, VaultRepository
 
@@ -53,6 +61,42 @@ class StaleCursorError(NotesQueryError):
     """Indicate that a cursor cannot safely span the current index generation."""
 
     code = "STALE_CURSOR"
+
+
+def completion_of(type_definition: Mapping[str, Any]) -> dict[str, Any]:
+    """How a note of this type is marked done and reopened, read from the schema only.
+
+    The status property is the one with ``calendar_role: status`` and declared open values; the
+    done value is its single enum value that is neither open nor hidden (cancelled stays a
+    separate choice). ``completed_at`` is filled when the type declares that date-time property.
+    A type without that shape has no completion control; nothing is assumed per type.
+    """
+    properties = {prop["id"]: prop for prop in type_definition.get("properties", ())}
+    for prop in properties.values():
+        open_values = prop.get("calendar_open_values")
+        if prop.get("calendar_role") != "status" or not open_values:
+            continue
+        enum = list(prop.get("constraints", {}).get("enum", ()))
+        hidden = set(prop.get("calendar_hidden_values", ()))
+        done = [value for value in enum if value not in open_values and value not in hidden]
+        if len(done) != 1 or open_values[0] not in enum:
+            return {}
+        stamp = properties.get("completed_at")
+        stamped = (
+            stamp is not None
+            and stamp.get("required") is not True
+            and stamp.get("constraints", {}).get("format") == "date-time"
+        )
+        return {
+            "completion": {
+                "status": prop["id"],
+                "done": done[0],
+                "reopen": open_values[0],
+                "open": list(open_values),
+                "completed_at": "completed_at" if stamped else None,
+            }
+        }
+    return {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +118,8 @@ class NoteSummary:
     created_at: str
     updated_at: str
     properties: Mapping[str, Any]
+    # Declared progress properties computed on read (constraints.progress); never stored.
+    progress: Mapping[str, Any] = dataclasses.field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +169,8 @@ class NoteBodyBlock:
     deletable: bool = False
     structural_title: bool = False
     reference_chips: tuple[Mapping[str, Any], ...] = ()
+    # Rich blocks (code, table, image, link_card, visual, iris_snapshot): their own data.
+    data: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +185,8 @@ class NoteDetail:
     source_hash: str = "0" * 64
     atomic_facts: tuple[tuple[str, str], ...] = ()
     editable_properties: tuple[Mapping[str, Any], ...] = ()
+    # Done over done-or-open direct hierarchy children (the «Contains» counter), from Core.
+    contains_progress: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +221,33 @@ class BacklinkPage:
     items: tuple[Backlink, ...]
     total: int
     next_cursor: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class HierarchyNode:
+    """One note reached through declared hierarchy properties, at its shortest depth."""
+
+    note: NoteSummary
+    depth: int
+    field: str
+    via: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class HierarchyPage:
+    """Derived ancestors or descendants of one note; nothing here is stored."""
+
+    note_id: str
+    direction: str
+    fields: tuple[str, ...]
+    items: tuple[HierarchyNode, ...]
+    total: int
+    next_cursor: str | None
+    depth_counts: Mapping[int, int]
+    cycle_detected: bool = False
+
+
+_HIERARCHY_MAX_DEPTH = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,10 +365,36 @@ def _presentation_blocks(
         )
         paragraph.clear()
 
-    for raw_line in visible.splitlines():
+    raw_lines = visible.splitlines()
+    fence_at_line = {
+        visible.count("\n", 0, fence.start): fence for fence in rich_blocks.fences(visible)
+    }
+    line_index = 0
+    while line_index < len(raw_lines):
+        raw_line = raw_lines[line_index]
+        fence = fence_at_line.get(line_index)
+        if fence is not None:
+            flush_paragraph()
+            blocks.append(_rich_fence_block(fence))
+            span = visible[fence.start : fence.end]
+            line_index += span.count("\n") + (0 if span.endswith("\n") else 1)
+            continue
+        line_index += 1
         line = raw_line.strip()
         if not line:
             flush_paragraph()
+            continue
+        if image := rich_blocks.image_line(line):
+            flush_paragraph()
+            if re.fullmatch(r"[0-9a-f]{24}\.(?:webp|svg)", image["asset"]):
+                image = {**image, "block_id": f"img-{image['asset'].split('.', 1)[0]}"}
+            blocks.append(NoteBodyBlock("image", (), data=image))
+            continue
+        table = rich_blocks.table_at(raw_lines, line_index - 1)
+        if table is not None:
+            flush_paragraph()
+            blocks.append(NoteBodyBlock("table", (), data=table[0]))
+            line_index += table[1] - 1
             continue
         if heading := _heading_content(line):
             flush_paragraph()
@@ -344,6 +447,16 @@ def _presentation_blocks(
                                 "status": "pending",
                                 "mention": reference.mention or "",
                                 "description": reference.description,
+                                # Types of the remaining candidates, so «Crear nueva nota» can
+                                # propose one without inferring it; the person confirms.
+                                "candidate_types": sorted(
+                                    {
+                                        (notes_by_id or {})[candidate].summary.type
+                                        for candidate in reference.candidate_ids
+                                        if candidate in (notes_by_id or {})
+                                    }
+                                )
+                                or None,
                                 "reason": reference.reason
                                 or (
                                     "The previously linked note is no longer available."
@@ -364,7 +477,84 @@ def _presentation_blocks(
             continue
         paragraph.append(line)
     flush_paragraph()
-    return tuple(block for block in blocks if block.segments)
+    return tuple(block for block in blocks if block.segments or block.data)
+
+
+def _rich_fence_block(fence: rich_blocks.Fence) -> NoteBodyBlock:
+    """A fenced block as data: a card, a visual or a snapshot when its JSON is usable, else code."""
+    value = rich_blocks.json_block(fence)
+    # A block inserted by the person's exact insert carries its id so the page can remove it.
+    block_id = value.pop("block_id", None) if value is not None else None
+    marker = (
+        {"block_id": block_id}
+        if isinstance(block_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{6,80}", block_id)
+        else {}
+    )
+    if fence.language == rich_blocks.LINK_CARD and value is not None:
+        card = link_card_data(value)
+        if card is not None:
+            return NoteBodyBlock("link_card", (), data={**card, **marker})
+    if fence.language == rich_blocks.VISUAL and value is not None:
+        from odyssey_core import visual_spec
+
+        checked = visual_spec.check(value)
+        if checked.ok:
+            return NoteBodyBlock("visual", (), data={"spec": checked.spec, **marker})
+    if fence.language == rich_blocks.IRIS_SNAPSHOT and value is not None:
+        snapshot = iris_snapshot_data(value)
+        if snapshot is not None:
+            return NoteBodyBlock("iris_snapshot", (), data={**snapshot, **marker})
+    return NoteBodyBlock(
+        "code",
+        (),
+        data={
+            "language": fence.language[:40],
+            "text": fence.content.rstrip("\n")[: rich_blocks.MAX_CODE],
+        },
+    )
+
+
+def link_card_data(value: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The visible fields of a link card; only http(s) URLs, nothing invented or fetched here."""
+    url = value.get("url")
+    if not isinstance(url, str) or not re.fullmatch(r"https?://[^\s<>\"']{1,2000}", url):
+        return None
+    card: dict[str, Any] = {"url": url}
+    for key, limit in (("title", 300), ("source", 120), ("summary", 1200), ("kind", 40)):
+        if isinstance(value.get(key), str) and value[key].strip():
+            card[key] = value[key].strip()[:limit]
+    tags = value.get("tags")
+    if isinstance(tags, list):
+        card["tags"] = [tag.strip()[:60] for tag in tags if isinstance(tag, str) and tag.strip()][
+            :12
+        ]
+    thumbnail = value.get("thumbnail")
+    if isinstance(thumbnail, str) and re.fullmatch(r"assets/[A-Za-z0-9._-]{1,120}", thumbnail):
+        card["thumbnail"] = thumbnail[len("assets/") :]
+    return card
+
+
+def iris_snapshot_data(value: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A saved Iris chart: its chart contract, columns and the rows it had when it was saved."""
+    chart, columns, rows = value.get("chart"), value.get("columns"), value.get("rows")
+    if not isinstance(chart, Mapping) or not isinstance(rows, list) or len(rows) > 500:
+        return None
+    if not isinstance(columns, list) or not all(isinstance(c, str) for c in columns):
+        return None
+    if not all(isinstance(row, list) and len(row) == len(columns) for row in rows):
+        return None
+    return {
+        "title": str(value.get("title") or chart.get("title") or "")[:300],
+        "chart": dict(chart),
+        "columns": list(columns),
+        "rows": [list(row) for row in rows],
+        "captured_at": str(value.get("captured_at") or "")[:40],
+        **(
+            {"widget_id": value["widget_id"]}
+            if isinstance(value.get("widget_id"), str) and len(value["widget_id"]) <= 80
+            else {}
+        ),
+    }
 
 
 def _atomic_fact_locators_by_list_item(
@@ -379,7 +569,11 @@ def _atomic_fact_locators_by_list_item(
     result: dict[int, str] = {}
     list_item_index = 0
     offset = 0
-    for line in body.splitlines(keepends=True):
+    fenced = rich_blocks.fenced_line_flags(body)
+    for index, line in enumerate(body.splitlines(keepends=True)):
+        if fenced[index]:
+            offset += len(line)
+            continue
         if line.strip() and _list_item_content(line.strip()):
             locator = locator_by_start.get(offset)
             if locator is not None:
@@ -678,18 +872,94 @@ def _presentation_text(blocks: Sequence[NoteBodyBlock]) -> str:
     return " ".join("".join(segment.text for segment in block.segments) for block in blocks).strip()
 
 
+def _hierarchy_derived_value(
+    derived: Mapping[str, Any], note_id: str | None, notes: Mapping[str, _GroundedNote]
+) -> dict[str, Any] | None:
+    """Name the nearest note of the declared chain (the note itself included) that matches.
+
+    ``from_hierarchy`` is NoteSchema data: the hierarchy field to follow and the property value
+    that marks the wanted level. Computed on every read from current Markdown, never persisted.
+    """
+    if note_id is None or not isinstance(derived, Mapping):
+        return None
+    field = derived.get("field")
+    level_property = derived.get("ancestor_property")
+    level_value = derived.get("ancestor_value")
+    frontier, seen = [note_id], set()
+    while frontier and len(seen) < _HIERARCHY_MAX_DEPTH * 8:
+        following = []
+        for current_id in frontier:
+            if current_id in seen or current_id not in notes:
+                continue
+            seen.add(current_id)
+            summary = notes[current_id].summary
+            if summary.properties.get(level_property) == level_value:
+                return {"id": summary.id, "name": summary.name, "type": summary.type}
+            parents = summary.properties.get(field)
+            following.extend(
+                item
+                for item in (parents if isinstance(parents, list) else [parents])
+                if isinstance(item, str)
+            )
+        frontier = sorted(set(following) - seen)
+    return None
+
+
+def _same_text(left: str, right: str) -> bool:
+    """Compare two names ignoring case, accents and spacing."""
+
+    def plain(value: str) -> str:
+        decomposed = unicodedata.normalize("NFKD", value)
+        return _normalized("".join(ch for ch in decomposed if not unicodedata.combining(ch)))
+
+    return plain(left) == plain(right)
+
+
+def _listed_managed(schema: Mapping[str, Any], type_id: str) -> bool:
+    """A listed app-managed type: its property definitions are sent for display only; Core
+    refuses any property edit of a managed note (APP_MANAGED_PROPERTY)."""
+    return any(
+        item.get("id") == type_id and item.get("managed_by") in LISTED_MANAGED_APPS
+        for item in schema.get("types", ())
+    )
+
+
 def _editable_property(
     definition: Mapping[str, Any],
     current_properties: Mapping[str, Any],
     notes: Mapping[str, _GroundedNote],
+    note_id: str | None = None,
 ) -> Mapping[str, Any]:
-    """Project one declared editor field and its current active stable-ID targets."""
+    """Project one declared editor field and labels for its current stable-ID targets.
+
+    Only the notes the property already points to are labelled here; the editor asks for the
+    full candidate list on demand through the ordinary paged query, so a detail payload does not
+    grow with the number of notes of the target types.
+    """
     result: dict[str, Any] = {
         "id": definition["id"],
         "value_type": definition["value_type"],
         "required": definition.get("required") is True,
         "enum": list(definition.get("constraints", {}).get("enum", [])),
     }
+    if definition.get("constraints", {}).get("format") is not None:
+        result["format"] = definition["constraints"]["format"]
+    if definition.get("facet") is not None:
+        result["facet"] = definition["facet"]
+    derived = _hierarchy_derived_value(
+        definition.get("constraints", {}).get("from_hierarchy"), note_id, notes
+    )
+    if derived is not None:
+        stored = current_properties.get(definition["id"])
+        derived["matches_stored"] = (
+            None
+            if not isinstance(stored, str) or not stored.strip()
+            else any(
+                _same_text(stored, name)
+                for name in (derived["name"], *notes[derived["id"]].aliases)
+            )
+        )
+        result["derived"] = derived
     if definition.get("value_type") in {"note", "array[note]"}:
         constraints = definition.get("constraints", {})
         target_types = constraints.get("target_types")
@@ -700,15 +970,16 @@ def _editable_property(
             else set()
         )
         options = [
-            {"id": note.summary.id, "name": note.summary.name, "type": note.summary.type}
-            for note in notes.values()
-            if target_types is None or note.summary.type in target_types
+            {
+                "id": note_id,
+                "name": notes[note_id].summary.name,
+                "type": notes[note_id].summary.type,
+            }
+            if note_id in notes
+            and (target_types is None or notes[note_id].summary.type in target_types)
+            else {"id": note_id, "name": "Unavailable note", "type": None, "unavailable": True}
+            for note_id in current_ids
         ]
-        known_ids = {option["id"] for option in options}
-        options.extend(
-            {"id": note_id, "name": "Unavailable note", "type": None, "unavailable": True}
-            for note_id in sorted(current_ids - known_ids)
-        )
         options.sort(key=lambda option: (_normalized(str(option["name"])), str(option["id"])))
         result["target_types"] = list(target_types) if target_types is not None else None
         result["hierarchy"] = constraints.get("hierarchy") is True
@@ -726,6 +997,24 @@ class NotesQueryService:
         self.repository = repository
         self.schema = schema
         self.context_index = context_index
+
+    def reference_summaries(self, note_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
+        """Return current (name, type) of the given stable IDs; unavailable IDs are omitted."""
+        ids = [item for item in dict.fromkeys(note_ids) if isinstance(item, str) and item]
+        if not ids:
+            return {}
+        try:
+            grounded = self._grounded_notes_by_id(ids)
+        except NotesQueryError:
+            return {}
+        return {
+            str(note.metadata["id"]): (
+                str(note.metadata.get("name") or ""),
+                str(note.metadata["type"]),
+            )
+            for _, note, _ in grounded
+            if note.metadata.get("name")
+        }
 
     def _grounded_notes_by_id(self, note_ids: Sequence[str]) -> list[tuple[str, Note, str]]:
         """Re-ground only indexed identities needed by a guarded mutation."""
@@ -782,19 +1071,11 @@ class NotesQueryService:
         return result
 
     def capabilities(self) -> NoteCapabilities:
-        """Project ordinary semantic types and their Core-supported browser filters."""
-        visible_types = ordinary_type_definitions(self.schema)
+        """Project browsable types (ordinary and listed app-managed) and their browser filters."""
+        visible_types = listed_type_definitions(self.schema)
         universal_fields = {
             item["id"] for item in self.schema["metadata_fields"] if item.get("filterable") is True
         }
-        reference_notes = (
-            self._grounded_vault_notes()
-            if any(
-                definition.get("value_type") in {"note", "array[note]"}
-                for definition in _filter_definitions(self.schema).values()
-            )
-            else {}
-        )
         fields: list[Mapping[str, Any]] = []
         for field, definition in sorted(_filter_definitions(self.schema).items()):
             applies_to = tuple(
@@ -817,11 +1098,9 @@ class NotesQueryService:
                 constraints = definition.get("constraints", {})
                 target_types = constraints.get("target_types")
                 capability["target_types"] = target_types
-                capability["reference_options"] = [
-                    {"id": note.summary.id, "name": note.summary.name, "type": note.summary.type}
-                    for note in reference_notes.values()
-                    if target_types is None or note.summary.type in target_types
-                ]
+                if constraints.get("hierarchy") is True:
+                    # Derived "anywhere below" operator over the stored one-level chain.
+                    capability["operators"] = (*capability["operators"], "within")
             fields.append(capability)
         return NoteCapabilities(
             types=tuple(
@@ -832,6 +1111,16 @@ class NotesQueryService:
                     "description": item["description"],
                     "short_description": item.get("short_description"),
                     "presentation": item.get("presentation", {}),
+                    "facets": [
+                        {
+                            "id": facet["id"],
+                            "name": facet["name"],
+                            "description": facet["description"],
+                            "presentation": facet.get("presentation", {}),
+                        }
+                        for facet in item.get("facets", ())
+                    ],
+                    **completion_of(item),
                     "properties": [
                         {
                             "id": field["id"],
@@ -843,6 +1132,7 @@ class NotesQueryService:
                             "format": field.get("constraints", {}).get("format"),
                             "enum": field.get("constraints", {}).get("enum", []),
                             "constraints": dict(field.get("constraints", {})),
+                            "facet": field.get("facet"),
                         }
                         for field in item["properties"]
                     ],
@@ -883,11 +1173,12 @@ class NotesQueryService:
             raise NotesQueryError("Notes page size is unsupported")
         if not isinstance(query, str) or len(query.encode("utf-8")) > 4096:
             raise NotesQueryError("Notes query is invalid")
+        within, filters = self._split_within_filters(filters)
         normalized_filters = _normalize_filters(self.schema, filters, None, ())
         applied = tuple(
             ContextFilter(field, op, value if op != "in" else list(value))
             for field, op, value in normalized_filters
-        )
+        ) + tuple(ContextFilter(field, "within", value) for field, value in within)
         fingerprint = self._fingerprint(mode, query, applied, sort, snapshot_ids)
         saved_cursor = _decode_cursor(cursor) if cursor is not None else None
         cursor_as_of = saved_cursor.get("as_of") if saved_cursor is not None else None
@@ -908,11 +1199,13 @@ class NotesQueryService:
                 fingerprint=fingerprint,
             )
         generation, notes = self._grounded_index_notes()
+        grounded = notes
         if mode == "feed":
             notes = [
                 note
                 for note in notes
                 if not is_application_managed_type(self.schema, note.summary.type)
+                or _listed_managed(self.schema, note.summary.type)
             ]
         offset = 0
         if saved_cursor is not None:
@@ -928,6 +1221,10 @@ class NotesQueryService:
                 raise StaleCursorError("STALE_CURSOR")
             offset = saved["offset"]
         selected = [note for note in notes if self._matches(note, normalized_filters)]
+        if within:
+            for field, ancestor_id in within:
+                inside = self._hierarchy_reach(grounded, ancestor_id, "descendants", (field,))[0]
+                selected = [note for note in selected if note.summary.id in inside]
         if mode == "local":
             selected = self._local_rank(selected, query)
         elif mode == "intelligent":
@@ -956,7 +1253,7 @@ class NotesQueryService:
             _RANKING_VERSION,
             current_as_of,
             applied,
-            tuple(item.summary for item in page),
+            self._with_progress(tuple(item.summary for item in page), grounded),
             len(selected),
             next_cursor,
         )
@@ -1034,18 +1331,71 @@ class NotesQueryService:
             offset,
         )
 
+    def progress_declared(self) -> list[str]:
+        """``'property_id' on type notes (mode)`` of every declared progress, for read-only SQL."""
+        return [
+            f"'{item['id']}' on {row['id']} notes ({item['constraints']['progress'].get('mode')})"
+            for row in self.schema.get("types", ())
+            for item in row.get("properties", ())
+            if (item.get("constraints") or {}).get("progress") is not None
+        ]
+
+    def progress_reader(self) -> Callable[[str, str], int | None]:
+        """One grounded vault snapshot answering ``odyssey_progress`` (value only when ok)."""
+        notes = self._grounded_vault_notes()
+        reader = property_progress.ProgressReader(
+            self.schema, {key: item.summary for key, item in notes.items()}
+        )
+
+        def value(note_id: str, field_id: str) -> int | None:
+            note = notes.get(note_id)
+            if note is None or field_id not in reader.declared(note.summary.type):
+                return None
+            result = reader.value(note_id, field_id)
+            return result["value"] if result["state"] == "ok" else None
+
+        return value
+
+    def _with_progress(
+        self, summaries: Sequence[NoteSummary], grounded: Any
+    ) -> tuple[NoteSummary, ...]:
+        """Attach the declared progress of each summary, computed from one grounded snapshot."""
+        summaries = tuple(summaries)
+        if not any(
+            (item.get("constraints") or {}).get("progress") is not None
+            for row in self.schema.get("types", ())
+            for item in row.get("properties", ())
+        ):
+            return summaries
+        reader = property_progress.ProgressReader(
+            self.schema, {note.summary.id: note.summary for note in grounded}
+        )
+        return tuple(
+            replace(summary, progress=reader.for_note(summary.id))
+            if reader.declared(summary.type)
+            else summary
+            for summary in summaries
+        )
+
     def detail(self, note_id: str) -> NoteDetail:
         """Return one current note with safe presentation blocks and resolved literal links."""
         return self.details((note_id,))[note_id]
 
-    def _current_link_resolver(self, notes: Mapping[str, _GroundedNote]):
+    def _current_link_resolver(
+        self, notes: Mapping[str, _GroundedNote], markdown_paths: Sequence[str] | None = None
+    ):
+        """Resolve literal links against one grounded set; a caller may reuse one path listing."""
         path_map = {note.path.removesuffix(".md").casefold(): note for note in notes.values()}
         basenames: dict[str, list[_GroundedNote]] = {}
         for note in notes.values():
             basenames.setdefault(
                 note.path.removesuffix(".md").rsplit("/", 1)[-1].casefold(), []
             ).append(note)
-        return _link_resolver(path_map, basenames, self.repository.list_markdown_paths())
+        return _link_resolver(
+            path_map,
+            basenames,
+            self.repository.list_markdown_paths() if markdown_paths is None else markdown_paths,
+        )
 
     def unlink_fact_target(self, text: str, target_id: str) -> str:
         """Return the same text without literal wikilinks to one grounded target."""
@@ -1060,13 +1410,24 @@ class NotesQueryService:
 
         return _WIKILINK_PATTERN.sub(unlink, text)
 
-    def details(self, note_ids: Sequence[str]) -> dict[str, NoteDetail]:
-        """Project several current notes from one validated vault view."""
-        notes = self._grounded_vault_notes()
+    def details(
+        self,
+        note_ids: Sequence[str],
+        *,
+        grounded: Mapping[str, _GroundedNote] | None = None,
+        resolver: Any = None,
+    ) -> dict[str, NoteDetail]:
+        """Project several current notes from one validated vault view.
+
+        A caller that reads several levels within one operation may pass the vault view it
+        already grounded with ``_grounded_vault_notes`` and its resolver; the projection is the
+        same, without reading the whole vault again.
+        """
+        notes = self._grounded_vault_notes() if grounded is None else grounded
         unique_ids = tuple(dict.fromkeys(note_ids))
         if any(note_id not in notes for note_id in unique_ids):
             raise NotesQueryError("Note is unavailable")
-        resolve = self._current_link_resolver(notes)
+        resolve = self._current_link_resolver(notes) if resolver is None else resolver
         results: dict[str, NoteDetail] = {}
         historical_names: dict[tuple[str, str], bool] = {}
 
@@ -1119,7 +1480,7 @@ class NotesQueryService:
             if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
                 raise NotesQueryError("Canonical note revision is invalid")
             results[note_id] = NoteDetail(
-                current.summary,
+                self._with_progress((current.summary,), notes.values())[0],
                 _presentation_text(visible_blocks),
                 body_blocks,
                 tuple(
@@ -1143,12 +1504,18 @@ class NotesQueryService:
                 current.source_hash,
                 atomic_facts,
                 tuple(
-                    _editable_property(definition, current.summary.properties, notes)
+                    _editable_property(
+                        definition, current.summary.properties, notes, current.summary.id
+                    )
                     for definition in next(
                         item for item in self.schema["types"] if item["id"] == current.summary.type
                     )["properties"]
                     if not is_application_managed_type(self.schema, current.summary.type)
+                    or _listed_managed(self.schema, current.summary.type)
                 ),
+                property_progress.ProgressReader(
+                    self.schema, {key: item.summary for key, item in notes.items()}
+                ).contained(note_id),
             )
         return results
 
@@ -1188,6 +1555,7 @@ class NotesQueryService:
         all_notes: list[_GroundedNote],
         offset: int,
         page_size: int,
+        resolver: Any = None,
     ) -> BacklinkPage:
         """Project backlinks from a single already validated vault snapshot."""
         fingerprint = hashlib.sha256(f"backlinks:{target_id}".encode()).hexdigest()
@@ -1197,12 +1565,24 @@ class NotesQueryService:
         # Both backlinks and property ownership are projected from the same re-grounded
         # Markdown snapshot, so stale index link rows cannot hide or fabricate an edge.
         property_links_by_source: dict[str, tuple[str, ...]] = {}
+        # Only fields the source's type declares as note references count: a text value that
+        # happens to equal a note ID is not a relation.
+        reference_fields = {
+            note_type["id"]: {
+                item["id"]
+                for item in note_type.get("properties", ())
+                if item.get("value_type") in {"note", "array[note]"}
+            }
+            for note_type in self.schema.get("types", ())
+        }
         for source in all_notes:
+            declared = reference_fields.get(source.summary.type, set())
             fields = tuple(
                 sorted(
                     field
                     for field, value in source.summary.properties.items()
-                    if target_id in (value if isinstance(value, list) else [value])
+                    if field in declared
+                    and target_id in (value if isinstance(value, list) else [value])
                 )
             )
             if fields:
@@ -1214,7 +1594,11 @@ class NotesQueryService:
             basenames.setdefault(
                 note.path.removesuffix(".md").rsplit("/", 1)[-1].casefold(), []
             ).append(note)
-        resolve = _link_resolver(path_map, basenames, self.repository.list_markdown_paths())
+        resolve = (
+            _link_resolver(path_map, basenames, self.repository.list_markdown_paths())
+            if resolver is None
+            else resolver
+        )
         historical_names: dict[tuple[str, str], bool] = {}
 
         def historical_name(target: _GroundedNote, candidate: str) -> bool:
@@ -1277,11 +1661,12 @@ class NotesQueryService:
             if next_offset < len(ranked)
             else None
         )
+        sources = self._with_progress(tuple(entry[0].summary for entry in page), all_notes)
         return BacklinkPage(
             target_id,
             tuple(
                 Backlink(
-                    note.summary,
+                    source,
                     count,
                     snippets,
                     snippets_truncated,
@@ -1291,10 +1676,161 @@ class NotesQueryService:
                     note.source_hash,
                     property_links,
                 )
-                for note, count, snippets, snippets_truncated, property_links in page
+                for source, (note, count, snippets, snippets_truncated, property_links) in zip(
+                    sources, page, strict=True
+                )
             ),
             len(ranked),
             next_cursor,
+        )
+
+    def _hierarchy_fields(self) -> dict[str, tuple[str, ...]]:
+        """Map each type to the note-reference properties its schema declares as hierarchy."""
+        return {
+            note_type["id"]: tuple(
+                item["id"]
+                for item in note_type.get("properties", ())
+                if item.get("value_type") in {"note", "array[note]"}
+                and (item.get("constraints") or {}).get("hierarchy") is True
+            )
+            for note_type in self.schema.get("types", ())
+        }
+
+    def _split_within_filters(
+        self, filters: Sequence[ContextFilter | Mapping[str, Any]]
+    ) -> tuple[tuple[tuple[str, str], ...], list[ContextFilter | Mapping[str, Any]]]:
+        """Separate derived hierarchy filters from the shared stored-metadata filter contract."""
+        if isinstance(filters, (str, bytes)) or not isinstance(filters, Sequence):
+            return (), filters  # type: ignore[return-value]
+        declared = {field for fields in self._hierarchy_fields().values() for field in fields}
+        within: list[tuple[str, str]] = []
+        rest: list[ContextFilter | Mapping[str, Any]] = []
+        for raw in filters:
+            op = raw.op if isinstance(raw, ContextFilter) else (raw or {}).get("op")
+            if op != "within":
+                rest.append(raw)
+                continue
+            field = raw.field if isinstance(raw, ContextFilter) else raw.get("field")
+            value = raw.value if isinstance(raw, ContextFilter) else raw.get("value")
+            if field not in declared or not isinstance(value, str) or not value:
+                raise NotesQueryError("Hierarchy filter is unsupported")
+            within.append((field, value))
+        return tuple(within), rest
+
+    def _hierarchy_reach(
+        self,
+        notes: Sequence[_GroundedNote],
+        note_id: str,
+        direction: str,
+        fields: Sequence[str],
+    ) -> tuple[dict[str, tuple[int, str, list[str]]], bool]:
+        """Walk declared hierarchy edges breadth-first from one note, deduplicated and bounded.
+
+        Returns each reached note with its shortest depth, the field of the first edge that
+        reached it and every already-reached neighbour it hangs from (a DAG keeps all of them).
+        """
+        declared = self._hierarchy_fields()
+        parents: dict[str, list[tuple[str, str]]] = {}
+        children: dict[str, list[tuple[str, str]]] = {}
+        present = {note.summary.id for note in notes}
+        for note in notes:
+            for field in declared.get(note.summary.type, ()):
+                if field not in fields:
+                    continue
+                value = note.summary.properties.get(field)
+                for parent in value if isinstance(value, list) else [value]:
+                    if isinstance(parent, str) and parent in present and parent != note.summary.id:
+                        parents.setdefault(note.summary.id, []).append((parent, field))
+                        children.setdefault(parent, []).append((note.summary.id, field))
+        edges = parents if direction == "ancestors" else children
+        reached: dict[str, tuple[int, str, list[str]]] = {}
+        cycle = False
+        frontier = [note_id]
+        depth = 0
+        while frontier and depth < _HIERARCHY_MAX_DEPTH:
+            depth += 1
+            following: list[str] = []
+            for current in frontier:
+                for neighbour, field in edges.get(current, ()):
+                    if neighbour == note_id:
+                        cycle = True
+                        continue
+                    if neighbour in reached:
+                        if reached[neighbour][0] == depth and current not in reached[neighbour][2]:
+                            reached[neighbour][2].append(current)
+                        continue
+                    reached[neighbour] = (depth, field, [current])
+                    following.append(neighbour)
+            frontier = following
+        return reached, cycle or bool(frontier)
+
+    def hierarchy(
+        self,
+        note_id: str,
+        *,
+        direction: str = "ancestors",
+        field: str | None = None,
+        page_size: int = _PAGE_SIZE,
+        cursor: str | None = None,
+    ) -> HierarchyPage:
+        """Derive every ancestor or descendant of a note from its type's hierarchy properties.
+
+        Only properties declared with ``constraints.hierarchy`` form the hierarchy; facts that
+        mention a note never do. The chain is computed from one grounded snapshot and is not
+        persisted. Descendants are paginated with the same generation-bound cursor as backlinks.
+        """
+        if direction not in {"ancestors", "descendants"}:
+            raise NotesQueryError("Hierarchy direction is unsupported")
+        if not isinstance(page_size, int) or not 1 <= page_size <= _MAX_PAGE_SIZE:
+            raise NotesQueryError("Notes page size is unsupported")
+        declared = sorted({item for fields in self._hierarchy_fields().values() for item in fields})
+        if field is not None and field not in declared:
+            raise NotesQueryError("Hierarchy field is unsupported")
+        fields = (field,) if field is not None else tuple(declared)
+        generation, all_notes = self._grounded_index_notes()
+        by_id = {note.summary.id: note for note in all_notes}
+        if note_id not in by_id:
+            raise NotesQueryError("Note is unavailable")
+        fingerprint = hashlib.sha256(
+            f"hierarchy:{note_id}:{direction}:{','.join(fields)}".encode()
+        ).hexdigest()
+        offset = 0
+        if cursor is not None:
+            saved = _decode_cursor(cursor)
+            if (
+                saved.get("generation") != generation
+                or saved.get("fingerprint") != fingerprint
+                or not isinstance(saved.get("offset"), int)
+                or saved["offset"] < 0
+            ):
+                raise StaleCursorError("STALE_CURSOR")
+            offset = saved["offset"]
+        reached, cycle = self._hierarchy_reach(all_notes, note_id, direction, fields)
+        ordered = sorted(
+            reached.items(),
+            key=lambda item: (item[1][0], _normalized(by_id[item[0]].summary.name), item[0]),
+        )
+        depth_counts: dict[int, int] = {}
+        for _, (depth, _, _) in ordered:
+            depth_counts[depth] = depth_counts.get(depth, 0) + 1
+        page = ordered[offset : offset + page_size]
+        next_offset = offset + len(page)
+        return HierarchyPage(
+            note_id,
+            direction,
+            fields,
+            tuple(
+                HierarchyNode(by_id[item_id].summary, depth, edge_field, tuple(via))
+                for item_id, (depth, edge_field, via) in page
+            ),
+            len(ordered),
+            _json_cursor(
+                {"generation": generation, "fingerprint": fingerprint, "offset": next_offset}
+            )
+            if next_offset < len(ordered)
+            else None,
+            depth_counts,
+            cycle,
         )
 
     def _grounded_index_notes(self) -> tuple[str, list[_GroundedNote]]:

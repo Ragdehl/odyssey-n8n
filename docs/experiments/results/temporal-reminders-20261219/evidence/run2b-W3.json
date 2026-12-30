@@ -1,0 +1,21 @@
+{
+ "run": "run2b",
+ "case": "W3",
+ "message": "El dentista ahora es el 24 de diciembre de 10:00 a 11:30.",
+ "elapsed_s": 11.7,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que la cita con el dentista ahora es de 10:00 a 11:30 en el día correspondiente del calendario, y he actualizado su fecha y horas en la nota del evento.",
+ "agent_usage": {
+  "input": 65384,
+  "output": 2609,
+  "calls": 3,
+  "cached": 0
+ },
+ "changed_notes": {
+  "calendar/days/2026-12-24.md": "---\ncreated_at: \"2026-12-19T19:57:46+01:00\"\ncreated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\ndate: \"2026-12-24\"\nid: \"date:2026-12-24\"\nname: \"2026-12-24\"\nrevision: 1\nschema_version: 3\ntype: \"calendar_day\"\nupdated_at: \"2026-12-19T19:57:46+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n- [[events/dentista|El dentista]] ahora es de 10:00 a 11:30.\n  <!-- odyssey:fact request=unit-ba18a2b95fffbb427a26a17ecacf4f2f8f0e853b78657505d919e41d75b5f192 ordinal=0 -->",
+  "events/dentista.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nend_at: \"2026-12-24T11:30:00+01:00\"\nend_date: \"2026-12-24\"\nid: \"dentista\"\nname: \"Dentista\"\nrevision: 2\nschema_version: 3\nstart_at: \"2026-12-24T10:00:00+01:00\"\nstart_date: \"2026-12-24\"\ntype: \"event\"\nupdated_at: \"2026-12-19T19:57:46+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

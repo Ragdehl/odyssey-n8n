@@ -396,3 +396,43 @@ def test_note_set_uses_matching_note_snapshot_not_singular_retrieval_cardinality
 
     assert response["product_outcome"] == "ANSWER"
     assert response["note_result_snapshot"]["note_ids"] == [f"note-{index}" for index in range(7)]
+
+
+def test_atlas_read_states_are_presented_by_their_answer_never_as_an_empty_answer() -> None:
+    """REG-READ-R15 (23/12/2026): a READ without answer was presented as ANSWER with an empty
+    message when evidence had been read. Legitimate statuses keep their answer text."""
+    from odyssey_core.context import ContextItem
+
+    item = ContextItem(
+        "paula-saez", "people/paula-saez.md", "Paula Sáez", "person", (), {}, "- Enfermera.", 0.9
+    )
+
+    def outcome(items: tuple, status: str, answer: str | None) -> dict:
+        return _result(
+            ActionResult(
+                0,
+                "retrieve",
+                ActionStatus.COMPLETED,
+                retrieval=ContextPackage("q", items),
+                apolo={
+                    "answer": answer,
+                    "note_ids": [],
+                    "explanation": "Diagnóstico.",
+                    "status": status,
+                    "candidate_ids": [],
+                    "source": "atlas",
+                },
+            ),
+            ApplicationStatus.COMPLETED,
+        )
+
+    for items in ((), (item,)):
+        for status in ("unknown", "incomplete", "entity_ambiguous"):
+            text = f"Respuesta {status}."
+            assert outcome(items, status, text)["message"] == text
+        missing = outcome(items, "incomplete", None)
+        assert missing["product_outcome"] == "CANNOT_ANSWER"
+        assert missing["product_reason"] in {"INCOMPLETE_EVIDENCE", "NO_RELEVANT_EVIDENCE"}
+        assert "Diagnóstico." not in str(missing.get("message"))
+    assert outcome((item,), "resolved", "Es enfermera.")["product_outcome"] == "ANSWER"
+    assert outcome((item,), "unknown", "No consta.")["message"] == "No consta."

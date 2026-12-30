@@ -176,6 +176,16 @@ def validate_note(note: Note, schema: dict[str, Any]) -> None:
         if field_id in {"created_by", "updated_by"}:
             _validate_provenance_value(field_id, value)
 
+    if "facets" in note.metadata:
+        declared = {
+            item.get("id") for item in note_type.get("facets", ()) if isinstance(item, dict)
+        }
+        undeclared = sorted(
+            str(value) for value in note.metadata["facets"] if value not in declared
+        )
+        if undeclared:
+            raise NoteValidationError(f"Facets not declared by type {note_type_id!r}: {undeclared}")
+
     if note.metadata.get("schema_version") != canonical_version:
         raise NoteValidationError(
             "Note schema_version is incompatible with the supplied canonical schema"

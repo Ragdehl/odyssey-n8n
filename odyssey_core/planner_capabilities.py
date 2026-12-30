@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from odyssey_core import property_progress
 from odyssey_core.filtering import supported_filter_operators
 from odyssey_core.schema_types import (
     approved_application_type_definitions,
@@ -32,6 +33,8 @@ _SUPPORTED_WRITE_CONSTRAINTS = {
     "enum",
     "target_types",
     "hierarchy",
+    "from_hierarchy",
+    "progress",
 }
 _SUPPORTED_WRITE_FORMATS = {"date-time"}
 
@@ -121,7 +124,7 @@ def build_planner_capabilities(
             filters[field["id"]] = capability
     for note_type in types:
         for field in note_type["properties"]:
-            if field.get("filterable"):
+            if field.get("filterable") and not property_progress.is_computed(field):
                 _merge_filter_capability(filters, field, note_type["id"])
     if current_context is not None:
         if set(current_context) != {"date", "time", "timezone"}:
@@ -187,6 +190,8 @@ def build_write_capabilities(schema: Mapping[str, Any]) -> dict[str, Any]:
         generic_properties = [] if note_type.get("managed_by") else properties
         for field in generic_properties:
             capability = _write_property_capability(field)
+            if property_progress.is_computed(field):
+                continue  # Core derives it on read; nothing to write.
             field_id = field["id"]
             if field_id in write_properties:
                 raise ValueError(f"Canonical type {type_id!r} duplicates property {field_id!r}")
@@ -332,3 +337,17 @@ def _validate_write_constraint_compatibility(
         value_type not in {"note", "array[note]"} or not isinstance(constraints["hierarchy"], bool)
     ):
         raise ValueError(f"Writable property {field_id!r} has an invalid hierarchy declaration")
+    if "from_hierarchy" in constraints:
+        derived = constraints["from_hierarchy"]
+        if (
+            value_type != "string"
+            or not isinstance(derived, Mapping)
+            or set(derived) != {"field", "ancestor_property", "ancestor_value"}
+            or any(not isinstance(item, str) or not item.strip() for item in derived.values())
+        ):
+            raise ValueError(f"Writable property {field_id!r} has an invalid from_hierarchy")
+    if "progress" in constraints:
+        try:
+            property_progress.check_shape(value_type, constraints["progress"])
+        except property_progress.ProgressDefinitionError as error:
+            raise ValueError(f"Writable property {field_id!r}: {error}") from error

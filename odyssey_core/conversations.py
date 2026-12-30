@@ -507,6 +507,7 @@ def _validate_turn(turn: Any) -> None:
         "feedback_report",
         "feedback_report_original",
         "presentations",
+        "addressed_agent",
     }
     if (
         not isinstance(turn, dict)
@@ -518,6 +519,7 @@ def _validate_turn(turn: Any) -> None:
     if turn["role"] not in {"user", "assistant"} or not isinstance(turn["text"], str):
         raise ConversationError("conversation turn is invalid")
     _validate_speaker_id(turn.get("speaker_id"), turn["role"])
+    _validate_addressed_agent(turn.get("addressed_agent"), turn["role"])
     feedback_report = turn.get("feedback_report")
     if feedback_report is not None and (
         turn["role"] != "assistant"
@@ -550,6 +552,7 @@ def _validate_turn(turn: Any) -> None:
                 "forge_proposal",
                 "visualization",
                 "visualization_demos",
+                "visual",
             }:
                 raise ConversationError("conversation presentations are invalid")
             if (
@@ -597,6 +600,12 @@ def _validate_turn(turn: Any) -> None:
                     raise ConversationError("conversation presentations are invalid")
             if item.get("visualization") is not None:
                 _validate_thread_visualization(item["visualization"])
+            if item.get("visual") is not None:
+                # An Iris illustration: stored only if it can be drawn (shape and limits).
+                from odyssey_core import visual_spec
+
+                if not visual_spec.check(item["visual"]).ok:
+                    raise ConversationError("conversation visual is invalid")
             demos = item.get("visualization_demos")
             if demos is not None and (
                 not isinstance(demos, list)
@@ -972,6 +981,14 @@ def _validate_thread_visualization(value: Any) -> None:
         raise ConversationError("conversation visualization is invalid")
 
 
+def _validate_addressed_agent(value: Any, role: str) -> None:
+    """The agent a person chose explicitly with @ (22/12/2026): a stable ID on user turns only."""
+    if value is None:
+        return
+    if role != "user" or not isinstance(value, str) or _SAFE_ID.fullmatch(value) is None:
+        raise ConversationError("turn addressed agent is invalid")
+
+
 def _validate_speaker_id(value: Any, role: str) -> None:
     """Keep optional presentation authors bounded and attached only to assistant turns."""
     if value is None:
@@ -1289,17 +1306,60 @@ def _validate_detail_changes(value: Any) -> None:
             raise ConversationError("request detail is invalid")
 
 
-def _validate_estimated_cost(value: Any) -> None:
+_COST_STATUSES = {"estimated", "partial", "unavailable"}
+
+
+def _validate_cost_tokens(value: Any) -> None:
     if (
         not isinstance(value, dict)
-        or set(value) - {"status", "amount_usd", "pricing_basis"}
-        or value.get("status") not in {"estimated", "unavailable"}
-        or not isinstance(value.get("pricing_basis"), str)
-        or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value["pricing_basis"])
+        or set(value) - {"input", "cached_input", "output"}
+        or not all(isinstance(item, int) and 0 <= item < 10**12 for item in value.values())
     ):
         raise ConversationError("request detail is invalid")
-    if value["status"] == "estimated" and not _safe_number(value.get("amount_usd")):
+
+
+def _validate_estimated_cost(value: Any) -> None:
+    """Estimated cost (``odyssey_core.cost_estimate``): known part, never an invented zero."""
+    if (
+        not isinstance(value, dict)
+        or set(value) - {"status", "amount_usd", "pricing_basis", "tokens", "by_agent", "replayed"}
+        or value.get("status") not in _COST_STATUSES
+        or not isinstance(value.get("pricing_basis"), str)
+        or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value["pricing_basis"])
+        or ("replayed" in value and value["replayed"] is not True)
+    ):
         raise ConversationError("request detail is invalid")
+    amount = value.get("amount_usd")
+    if value["status"] == "unavailable":
+        if amount is not None:
+            raise ConversationError("request detail is invalid")
+    elif not _safe_number(amount):
+        raise ConversationError("request detail is invalid")
+    if "tokens" in value:
+        _validate_cost_tokens(value["tokens"])
+    agents = value.get("by_agent", [])
+    if not isinstance(agents, list) or len(agents) > 8:
+        raise ConversationError("request detail is invalid")
+    for row in agents:
+        if (
+            not isinstance(row, dict)
+            or set(row) - {"agent", "status", "amount_usd", "calls", "unknown_calls", "tokens"}
+            or not isinstance(row.get("agent"), str)
+            or not 0 < len(row["agent"]) <= 40
+            or row.get("status") not in _COST_STATUSES
+            or not all(
+                isinstance(row.get(key), int) and 0 <= row[key] <= 1000
+                for key in ("calls", "unknown_calls")
+            )
+        ):
+            raise ConversationError("request detail is invalid")
+        if row["status"] == "unavailable":
+            if row.get("amount_usd") is not None:
+                raise ConversationError("request detail is invalid")
+        elif not _safe_number(row.get("amount_usd")):
+            raise ConversationError("request detail is invalid")
+        if "tokens" in row:
+            _validate_cost_tokens(row["tokens"])
 
 
 def _encode_cursor(actor: str, offset: int) -> str:

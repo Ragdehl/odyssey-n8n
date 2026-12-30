@@ -1,0 +1,253 @@
+{
+ "title": "Panel de proyecto",
+ "description": "Maqueta ilustrativa: filtrar por estado y seleccionar una tarea.",
+ "viewBox": [
+  0,
+  0,
+  460,
+  320
+ ],
+ "params": [
+  {
+   "id": "filter",
+   "kind": "buttons",
+   "label": "Estado",
+   "options": [
+    {
+     "value": 0,
+     "label": "Todas"
+    },
+    {
+     "value": 1,
+     "label": "Activas"
+    },
+    {
+     "value": 2,
+     "label": "Pausadas"
+    },
+    {
+     "value": 3,
+     "label": "Hechas"
+    }
+   ],
+   "value": 0
+  },
+  {
+   "id": "sel",
+   "kind": "state",
+   "value": 0,
+   "options": [
+    {
+     "value": 0,
+     "label": "ninguna"
+    },
+    {
+     "value": 1,
+     "label": "Diseño"
+    },
+    {
+     "value": 2,
+     "label": "Pruebas"
+    },
+    {
+     "value": 3,
+     "label": "Migración"
+    },
+    {
+     "value": 4,
+     "label": "Documentación"
+    }
+   ]
+  }
+ ],
+ "elements": [
+  {
+   "type": "text",
+   "x": 20,
+   "y": 36,
+   "text": "Proyecto Atlas",
+   "font_size": 18,
+   "font_weight": "bold"
+  },
+  {
+   "type": "text",
+   "x": 20,
+   "y": 62,
+   "text": "Filtro: {filter:label} · Seleccionada: {sel:label}",
+   "font_size": 12,
+   "fill": "muted"
+  },
+  {
+   "type": "g",
+   "visible": "filter == 0 || filter == 1",
+   "children": [
+    {
+     "type": "rect",
+     "x": 20,
+     "y": 90,
+     "width": 420,
+     "height": 36,
+     "rx": 6,
+     "fill": {
+      "when": "sel == 1",
+      "then": "accent",
+      "else": "paper"
+     },
+     "stroke": "muted",
+     "action": {
+      "set": "sel",
+      "value": 1
+     },
+     "label": "Diseño"
+    },
+    {
+     "type": "text",
+     "x": 34,
+     "y": 113,
+     "text": "Diseño",
+     "font_size": 13
+    },
+    {
+     "type": "text",
+     "x": 420,
+     "y": 113,
+     "text": "activo",
+     "anchor": "end",
+     "font_size": 12,
+     "fill": "muted"
+    }
+   ]
+  },
+  {
+   "type": "g",
+   "visible": "filter == 0 || filter == 1",
+   "children": [
+    {
+     "type": "rect",
+     "x": 20,
+     "y": 134,
+     "width": 420,
+     "height": 36,
+     "rx": 6,
+     "fill": {
+      "when": "sel == 2",
+      "then": "accent",
+      "else": "paper"
+     },
+     "stroke": "muted",
+     "action": {
+      "set": "sel",
+      "value": 2
+     },
+     "label": "Pruebas"
+    },
+    {
+     "type": "text",
+     "x": 34,
+     "y": 157,
+     "text": "Pruebas",
+     "font_size": 13
+    },
+    {
+     "type": "text",
+     "x": 420,
+     "y": 157,
+     "text": "activo",
+     "anchor": "end",
+     "font_size": 12,
+     "fill": "muted"
+    }
+   ]
+  },
+  {
+   "type": "g",
+   "visible": "filter == 0 || filter == 2",
+   "children": [
+    {
+     "type": "rect",
+     "x": 20,
+     "y": 178,
+     "width": 420,
+     "height": 36,
+     "rx": 6,
+     "fill": {
+      "when": "sel == 3",
+      "then": "accent",
+      "else": "paper"
+     },
+     "stroke": "muted",
+     "action": {
+      "set": "sel",
+      "value": 3
+     },
+     "label": "Migración"
+    },
+    {
+     "type": "text",
+     "x": 34,
+     "y": 201,
+     "text": "Migración",
+     "font_size": 13
+    },
+    {
+     "type": "text",
+     "x": 420,
+     "y": 201,
+     "text": "pausado",
+     "anchor": "end",
+     "font_size": 12,
+     "fill": "muted"
+    }
+   ]
+  },
+  {
+   "type": "g",
+   "visible": "filter == 0 || filter == 3",
+   "children": [
+    {
+     "type": "rect",
+     "x": 20,
+     "y": 222,
+     "width": 420,
+     "height": 36,
+     "rx": 6,
+     "fill": {
+      "when": "sel == 4",
+      "then": "accent",
+      "else": "paper"
+     },
+     "stroke": "muted",
+     "action": {
+      "set": "sel",
+      "value": 4
+     },
+     "label": "Documentación"
+    },
+    {
+     "type": "text",
+     "x": 34,
+     "y": 245,
+     "text": "Documentación",
+     "font_size": 13
+    },
+    {
+     "type": "text",
+     "x": 420,
+     "y": 245,
+     "text": "hecho",
+     "anchor": "end",
+     "font_size": 12,
+     "fill": "muted"
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "x": 20,
+   "y": 300,
+   "text": "Toca una fila para seleccionarla.",
+   "font_size": 12,
+   "fill": "muted"
+  }
+ ]
+}

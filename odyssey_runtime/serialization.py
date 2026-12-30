@@ -600,6 +600,16 @@ def diagnostic_trace_to_activity(
                 elif name == "apolo":
                     answer = short(output.get("answer"), 1000)
                     summary = {"answer": answer} if answer is not None else {}
+            if name.startswith("single_agent.") and isinstance(call.get("round"), int):
+                # One round of the single agent: its number and the tools it used, by name.
+                summary["round"] = call["round"]
+                tools = call.get("tools")
+                if isinstance(tools, list):
+                    summary["tools"] = [
+                        tool["name"]
+                        for tool in tools[:16]
+                        if isinstance(tool, Mapping) and isinstance(tool.get("name"), str)
+                    ]
             summary_with_explanation(summary, output)
             activity.append(
                 {
@@ -781,6 +791,15 @@ def _product_outcome(result: ApplicationResult) -> tuple[str, str | None]:
             )
         ):
             return "CANNOT_ANSWER", "NO_RELEVANT_EVIDENCE"
+        if (
+            result.presentation_intent == "answer"
+            and isinstance(action.apolo, Mapping)
+            and action.apolo.get("source") == "atlas"
+            and not (isinstance(action.apolo.get("answer"), str) and action.apolo["answer"].strip())
+        ):
+            # An Atlas READ that states no answer is not an answer, whatever evidence it read
+            # (REG-READ-R15, 23/12/2026): never an empty bubble presented as ANSWER.
+            return "CANNOT_ANSWER", "INCOMPLETE_EVIDENCE"
     if result.presentation_intent != "answer":
         if result.note_result_snapshot is None:
             return "CANNOT_ANSWER", "INCOMPLETE_EVIDENCE"
@@ -893,6 +912,11 @@ def _serialize_action(action: ActionResult) -> dict[str, Any]:
         }
     if action.delegated_request is not None:
         serialized["delegated_request"] = action.delegated_request
+    if action.delegated_agent is not None:
+        serialized["delegated_agent"] = action.delegated_agent
+    if action.reference_creation is not None:
+        # Composition keeps the exact images server-side and removes them from the response.
+        serialized["reference_creation"] = dict(action.reference_creation)
     return serialized
 
 

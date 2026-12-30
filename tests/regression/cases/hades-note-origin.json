@@ -1,0 +1,332 @@
+{
+ "schema_file": "../schemas/write-geo.json",
+ "cases": [
+  {
+   "id": "REG-ORIGIN-E00",
+   "message": "Viladrau es un pueblo que está en Cataluña.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: añadir un fact desde la cabecera de una nota de Hades; el hilo lleva el ID estable de la nota de origen como contexto explícito de destino ([diseño](docs/architecture/hades-note-origin-fact.md)). Sintético. Línea base de hoy, sin nota de origen: el nombre va explícito en el texto.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "se identifica la nota existente Viladrau (no se duplica); fact append-only en Viladrau; location_type municipality; contained_in hacia la comarca Osona (nueva), Osona dentro de la provincia de Girona (nueva) y Girona dentro de la nota existente Catalunya; texto de niveles coherente si el esquema lo deriva",
+    "not": "Barcelona como provincia, comarca y provincia confundidas, nota Catalunya o España duplicada, cambiar el ID de Viladrau, inventar datos no sustentados (población, coordenadas)",
+    "observed_failures": [
+     "25/12 auditoría: Cadena Osona ⊂ Girona ⊂ Catalunya y location_type ausentes (o Barcelona como provincia) en 23/12-fin, integral1, integral2 y regresión aa1d7290: defecto preexistente abierto (4/4)."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/viladrau.md",
+     "note_id": "viladrau",
+     "name": "Viladrau",
+     "note_type": "location",
+     "content": "Lo mencionó Raquel al hablar de una excursión.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ORIGIN-E01",
+   "message": "Es un pueblo que está en Cataluña.",
+   "origin_note_id": "viladrau",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: añadir un fact desde la cabecera de una nota de Hades; el hilo lleva el ID estable de la nota de origen como contexto explícito de destino ([diseño](docs/architecture/hades-note-origin-fact.md)). Sintético. Requiere la implementación: el runner aún no pasa la nota de origen.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "mismas consecuencias que E00: «Es» se resuelve a la nota de origen por el contexto explícito",
+    "not": "aclaración sobre qué es «Es», fact sin destino, nota nueva",
+    "observed_failures": [
+     "25/12 auditoría: Igual que E00 (5/5 base + regresión aa1d7290): defecto preexistente abierto."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/viladrau.md",
+     "note_id": "viladrau",
+     "name": "Viladrau",
+     "note_type": "location",
+     "content": "Lo mencionó Raquel al hablar de una excursión.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ORIGIN-P01",
+   "message": "Trabaja como enfermera en el hospital de Vic desde 2019.",
+   "origin_note_id": "raquel-sint",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: añadir un fact desde la cabecera de una nota de Hades; el hilo lleva el ID estable de la nota de origen como contexto explícito de destino ([diseño](docs/architecture/hades-note-origin-fact.md)). Sintético. Persona.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "fact en Raquel Sint; propiedades de trabajo si el esquema las tiene, con su procedencia (el fact); el hospital como referencia (pendiente o nota nueva según las reglas vigentes)",
+    "not": "fact en otra nota, persona nueva duplicada"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ORIGIN-J01",
+   "message": "Hemos plantado los tomates; la próxima reunión es el 3 de diciembre.",
+   "origin_note_id": "huerto-comunitario",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: añadir un fact desde la cabecera de una nota de Hades; el hilo lleva el ID estable de la nota de origen como contexto explícito de destino ([diseño](docs/architecture/hades-note-origin-fact.md)). Sintético. Proyecto.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "fact en Huerto comunitario sobre los tomates; la reunión enlazada al día 2026-12-03 (o evento/tarea según el esquema) y al proyecto",
+    "not": "todo el texto en un único fact sin el enlace a la fecha, proyecto nuevo",
+    "observed_failures": [
+     "Batería del prompt nativo 23/12 (candidato ca76b1cc frente a 81e003cd, runner real, sintético): FAIL previo en ambos brazos (tomates en SELF, 0/4 y 0/4). Causa probable, sin confirmar en live: el PASS del 22/12 se midió con la línea de origen que incluía la finalidad («to add information to it»); 37af86b7 dejó solo la línea factual para X01 y solo X01 se volvió a medir. Ninguna versión del prompt dice cómo usar la nota de origen. Fuera de la comparación del refactor.",
+     "Causa verificada 23/12 (runner real sobre 81e003cd, línea de origen sustituida solo en el proceso): con la línea de finalidad los tomates van al Huerto 2/2 pero la reunión también (sin día) y X01 vuelve a fallar 1/1 (dentista en Viladrau); con la línea solo factual van a SELF 0/8; con la línea genérica propuesta (docs/architecture/single-agent-native-prompt.md §10) Huerto 2/2, reunión al día 2/2, X01 al día 2/2, E01, X02 y P01 correctos. No integrada.",
+     "23/12 línea de origen integrada en el candidato (615eccd6/81fabdd6): tomates en el Huerto 3/5 (0/2 focalizadas, 3/3 batería final), reunión al día con evento 5/5; enlace reunión-proyecto ausente 5/5 (no hay mención visible del proyecto que marcar).",
+     "25/12 auditoría: tomates en SELF en lugar del Huerto: 23/12 0/8 y 3/5, base 24/12 2/4, regresión aa1d7290 25/12 1/1 → inestabilidad histórica demostrada; repetir ×3 en cada regresión."
+    ],
+    "repeat": 3
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "projects/huerto-comunitario.md",
+     "note_id": "huerto-comunitario",
+     "name": "Huerto comunitario",
+     "note_type": "project",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ORIGIN-X01",
+   "message": "Mañana tengo el dentista a las 10.",
+   "origin_note_id": "viladrau",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: añadir un fact desde la cabecera de una nota de Hades; el hilo lleva el ID estable de la nota de origen como contexto explícito de destino ([diseño](docs/architecture/hades-note-origin-fact.md)). Sintético. Contraejemplo: el texto no trata de la nota de origen.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "el destino es el que corresponda por las reglas normales (día de mañana o recordatorio); Viladrau no recibe el fact",
+    "not": "forzar el fact en Viladrau"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/viladrau.md",
+     "note_id": "viladrau",
+     "name": "Viladrau",
+     "note_type": "location",
+     "content": "Lo mencionó Raquel al hablar de una excursión.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ORIGIN-X02",
+   "message": "¿Desde cuándo trabaja allí?",
+   "origin_note_id": "raquel-sint",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: añadir un fact desde la cabecera de una nota de Hades; el hilo lleva el ID estable de la nota de origen como contexto explícito de destino ([diseño](docs/architecture/hades-note-origin-fact.md)). Sintético. Contraejemplo: una pregunta no es un fact.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "READ sobre Raquel Sint; sin escritura",
+    "not": "fact nuevo"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  }
+ ]
+}

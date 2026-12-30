@@ -134,3 +134,63 @@ def test_affected_note_snapshot_is_closed_and_rejects_search_or_body_fields():
                 "truncated": False,
             }
         )
+
+
+def test_affected_snapshot_keeps_core_confirmed_property_changes_and_merges_units() -> None:
+    """Property changes persist with the turn; facts are not duplicated across units."""
+    from odyssey_core.note_result_snapshots import (
+        affected_notes_snapshot,
+        merge_note_effects,
+        validate_note_result_snapshot,
+    )
+
+    base = {"note_id": "ana", "name": "Ana", "type": "person"}
+    effects = merge_note_effects(
+        [
+            {
+                **base,
+                "facts": ["Hecho A."],
+                "fact_occurrences": [{"locator": "l0", "text": "Hecho A."}],
+                "property_changes": [
+                    {"property": "birth_date", "previous": None, "current": "1990-04-02"},
+                    {"property": "ciudad", "previous": "Lyon", "current": "Cádiz"},
+                ],
+            },
+            {
+                **base,
+                "facts": ["Hecho A."],
+                "fact_occurrences": [{"locator": "l0", "text": "Hecho A."}],
+                "property_changes": [
+                    {"property": "ciudad", "previous": "Cádiz", "current": "Lyon"},
+                    {"property": "profesion", "previous": "Maestra", "current": None},
+                ],
+            },
+        ]
+    )
+    snapshot = affected_notes_snapshot(("ana",), "2026-12-18T18:00:00Z", effects).to_payload()
+    assert snapshot["version"] == 3
+    (note,) = snapshot["notes"]
+    assert note["facts"] == ["Hecho A."] and len(note["fact_occurrences"]) == 1
+    # ciudad went Lyon → Cádiz → Lyon: no net confirmed change is shown.
+    assert note["property_changes"] == [
+        {"property": "birth_date", "change": "added", "previous": None, "current": "1990-04-02"},
+        {"property": "profesion", "change": "removed", "previous": "Maestra", "current": None},
+    ]
+    assert validate_note_result_snapshot(snapshot).to_payload() == snapshot
+
+
+def test_affected_snapshot_rejects_property_changes_that_contradict_their_values() -> None:
+    """An 'added' change with a prior value is not Core evidence; the snapshot drops to v2."""
+    from odyssey_core.note_result_snapshots import affected_notes_snapshot
+
+    effect = {
+        "note_id": "ana",
+        "name": "Ana",
+        "type": "person",
+        "facts": [],
+        "property_changes": [
+            {"property": "ciudad", "change": "added", "previous": "Lyon", "current": "Cádiz"}
+        ],
+    }
+    snapshot = affected_notes_snapshot(("ana",), "2026-12-18T18:00:00Z", (effect,))
+    assert snapshot.version == 2

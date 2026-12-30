@@ -1,0 +1,50 @@
+{
+ "hades": {
+  "derived_from": "hades.webp",
+  "source_sha256": "d9d59f7eedc8da7ee70bc0a623cf4cbf6db34755d1f8e3d34498ccc710ef2bf0",
+  "crop_center": [
+   311,
+   462
+  ],
+  "crop_radius": 42,
+  "file": "hades-medal.webp",
+  "dimensions": [
+   96,
+   96
+  ],
+  "bytes": 4642,
+  "sha256": "36377d56ef23eadf67cf29c6aa4b8029bd9fc7f2978ae824687b1c79fcfc01cf"
+ },
+ "cronos": {
+  "derived_from": "cronos.webp",
+  "source_sha256": "31406c833e4343d73aa3473ebe412dbc0bb36875f68d2fc427576098bed56a12",
+  "crop_center": [
+   158,
+   419
+  ],
+  "crop_radius": 44,
+  "file": "cronos-medal.webp",
+  "dimensions": [
+   96,
+   96
+  ],
+  "bytes": 4614,
+  "sha256": "17dd827715ea1e7155ef8c1062dde0b609eb903c3ee8aab22e90bfdbcacbf5a6"
+ },
+ "iris": {
+  "derived_from": "iris.webp",
+  "source_sha256": "256584f2c875188a903b65508a1fcc8e0a1d9e2fc77a4612501d501e1af5da4c",
+  "crop_center": [
+   366,
+   369
+  ],
+  "crop_radius": 39,
+  "file": "iris-medal.webp",
+  "dimensions": [
+   96,
+   96
+  ],
+  "bytes": 4584,
+  "sha256": "42041fbcf3a4f162be60df47daff488e1cf15c0db6fb1d546ae458ee913b696b"
+ }
+}

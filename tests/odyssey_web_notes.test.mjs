@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
 
-import {NotesRequestError} from "../odyssey_web/notes-client.js";
+import {NotesRequestError, requestNotes} from "../odyssey_web/notes-client.js";
 import {createIcon} from "../odyssey_web/icons.js";
-import {createSpeakerAvatarFor, speakerIdentity} from "../odyssey_web/speaker-identities.js";
+import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "../odyssey_web/speaker-identities.js";
 import {appendReferenceSegments, createReferenceChip} from "../odyssey_web/notes.js";
 import {typeBadge, typeLabel} from "../odyssey_web/notes.js";
 import {uiPropertyLabel, uiText} from "../odyssey_web/ui-text.js";
@@ -102,6 +102,11 @@ class FakeDocument {
 
 function matches(element, selector) {
   if (selector === "[data-metadata-field]") return Boolean(element.dataset?.metadataField);
+  const attribute = /^\[data-([a-z-]+)(?:="([^"]*)")?\]$/.exec(selector);
+  if (attribute) {
+    const key = attribute[1].replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+    return attribute[2] === undefined ? element.dataset?.[key] !== undefined : element.dataset?.[key] === attribute[2];
+  }
   if (selector.startsWith(".")) return (element.className ?? "").split(" ").includes(selector.slice(1));
   if (selector.startsWith("#")) return element.id === selector.slice(1);
   return element.tagName === selector;
@@ -170,10 +175,8 @@ test("native and schema-defined note type labels follow interface language with 
 });
 
 async function flush() {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  // Drain every pending microtask (the batched first-page load adds promise hops).
+  await new Promise((resolve) => setImmediate(resolve));
 }
 
 function clickFirstNote(mounted) {
@@ -182,7 +185,7 @@ function clickFirstNote(mounted) {
   row.click();
 }
 
-async function mountNotes({requestNotes, confirmImpl = () => true}) {
+async function mountNotes({requestNotes, confirmImpl = () => true, options = {}}) {
   const document = new FakeDocument();
   document.documentElement = {lang: "es"};
   const root = new FakeElement("section");
@@ -213,11 +216,25 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
   globalThis.CustomEvent = class CustomEvent {
     constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
   };
-  globalThis.__odysseyTestNotesClient = {NotesRequestError, requestNotes};
+  // The list loads every group's first page with one query_batch (Hades P3). Test stubs answer
+  // single queries; this mirrors the runtime, which answers each batched query as "query".
+  const batchCalls = [];
+  const batchedRequestNotes = async (request) => {
+    if (request.operation !== "query_batch") return requestNotes(request);
+    batchCalls.push(request.payload.queries.length);
+    const pages = await Promise.all(request.payload.queries.map((payload) =>
+      requestNotes({...request, operation: "query", payload: {...payload, cursor: null, snapshot_ids: []}})));
+    return {kind: "page_batch", pages};
+  };
+  globalThis.__odysseyTestNotesBatchCalls = batchCalls;
+  globalThis.__odysseyTestNotesClient = {NotesRequestError, requestNotes: batchedRequestNotes};
   globalThis.__odysseyTestIcons = {createIcon};
-  globalThis.__odysseyTestSpeakers = {createSpeakerAvatarFor, speakerIdentity};
+  globalThis.__odysseyTestSpeakers = {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity};
   globalThis.__odysseyTestUiText = {uiPropertyLabel, uiText};
   globalThis.__odysseyTestChart = {renderInsightsChart: () => document.createElement("figure")};
+  globalThis.__odysseyTestMnemosyne = await import("../odyssey_web/mnemosyne.js");
+  globalThis.__odysseyTestRich = await import("../odyssey_web/rich-content.js");
+  globalThis.__odysseyTestVisual = await import("../odyssey_web/visual.js");
   const source = await readFile(new URL("../odyssey_web/notes.js", import.meta.url), "utf8");
   const testable = source
     .replace(
@@ -228,14 +245,17 @@ async function mountNotes({requestNotes, confirmImpl = () => true}) {
       'import {createIcon} from "./icons.js";',
       "const {createIcon} = globalThis.__odysseyTestIcons;",
     )
-    .replace('import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";', "const {createSpeakerAvatarFor, speakerIdentity} = globalThis.__odysseyTestSpeakers;")
+    .replace('import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "./speaker-identities.js";', "const {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} = globalThis.__odysseyTestSpeakers;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestChart;")
+    .replace('import {mnemosynePanel} from "./mnemosyne.js";', "const {mnemosynePanel} = globalThis.__odysseyTestMnemosyne;")
+    .replace('import {renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} from "./rich-content.js";', "const {renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} = globalThis.__odysseyTestRich;")
+    .replace('import {renderVisual} from "./visual.js";', "const {renderVisual} = globalThis.__odysseyTestVisual;")
     .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;")
     .replace("function humanFormat(field) {", "const humanFormat = globalThis.__odysseyTestHumanFormat = function humanFormat(field) {");
   const {mountNotes: mount} = await import(
     `data:text/javascript;base64,${Buffer.from(`${testable}\n// fixture ${fixtureNumber += 1}`).toString("base64")}`,
   );
-  const controller = mount(root, {confirmImpl});
+  const controller = mount(root, {confirmImpl, ...options});
   await flush();
   return {controller, document, elements};
 }
@@ -302,9 +322,59 @@ test("generic open-note event opens the stable note ID through the existing deta
   assert.equal(mounted.elements.detail.textContent.includes("Cloe"), true);
 });
 
+test("opening a note from a thread card after a write shows that note, not the stale list", async () => {
+  for (const order of ["open-then-surface", "surface-then-open"]) {
+    const calls = [];
+    const mounted = await mountNotes({
+      requestNotes: async ({operation, payload}) => {
+        calls.push(operation);
+        if (operation === "capabilities") return capabilities();
+        if (operation === "detail") return detail(payload.note_id, "Cloe");
+        return page();
+      },
+    });
+    // A thread WRITE marks Hades stale; the card dispatches open-note and the app selects Notes,
+    // whose stale refresh used to show the list and discard the pending detail.
+    mounted.controller.markStale();
+    if (order === "surface-then-open") mounted.controller.refreshIfStale();
+    mounted.document.emit("odyssey:open-note", {detail: {note_id: "cloe"}});
+    if (order === "open-then-surface") mounted.controller.refreshIfStale();
+    await flush();
+    assert.equal(mounted.elements.detail.hidden, false, order);
+    assert.equal(mounted.elements.listView.hidden, true, order);
+    assert.equal(mounted.elements.detail.textContent.includes("Cloe"), true, order);
+    assert.equal(mounted.controller.state.refreshNeeded || calls.filter((call) => call === "query_batch" || call === "query").length > 1, true, order);
+  }
+});
+
 function capabilities() {
   return {types: [{id: "person", name: "Persona"}], fields: []};
 }
+
+test("Hades note details never show a reminder panel or form, with or without temporal properties", async () => {
+  // Reminders are operational objects managed only in Cronos and by the agent.
+  let panels = 0;
+  const reminderPanel = () => { panels += 1; return {className: "reminder-panel", textContent: "REMINDER PANEL"}; };
+  const dated = detail("ana", "Ana");
+  dated.note.properties = {birth_date: "1990-03-31"};
+  const mounted = await mountNotes({
+    options: {reminderPanel},
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") {
+        return {types: [{id: "person", name: "Persona"}], fields: [{id: "birth_date", value_type: "date", operators: ["eq"], applies_to: ["person"]}]};
+      }
+      if (operation === "detail") return payload.note_id === "ana" ? dated : detail(payload.note_id, "Vacía");
+      return page();
+    },
+  });
+  for (const noteId of ["ana", "empty"]) {
+    mounted.document.emit("odyssey:open-note", {detail: {note_id: noteId}});
+    await flush();
+    assert.equal(mounted.elements.detail.hidden, false);
+    assert.equal(mounted.elements.detail.textContent.includes("REMINDER PANEL"), false);
+  }
+  assert.equal(panels, 0);
+});
 
 test("Hades renders schema enum properties as canonical filter selectors", async () => {
   const calls = [];
@@ -332,24 +402,32 @@ test("Hades filters note references by stable ID and scopes enum options to the 
     if (operation === "capabilities") return {
       types: [{id: "project", name: "Project"}, {id: "task", name: "Task"}],
       fields: [
-        {id: "parent_task", value_type: "note", operators: ["eq"], applies_to: ["project"], reference_options: [{id: "task-1", name: "Parent Task", type: "task"}]},
-        {id: "depends_on", value_type: "array[note]", operators: ["contains"], applies_to: ["project"], reference_options: [{id: "task-1", name: "Parent Task", type: "task"}, {id: "task-2", name: "Other Task", type: "task"}]},
+        {id: "parent_task", value_type: "note", operators: ["eq"], applies_to: ["project"], target_types: ["task"]},
+        {id: "depends_on", value_type: "array[note]", operators: ["contains"], applies_to: ["project"], target_types: ["task"]},
         {id: "status", value_type: "string", operators: ["eq"], applies_to: ["project", "task"], enum: ["planned", "active", "open", "done"], enum_by_type: {project: ["planned", "active"], task: ["open", "done"]}},
       ],
     };
+    if (payload?.filters?.some((filter) => filter.field === "type" && filter.op === "in")) {
+      return page({items: [pageItem("task-2", "Other Task"), pageItem("task-1", "Parent Task")]});
+    }
     return page({items: []});
   }});
   const projectGroup = () => mounted.elements.list.children[0];
   projectGroup().querySelector(".notes-type-filter").click();
+  await flush();
+  const optionQueries = calls.filter((call) => call.operation === "query" && call.payload.filters.some((filter) => filter.op === "in"));
+  assert.deepEqual(optionQueries.map((call) => [call.payload.filters, call.payload.page_size]), [
+    [[{field: "type", op: "in", value: ["task"]}], 40], [[{field: "type", op: "in", value: ["task"]}], 40],
+  ]);
   const form = projectGroup().querySelector(".notes-type-filter-panel");
   assert.deepEqual(form.querySelector("#filter-status").children.map((option) => option.value), ["", "planned", "active"]);
   const parent = form.querySelector("#filter-parent_task");
-  assert.deepEqual(parent.children.map((option) => option.value), ["", "task-1"]);
-  assert.equal(parent.children[1].textContent, "Parent Task");
+  assert.deepEqual(parent.children.map((option) => option.value), ["", "task-2", "task-1"]);
+  assert.equal(parent.children[2].textContent, "Parent Task");
   parent.value = "task-1";
   const dependencies = form.querySelector("#filter-depends_on");
   assert.equal(dependencies.multiple, true);
-  dependencies.children[1].selected = true;
+  dependencies.children[0].selected = true;
   form.emit("submit");
   await flush();
   const scopedQuery = calls.filter((call) => call.operation === "query" && call.payload.filters.some((filter) => filter.field === "parent_task"));
@@ -362,7 +440,11 @@ test("Hades filters note references by stable ID and scopes enum options to the 
   projectGroup().querySelector(".notes-type-filter").click();
   const synced = projectGroup().querySelector(".notes-type-filter-panel");
   assert.equal(synced.querySelector("#filter-parent_task").value, "task-1");
-  assert.equal(synced.querySelector("#filter-depends_on").children[1].selected, true);
+  await flush();
+  const syncedParent = synced.querySelector("#filter-parent_task");
+  assert.equal(syncedParent.value, "task-1", "the active value survives the asynchronous candidate load");
+  assert.equal(syncedParent.children.find((option) => option.value === "task-1").textContent, "Parent Task");
+  assert.equal(synced.querySelector("#filter-depends_on").children.find((option) => option.value === "task-2").selected, true);
 });
 
 function enterEditMode(mounted) {
@@ -993,6 +1075,9 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
         source: {id: "date-source", name: "2026-10-01", type: "calendar_day"}, occurrences: 1,
         snippets: [{heading: [{text: "Added 01-10-2026"}], block: {segments: [{text: "Hecho entrante"}]}}],
       }, {
+        source: {id: "property-source", name: "Ana", type: "person"}, occurrences: 2,
+        property_links: ["ciudad", "proyecto"], snippets: [],
+      }, {
         source: {id: "property-source", name: "Ana", type: "person"}, occurrences: 1,
         property_links: ["ciudad"], snippets: [],
       }]};
@@ -1005,7 +1090,7 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   assert.equal(group.dataset.date, "2026-10-01");
   assert.equal(group.querySelector(".note-fact-list").children.length, 2);
   assert.deepEqual(mounted.elements.detail.querySelectorAll(".note-fact-group").map((section) => section.dataset.date), [
-    "2026-10-01", "2026-09-30", "undated",
+    "2026-10-01", "2026-09-30",
   ]);
   assert.equal(mounted.elements.detail.querySelector(".note-backlinks"), null);
   const incoming = group.querySelector(".note-fact-incoming");
@@ -1022,10 +1107,16 @@ test("dated note facts and incoming backlinks share one timeline and keep fact d
   mounted.elements.detail.querySelector(".note-edit-toggle").click();
   assert.equal(mounted.elements.detail.querySelector(".note-fact-delete")["aria-label"], "Eliminar esta información");
   assert.equal(operations.includes("backlinks"), true);
-  const incomingProperty = mounted.elements.detail.querySelector(".note-property-incoming");
-  assert.match(incomingProperty.querySelector(".note-fact-content").textContent, /ciudad.*Marta/iu);
-  const propertyOrigin = incomingProperty.querySelector(".note-fact-origin");
-  assert.ok(propertyOrigin);
+  const referencedBy = mounted.elements.detail.querySelector(".note-referenced-by");
+  assert.equal(referencedBy.hidden, false);
+  assert.equal(referencedBy.querySelector(".note-referenced-by-title").textContent, "Referenciada por");
+  assert.equal(referencedBy.querySelectorAll(".note-property-incoming").length, 1);
+  assert.equal(mounted.elements.detail.querySelector(".note-body").querySelectorAll(".note-property-incoming").length, 0);
+  const incomingProperty = referencedBy.querySelector(".note-property-incoming");
+  assert.match(incomingProperty.querySelector(".note-property-via").textContent, /ciudad.*proyecto/iu);
+  assert.doesNotMatch(incomingProperty.textContent, /Marta/u);
+  const propertyOrigin = incomingProperty.querySelector(".note-property-origin");
+  assert.match(propertyOrigin.textContent, /Ana/u);
   propertyOrigin.click();
   await flush();
   assert.equal(openedNotes.at(-1), "property-source");
@@ -1355,6 +1446,53 @@ test("Hades opens canonical schema definitions independently of note expansion a
 });
 
 
+test("with its own section, the Forge holds the type catalog and Hades keeps plain note navigation", async () => {
+  const types = [{id: "person", name: "Person", description: "Complete type description.", properties: [
+    {id: "birth_date", value_type: "date", description: "Birth date."},
+  ]}, {id: "reminder", name: "Reminder", managed_by: "reminders", description: "A reminder.", properties: []}];
+  const calls = [];
+  const forgeSurface = new FakeElement("section");
+  const mounted = await mountNotes({options: {forgeSurface}, requestNotes: async ({operation, payload}) => {
+    calls.push(operation);
+    if (operation === "capabilities") return {types, fields: []};
+    if (operation === "forge_load") return {draft_id: "d1", scope: payload.scope, document: {types: []}, history: []};
+    return page({items: [], total: 0});
+  }});
+  const shown = [];
+  mounted.document.addEventListener("odyssey:forge-surface", () => shown.push(true));
+  assert.equal(mounted.elements.createType.hidden, true);
+  assert.equal(mounted.elements.schemaInfo.hidden, true);
+  // A Hades type header only expands or collapses its notes; no type dialog opens from Hades.
+  const group = () => mounted.elements.list.children[0];
+  group().querySelector(".notes-type-toggle").click();
+  assert.equal(mounted.document.body.querySelector(".notes-definition-sheet"), null);
+  await mounted.controller.showForge();
+  assert.equal(shown.length, 1);
+  assert.equal(forgeSurface.querySelectorAll(".notes-definition-catalog-entry").length, 2);
+  // Edgar, 25/12/2026: one global «Hablar con Hefesto»; no new-type, guide, test-and-improve or resume entries.
+  assert.equal(forgeSurface.querySelectorAll(".forge-type-card").length, 2);
+  for (const gone of ["Nuevo tipo", "Describe lo que necesitas", "Probar y mejorar", "Continuar borrador"]) assert.ok(!forgeSurface.textContent.includes(gone), gone);
+  const talk = () => forgeSurface.querySelectorAll(".forge-compact-action").filter((control) => control.textContent === "Hablar con Hefesto");
+  assert.equal(talk().length, 1);
+  const opened = [];
+  mounted.document.addEventListener("odyssey:new-hefesto", () => opened.push(true));
+  talk()[0].click(); talk()[0].click();
+  assert.equal(opened.length, 2);
+  assert.ok(!calls.includes("forge_load") && !calls.includes("forge_begin"), "the thread module starts each conversation");
+  forgeSurface.querySelectorAll(".notes-definition-catalog-entry")[0].click();
+  assert.equal(talk().length, 1, "the global entry stays on a type's page");
+  assert.match(forgeSurface.textContent, /Complete type description/);
+  assert.equal(forgeSurface.querySelectorAll(".notes-definition-property").length, 1);
+  assert.ok(forgeSurface.querySelector(".forge-catalog-actions"), "an ordinary type offers its Forge actions");
+  // Returning to the section keeps the type opened last; its back button shows the catalog.
+  await mounted.controller.showForge();
+  assert.match(forgeSurface.textContent, /Complete type description/);
+  forgeSurface.querySelector(".icon-action").click();
+  assert.equal(forgeSurface.querySelectorAll(".notes-definition-catalog-entry").length, 2);
+  forgeSurface.querySelectorAll(".notes-definition-catalog-entry")[1].click();
+  assert.equal(forgeSurface.querySelectorAll(".forge-pencil-small").length, 0, "an app-managed type stays read-only");
+});
+
 test("Hades keeps its type dialog open on a Forge transport failure and does not create a draft", async () => {
   const types=[{id:"person",name:"Person",description:"Type definition.",properties:[{id:"birth_date",value_type:"date",description:"Birth date."}]}];
   const calls=[];
@@ -1366,7 +1504,7 @@ test("Hades keeps its type dialog open on a Forge transport failure and does not
   }});
   mounted.elements.list.children[0].querySelector(".notes-type-toggle").click();
   const dialog=mounted.document.body.querySelector(".notes-definition-sheet");
-  dialog.querySelector(".forge-inline-action").click();
+  dialog.querySelector(".forge-pencil-small").click();
   await flush(); await flush();
   assert.equal(dialog.open,true);
   assert.match(dialog.querySelector(".forge-open-status").textContent,/No se ha podido abrir La Forja/);
@@ -1431,8 +1569,467 @@ test("Forge preview preserves a newly proposed date format absent from active ca
     assert.deepEqual(JSON.parse(select.value),{value_type:"date",constraints:{format:"date"}});
     const preview=editor.querySelectorAll(".forge-preview-property").find(row=>row.textContent.includes("Data de naixement"));
     assert.ok(preview);
-    assert.equal(preview.querySelector(".forge-format-label").textContent,"Data");
+    assert.equal(preview.querySelector(".forge-format-label").textContent," (Data)");
     assert.equal(mounted.controller.state.forgeDraft.document.types[0].properties[1].value_type,"date");
     assert.equal(calls.some(({operation})=>["forge_update","forge_approve","forge_publish"].includes(operation)),false);
   } finally { globalThis.window=previousWindow; globalThis.history=previousHistory; }
+});
+
+test("Hades loads the first page of every type group with one batched Notes request", async () => {
+  const operations = [];
+  globalThis.__odysseyTestNotesBatchCalls?.splice(0);
+  await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      operations.push(operation);
+      if (operation === "capabilities") return {types: [
+        {id: "person", name: "Persona"}, {id: "project", name: "Proyecto"}, {id: "day", name: "Día"},
+      ], fields: []};
+      return page({items: [], total: 0});
+    },
+  });
+  assert.deepEqual(globalThis.__odysseyTestNotesBatchCalls, [3]);
+  assert.equal(operations.filter((operation) => operation === "query").length, 3);
+});
+
+test("property backlinks follow pages up to a bound and announce the remainder", async () => {
+  const requests = [];
+  const source = (n) => ({source: {id: `task-${n}`, name: `Tarea ${n}`, type: "task"}, occurrences: 1, snippets: [], property_links: ["project"]});
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return detail(payload.note_id, "Proyecto Faro");
+      if (operation === "backlinks") {
+        requests.push(payload);
+        const index = payload.cursor ? Number(payload.cursor) : 0;
+        return {kind: "backlinks", target_id: payload.note_id, total: 7, next_cursor: String(index + 1),
+          items: [source(index)]};
+      }
+      return page({items: [pageItem("faro", "Proyecto Faro")]});
+    },
+  });
+  clickFirstNote(mounted);
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.deepEqual(requests.map((item) => [item.page_size, item.cursor ?? null]), [[40, null], [40, "1"], [40, "2"], [40, "3"], [40, "4"]]);
+  const entries = mounted.elements.detail.querySelector(".note-referenced-by").querySelectorAll(".note-property-incoming");
+  assert.equal(entries.length, 5);
+  assert.match(mounted.elements.detail.querySelector(".note-body").querySelector(".note-fact-more").textContent, /5.*7/u);
+});
+
+test("note reference editor pages candidates by target type on demand and searches without the full list", async () => {
+  const queries = [];
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return {
+        ...detail(payload.note_id, "Calella", {revision: 1, source_hash: "e".repeat(64)}),
+        note: {...detail(payload.note_id, "Calella").note, properties: {contained_in: "maresme"}},
+        editable_properties: [{id: "contained_in", value_type: "note", required: false, target_types: ["location"], hierarchy: true,
+          reference_options: [{id: "maresme", name: "Maresme", type: "location"}]}],
+      };
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, items: [], total: 0};
+      if (operation === "query" && payload.filters.some((filter) => filter.op === "in")) {
+        queries.push(payload);
+        if (payload.query) return page({items: [pageItem("catalunya", "Catalunya")]});
+        const first = !payload.cursor;
+        return {...page({items: first
+          ? [pageItem("calella", "Calella"), pageItem("maresme", "Maresme")]
+          : [pageItem("catalunya", "Catalunya")]}), next_cursor: first ? "c1" : null};
+      }
+      return page({items: []});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "calella"}});
+  await flush();
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.deepEqual(queries.map((item) => [item.mode, item.filters, item.page_size, item.cursor ?? null]), [
+    ["feed", [{field: "type", op: "in", value: ["location"]}], 40, null],
+    ["feed", [{field: "type", op: "in", value: ["location"]}], 40, "c1"],
+  ]);
+  const select = mounted.elements.detail.querySelector(".note-reference-picker").querySelector("select");
+  assert.deepEqual(select.children.map((option) => option.value), ["", "catalunya", "maresme"], "the note itself is not offered for a hierarchy");
+  assert.equal(select.value, "maresme");
+  const search = mounted.elements.detail.querySelector(".note-reference-search");
+  search.value = "Catal";
+  search.emit("input");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await flush();
+  assert.deepEqual([queries.at(-1).mode, queries.at(-1).query], ["local", "Catal"]);
+  assert.deepEqual(select.children.map((option) => option.value), ["", "maresme", "catalunya"], "the current value stays selectable");
+  assert.equal(select.value, "maresme");
+});
+
+test("facets show only active roles, keep inactive values and toggle in the editor without a second note", async () => {
+  const calls = [];
+  const facetCapabilities = {types: [{id: "person", name: "Persona", properties: [],
+    facets: [{id: "client", name: "Client", description: "Buys from the user."}, {id: "supplier", name: "Supplier", description: "Sells to the user."}]}], fields: []};
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return facetCapabilities;
+      if (operation === "detail") return {
+        ...detail(payload.note_id, "Ada", {revision: 1, source_hash: "f".repeat(64)}),
+        note: {...detail(payload.note_id, "Ada").note, properties: {facets: ["client"], client_since: "2024", supplier_terms: "30 days"}},
+        editable_properties: [
+          {id: "client_since", value_type: "string", required: false, enum: [], facet: "client"},
+          {id: "supplier_terms", value_type: "string", required: false, enum: [], facet: "supplier"},
+        ],
+      };
+      if (operation === "edit_metadata") return {kind: "mutation", operation: "metadata_updated", note_id: "ada"};
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, items: [], total: 0};
+      return page({items: []});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "ada"}});
+  await flush();
+  const view = mounted.elements.detail;
+  assert.match(view.querySelector(".note-facets").textContent, /Client/);
+  assert.equal(view.textContent.includes("30 days"), false, "an inactive facet's value is not shown as current");
+  assert.match(view.querySelector(".note-facet-kept").textContent, /1/);
+
+  view.querySelector(".note-edit-toggle").click();
+  await flush();
+  const form = view.querySelector(".note-metadata-editor");
+  const supplierRows = form.querySelectorAll('[data-facet="supplier"]');
+  assert.ok(supplierRows.length > 0 && supplierRows.every((row) => row.hidden));
+  const toggle = form.querySelectorAll("[data-facet-toggle]").find((box) => box.dataset.facetToggle === "supplier");
+  toggle.checked = true;
+  toggle.emit("change");
+  assert.ok(form.querySelectorAll('[data-facet="supplier"]').every((row) => !row.hidden));
+  form.emit("submit");
+  await flush();
+  const edit = calls.find((call) => call.operation === "edit_metadata");
+  assert.deepEqual(edit.payload.changes, {facets: ["client", "supplier"]});
+});
+
+// Regression (DEV 20/12, user captures; tests/regression/README.md): a location showed only its
+// direct parent and direct backlinks. Expected for any hierarchy property: navigable ancestors,
+// direct children under "Contains", indirect descendants apart and grouped by level.
+test("regression: hierarchy shows every ancestor, direct children and indirect descendants apart", async () => {
+  const requests = [];
+  const loc = (id, name) => ({id, name, type: "location", properties: {}, created_at: "2026-12-20", updated_at: "2026-12-20", tags: []});
+  const caps = {types: [{id: "location", name: "Lugar", properties: [
+    {id: "contained_in", value_type: "note", constraints: {target_types: ["location"], hierarchy: true}},
+  ]}, {id: "person", name: "Persona", properties: [{id: "lives_in", value_type: "note", constraints: {target_types: ["location"]}}]}], fields: []};
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      requests.push({operation, payload});
+      if (operation === "capabilities") return caps;
+      if (operation === "detail") {
+        const value = detail(payload.note_id, "Comarca X");
+        value.note = {...loc(payload.note_id, "Comarca X"), properties: {contained_in: "region-x"}};
+        return value;
+      }
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 2, next_cursor: null, items: [
+        {source: loc("pueblo-x", "Pueblo X"), occurrences: 0, snippets: [], property_links: ["contained_in"]},
+        {source: {id: "ana", name: "Ana", type: "person"}, occurrences: 0, snippets: [], property_links: ["lives_in"]},
+      ]};
+      if (operation === "hierarchy" && payload.direction === "ancestors") return {kind: "hierarchy", note_id: payload.note_id,
+        direction: "ancestors", total: 3, next_cursor: null, depth_counts: {1: 1, 2: 1, 3: 1}, cycle_detected: false, items: [
+          {note: loc("region-x", "Región X"), depth: 1, field: "contained_in"},
+          {note: loc("espana", "España"), depth: 2, field: "contained_in"},
+          {note: loc("europa", "Europa"), depth: 3, field: "contained_in"},
+        ]};
+      if (operation === "hierarchy") return {kind: "hierarchy", note_id: payload.note_id, direction: "descendants", total: 3,
+        next_cursor: null, depth_counts: {1: 1, 2: 2}, cycle_detected: false, items: [
+          {note: loc("pueblo-x", "Pueblo X"), depth: 1, field: "contained_in"},
+          {note: loc("barrio-x", "Barrio X"), depth: 2, field: "contained_in"},
+          {note: loc("barrio-y", "Barrio Y"), depth: 2, field: "contained_in"},
+        ]};
+      return page({items: [{...pageItem("comarca-x", "Comarca X"), type: "location"}]});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "comarca-x"}});
+  await flush();
+  await flush();
+  const path = mounted.elements.detail.querySelector(".note-hierarchy-path");
+  assert.equal(path.hidden, false);
+  assert.equal(path.querySelectorAll(".note-hierarchy-ancestor").length, 3, "every ancestor is navigable");
+  assert.match(path.textContent, /Europa.*España.*Región X.*Comarca X/su, "root first, current note last");
+  const section = mounted.elements.detail.querySelector(".note-referenced-by");
+  const contains = section.querySelector(".note-contains-list");
+  assert.equal(contains.children.length, 1);
+  assert.match(contains.textContent, /Pueblo X/);
+  const entries = section.querySelectorAll(".note-property-incoming");
+  const ordinary = entries.filter(entry => !entry.className.includes("note-contained") && !entry.className.includes("note-descendant"));
+  assert.deepEqual(ordinary.map(entry => entry.dataset.sourceId).filter(id => !["barrio-x", "barrio-y"].includes(id)), ["ana"]);
+  assert.equal(entries.filter(entry => entry.dataset.sourceId === "pueblo-x").length, 1, "a child is listed once");
+  const indirect = section.querySelector(".note-hierarchy-indirect");
+  assert.match(indirect.textContent, /Descendientes indirectos · 2/);
+  assert.match(indirect.textContent, /Barrio X/);
+  assert.equal(indirect.textContent.includes("Pueblo X"), false, "direct children are not repeated as indirect");
+  assert.equal(requests.filter(item => item.operation === "hierarchy").length, 2);
+});
+
+test("regression: hierarchy-derived text shows the chain level as a link, not repeated text", async () => {
+  const derived = (id, name, matches_stored) => ({id, name, type: "location", matches_stored});
+  const opened = [];
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") return {types: [{id: "location", name: "Lugar", properties: []}], fields: []};
+      if (operation === "detail") {
+        opened.push(payload.note_id);
+        const value = detail(payload.note_id, "Barrio X");
+        value.note = {...value.note, type: "location", properties: {country: "españa", region: "Otra Región"}};
+        value.editable_properties = [
+          {id: "country", value_type: "string", required: false, enum: [], derived: derived("espana", "España", true)},
+          {id: "region", value_type: "string", required: false, enum: [], derived: derived("region-x", "Región X", false)},
+          {id: "municipality", value_type: "string", required: false, enum: [], derived: derived("pueblo-x", "Pueblo X", null)},
+        ];
+        return value;
+      }
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 0, next_cursor: null, items: []};
+      return page({items: [{...pageItem("barrio-x", "Barrio X"), type: "location"}]});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "barrio-x"}});
+  await flush();
+  await flush();
+  const rows = mounted.elements.detail.querySelectorAll(".note-property-derived");
+  assert.equal(rows.length, 3, "stored and chain-only levels are both shown");
+  const [country, region, municipality] = rows;
+  assert.equal(country.textContent.includes("españa"), false, "agreeing text is not repeated");
+  assert.match(country.textContent, /España/);
+  assert.match(region.textContent, /Otra Región.*la jerarquía indica.*Región X/su, "a disagreeing text stays visible");
+  assert.match(municipality.textContent, /Pueblo X.*según la jerarquía/su, "a level the note does not store comes from the chain");
+  country.querySelectorAll(".reference-chip")[0].click();
+  await flush();
+  assert.equal(opened.at(-1), "espana", "the level is navigable");
+});
+
+test("subtasks under «Contains» show done checkboxes and progress; reopening never touches the parent", async () => {
+  const calls = [];
+  const task = (id, name, status) => ({id, name, type: "task", properties: {status, ...(status === "completed" ? {completed_at: "2026-12-20T10:00:00+01:00"} : {})},
+    created_at: "2026-12-20", updated_at: "2026-12-20", tags: []});
+  const completion = {status: "status", done: "completed", reopen: "pending", open: ["pending", "in_progress", "in_review", "blocked"], completed_at: "completed_at"};
+  const caps = {types: [{id: "task", name: "Tarea", completion, properties: [
+    {id: "parent_task", value_type: "note", constraints: {target_types: ["task"], hierarchy: true}},
+  ]}], fields: []};
+  globalThis.crypto ??= {getRandomValues: (bytes) => bytes};
+  const mounted = await mountNotes({requestNotes: async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "capabilities") return caps;
+    if (operation === "detail") {
+      const value = detail(payload.note_id, "Organizar viaje");
+      value.note = {...task(payload.note_id, "Organizar viaje", "in_progress")};
+      value.mutation = {revision: 3, source_hash: "c".repeat(64)};
+      // Core's «Contains» count: billetes done, hotel open, seguro cancelled (left out).
+      value.contains_progress = {mode: "relations", state: "ok", value: 50, basis: {counted: 2, done: 1}};
+      return value;
+    }
+    if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 3, next_cursor: null, items: [
+      {source: task("billetes", "Comprar billetes", "completed"), occurrences: 0, snippets: [], property_links: ["parent_task"], mutation: {revision: 2, source_hash: "d".repeat(64)}},
+      {source: task("hotel", "Reservar hotel", "pending"), occurrences: 0, snippets: [], property_links: ["parent_task"], mutation: {revision: 1, source_hash: "e".repeat(64)}},
+      {source: task("seguro", "Contratar seguro", "cancelled"), occurrences: 0, snippets: [], property_links: ["parent_task"], mutation: {revision: 1, source_hash: "f".repeat(64)}},
+    ]};
+    if (operation === "hierarchy") return {kind: "hierarchy", note_id: payload.note_id, direction: payload.direction, total: 0, next_cursor: null, depth_counts: {}, cycle_detected: false, items: []};
+    if (operation === "edit_metadata") return {kind: "mutation", operation: "metadata_updated", note_id: payload.note_id, history: {status: "committed"}};
+    return page({items: [{...pageItem("viaje", "Organizar viaje"), type: "task"}]});
+  }});
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "viaje"}});
+  await flush(); await flush();
+  const headerBox = mounted.elements.detail.querySelector(".note-completion");
+  assert.equal(headerBox.checked, false, "the parent is in progress");
+  const section = mounted.elements.detail.querySelector(".note-referenced-by");
+  const boxes = section.querySelector(".note-contains-list").querySelectorAll(".note-completion");
+  assert.deepEqual(boxes.map((box) => [box.checked, box.disabled]), [[true, false], [false, false], [false, true]], "cancelled is shown, not toggled");
+  assert.match(section.querySelector(".note-contains-title").textContent, /· 1\/2/);
+  const counter = section.querySelector(".note-contains-title").querySelector(".progress-meter");
+  assert.ok(counter, "the counter is the shared progress component");
+  assert.equal(counter["aria-label"], "1 de 2 completadas");
+  boxes[0].checked = false; boxes[0].emit("change");
+  await flush(); await flush();
+  const edits = calls.filter((call) => call.operation === "edit_metadata");
+  assert.equal(edits.length, 1);
+  assert.deepEqual(edits[0].payload.changes, {status: "pending", completed_at: null});
+  assert.equal(edits[0].payload.note_id, "billetes");
+  assert.equal(edits[0].payload.expected_revision, 2);
+  boxes[1].checked = true; boxes[1].emit("change");
+  await flush(); await flush();
+  const done = calls.filter((call) => call.operation === "edit_metadata")[1].payload;
+  assert.equal(done.note_id, "hotel");
+  assert.equal(done.changes.status, "completed");
+  assert.ok(calls.filter((call) => call.operation === "edit_metadata").every((call) => call.payload.note_id !== "viaje"), "the parent is never changed automatically");
+});
+test("a note's + opens a local composer: nothing is sent until Send, and Cancel has no effect", async () => {
+  const {mounted, calls} = await mountMutationNote({confirmImpl: () => true});
+  const before = calls.length;
+  const toggle = mounted.elements.detail.querySelector(".note-add-fact-toggle");
+  assert.ok(toggle, "the + is in the note header");
+  assert.equal(toggle["aria-label"], "Añadir información a Ada");
+  toggle.click();
+  let composer = mounted.elements.detail.querySelector(".note-fact-composer");
+  assert.ok(composer);
+  composer.querySelector(".note-fact-cancel").click();
+  assert.equal(mounted.elements.detail.querySelector(".note-fact-composer"), null);
+  assert.equal(calls.length, before, "cancel makes no call");
+  assert.equal(mounted.document.events.filter((event) => event.type === "odyssey:add-fact-from-note").length, 0);
+
+  mounted.elements.detail.querySelector(".note-add-fact-toggle").click();
+  composer = mounted.elements.detail.querySelector(".note-fact-composer");
+  const field = composer.querySelector("textarea");
+  field.value = "   ";
+  composer.emit("submit");
+  assert.equal(mounted.document.events.filter((event) => event.type === "odyssey:add-fact-from-note").length, 0, "empty text is not sent");
+  field.value = "Es matemática.";
+  field.emit("input");
+  composer.emit("submit");
+  const sent = mounted.document.events.filter((event) => event.type === "odyssey:add-fact-from-note");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].detail.note.note_id, "ada");
+  assert.equal(sent[0].detail.text, "Es matemática.");
+  assert.equal(calls.length, before, "the notes surface itself sends nothing; the chat opens the thread");
+  assert.equal(mounted.elements.detail.querySelector(".note-fact-composer"), null);
+});
+
+test("the notes transport carries a personal agent's thread, turn and proposal answer, and rejects malformed ones", async () => {
+  const send = (value) => requestNotes({operation: value.kind, payload: {agent_id: "pa-1"},
+    fetchImpl: async () => ({ok: true, json: async () => value})});
+  const journal = {revision: 1, proposals: [], actions: []};
+  assert.equal((await send({kind: "agent_chat_begin", conversation_id: "agent-pa-1", agent: {agent_id: "pa-1"}, turns: [], journal})).agent.agent_id, "pa-1");
+  assert.equal((await send({kind: "agent_chat_turn", conversation_id: "agent-pa-1", turn: {answer: "Claro."}, journal})).turn.answer, "Claro.");
+  assert.equal((await send({kind: "agent_chat_decide", conversation_id: "agent-pa-1", proposal: {status: "accepted"}, journal})).proposal.status, "accepted");
+  await assert.rejects(send({kind: "agent_chat_turn", conversation_id: "agent-pa-1", journal}), NotesRequestError);
+  await assert.rejects(send({kind: "agent_chat_begin", conversation_id: "agent-pa-1", journal}), NotesRequestError);
+  await assert.rejects(requestNotes({operation: "agent_chat_run", payload: {}, fetchImpl: async () => { throw new Error("never sent"); }}), NotesRequestError);
+});
+
+test("scrolling the grouped catalogue never grows the groups; only a type's own arrow shows more", async () => {
+  const calls = [];
+  const typed = (type) => calls.filter((call) => call.operation === "query" && call.payload.filters.some((filter) => filter.value === type));
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return {types: [
+        {id: "person", name: "Persona"}, {id: "location", name: "Localización"}, {id: "project", name: "Proyecto"},
+      ], fields: []};
+      const type = payload.filters.find((filter) => filter.field === "type")?.value ?? payload.filters.find((filter) => ["person", "location", "project"].includes(filter.value))?.value;
+      const items = Array.from({length: 8}, (_, index) => ({...pageItem(`${type}-${index}`, `${type} ${index}`), type}));
+      return {...page({items, total: type === "person" ? 45 : 12}), next_cursor: `${type}-next`};
+    },
+  });
+  const counts = () => [...mounted.elements.list.children].map((group) => group.querySelectorAll(".note-chip").length);
+  const before = counts();
+  assert.deepEqual(before, [8, 8, 8]);
+  const queriesBefore = calls.length;
+  const list = mounted.elements.list;
+  list.scrollHeight = 2000; list.clientHeight = 800; list.scrollTop = 1200; // at the end of the list
+  for (let index = 0; index < 3; index += 1) { list.emit?.("scroll") ?? list.dispatch?.("scroll"); await flush(); }
+  assert.equal(calls.length, queriesBefore, "scrolling must not request more notes for any group");
+  assert.deepEqual(counts(), before);
+  const locationMore = list.children[1].querySelector(".notes-group-more");
+  locationMore.click();
+  await flush();
+  assert.equal(typed("location").at(-1).payload.cursor, "location-next");
+  assert.equal(typed("person").filter((call) => call.payload.cursor).length, 0);
+  assert.equal(typed("project").filter((call) => call.payload.cursor).length, 0);
+  assert.deepEqual(counts(), [8, 16, 8]);
+});
+
+test("«Referenced by» groups origins by their NoteSchema type, closed, says a shared relation once and opens one group at a time", async () => {
+  // Edgar, 25/12/2026: a person referenced by many tasks and reminders filled half the screen.
+  const openedNotes = [];
+  const task = (n) => ({source: {id: `task-${n}`, name: `Tarea ${n}`, type: "task"}, occurrences: 1, property_links: ["responsible"], snippets: []});
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") return {types: [
+        {id: "person", name: "Persona", properties: [{id: "partner", presentation: {names: {es: "Pareja"}}}, {id: "friend", presentation: {names: {es: "Amistad"}}}]},
+        {id: "task", name: "Tarea", properties: [{id: "responsible", presentation: {names: {es: "Responsable"}}}]},
+        {id: "reminder", name: "Recordatorio", managed_by: "reminders", properties: [{id: "about", presentation: {names: {es: "Sobre"}}}]},
+      ], fields: []};
+      if (operation === "detail") { openedNotes.push(payload.note_id); return detail(payload.note_id, "Marta"); }
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 8, items: [
+        {source: {id: "rem-1", name: "Llamar a Marta", type: "reminder"}, occurrences: 1, property_links: ["about"], snippets: []},
+        task(1), task(2),
+        {source: {id: "ana", name: "Ana", type: "person"}, occurrences: 1, property_links: ["partner"], snippets: []},
+        task(3), task(4), task(5),
+        {source: {id: "leo", name: "Leo", type: "person"}, occurrences: 1, property_links: ["friend"], snippets: []},
+      ]};
+      return page({items: [pageItem("marta", "Marta")]});
+    },
+  });
+  clickFirstNote(mounted);
+  await flush();
+  const referencedBy = mounted.elements.detail.querySelector(".note-referenced-by");
+  const groups = referencedBy.querySelectorAll(".note-referenced-group");
+  assert.deepEqual(groups.map((group) => group.dataset.type), ["person", "task", "reminder"]); // NoteSchema order
+  assert.deepEqual(groups.map((group) => group.querySelector(".notes-type-count").textContent), ["2", "5", "1"]);
+  assert.equal(referencedBy.querySelectorAll(".note-property-incoming").length, 8); // every origin kept
+  const body = (group) => group.querySelector(".note-referenced-by-list");
+  assert.ok(groups.every((group) => body(group).hidden), "groups start closed");
+  const [people, tasks, reminders] = groups;
+  // The shared relation is said once in the header, not on each task.
+  assert.equal(tasks.querySelector(".note-referenced-shared").textContent, "· Responsable");
+  assert.ok(tasks.querySelectorAll(".note-property-via").every((via) => via.hidden));
+  // Different relations stay on each person; a managed type is already named by its group.
+  assert.equal(people.querySelector(".note-referenced-shared").textContent, "");
+  assert.deepEqual(people.querySelectorAll(".note-property-via").map((via) => [via.textContent, via.hidden]), [["Pareja", false], ["Amistad", false]]);
+  assert.equal(reminders.querySelector(".note-referenced-shared").textContent, "");
+  assert.ok(reminders.querySelectorAll(".note-property-via").every((via) => via.hidden));
+  // The arrow opens only its own group; clicking an origin opens that note.
+  tasks.querySelector(".notes-type-chevron").click();
+  assert.deepEqual(groups.map((group) => body(group).hidden), [true, false, true]);
+  assert.equal(tasks.querySelector(".notes-type-chevron").getAttribute?.("aria-expanded") ?? tasks.querySelector(".notes-type-chevron")["aria-expanded"], "true");
+  tasks.querySelectorAll(".note-property-origin")[2].click();
+  await flush();
+  assert.equal(openedNotes.at(-1), "task-3");
+});
+
+test("regression REG-PROPERTY-PROGRESS: the browser keeps Core's computed progress and refuses malformed ones", async () => {
+  const {validateNotesResponse} = await import("../odyssey_web/notes-client.js");
+  const summary = (progress) => ({id: "p1", name: "Proyecto", type: "project", tags: [], created_at: "2026-12-28T00:00:00Z", updated_at: "2026-12-28T00:00:00Z", properties: {}, progress});
+  const kept = validateNotesResponse({kind: "reference_candidates", items: [summary({done: {mode: "relations", state: "ok", value: 33, basis: {counted: 3, done: 1}}, none: {mode: "ratio", state: "not_computable", value: null, basis: {}}})]});
+  assert.deepEqual(kept.items[0].progress.done, {mode: "relations", state: "ok", value: 33, basis: {counted: 3, done: 1}});
+  assert.equal(kept.items[0].progress.none.value, null);
+  assert.equal("progress" in validateNotesResponse({kind: "reference_candidates", items: [summary(undefined)]}).items[0], false);
+  for (const bad of [{x: {mode: "formula", state: "ok", value: 1}}, {x: {mode: "manual", state: "ok", value: null}}, {x: {mode: "manual", state: "cycle", value: 5}}, []]) {
+    assert.throws(() => validateNotesResponse({kind: "reference_candidates", items: [summary(bad)]}));
+  }
+});
+
+test("regression REG-PROPERTY-PROGRESS: the card shows Core's progress with the one component and offers no editor for a computed one", async () => {
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") return {types: [{id: "project", name: "Proyecto", properties: []}], fields: []};
+      if (operation === "detail") {
+        const value = detail(payload.note_id, "Proyecto principal");
+        value.note = {...value.note, type: "project", properties: {}, progress: {
+          task_progress: {mode: "relations", state: "ok", value: 50, basis: {counted: 2, done: 1}},
+          effort: {mode: "ratio", state: "not_computable", value: null, basis: {}},
+        }};
+        value.editable_properties = [{id: "task_progress", value_type: "integer", required: false, enum: []}];
+        return value;
+      }
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, total: 0, next_cursor: null, items: []};
+      return page({items: [{...pageItem("p1", "Proyecto principal"), type: "project"}]});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "p1"}});
+  await flush();
+  await flush();
+  const meters = mounted.elements.detail.querySelectorAll(".progress-meter");
+  assert.equal(meters.length, 2);
+  assert.match(meters[0].textContent, /50% · 2 relacionadas/);
+  assert.match(meters[1].textContent, /No calculable/);
+  assert.equal(mounted.elements.detail.textContent.includes("[object"), false);
+});
+
+test("regression REG-PROPERTY-PROGRESS (Chromium review 28/12): a Hades row shows only computed progress, named in its tooltip", async () => {
+  const progress = {
+    task_progress: {mode: "relations", state: "ok", value: 33, basis: {counted: 3, done: 1}},
+    effort: {mode: "ratio", state: "not_computable", value: null, basis: {}},
+    overall: {mode: "relations", state: "cycle", value: null, basis: {}},
+  };
+  const mounted = await mountNotes({
+    requestNotes: async ({operation}) => {
+      if (operation === "capabilities") return {types: [{id: "person", name: "Persona", properties: []}], fields: []};
+      return page({items: [{...pageItem("p1", "Proyecto principal"), progress}]});
+    },
+  });
+  await flush();
+  await flush();
+  const meters = mounted.elements.list.querySelectorAll(".progress-meter");
+  assert.equal(meters.length, 1, "«No calculable» stays in the card, not in every row");
+  assert.match(meters[0].textContent, /^33%$/);
+  assert.match(meters[0].title, /33%/);
 });

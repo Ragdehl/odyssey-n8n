@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from odyssey_core import rich_blocks
 from odyssey_core.notes import Note, NoteFormatError, NoteValidationError, parse_note, validate_note
 from odyssey_core.persistence import ActorInput, EntityAlreadyExistsError, create_entity
 from odyssey_core.storage import NoteAlreadyExistsError, NoteUnavailableError, VaultRepository
@@ -104,6 +105,7 @@ def calendar_day_link_dates(markdown: str) -> tuple[str, ...]:
     if not isinstance(markdown, str):
         raise TypeError("Markdown must be text")
     dates: list[str] = []
+    markdown = rich_blocks.mask_fences(markdown)  # a Day link in code is not a link
     reserved_occurrences = markdown.count("[[calendar/days/")
     matched_reserved = 0
     for match in _WIKILINK.finditer(markdown):

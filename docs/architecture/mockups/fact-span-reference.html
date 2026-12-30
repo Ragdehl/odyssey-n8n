@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta: vincular un fragmento de un fact</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --accent:#2f5fd0; --warn:#a15c00; --line:#e3e1dc; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:16px 20px 4px; } header p { color:var(--muted); margin:4px 0 0; font-size:13px; }
+  main { display:flex; flex-wrap:wrap; gap:16px; padding:16px 20px 28px; }
+  .frame { width:min(360px, 100%); background:var(--bg); border:1px solid var(--line); border-radius:18px; padding:14px; }
+  .frame h2 { font-size:13px; color:var(--muted); font-weight:600; margin:0 0 10px; }
+  .fact { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .fact .day { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .words { display:flex; flex-wrap:wrap; gap:4px 3px; }
+  .w { padding:3px 5px; border-radius:6px; border:1px dashed transparent; }
+  .mode .w { border-color:#cfcbc3; }
+  .w.link { color:var(--accent); border:none; text-decoration:underline; }
+  .w.sel { background:#dce6ff; border-color:var(--accent); border-style:solid; }
+  .w.sel.first { border-radius:6px 0 0 6px; } .w.sel.last { border-radius:0 6px 6px 0; }
+  .hint { margin-top:10px; font-size:13px; color:var(--muted); }
+  .hint.ok::before { content:"✓ "; color:#1f7a3a; } .hint.warn { color:var(--warn); } .hint.warn::before { content:"⚠ "; }
+  .bar { display:flex; gap:8px; margin-top:10px; }
+  button { font:inherit; border-radius:10px; border:1px solid var(--line); background:#fff; padding:8px 12px; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .sheet { margin-top:12px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; }
+  .sheet .quote { font-size:13px; color:var(--muted); margin:0 0 8px; }
+  .tabs { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
+  .tabs span { font-size:13px; padding:5px 9px; border-radius:999px; border:1px solid var(--line); }
+  .tabs span.on { background:#1d1d1f; color:#fff; border-color:#1d1d1f; }
+  input[type=search] { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+  ul { list-style:none; padding:0; margin:8px 0 0; }
+  li { display:flex; align-items:center; gap:8px; padding:6px 2px; border-bottom:1px solid #f0eee9; font-size:14px; }
+  li small { color:var(--muted); margin-left:auto; }
+  .chip { display:inline-block; padding:1px 7px; border-radius:999px; font-size:13px; border:1px solid var(--accent); color:var(--accent); }
+  .chip.grey { border-color:#9a9aa0; color:#6b6b70; border-style:dashed; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Maqueta (datos sintéticos): vincular un fragmento de un fact</strong>
+  <p>Modo «Vincular fragmento»: se toca la primera y la última palabra. No cambia el texto ni llama a la IA.</p>
+</header>
+<main>
+  <section class="frame">
+    <h2>1 · Selección única</h2>
+    <div class="fact mode">
+      <div class="day">mar. 17 nov.</div>
+      <div class="words">
+        <span class="w">Iré</span><span class="w">con</span><span class="w sel first">mi</span><span class="w sel last">familia</span><span class="w">al</span><span class="w">cine</span><span class="w">de</span><span class="w link">Plaza Nova</span>
+      </div>
+      <p class="hint ok">«mi familia» aparece una sola vez</p>
+      <div class="bar"><button>Cancelar</button><button class="primary">Vincular…</button></div>
+    </div>
+  </section>
+  <section class="frame">
+    <h2>2 · Fragmento repetido o solapado</h2>
+    <div class="fact mode">
+      <div class="day">sáb. 14 nov.</div>
+      <div class="words">
+        <span class="w">Comí</span><span class="w">con</span><span class="w sel first">mi</span><span class="w sel last">familia</span><span class="w">y</span><span class="w">hablamos</span><span class="w">de</span><span class="w">mi</span><span class="w">familia</span><span class="w">lejana</span>
+      </div>
+      <p class="hint warn">«mi familia» aparece 2 veces: amplía la selección (por ejemplo, «con mi familia»)</p>
+      <p class="hint">Las palabras ya enlazadas no se pueden seleccionar: toca su chip para editarlo.</p>
+    </div>
+  </section>
+  <section class="frame">
+    <h2>3 · Selector existente</h2>
+    <div class="sheet">
+      <p class="quote">«mi familia» · Iré con mi familia al cine de Plaza Nova</p>
+      <div class="tabs"><span>Nota</span><span class="on">Grupo</span><span>Dejar pendiente</span><span>Crear (fase 2)</span></div>
+      <input type="search" value="" placeholder="Buscar personas o notas">
+      <ul>
+        <li>☑ Raquel Sintética <small>madre</small></li>
+        <li>☑ Jana Prova <small>pareja</small></li>
+        <li>☑ Lluc Prova <small>hijo</small></li>
+        <li>☐ Lluís Sintètic <small>padre</small></li>
+        <li>☐ Aina Prova <small>hija</small></li>
+      </ul>
+      <p class="hint">Sugeridos por hechos anteriores; nada queda confirmado sin tu elección.</p>
+      <div class="bar"><button>Cancelar</button><button class="primary">Guardar grupo (3)</button></div>
+    </div>
+    <p class="hint">Resultado: <span class="chip">mi familia · 3</span> &nbsp;o, con «Dejar pendiente», <span class="chip grey">mi familia</span>. Tras guardar: «Deshacer».</p>
+  </section>
+</main>
+</body>
+</html>

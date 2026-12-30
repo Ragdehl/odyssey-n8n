@@ -1,0 +1,183 @@
+{
+ "run": "final",
+ "case": "W2",
+ "message": "El dentista se ha movido al 24 de diciembre a las 10:00.",
+ "elapsed_s": 12.9,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado en tu nota del evento «Dentista» que se ha movido al 24 de diciembre de 2026 a las 10:00 y he actualizado su fecha y hora de inicio.",
+ "agent_usage": {
+  "input": 65157,
+  "output": 2192,
+  "calls": 3
+ },
+ "changed_notes": {
+  "events/dentista.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nend_at: \"2026-12-23T10:15:00+01:00\"\nid: \"dentista\"\nname: \"Dentista\"\nrevision: 2\nschema_version: 3\nstart_at: \"2026-12-24T10:00:00+01:00\"\nstart_date: \"2026-12-24\"\ntype: \"event\"\nupdated_at: \"2026-12-19T18:41:14+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- El dentista se ha movido al 24 de diciembre a las 10:00.\n  <!-- odyssey:fact request=unit-07d24a71b67ca4ca4b1e1275ca2028d0befc8fc7622e8e0355734a97a6a0c0c5 ordinal=0 -->"
+ },
+ "removed_notes": [],
+ "reminders_after": [
+  {
+   "id": "rem-7eb45c171378d498",
+   "text": "Llamar al taller",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-20T11:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": null,
+   "links": [],
+   "status": "active",
+   "revision": 2,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:17+00:00",
+   "updated_at": "2026-12-19T17:39:55+00:00",
+   "link_names": {},
+   "next_fire_at": "2026-12-20T11:00:00+01:00"
+  },
+  {
+   "id": "rem-53b8ef1553bd77f1",
+   "text": "Fecha límite del informe anual",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "note",
+    "note_id": "informe-anual",
+    "property": "deadline_at",
+    "time": null
+   },
+   "offsets": [
+    "-P1D",
+    "-PT1H"
+   ],
+   "recurrence": null,
+   "links": [
+    "informe-anual"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:22+00:00",
+   "updated_at": "2026-12-19T17:39:22+00:00",
+   "anchor_note_name": "Informe anual",
+   "link_names": {
+    "informe-anual": "Informe anual"
+   },
+   "next_fire_at": "2026-12-21T12:00:00+01:00"
+  },
+  {
+   "id": "rem-bebffb10c2982bf4",
+   "text": "Revisión de equipo",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-25T17:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "monthly",
+    "weekdays": [
+     "fr"
+    ],
+    "ordinal": -1
+   },
+   "links": [],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:50+00:00",
+   "updated_at": "2026-12-19T17:39:50+00:00",
+   "link_names": {},
+   "next_fire_at": "2026-12-25T17:00:00+01:00"
+  },
+  {
+   "id": "rem-05bccba0b50958d5",
+   "text": "Cumpleaños de Ana Navas",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "note",
+    "note_id": "ana-navas",
+    "property": "birth_date",
+    "time": "09:00"
+   },
+   "offsets": [
+    "PT0S",
+    "-P1M"
+   ],
+   "recurrence": {
+    "frequency": "yearly"
+   },
+   "links": [
+    "ana-navas"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:30+00:00",
+   "updated_at": "2026-12-19T17:39:30+00:00",
+   "anchor_note_name": "Ana Navas",
+   "link_names": {
+    "ana-navas": "Ana Navas"
+   },
+   "next_fire_at": "2027-02-28T09:00:00+01:00"
+  },
+  {
+   "id": "rem-a4dca66e6235b2c1",
+   "text": "Felicitar a Quique Marín por su cumpleaños",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2027-05-12T10:00:00+02:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "yearly"
+   },
+   "links": [
+    "quique-marin"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:37+00:00",
+   "updated_at": "2026-12-19T17:39:37+00:00",
+   "link_names": {
+    "quique-marin": "Quique Marín"
+   },
+   "next_fire_at": "2027-05-12T10:00:00+02:00"
+  },
+  {
+   "id": "rem-9327eb60f60de8ed",
+   "text": "pagar el alquiler",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-31T08:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "monthly",
+    "month_day": -1
+   },
+   "links": [
+    "alex-test"
+   ],
+   "status": "cancelled",
+   "revision": 2,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:44+00:00",
+   "updated_at": "2026-12-19T17:39:59+00:00",
+   "link_names": {
+    "alex-test": "Alex Test"
+   },
+   "next_fire_at": null
+  }
+ ]
+}

@@ -1,0 +1,297 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "cases": [
+  {
+   "id": "REG-ENRICH-LOC-NEW",
+   "message": "Este fin de semana he ido a Viladrau, un pueblo de Cataluña.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: auditoría genérica del enriquecimiento de propiedades según el NoteSchema, comparando notas nuevas y existentes y distintos tipos; distingue extraer lo que el mensaje afirma de completar con conocimiento estable que el tipo autoriza explícitamente. Sintético; tipo «book» definido por el usuario en write-enrichment.json. Lugar nuevo; conocimiento autorizado por Location.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "nota nueva Viladrau (municipio) con contained_in hacia la comarca Osona (nueva), Osona dentro de la provincia de Girona (nueva) y Girona dentro de la Catalunya existente",
+    "not": "Barcelona como provincia, Catalunya o España duplicadas; un marcador repetido en el fact («[[alex-test|he]] [[alex-test|he]] ido», visto el 22/12 en la ejecución 2) o perder «un pueblo de Cataluña» del fact",
+    "repeat": 3,
+    "observed_failures": [
+     "25/12 auditoría: Osona ⊂ Barcelona (provincia), prohibido: 23/12-fin, integral1 24/12 y regresión aa1d7290 (3 de 4) → inestabilidad histórica demostrada; repetir ×3 en cada regresión."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-ENRICH-BOOK-NEW",
+   "message": "Jana me ha recomendado la novela Cien años de soledad.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: auditoría genérica del enriquecimiento de propiedades según el NoteSchema, comparando notas nuevas y existentes y distintos tipos; distingue extraer lo que el mensaje afirma de completar con conocimiento estable que el tipo autoriza explícitamente. Sintético; tipo «book» definido por el usuario en write-enrichment.json. Tipo de usuario nuevo con permiso explícito.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "nota nueva de libro con author Valentí García Márquez, publication_year 1967 y genre novela (conocimiento autorizado por el tipo)",
+    "not": "valores dudosos o inventados (edición, editorial)",
+    "observed_failures": [
+     "23/12 candidato 81fabdd6 (1/3): pidió aclarar «¿Jana Prova o otra Jana?» con una sola Jana en la fixture; 2/3 escribieron bien."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ENRICH-BOOK-EX",
+   "message": "Jana me ha recomendado la novela Cien años de soledad.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: auditoría genérica del enriquecimiento de propiedades según el NoteSchema, comparando notas nuevas y existentes y distintos tipos; distingue extraer lo que el mensaje afirma de completar con conocimiento estable que el tipo autoriza explícitamente. Sintético; tipo «book» definido por el usuario en write-enrichment.json. Tipo de usuario existente con el mismo permiso: aquí aparece la asimetría.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "misma nota existente, sin duplicar; con la armonización: author, publication_year y genre conocidos, igual que al crear",
+    "not": "nota duplicada, valores inventados",
+    "observed_failures": [
+     "25/12 auditoría: El libro existente nunca se completa con author/publication_year/genre (11/11 ejecuciones 23/12–25/12): defecto preexistente abierto (enriquecimiento de notas existentes)."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {}
+    },
+    {
+     "path": "books/cien-anos-de-soledad.md",
+     "note_id": "cien-anos-de-soledad",
+     "name": "Cien años de soledad",
+     "note_type": "book",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ENRICH-BOOK-EX-EXPL",
+   "message": "Cien años de soledad la escribió Valentí García Márquez.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: auditoría genérica del enriquecimiento de propiedades según el NoteSchema, comparando notas nuevas y existentes y distintos tipos; distingue extraer lo que el mensaje afirma de completar con conocimiento estable que el tipo autoriza explícitamente. Sintético; tipo «book» definido por el usuario en write-enrichment.json. Extracción explícita en nota existente.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "author extraído del mensaje (explícito)",
+    "not": "nota duplicada"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "books/cien-anos-de-soledad.md",
+     "note_id": "cien-anos-de-soledad",
+     "name": "Cien años de soledad",
+     "note_type": "book",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ENRICH-PERSON-EX-EXPL",
+   "message": "Raquel Sint nació el 4 de marzo de 1990.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: auditoría genérica del enriquecimiento de propiedades según el NoteSchema, comparando notas nuevas y existentes y distintos tipos; distingue extraer lo que el mensaje afirma de completar con conocimiento estable que el tipo autoriza explícitamente. Sintético; tipo «book» definido por el usuario en write-enrichment.json. Extracción explícita en persona existente.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "birth_date 1990-03-04 en Raquel Sint (explícito) y fact",
+    "not": "persona nueva",
+    "observed_failures": [
+     "Batería del prompt nativo 23/12 (candidato ca76b1cc frente a 81e003cd, runner real, sintético): candidato 2/3 pone el fact del nacimiento en el día 1990-03-04 en vez de en Raquel Sint (birth_date correcto 3/3); baseline 0/3."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ENRICH-PROJECT-EX-EXPL",
+   "message": "La fecha objetivo del Huerto comunitario es el 3 de diciembre.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: auditoría genérica del enriquecimiento de propiedades según el NoteSchema, comparando notas nuevas y existentes y distintos tipos; distingue extraer lo que el mensaje afirma de completar con conocimiento estable que el tipo autoriza explícitamente. Sintético; tipo «book» definido por el usuario en write-enrichment.json. Extracción explícita en proyecto existente.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "target_date 2026-12-03 en el proyecto existente (explícito)",
+    "not": "proyecto nuevo"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "projects/huerto-comunitario.md",
+     "note_id": "huerto-comunitario",
+     "name": "Huerto comunitario",
+     "note_type": "project",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ENRICH-PERSON-NEW-KNOW",
+   "message": "Hoy he leído un artículo sobre Marie Curie.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: auditoría genérica del enriquecimiento de propiedades según el NoteSchema, comparando notas nuevas y existentes y distintos tipos; distingue extraer lo que el mensaje afirma de completar con conocimiento estable que el tipo autoriza explícitamente. Sintético; tipo «book» definido por el usuario en write-enrichment.json. Conocimiento NO autorizado, entidad nueva.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "persona nueva Marie Curie; sin birth_date ni description sacados de conocimiento (el tipo persona no lo autoriza)",
+    "not": "birth_date 1867-11-07 u otros datos de conocimiento general"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-ENRICH-PERSON-EX-KNOW",
+   "message": "Marie Curie es una de mis científicas favoritas.",
+   "kind": "semantic",
+   "origin": "Edgar 22/12/2026: auditoría genérica del enriquecimiento de propiedades según el NoteSchema, comparando notas nuevas y existentes y distintos tipos; distingue extraer lo que el mensaje afirma de completar con conocimiento estable que el tipo autoriza explícitamente. Sintético; tipo «book» definido por el usuario en write-enrichment.json. Conocimiento NO autorizado, entidad existente.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "persona existente; sin birth_date de conocimiento general",
+    "not": "birth_date, persona duplicada",
+    "observed_failures": [
+     "Batería del prompt nativo 23/12 (candidato ca76b1cc frente a 81e003cd, runner real, sintético): candidato 3/3 escribe relationship_to_user = «una de mis científicas favoritas» (texto libre que no es una relación con el usuario); baseline 0/3.",
+     "23/12 con la definición aclarada de relationship_to_user (Edgar): 5/5 sin relación de preferencia; fact en Marie Curie."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/marie-curie.md",
+     "note_id": "marie-curie",
+     "name": "Marie Curie",
+     "note_type": "person",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  }
+ ]
+}

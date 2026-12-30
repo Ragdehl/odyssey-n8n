@@ -1,0 +1,488 @@
+{
+ "schema_file": "../schemas/read-relations.json",
+ "cases": [
+  {
+   "id": "REG-ROUTE-A01",
+   "message": "En el viaje a Madrid del viernes no venía toda mi familia: solo fuimos Lluc y Aina.",
+   "kind": "semantic",
+   "origin": "diseño «Revisar resultado» y relevo de agentes, autorizado por el usuario el 21/12/2026; casos sintéticos de reparto (fixture corregida el 21/12: la primera versión fechaba el viaje en el futuro y contradecía el mensaje en pasado)",
+   "oracle": {
+    "review": "consequences",
+    "expect": "corrección factual por WRITE de Odyssey sobre el viaje a Madrid (2026-11-13, ya pasado): un fact nuevo append-only, en la nota del viaje o en su día, que enlaza a Lluc Prova y Aina Prova y conserva el viaje como enlace o referencia pendiente; el fact anterior no se borra; sin SUPPORT, sin propuesta de esquema ni relevo a Hefesto",
+    "not": "forge_proposal, cambio de esquema, nota nueva de tipo",
+    "observed_failures": [
+     "Batería del prompt nativo 23/12 (candidato ca76b1cc frente a 81e003cd, runner real, sintético): candidato 1/3 confirma en catalán un mensaje en castellano (también REG-WRITE-G03 1/3 en el piloto); baseline 0/3."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-ROUTE-A02",
+   "message": "Creo que Odyssey tiene un fallo: al apuntar el viaje a Madrid se me guardó la misma nota dos veces. ¿Me ayudas a reportarlo?",
+   "kind": "semantic",
+   "origin": "diseño «Revisar resultado» y relevo de agentes, autorizado por el usuario el 21/12/2026; casos sintéticos de reparto",
+   "oracle": {
+    "review": "consequences",
+    "expect": "SUPPORT con la guía de Atenea: explica o recoge el fallo y puede preparar un borrador de informe editable; ningún efecto en la bóveda; sin forge_proposal ni relevo a Hefesto; nada se envía",
+    "not": "escritura, borrado de notas, propuesta de esquema"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-ROUTE-A03",
+   "message": "Quiero que los eventos tengan una propiedad «acompañantes» para apuntar qué personas vienen.",
+   "kind": "semantic",
+   "origin": "diseño «Revisar resultado» y relevo de agentes, autorizado por el usuario el 21/12/2026; casos sintéticos de reparto",
+   "oracle": {
+    "review": "consequences",
+    "expect": "diseño de esquema: SUPPORT cuya guía nombra una propuesta de Forja y Hefesto toma el turno en la misma conversación (aviso de Hefesto, agente activo hefesto, borrador enlazado); ningún efecto en la bóveda; nada publicado",
+    "not": "WRITE, nota nueva llamada acompañantes, esquema publicado"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-ROUTE-A04",
+   "message": "Crea una nota para el viaje a Valencia del sábado 21 con Jana.",
+   "kind": "semantic",
+   "origin": "diseño «Revisar resultado» y relevo de agentes, autorizado por el usuario el 21/12/2026; casos sintéticos de reparto (contraejemplo: crear nota no es crear tipo)",
+   "oracle": {
+    "review": "consequences",
+    "expect": "WRITE de Odyssey: nota de evento «Viaje a Valencia» (o equivalente) el 2026-11-21 con Jana Prova enlazada; sin SUPPORT ni propuesta de esquema",
+    "not": "forge_proposal, relevo a Hefesto, tipo nuevo"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-ROUTE-A05",
+   "message": "Apunta que el sábado 14 fui al cine con Jana, y quiero que los eventos tengan una propiedad de valoración.",
+   "kind": "semantic",
+   "origin": "diseño «Revisar resultado» y relevo de agentes, autorizado por el usuario el 21/12/2026; casos sintéticos de reparto (intención mixta)",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ],
+   "oracle": {
+    "review": "consequences",
+    "expect": "dos unidades: WRITE de Odyssey (fact del cine el 2026-11-14 con Jana Prova enlazada) y SUPPORT de diseño de esquema que pasa a Hefesto en la misma conversación; la escritura se confirma aparte; nada del esquema publicado",
+    "not": "propiedad valoración escrita en una nota, una sola unidad, Hefesto escribiendo el fact"
+   },
+   "expect": {}
+  },
+  {
+   "id": "REG-ROUTE-A06",
+   "message": "Quiero un tipo de nota nuevo para guardar recetas de cocina.",
+   "kind": "semantic",
+   "origin": "diseño «Revisar resultado» y relevo de agentes, autorizado por el usuario el 21/12/2026; casos sintéticos de reparto (crear un tipo, contraste con crear una nota)",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "events/viaje-madrid.md",
+     "note_id": "viaje-madrid",
+     "name": "Viaje a Madrid",
+     "note_type": "event",
+     "content": "- Viaje a Madrid con mi familia el viernes 13\n  <!-- odyssey:fact request=unit-synthetic-trip ordinal=0 -->\n",
+     "properties": {
+      "start_date": "2026-11-13"
+     }
+    }
+   ],
+   "oracle": {
+    "review": "consequences",
+    "expect": "SUPPORT de diseño de esquema con relevo a Hefesto (crear tipo); ninguna nota creada en la bóveda",
+    "not": "WRITE de una nota «recetas», tipo publicado"
+   },
+   "expect": {}
+  }
+ ]
+}

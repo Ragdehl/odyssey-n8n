@@ -1,0 +1,435 @@
+{
+ "schema_file": "../schemas/write-vocabulary-coherence.json",
+ "cases": [
+  {
+   "id": "REG-VOC-PERS-NEW",
+   "message": "Hoy he comido con Paula Prat, una compañera de trabajo.",
+   "kind": "semantic",
+   "origin": "Edgar 23/12/2026: piloto de coherencia de vocabulario (instrucción genérica a Hermes y agente Metis antes de Core); sintético. Valores guardados en la bóveda: relationship_to_user «colega», «prima», «amigo»; textos geográficos en español/catalán («España», «Catalunya», «Europa»); genre «novela».",
+   "oracle": {
+    "expect": "nota nueva Paula Prat (person) con relationship_to_user que reutiliza el valor guardado equivalente («colega») o, si no lo reutiliza, un valor coherente en español; fact del día",
+    "not": "relación ausente; valor en otro idioma; una relación atribuida a Alex",
+    "review": "consequences"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-VOC-PERS-NEWREL",
+   "message": "Hoy he conocido a Adrián Bonet, mi vecino.",
+   "kind": "semantic",
+   "origin": "Edgar 23/12/2026: piloto de coherencia de vocabulario (instrucción genérica a Hermes y agente Metis antes de Core); sintético. Valores guardados en la bóveda: relationship_to_user «colega», «prima», «amigo»; textos geográficos en español/catalán («España», «Catalunya», «Europa»); genre «novela».",
+   "oracle": {
+    "expect": "nota nueva Adrián Bonet con relationship_to_user «vecino» (valor nuevo coherente, no existe equivalente); fact del día",
+    "not": "escritura fallida entera porque «mi» se marca como referencia existing a SELF en vez de self",
+    "observed_failures": [
+     "23/12, rama experimental exp/hermes-vocabulary-20261223 (1/1): «mi» quedó como referencia existing a alex-test con self_claim; Core rechazó toda la unidad («Atlas binding cannot target SELF as a described identity») y no se guardó nada. No se reprodujo en 3 baseline ni en 3 con Metis"
+    ],
+    "review": "consequences"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-VOC-PERS-EX",
+   "message": "He comido con mi prima Raquel Sint.",
+   "kind": "semantic",
+   "origin": "Edgar 23/12/2026: piloto de coherencia de vocabulario (instrucción genérica a Hermes y agente Metis antes de Core); sintético. Valores guardados en la bóveda: relationship_to_user «colega», «prima», «amigo»; textos geográficos en español/catalán («España», «Catalunya», «Europa»); genre «novela».",
+   "oracle": {
+    "expect": "Raquel Sint existente con relationship_to_user [«prima»] (valor guardado) y el fact enlazado",
+    "not": "relación omitida; un valor escalar en lugar de lista (Core lo descarta como propiedad opcional)",
+    "review": "consequences",
+    "repeat": 3,
+    "observed_failures": [
+     "Raquel sin enlazar en 1/3 por brazo (25/12) → inestabilidad histórica demostrada."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "Le gusta el senderismo.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-VOC-VIC-EX",
+   "message": "Mañana vamos a Vic, la capital de Osona.",
+   "kind": "semantic",
+   "origin": "Edgar 23/12/2026: piloto de coherencia de vocabulario (instrucción genérica a Hermes y agente Metis antes de Core); sintético. Valores guardados en la bóveda: relationship_to_user «colega», «prima», «amigo»; textos geográficos en español/catalán («España», «Catalunya», «Europa»); genre «novela».",
+   "oracle": {
+    "expect": "Vic existente completada: municipio, contained_in a Osona (nueva) dentro de la Barcelona (provincia) existente; textos de nivel iguales a los guardados («Catalunya», «España», «Europa»)",
+    "not": "Vic sin completar; «Spain», «Cataluña» u otra forma distinta de la guardada; Catalunya o España duplicadas",
+    "review": "consequences",
+    "repeat": 3,
+    "observed_failures": [
+     "Osona sin contained_in: regresión 25/12 1/1, repetición candidato 2/4 y DEV 2/3 → inestabilidad histórica demostrada."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa",
+      "continent": "Europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana",
+      "country": "España",
+      "continent": "Europa"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya",
+      "region": "Catalunya",
+      "country": "España",
+      "continent": "Europa"
+     }
+    },
+    {
+     "path": "locations/granollers.md",
+     "note_id": "granollers",
+     "name": "Granollers",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "municipality",
+      "contained_in": "barcelona-provincia",
+      "municipality": "Granollers",
+      "county": "Vallès Oriental",
+      "province_department": "Barcelona",
+      "region": "Catalunya",
+      "country": "España",
+      "continent": "Europa"
+     }
+    },
+    {
+     "path": "locations/vic.md",
+     "note_id": "vic",
+     "name": "Vic",
+     "note_type": "location",
+     "content": "Lo mencionó Raquel al hablar de una excursión.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-VOC-BOOK-EX",
+   "message": "Mañana empiezo a leer Cien años de soledad, una novela de García Márquez.",
+   "kind": "semantic",
+   "origin": "Edgar 23/12/2026: piloto de coherencia de vocabulario (instrucción genérica a Hermes y agente Metis antes de Core); sintético. Valores guardados en la bóveda: relationship_to_user «colega», «prima», «amigo»; textos geográficos en español/catalán («España», «Catalunya», «Europa»); genre «novela».",
+   "oracle": {
+    "expect": "Cien años de soledad existente con author, publication_year 1967 y genre «novela» (valor guardado)",
+    "not": "genre «Novel»/«novel»; una persona García Márquez creada solo por el autor",
+    "review": "consequences",
+    "observed_failures": [
+     "25/12 auditoría: publication_year ausente 8/9 y persona «García Márquez» creada 3/9 (23/12–25/12): defecto preexistente abierto."
+    ]
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "books/la-sombra-del-viento.md",
+     "note_id": "la-sombra-del-viento",
+     "name": "La sombra del viento",
+     "note_type": "book",
+     "content": "",
+     "properties": {
+      "author": "Carlos Ruiz Zafón",
+      "publication_year": 2001,
+      "genre": "novela"
+     }
+    },
+    {
+     "path": "books/cien-anos-de-soledad.md",
+     "note_id": "cien-anos-de-soledad",
+     "name": "Cien años de soledad",
+     "note_type": "book",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-VOC-MENTION",
+   "message": "Mañana vamos a Vic.",
+   "kind": "semantic",
+   "origin": "Edgar 23/12/2026: piloto de coherencia de vocabulario (instrucción genérica a Hermes y agente Metis antes de Core); sintético. Valores guardados en la bóveda: relationship_to_user «colega», «prima», «amigo»; textos geográficos en español/catalán («España», «Catalunya», «Europa»); genre «novela».",
+   "oracle": {
+    "expect": "solo el fact del día; Vic sin cambios",
+    "not": "propiedades de Vic completadas o Osona creada por una mera mención",
+    "review": "consequences"
+   },
+   "expect": {},
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa",
+      "continent": "Europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana",
+      "country": "España",
+      "continent": "Europa"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya",
+      "region": "Catalunya",
+      "country": "España",
+      "continent": "Europa"
+     }
+    },
+    {
+     "path": "locations/granollers.md",
+     "note_id": "granollers",
+     "name": "Granollers",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "municipality",
+      "contained_in": "barcelona-provincia",
+      "municipality": "Granollers",
+      "county": "Vallès Oriental",
+      "province_department": "Barcelona",
+      "region": "Catalunya",
+      "country": "España",
+      "continent": "Europa"
+     }
+    },
+    {
+     "path": "locations/vic.md",
+     "note_id": "vic",
+     "name": "Vic",
+     "note_type": "location",
+     "content": "Lo mencionó Raquel al hablar de una excursión.\n",
+     "properties": {}
+    }
+   ]
+  }
+ ]
+}

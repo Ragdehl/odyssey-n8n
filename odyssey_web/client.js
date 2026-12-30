@@ -79,7 +79,11 @@ export function findRecoverableSubmission(turns, conversationId = "main") {
     if (!turn || turn.role !== "user" || typeof turn.request_id !== "string" ||
         !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(turn.request_id) ||
         typeof turn.text !== "string" || !turn.text.trim() || answered.has(turn.request_id)) continue;
-    return {request: turn.text, requestId: turn.request_id, conversationId};
+    // A recovered delivery keeps the agent it was addressed to (same request, same turn).
+    return {
+      request: turn.text, requestId: turn.request_id, conversationId,
+      ...(typeof turn.addressed_agent === "string" ? {addressedAgent: turn.addressed_agent} : {}),
+    };
   }
   return null;
 }
@@ -128,7 +132,7 @@ function validatePresentations(value) {
   const items = [];
   for (const item of value) {
     if (!item || typeof item !== "object" || Array.isArray(item) ||
-        Object.keys(item).some(key => !["text", "speaker_id", "unit_id", "feedback_report", "feedback_report_original", "forge_proposal", "visualization", "visualization_demos"].includes(key)) ||
+        Object.keys(item).some(key => !["text", "speaker_id", "unit_id", "feedback_report", "feedback_report_original", "forge_proposal", "visualization", "visualization_demos", "visual"].includes(key)) ||
         typeof item.text !== "string" || !item.text.trim() || byteLength(item.text) > 65536 ||
         (item.speaker_id !== undefined && !safeId(item.speaker_id)) ||
         (item.unit_id !== undefined && !safeId(item.unit_id)) ||
@@ -147,6 +151,8 @@ function validatePresentations(value) {
       if (!validScope) return null;
     }
     if (item.visualization !== undefined && !validThreadVisualization(item.visualization)) return null;
+    // An Iris illustration is data for visual.js, which draws only its allowlisted elements.
+    if (item.visual !== undefined && (!item.visual || typeof item.visual !== "object" || Array.isArray(item.visual) || !Array.isArray(item.visual.elements) || byteLength(JSON.stringify(item.visual)) > 131072)) return null;
     if (item.visualization_demos !== undefined && (!Array.isArray(item.visualization_demos) || item.visualization_demos.length > 13 || item.visualization_demos.some(type => !["bar", "line", "donut", "kpi", "map", "graph", "heatmap", "timeline", "gantt", "bubble", "treemap", "stacked_bar", "scatter"].includes(type)))) return null;
     items.push({...item});
   }
@@ -404,7 +410,10 @@ function validateAffectedNotesSnapshot(value) {
   }
   if (isDetailed && (!Array.isArray(value.notes) || value.notes.length !== value.note_ids.length ||
       value.notes.some((note, index) => !note || typeof note !== "object" || Array.isArray(note) ||
-        Object.keys(note).some((key) => !["note_id", "name", "type", "facts", "fact_occurrences", "identity_role"].includes(key)) ||
+        Object.keys(note).some((key) => !["note_id", "name", "type", "change", "facts", "fact_occurrences", "property_changes", "identity_role"].includes(key)) ||
+        (note.change !== undefined && !["created", "updated"].includes(note.change)) ||
+        (note.property_changes !== undefined && (!Array.isArray(note.property_changes) || note.property_changes.length > 64 ||
+          note.property_changes.some((item) => !validPropertyChange(item)))) ||
         (note.identity_role !== undefined && note.identity_role !== "self") ||
         !["note_id", "name", "type", "facts"].every((key) => key in note) || note.note_id !== value.note_ids[index] ||
         typeof note.name !== "string" || !note.name.trim() || note.name.length > 240 ||
@@ -420,13 +429,43 @@ function validateAffectedNotesSnapshot(value) {
   if (isDetailed) return {version: 3, kind: "affected_notes", executed_at: value.executed_at,
     note_ids: value.note_ids, total: value.total, truncated: value.truncated,
     notes: value.notes.map(note => ({note_id: note.note_id, name: note.name, type: note.type, facts: note.facts,
+      ...(note.change ? {change: note.change} : {}),
       ...(note.fact_occurrences ? {fact_occurrences: note.fact_occurrences} : {}),
+      ...(note.property_changes?.length ? {property_changes: note.property_changes} : {}),
       ...(note.identity_role === "self" ? {identity_role: "self"} : {})}))};
   return {version: 2, kind: "affected_notes", executed_at: value.executed_at,
     note_ids: value.note_ids, total: value.total, truncated: value.truncated};
 }
 
 function utf8Bytes(value) { return new TextEncoder().encode(value).length; }
+
+// Mirrors the server's snapshot contract (odyssey_core/note_result_snapshots.py): a Core-confirmed
+// change with its previous and new value and, for note-valued properties, the optional named
+// targets Core captured when the effect was confirmed (previous_refs / current_refs).
+const PROPERTY_CHANGE_KEYS = new Set(["property", "change", "previous", "current", "previous_refs", "current_refs"]);
+function validPropertyRefs(value) {
+  return Array.isArray(value) && value.length <= 64 && value.every((ref) => ref && typeof ref === "object" && !Array.isArray(ref) &&
+    Object.keys(ref).sort().join(",") === "id,name,type" &&
+    typeof ref.id === "string" && ref.id.length > 0 && ref.id.length <= 128 &&
+    typeof ref.name === "string" && ref.name.length > 0 && [...ref.name].length <= 240 &&
+    typeof ref.type === "string" && ref.type.length > 0 && [...ref.type].length <= 80);
+}
+function validPropertyChange(item) {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+  const keys = Object.keys(item);
+  if (!["property", "change", "previous", "current"].every((key) => keys.includes(key)) ||
+      keys.some((key) => !PROPERTY_CHANGE_KEYS.has(key))) return false;
+  if (["previous_refs", "current_refs"].some((key) => key in item && !validPropertyRefs(item[key]))) return false;
+  if (typeof item.property !== "string" || !item.property || item.property.length > 128) return false;
+  if (!["added", "modified", "removed"].includes(item.change)) return false;
+  if ((item.change === "added") !== (item.previous === null) || (item.change === "removed") !== (item.current === null)) return false;
+  for (const value of [item.previous, item.current]) {
+    let encoded;
+    try { encoded = JSON.stringify(value); } catch { return false; }
+    if (encoded === undefined || utf8Bytes(encoded) > 1024) return false;
+  }
+  return JSON.stringify(item.previous) !== JSON.stringify(item.current);
+}
 
 /**
  * Validate bounded diagnostic evidence for one logical request.
@@ -534,16 +573,47 @@ function validateInputSizes(value) {
   return {...value};
 }
 
+const COST_STATUSES = ["estimated", "partial", "unavailable"];
+
+function validCostAmount(status, amount) {
+  return status === "unavailable" ? amount === null || amount === undefined
+    : typeof amount === "number" && Number.isFinite(amount) && amount >= 0;
+}
+
+function validateCostTokens(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).some(key => !["input", "cached_input", "output"].includes(key)) ||
+      Object.values(value).some(item => !Number.isInteger(item) || item < 0)) {
+    throw new ProductRequestError("Odyssey returned invalid cost details.");
+  }
+  return {input: value.input ?? 0, cached_input: value.cached_input ?? 0, output: value.output ?? 0};
+}
+
+// Estimated cost: the known part with its status, never an invented zero.
 function validateEstimatedCost(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
-      !["estimated", "unavailable"].includes(value.status) || typeof value.pricing_basis !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(value.pricing_basis)) {
+      !COST_STATUSES.includes(value.status) || typeof value.pricing_basis !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(value.pricing_basis) || !validCostAmount(value.status, value.amount_usd) ||
+      (value.replayed !== undefined && value.replayed !== true) ||
+      (value.by_agent !== undefined && (!Array.isArray(value.by_agent) || value.by_agent.length > 8))) {
     throw new ProductRequestError("Odyssey returned invalid cost details.");
   }
-  if (value.status === "estimated" && (typeof value.amount_usd !== "number" || !Number.isFinite(value.amount_usd) || value.amount_usd < 0)) {
-    throw new ProductRequestError("Odyssey returned invalid cost details.");
+  const cost = {status: value.status, amount_usd: value.status === "unavailable" ? null : value.amount_usd, pricing_basis: value.pricing_basis};
+  if (value.tokens !== undefined) cost.tokens = validateCostTokens(value.tokens);
+  if (value.replayed) cost.replayed = true;
+  if (value.by_agent !== undefined) {
+    cost.by_agent = value.by_agent.map(row => {
+      if (!row || typeof row !== "object" || typeof row.agent !== "string" || !row.agent || row.agent.length > 40 ||
+          !COST_STATUSES.includes(row.status) || !validCostAmount(row.status, row.amount_usd) ||
+          !Number.isInteger(row.calls) || row.calls < 0 || !Number.isInteger(row.unknown_calls) || row.unknown_calls < 0) {
+        throw new ProductRequestError("Odyssey returned invalid cost details.");
+      }
+      const item = {agent: row.agent, status: row.status, amount_usd: row.status === "unavailable" ? null : row.amount_usd, calls: row.calls, unknown_calls: row.unknown_calls};
+      if (row.tokens !== undefined) item.tokens = validateCostTokens(row.tokens);
+      return item;
+    });
   }
-  return {status: value.status, amount_usd: value.status === "estimated" ? value.amount_usd : null, pricing_basis: value.pricing_basis};
+  return cost;
 }
 
 function validateDetailStage(value) {
@@ -670,6 +740,10 @@ export async function requestProductResult({
         request_id: submission.requestId,
         ...(conversationId ? {conversation_id: conversationId} : {}),
         ...(submission.replyToRequestId ? {reply_to_request_id: submission.replyToRequestId} : {}),
+        // The agent chosen explicitly with «@Name»; the mention itself is not in `request`.
+        ...(submission.addressedAgent ? {addressed_agent: submission.addressedAgent} : {}),
+        // The note a thread was opened from with its «+»: explicit, authorized destination context.
+        ...(submission.originNoteId ? {origin_note_id: submission.originNoteId} : {}),
       }),
       signal: controller.signal,
     });

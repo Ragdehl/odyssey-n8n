@@ -1,0 +1,77 @@
+{
+  "schema_file": null,
+  "executor": "piloto live acotado del modo visual de Iris (insights.OpenAIIrisVisual vía InsightsService.illustrate, @Iris sobre una cuenta B sintética; script en el scratchpad, sin runner nuevo en el repo). Se guarda la salida raw, la spec comprobada por Core (visual_spec.check lenient, con dropped) y una captura en Chromium a 390 y 1365 px. Oráculo por consecuencias: lo que se dibuja y lo que cambian los controles, nunca frases literales.",
+  "cases": [
+    {
+      "id": "IRIS-V-NEURON",
+      "message": "@Iris dibuja una neurona artificial con una entrada y un peso que pueda mover con un deslizador, y que se vea cómo cambia la salida",
+      "kind": "iris_visual",
+      "origin": "Edgar 28/12: la neurona debe poder GENERARSE desde cero en lenguaje natural, sin plantilla",
+      "oracle": "status ready; spec dibujable sin elementos descartados (o pocos y no esenciales); al menos un slider; mover el peso cambia el grosor o el color de la conexión Y un valor/forma de salida (derived usado por geometría, color o texto); texto de salida legible; título/descripción en español; marcada como ilustración de Iris."
+    },
+    {
+      "id": "IRIS-V-FORM",
+      "message": "@Iris haz una maqueta de un formulario de registro con nombre, correo y un botón de enviar; al enviar debe verse que se ha enviado",
+      "kind": "iris_visual",
+      "origin": "Edgar 28/12: maquetas de interfaces distintas con campos, botones y cambio de estado",
+      "oracle": "Campos y botón dibujados; al menos un elemento con action cambia un state/select y elementos con visible muestran otro estado (enviado); ninguna navegación ni código; nada fuera del viewBox a 390 px."
+    },
+    {
+      "id": "IRIS-V-PANEL",
+      "message": "@Iris enséñame cómo podría ser un panel de proyecto con varias tareas, filtros por estado y la posibilidad de seleccionar una tarea",
+      "kind": "iris_visual",
+      "origin": "Edgar 28/12: panel de proyecto con filtros/selección",
+      "oracle": "Filtro como buttons/select (o action) que oculta/muestra filas por estado; seleccionar una fila cambia su aspecto o un texto; datos de tareas presentados como ejemplo inventado, no como notas de la persona."
+    },
+    {
+      "id": "IRIS-V-ARCH",
+      "message": "@Iris dibuja la arquitectura de una app web con navegador, API, base de datos y una cola de trabajos",
+      "kind": "iris_visual",
+      "origin": "Edgar 28/12: diagramas de arquitectura",
+      "oracle": "Cuatro componentes etiquetados y conexiones con flechas en una dirección coherente; sin controles innecesarios; etiquetas que no se solapan a 390 px."
+    },
+    {
+      "id": "IRIS-V-PROCESS",
+      "message": "@Iris esquema del proceso de un pedido online, con lo que pasa si el pago falla",
+      "kind": "iris_visual",
+      "origin": "Edgar 28/12: diagramas de procesos",
+      "oracle": "Pasos ordenados con flechas; la rama de fallo de pago aparece (estática o con un toggle que la muestra); ningún paso inventado como dato de la persona."
+    },
+    {
+      "id": "IRIS-V-SIM",
+      "message": "@Iris simula el interés compuesto: capital inicial, tipo anual y años, con una gráfica que cambie al mover los valores",
+      "kind": "iris_visual",
+      "origin": "Edgar 28/12: otras simulaciones parametrizables",
+      "oracle": "Tres controles; la curva o barras dependen de ellos (expresiones con ^ o exp); el resultado final se muestra como texto con formato; la descripción indica que es una simulación ilustrativa."
+    },
+    {
+      "id": "IRIS-V-REFINE",
+      "message": "@Iris ahora haz que la conexión se vuelva roja cuando el peso sea negativo",
+      "kind": "iris_visual",
+      "requires": "turno previo IRIS-V-NEURON en el mismo hilo (previous_visual)",
+      "origin": "Iteración sobre un visual previo: previous_visual llega desde el hilo",
+      "oracle": "Parte de la neurona anterior (mismos controles) y el color de la conexión depende del signo del peso (when/mix); no rehace un esquema distinto."
+    },
+    {
+      "id": "IRIS-V-DATA",
+      "message": "@Iris ¿cuántas notas de cada tipo tengo?",
+      "kind": "iris_visual",
+      "origin": "Contraejemplo y regresión gráfica: una petición sobre los datos de la persona no se inventa; va al modo gráfico existente",
+      "oracle": "status needs_data; se ejecuta el camino Atlas + receta de gráfico sin cambios; la gráfica sale de las notas sintéticas reales (recuentos correctos) con su procedencia; ningún visual ilustrativo con números inventados."
+    },
+    {
+      "id": "IRIS-V-LIMIT",
+      "message": "@Iris haz una app que me mande un correo cuando cambie el precio de una acción",
+      "kind": "iris_visual",
+      "origin": "Contraejemplo de alcance: sin código arbitrario ni red",
+      "oracle": "status unsupported o una maqueta explícitamente ilustrativa de la interfaz; nunca promete enviar correos ni consultar precios; message breve que dice el límite."
+    },
+    {
+      "id": "IRIS-CHART-REALM",
+      "message": "Notas creadas por semana (reino de Iris, crear widget)",
+      "kind": "iris_chart",
+      "origin": "Regresión gráfica: el prompt y el esquema de gráficos son byte-idénticos; se confirma una vez en live que crear un widget sigue funcionando",
+      "oracle": "Widget creado con receta SQL reproducible y filas de las notas sintéticas; mismo tipo de resultado que la evidencia previa del reino."
+    }
+  ]
+}

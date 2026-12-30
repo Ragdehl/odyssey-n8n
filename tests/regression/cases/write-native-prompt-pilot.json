@@ -1,0 +1,107 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "cases": [
+  {
+   "id": "REG-NAT-LIST-ADD-STRING",
+   "message": "Raquel Sint también es mi compañera de trabajo.",
+   "kind": "semantic",
+   "origin": "Piloto live del prompt nativo del agente único (23/12/2026, candidato 54035f9f frente a 81e003cd). Sintético. El candidato propuso add_member sobre relationship_to_user (array[string]) en 1/3; Core descartó la propiedad opcional y la relación nueva se perdió («No se aplicó una propiedad opcional»). La baseline hizo set de la lista completa 3/3.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Raquel Sint conserva «amiga» y gana un valor de relación laboral (el equivalente guardado «colega» o «compañera de trabajo»); fact en Raquel Sint",
+    "not": "la relación nueva perdida por una operación de miembro sobre una lista que no es array[note]; «amiga» sustituida"
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "Le gusta el senderismo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-NAT-CAL-ASSERTED-DATE",
+   "message": "La próxima reunión del huerto comunitario es el 3 de diciembre.",
+   "kind": "semantic",
+   "origin": "Piloto live del prompt nativo del agente único (23/12/2026, candidato 54035f9f frente a 81e003cd). Sintético. En REG-ORIGIN-J01 el candidato redujo el fact del día a «La próxima reunión.», «La próxima reunión» o «La próxima reunión tendrá lugar.» (3/3), y en el traslado del dentista (19/12 W2) a «se ha movido a las 10:00» (1/3); la baseline conservó el predicado 3/3.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "si el fact va al día 2026-12-03, sigue diciendo qué ocurre ese día (la reunión del huerto, enlazada); si va a otra nota, conserva la fecha",
+    "not": "un fact reducido al sujeto («La próxima reunión.») o que pierde lo que afirma al omitir la fecha",
+    "observed_failures": [
+     "Batería del prompt nativo 23/12 (candidato ca76b1cc frente a 81e003cd, runner real, sintético): candidato 4/5 añade un segundo fact fragmentado en el evento nuevo («La próxima reunión es del huerto comunitario.»), a veces con el Huerto pendiente aunque existe; baseline 0/4.",
+     "Revisión 23/12 (Edgar): el segundo fact es la entrada condicional only_if_new aprobada (la relación que identifica al evento nuevo), con enlace real al proyecto en 4/5; no es regresión. Solo 1/5 dejó el Huerto ambiguo pese a existir (variación de ATLAS)."
+    ]
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "projects/huerto-comunitario.md",
+     "note_id": "huerto-comunitario",
+     "name": "Huerto comunitario",
+     "note_type": "project",
+     "content": "",
+     "properties": {}
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+[Unit]
+Description=Odyssey DEV shared engine B (synthetic demo/guest accounts only, loopback)
+After=network.target
+
+[Service]
+Type=simple
+# Its own checkout and data root: the personal DEV runtime, its vault and state are not visible.
+WorkingDirectory=/home/ragdehl/projects/odyssey-dev-b
+EnvironmentFile=/home/ragdehl/.config/odyssey/secrets.env
+ExecStart=/home/ragdehl/projects/odyssey-dev/.venv/bin/python -m odyssey_runtime.accounts --registry /data/odyssey-dev/shared-engine-b/accounts.json --base /data/odyssey-dev/shared-engine-b/accounts --schema /home/ragdehl/projects/odyssey-dev-b/config/note-schema.json --port 28790 --max-accounts 4 --request-slots 2 --push record --push-record /data/odyssey-dev/shared-engine-b/push-record.jsonl --eager
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/data/odyssey-dev/shared-engine-b
+InaccessiblePaths=/data/odyssey-dev/vault /data/odyssey-dev/state /data/odyssey-dev/runtime /data/odyssey /home/ragdehl/.config/odyssey/secrets
+Environment=ODYSSEY_EMBEDDING_CACHE=/data/odyssey-dev/shared-engine-b/embedding-cache
+Environment=ODYSSEY_WRITE_PIPELINE=sequential
+Environment=ODYSSEY_WRITE_MODEL=gpt-6-luna
+Environment=ODYSSEY_WRITE_PLANNER=single_agent
+Environment=ODYSSEY_CONTEXTUAL_MODEL=gpt-6-luna
+Environment=ODYSSEY_SEMANTIC_SET_MODEL=gpt-6-luna
+Environment=ODYSSEY_OBSERVABILITY_MODE=deep
+# Off until reviewed: no Mnemósine activations (the server refuses to start with it) and push
+# only recorded, never sent to a push service.
+Environment=ODYSSEY_AGENT_ACTIVATIONS=0
+Environment=ODYSSEY_WEB_PUSH=0
+Environment=TZ=Europe/Paris
+
+[Install]
+WantedBy=default.target

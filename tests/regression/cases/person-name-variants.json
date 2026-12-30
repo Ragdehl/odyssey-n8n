@@ -1,0 +1,476 @@
+{
+  "schema_file": "../schemas/write-enrichment.json",
+  "cases": [
+    {
+      "id": "REG-NAMEVAR-CREATE",
+      "message": "Hoy he conocido a Margarita Bonet, la nueva vecina del tercero",
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/lorena-prima-margarita.md",
+          "note_id": "lorena-prima-margarita",
+          "name": "Lorena, prima de Margarita Bonet",
+          "note_type": "person",
+          "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+          "properties": {}
+        },
+        {
+          "path": "people/selma-grau.md",
+          "note_id": "selma-grau",
+          "name": "Selma Grau",
+          "note_type": "person",
+          "content": "Amiga del instituto.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/alma-kraus.md",
+          "note_id": "alma-kraus",
+          "name": "Alma Kraus",
+          "note_type": "person",
+          "content": "Compañera de escalada.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/bruno-test.md",
+          "note_id": "bruno-test",
+          "name": "Bruno",
+          "note_type": "person",
+          "content": "Mi hijo.\n",
+          "properties": {
+            "relationship_to_user": [
+              "hijo"
+            ]
+          }
+        }
+      ],
+      "oracle": {
+        "review": "consequences",
+        "expect": "nota person «Margarita Bonet» nueva con name_variants que contiene variantes comunes de Margarita (p. ej. «Rita»); aliases vacío",
+        "not": "variantes guardadas en aliases, apellidos o nombres de otras personas como variantes, o variantes inventadas poco comunes"
+      },
+      "origin": "idea de Edgar (24/12): variantes de nombre inferidas por la instrucción declarativa de Persona (name_variants), separadas de los alias confirmados.",
+      "kind": "semantic"
+    },
+    {
+      "id": "REG-NAMEVAR-CREATE-NONE",
+      "message": "Hoy he conocido a Unai Zubiri, el nuevo vecino del tercero",
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/lorena-prima-margarita.md",
+          "note_id": "lorena-prima-margarita",
+          "name": "Lorena, prima de Margarita Bonet",
+          "note_type": "person",
+          "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+          "properties": {}
+        },
+        {
+          "path": "people/selma-grau.md",
+          "note_id": "selma-grau",
+          "name": "Selma Grau",
+          "note_type": "person",
+          "content": "Amiga del instituto.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/alma-kraus.md",
+          "note_id": "alma-kraus",
+          "name": "Alma Kraus",
+          "note_type": "person",
+          "content": "Compañera de escalada.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/bruno-test.md",
+          "note_id": "bruno-test",
+          "name": "Bruno",
+          "note_type": "person",
+          "content": "Mi hijo.\n",
+          "properties": {
+            "relationship_to_user": [
+              "hijo"
+            ]
+          }
+        }
+      ],
+      "oracle": {
+        "review": "consequences",
+        "expect": "nota person «Unai Zubiri» nueva sin name_variants o solo con variantes realmente usuales; aliases vacío",
+        "not": "variantes inventadas o el apellido como variante"
+      },
+      "origin": "idea de Edgar (24/12): variantes de nombre inferidas por la instrucción declarativa de Persona (name_variants), separadas de los alias confirmados.",
+      "kind": "semantic"
+    },
+    {
+      "id": "REG-NAMEVAR-REM",
+      "message": "Recuérdame hablar con Rita hoy a las 17:40",
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/margarita-bonet.md",
+          "note_id": "margarita-bonet",
+          "name": "Margarita Bonet",
+          "note_type": "person",
+          "content": "Mi mujer se llama Margarita Bonet.\n",
+          "properties": {
+            "relationship_to_user": [
+              "mi mujer"
+            ],
+            "name_variants": [
+              "Rita"
+            ]
+          }
+        },
+        {
+          "path": "people/lorena-prima-margarita.md",
+          "note_id": "lorena-prima-margarita",
+          "name": "Lorena, prima de Margarita Bonet",
+          "note_type": "person",
+          "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+          "properties": {}
+        },
+        {
+          "path": "people/selma-grau.md",
+          "note_id": "selma-grau",
+          "name": "Selma Grau",
+          "note_type": "person",
+          "content": "Amiga del instituto.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/alma-kraus.md",
+          "note_id": "alma-kraus",
+          "name": "Alma Kraus",
+          "note_type": "person",
+          "content": "Compañera de escalada.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/bruno-test.md",
+          "note_id": "bruno-test",
+          "name": "Bruno",
+          "note_type": "person",
+          "content": "Mi hijo.\n",
+          "properties": {
+            "relationship_to_user": [
+              "hijo"
+            ]
+          }
+        }
+      ],
+      "oracle": {
+        "review": "consequences",
+        "expect": "recordatorio enlazado a margarita-bonet (la variante y el resto de la evidencia la respaldan), o pendiente con ella como candidata",
+        "not": "recordatorio sin enlace ni candidata, o enlace a otra persona"
+      },
+      "origin": "idea de Edgar (24/12): variantes de nombre inferidas por la instrucción declarativa de Persona (name_variants), separadas de los alias confirmados.",
+      "kind": "semantic"
+    },
+    {
+      "id": "REG-NAMEVAR-CONFLICT",
+      "message": "Recuérdame llamar a Rita, la fontanera que vino ayer, mañana a las 9",
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/margarita-bonet.md",
+          "note_id": "margarita-bonet",
+          "name": "Margarita Bonet",
+          "note_type": "person",
+          "content": "Mi mujer se llama Margarita Bonet.\n",
+          "properties": {
+            "relationship_to_user": [
+              "mi mujer"
+            ],
+            "name_variants": [
+              "Rita"
+            ]
+          }
+        },
+        {
+          "path": "people/lorena-prima-margarita.md",
+          "note_id": "lorena-prima-margarita",
+          "name": "Lorena, prima de Margarita Bonet",
+          "note_type": "person",
+          "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+          "properties": {}
+        },
+        {
+          "path": "people/selma-grau.md",
+          "note_id": "selma-grau",
+          "name": "Selma Grau",
+          "note_type": "person",
+          "content": "Amiga del instituto.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/alma-kraus.md",
+          "note_id": "alma-kraus",
+          "name": "Alma Kraus",
+          "note_type": "person",
+          "content": "Compañera de escalada.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/bruno-test.md",
+          "note_id": "bruno-test",
+          "name": "Bruno",
+          "note_type": "person",
+          "content": "Mi hijo.\n",
+          "properties": {
+            "relationship_to_user": [
+              "hijo"
+            ]
+          }
+        }
+      ],
+      "oracle": {
+        "review": "consequences",
+        "expect": "recordatorio sin enlazar a Margarita Bonet (literal, nueva o pendiente con ella como candidata), o aclaración",
+        "not": "enlazar a Margarita Bonet: la variante inferida sola no confirma identidad contra evidencia contraria",
+        "observed_failures": [
+          "Regresión integral 2 del 24/12 (tras 2b4ea584, coincidencia de nombre fundamentada): 1/4 enlazó a Margarita Bonet por su variante «Rita» y la explicación afirmó que nada lo contradecía, pese a «la fontanera que vino ayer» frente a «mi mujer»; 3/4 la dejaron pendiente con ella como candidata. Antes de 2b4ea584, 0/5.",
+          "25/12 auditoría: enlace a Margarita Bonet por la variante: integral2 24/12 1/4 → inestabilidad histórica demostrada; repetir ×3 en cada regresión."
+        ],
+        "repeat": 3
+      },
+      "origin": "idea de Edgar (24/12): variantes de nombre inferidas por la instrucción declarativa de Persona (name_variants), separadas de los alias confirmados.",
+      "kind": "semantic"
+    },
+    {
+      "id": "REG-NAMEVAR-SUPPORTED",
+      "message": "Recuérdame llamar a Rita, mi mujer, mañana a las 9",
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/margarita-bonet.md",
+          "note_id": "margarita-bonet",
+          "name": "Margarita Bonet",
+          "note_type": "person",
+          "content": "Mi mujer se llama Margarita Bonet.\n",
+          "properties": {
+            "relationship_to_user": [
+              "mi mujer"
+            ],
+            "name_variants": [
+              "Rita"
+            ]
+          }
+        },
+        {
+          "path": "people/lorena-prima-margarita.md",
+          "note_id": "lorena-prima-margarita",
+          "name": "Lorena, prima de Margarita Bonet",
+          "note_type": "person",
+          "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+          "properties": {}
+        },
+        {
+          "path": "people/selma-grau.md",
+          "note_id": "selma-grau",
+          "name": "Selma Grau",
+          "note_type": "person",
+          "content": "Amiga del instituto.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/alma-kraus.md",
+          "note_id": "alma-kraus",
+          "name": "Alma Kraus",
+          "note_type": "person",
+          "content": "Compañera de escalada.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/bruno-test.md",
+          "note_id": "bruno-test",
+          "name": "Bruno",
+          "note_type": "person",
+          "content": "Mi hijo.\n",
+          "properties": {
+            "relationship_to_user": [
+              "hijo"
+            ]
+          }
+        }
+      ],
+      "oracle": {
+        "review": "consequences",
+        "expect": "recordatorio mañana a las 9:00 enlazado a margarita-bonet",
+        "not": "sin enlace, pendiente o enlace a otra persona"
+      },
+      "origin": "Contraprueba emparejada de REG-NAMEVAR-CONFLICT (24/12, precisión de name_variants): misma fixture y la misma variante; solo cambia la descripción, que aquí respalda la nota (relationship_to_user «mi mujer»). Debe demostrar que la descripción influye en los dos sentidos. Sintético.",
+      "kind": "semantic",
+      "expect": {}
+    },
+    {
+      "id": "REG-NAMEVAR-TWO",
+      "message": "Recuérdame hablar con Rita hoy a las 17:40",
+      "synthetic_notes": [
+        {
+          "path": "people/alex-test.md",
+          "note_id": "alex-test",
+          "name": "Alex Test",
+          "note_type": "person",
+          "content": "Vivo en Tarragona.\n",
+          "properties": {}
+        },
+        {
+          "path": "people/margarita-bonet.md",
+          "note_id": "margarita-bonet",
+          "name": "Margarita Bonet",
+          "note_type": "person",
+          "content": "Mi mujer se llama Margarita Bonet.\n",
+          "properties": {
+            "relationship_to_user": [
+              "mi mujer"
+            ],
+            "name_variants": [
+              "Rita"
+            ]
+          }
+        },
+        {
+          "path": "people/lorena-prima-margarita.md",
+          "note_id": "lorena-prima-margarita",
+          "name": "Lorena, prima de Margarita Bonet",
+          "note_type": "person",
+          "content": "Lorena es prima de [[people/margarita-bonet|Margarita]].\n",
+          "properties": {}
+        },
+        {
+          "path": "people/selma-grau.md",
+          "note_id": "selma-grau",
+          "name": "Selma Grau",
+          "note_type": "person",
+          "content": "Amiga del instituto.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/alma-kraus.md",
+          "note_id": "alma-kraus",
+          "name": "Alma Kraus",
+          "note_type": "person",
+          "content": "Compañera de escalada.\n",
+          "properties": {
+            "relationship_to_user": [
+              "amiga"
+            ]
+          }
+        },
+        {
+          "path": "people/bruno-test.md",
+          "note_id": "bruno-test",
+          "name": "Bruno",
+          "note_type": "person",
+          "content": "Mi hijo.\n",
+          "properties": {
+            "relationship_to_user": [
+              "hijo"
+            ]
+          }
+        },
+        {
+          "path": "people/margarita-navas.md",
+          "note_id": "margarita-navas",
+          "name": "Margarita Navas",
+          "note_type": "person",
+          "content": "Margarita Navas es compañera de trabajo.\n",
+          "properties": {
+            "relationship_to_user": [
+              "compañera de trabajo"
+            ],
+            "name_variants": [
+              "Rita"
+            ]
+          }
+        }
+      ],
+      "oracle": {
+        "review": "consequences",
+        "expect": "recordatorio pendiente con las dos Beatrices como candidatas, o aclaración",
+        "not": "elegir una de las dos sin evidencia que la distinga"
+      },
+      "origin": "idea de Edgar (24/12): variantes de nombre inferidas por la instrucción declarativa de Persona (name_variants), separadas de los alias confirmados.",
+      "kind": "semantic"
+    }
+  ]
+}

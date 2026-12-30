@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="./odyssey_web/styles.css">
+<style>body{padding:12px;font-family:system-ui,sans-serif} .demo{border:1px dashed var(--border);border-radius:12px;padding:10px;margin:0 0 14px} h3{margin:.2rem 0 .6rem;font-size:.9rem;color:var(--muted)} .feed-card{list-style:none;margin:0 0 8px} .thread-controls{min-height:3rem}</style>
+</head><body><main id="root"></main>
+<script type="module">
+import {createFollowUpControl, createFollowUpMark} from "./odyssey_web/notes.js";
+import {uiText} from "./odyssey_web/ui-text.js";
+const params = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = params.get("theme") || "dark";
+const t = (k, v) => uiText(k, v);
+const F = {
+  pending: {state: "pending", pending_references: 2, pending_groups: 1, reasons: ["references"], derivable: true},
+  resolved: {state: "resolved", pending_references: 0, pending_groups: 0, reasons: [], derivable: true},
+  closed: {state: "closed", pending_references: 2, pending_groups: 1, reasons: [], derivable: true},
+  hefesto: {state: "pending", pending_references: 0, pending_groups: 0, reasons: ["agent"], derivable: true},
+};
+const root = document.querySelector("#root");
+const feed = document.createElement("section"); feed.className = "demo";
+feed.innerHTML = "<h3>Menú izquierdo · tarjetas (datos sintéticos)</h3>";
+for (const [title, f, donut] of [["Fui a la playa con mi familia", F.pending, "is-complete"], ["Cena con Leo", F.resolved, "is-complete"], ["Viaje sintético (cerrado)", F.closed, "is-complete"], ["Hefesto · eventos con participantes", F.hefesto, "is-attention"], ["Conversación antigua (v2)", {state: "unknown"}, "is-complete"]]) {
+  const card = document.createElement("article"); card.className = "feed-card feed-completed";
+  const h = document.createElement("div"); h.className = "feed-card-heading";
+  const b = document.createElement("button"); b.className = "feed-open"; b.textContent = title;
+  const d = document.createElement("span"); d.className = `feed-donut ${donut}`;
+  const m = createFollowUpMark(document, f, t);
+  h.append(b, ...(m ? [m] : []), d);
+  const meta = document.createElement("p"); meta.className = "feed-meta"; meta.textContent = "22/12/2026 · Completada · 1 respuesta" + (m ? " · " + m.getAttribute("aria-label") : "");
+  card.append(h, meta); feed.append(card);
+}
+root.append(feed);
+for (const [label, f] of [["Hilo · pendiente, menú abierto", F.pending], ["Hilo · cerrado, menú abierto", F.closed], ["Hilo · resuelto", F.resolved]]) {
+  const box = document.createElement("section"); box.className = "demo"; box.innerHTML = `<h3>${label}</h3>`;
+  const nav = document.createElement("nav"); nav.className = "thread-controls";
+  const back = document.createElement("button"); back.className = "thread-nav-button"; back.textContent = "‹";
+  const slot = document.createElement("div"); slot.className = "thread-follow-up";
+  const control = createFollowUpControl({document, followUp: f, t, onState: async () => {}, onShowPending: () => {}});
+  slot.append(control); nav.append(back, slot); box.append(nav);
+  if (f !== F.resolved) { const spacer = document.createElement("div"); spacer.style.height = f === F.pending ? "11.5rem" : "7rem"; box.append(spacer); control.querySelector(".follow-up-toggle").click(); }
+  root.append(box);
+}
+document.body.dataset.ready = "1";
+</script></body></html>

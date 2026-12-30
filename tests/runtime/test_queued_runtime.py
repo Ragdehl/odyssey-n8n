@@ -320,7 +320,7 @@ def test_queued_write_clarification_returns_reply_to_normal_planner(tmp_path):
     assert calls[-1] == ("La de Madrid.", None, None)
     assert preparations[-1] == [
         {"role": "user", "text": "Remember that Marta visited Lyon."},
-        {"role": "assistant", "text": first["message"]},
+        {"role": "assistant", "text": first["message"], "speaker": "Odyssey"},
     ]
     assert len(calls) == 2
     turns = LocalConversationStore(resolver.resolve(USER_A), "main").load_main_page()["turns"]
@@ -2357,7 +2357,7 @@ def test_factory_support_receives_durable_thread_context_without_note_stages(tmp
     assert (
         observed[0][2]
         == observed[1][2]
-        == [{"role": "assistant", "text": "We were discussing Notes."}]
+        == [{"role": "assistant", "text": "We were discussing Notes.", "speaker": "Atenea"}]
     )
     assert observed[1][3] == []
     assert not list(root.rglob("*.md"))

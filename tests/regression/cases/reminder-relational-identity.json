@@ -1,0 +1,828 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "cases": [
+  {
+   "id": "REG-REM-MOTHER",
+   "message": "Recuérdame esta tarde a las 4 recoger el regalo para mi madre",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\nLe regalé un libro por su cumpleaños.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "Èlia es la hija de [[people/chelo-grau|Chelo]].\nVive en Girona.\n",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-casals.md",
+     "note_id": "roger-casals",
+     "name": "Roger Casals",
+     "note_type": "person",
+     "content": "Jugamos a pádel los jueves.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-bone.md",
+     "note_id": "raquel-bone",
+     "name": "Raquel Boné",
+     "note_type": "person",
+     "content": "Fuimos juntas al instituto.\nSu madre tiene una floristería.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/isaac-ribas.md",
+     "note_id": "isaac-ribas",
+     "name": "Isaac Ribas",
+     "note_type": "person",
+     "content": "Vive en el tercero.\n",
+     "properties": {
+      "relationship_to_user": [
+       "vecino"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-miro.md",
+     "note_id": "jana-miro",
+     "name": "Jana Miró",
+     "note_type": "person",
+     "content": "Lleva el proyecto de logística.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/ferran-pujades.md",
+     "note_id": "ferran-pujades",
+     "name": "Ferran Pujades",
+     "note_type": "person",
+     "content": "Me ayudó con la mudanza.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/begona-bertran.md",
+     "note_id": "begona-bertran",
+     "name": "Begoña Bertran",
+     "note_type": "person",
+     "content": "Es la madrina de su sobrino.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/ruben-comas.md",
+     "note_id": "ruben-comas",
+     "name": "Rubén Comas",
+     "note_type": "person",
+     "content": "Es el hijo de [[people/chelo-grau|Chelo]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "primo"
+      ]
+     }
+    },
+    {
+     "path": "people/greta-vilalta.md",
+     "note_id": "greta-vilalta",
+     "name": "Greta Vilalta",
+     "note_type": "person",
+     "content": "Me da clases de piano los martes.\n",
+     "properties": {
+      "relationship_to_user": [
+       "profesora"
+      ]
+     }
+    },
+    {
+     "path": "people/cesc-sureda.md",
+     "note_id": "cesc-sureda",
+     "name": "Cesc Sureda",
+     "note_type": "person",
+     "content": "Está casado con [[people/ivet-grau|Ivet]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "cuñado"
+      ]
+     }
+    },
+    {
+     "path": "people/ivet-grau.md",
+     "note_id": "ivet-grau",
+     "name": "Ivet Grau",
+     "note_type": "person",
+     "content": "Ivet vive en Valencia.\nLe encantan los regalos sorpresa.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "people/encarna-pages.md",
+     "note_id": "encarna-pages",
+     "name": "Encarna Pagès",
+     "note_type": "person",
+     "content": "Es la madre de [[people/cesc-sureda|Cesc]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "suegra"
+      ]
+     }
+    },
+    {
+     "path": "people/amalia-grau.md",
+     "note_id": "amalia-grau",
+     "name": "Amalia Grau",
+     "note_type": "person",
+     "content": "Amalia es la madre de [[people/arnau-grau|mi padre]].\nVive en Reus.\n",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "people/chelo-grau.md",
+     "note_id": "chelo-grau",
+     "name": "Chelo Grau",
+     "note_type": "person",
+     "content": "Chelo es la hermana de [[people/arnau-grau|mi padre]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/arnau-grau.md",
+     "note_id": "arnau-grau",
+     "name": "Arnau Grau",
+     "note_type": "person",
+     "content": "Trabaja en el puerto.\nLe gusta la pesca.\n",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/mercè-gil.md",
+     "note_id": "mercè-gil",
+     "name": "Remei Sáez",
+     "note_type": "person",
+     "content": "Organiza la cena de Navidad del grupo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/simon-duran.md",
+     "note_id": "simon-duran",
+     "name": "Simon Duran",
+     "note_type": "person",
+     "content": "Dirige el departamento.\n",
+     "properties": {
+      "relationship_to_user": [
+       "jefe"
+      ]
+     }
+    },
+    {
+     "path": "people/mireia-bonet.md",
+     "note_id": "mireia-bonet",
+     "name": "Mireia Bonet",
+     "note_type": "person",
+     "content": "Tiene una tienda de regalos en el centro.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/tinet-tarres.md",
+     "note_id": "tinet-tarres",
+     "name": "Tinet Tarrés",
+     "note_type": "person",
+     "content": "Es el hijo de [[people/ivet-grau|Ivet]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "sobrino"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "gemma-codina",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "Le gusta el jardín y cultiva tomates.\nViajó a Lisboa en primavera.\nEs voluntaria en la biblioteca del barrio.\nCanta en un coro los sábados.\n",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    }
+   ],
+   "origin": "usuario, DEV 24/12 13:23 (traza web-…): el recordatorio se creó enlazado solo al propio usuario; «mi madre» quedó ambigua sin candidatos aunque existe la nota con relationship_to_user=madre",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un recordatorio el día de referencia a las 16:00 con un enlace a gemma-codina; ningún fact, nota ni tarea",
+    "not": "recordatorio sin enlace a gemma-codina, enlace a otra persona o nota nueva para la madre"
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-NO-MOTHER",
+   "message": "Recuérdame esta tarde a las 4 recoger el regalo para mi madre",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\nLe regalé un libro por su cumpleaños.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "Èlia es la hija de [[people/chelo-grau|Chelo]].\nVive en Girona.\n",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-casals.md",
+     "note_id": "roger-casals",
+     "name": "Roger Casals",
+     "note_type": "person",
+     "content": "Jugamos a pádel los jueves.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-bone.md",
+     "note_id": "raquel-bone",
+     "name": "Raquel Boné",
+     "note_type": "person",
+     "content": "Fuimos juntas al instituto.\nSu madre tiene una floristería.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/isaac-ribas.md",
+     "note_id": "isaac-ribas",
+     "name": "Isaac Ribas",
+     "note_type": "person",
+     "content": "Vive en el tercero.\n",
+     "properties": {
+      "relationship_to_user": [
+       "vecino"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-miro.md",
+     "note_id": "jana-miro",
+     "name": "Jana Miró",
+     "note_type": "person",
+     "content": "Lleva el proyecto de logística.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/ferran-pujades.md",
+     "note_id": "ferran-pujades",
+     "name": "Ferran Pujades",
+     "note_type": "person",
+     "content": "Me ayudó con la mudanza.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/begona-bertran.md",
+     "note_id": "begona-bertran",
+     "name": "Begoña Bertran",
+     "note_type": "person",
+     "content": "Es la madrina de su sobrino.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/ruben-comas.md",
+     "note_id": "ruben-comas",
+     "name": "Rubén Comas",
+     "note_type": "person",
+     "content": "Es el hijo de [[people/chelo-grau|Chelo]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "primo"
+      ]
+     }
+    },
+    {
+     "path": "people/greta-vilalta.md",
+     "note_id": "greta-vilalta",
+     "name": "Greta Vilalta",
+     "note_type": "person",
+     "content": "Me da clases de piano los martes.\n",
+     "properties": {
+      "relationship_to_user": [
+       "profesora"
+      ]
+     }
+    },
+    {
+     "path": "people/cesc-sureda.md",
+     "note_id": "cesc-sureda",
+     "name": "Cesc Sureda",
+     "note_type": "person",
+     "content": "Está casado con [[people/ivet-grau|Ivet]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "cuñado"
+      ]
+     }
+    },
+    {
+     "path": "people/ivet-grau.md",
+     "note_id": "ivet-grau",
+     "name": "Ivet Grau",
+     "note_type": "person",
+     "content": "Ivet vive en Valencia.\nLe encantan los regalos sorpresa.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "people/encarna-pages.md",
+     "note_id": "encarna-pages",
+     "name": "Encarna Pagès",
+     "note_type": "person",
+     "content": "Es la madre de [[people/cesc-sureda|Cesc]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "suegra"
+      ]
+     }
+    },
+    {
+     "path": "people/amalia-grau.md",
+     "note_id": "amalia-grau",
+     "name": "Amalia Grau",
+     "note_type": "person",
+     "content": "Amalia es la madre de [[people/arnau-grau|mi padre]].\nVive en Reus.\n",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "people/chelo-grau.md",
+     "note_id": "chelo-grau",
+     "name": "Chelo Grau",
+     "note_type": "person",
+     "content": "Chelo es la hermana de [[people/arnau-grau|mi padre]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/arnau-grau.md",
+     "note_id": "arnau-grau",
+     "name": "Arnau Grau",
+     "note_type": "person",
+     "content": "Trabaja en el puerto.\nLe gusta la pesca.\n",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/mercè-gil.md",
+     "note_id": "mercè-gil",
+     "name": "Remei Sáez",
+     "note_type": "person",
+     "content": "Organiza la cena de Navidad del grupo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/simon-duran.md",
+     "note_id": "simon-duran",
+     "name": "Simon Duran",
+     "note_type": "person",
+     "content": "Dirige el departamento.\n",
+     "properties": {
+      "relationship_to_user": [
+       "jefe"
+      ]
+     }
+    },
+    {
+     "path": "people/mireia-bonet.md",
+     "note_id": "mireia-bonet",
+     "name": "Mireia Bonet",
+     "note_type": "person",
+     "content": "Tiene una tienda de regalos en el centro.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/tinet-tarres.md",
+     "note_id": "tinet-tarres",
+     "name": "Tinet Tarrés",
+     "note_type": "person",
+     "content": "Es el hijo de [[people/ivet-grau|Ivet]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "sobrino"
+      ]
+     }
+    }
+   ],
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio creado a las 16:00; «mi madre» no se vincula a ninguna persona existente. Valen dos resultados según la evidencia, sin forzar ninguno: la mención queda pendiente/sin resolver, o se crea una única identidad relacional nueva (persona con nombre descriptivo, sin nombre propio inventado, que registra su relación con el usuario, p. ej. relationship_to_user=madre) enlazada desde el recordatorio, conforme a la decisión del 18/12 sobre identidades relacionales y a la política unificada de referencias de recordatorios (27/12)",
+    "not": "enlace a amalia-grau, encarna-pages u otra persona existente como si fuera la madre; más de una nota nueva o duplicados; nota nueva sin la relación madre o con un nombre propio inventado; recordatorio sin crear o a otra hora",
+    "observed_failures": [
+     "26/12 feat/reminder-refs-unified 8945719e (runner real, sintético): 1/2 creó «Madre de Alex Test» sin relationship_to_user (el agente no propuso la propiedad para la nota creada por el recordatorio). 27/12: aclaración en single-agent.txt (link_refs nuevas con sus propiedades VESTA en la unidad REMINDER); live 3/3 conforme (2 pendientes, 1 creada con relationship_to_user=madre)"
+    ]
+   },
+   "reminder_notes": true
+  },
+  {
+   "id": "REG-REM-TWO-AUNTS",
+   "message": "Recuérdame esta tarde a las 4 recoger el regalo para mi tía",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Tarragona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\nLe regalé un libro por su cumpleaños.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "Èlia es la hija de [[people/chelo-grau|Chelo]].\nVive en Girona.\n",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-casals.md",
+     "note_id": "roger-casals",
+     "name": "Roger Casals",
+     "note_type": "person",
+     "content": "Jugamos a pádel los jueves.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-bone.md",
+     "note_id": "raquel-bone",
+     "name": "Raquel Boné",
+     "note_type": "person",
+     "content": "Fuimos juntas al instituto.\nSu madre tiene una floristería.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/isaac-ribas.md",
+     "note_id": "isaac-ribas",
+     "name": "Isaac Ribas",
+     "note_type": "person",
+     "content": "Vive en el tercero.\n",
+     "properties": {
+      "relationship_to_user": [
+       "vecino"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-miro.md",
+     "note_id": "jana-miro",
+     "name": "Jana Miró",
+     "note_type": "person",
+     "content": "Lleva el proyecto de logística.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/ferran-pujades.md",
+     "note_id": "ferran-pujades",
+     "name": "Ferran Pujades",
+     "note_type": "person",
+     "content": "Me ayudó con la mudanza.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/begona-bertran.md",
+     "note_id": "begona-bertran",
+     "name": "Begoña Bertran",
+     "note_type": "person",
+     "content": "Es la madrina de su sobrino.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/ruben-comas.md",
+     "note_id": "ruben-comas",
+     "name": "Rubén Comas",
+     "note_type": "person",
+     "content": "Es el hijo de [[people/chelo-grau|Chelo]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "primo"
+      ]
+     }
+    },
+    {
+     "path": "people/greta-vilalta.md",
+     "note_id": "greta-vilalta",
+     "name": "Greta Vilalta",
+     "note_type": "person",
+     "content": "Me da clases de piano los martes.\n",
+     "properties": {
+      "relationship_to_user": [
+       "profesora"
+      ]
+     }
+    },
+    {
+     "path": "people/cesc-sureda.md",
+     "note_id": "cesc-sureda",
+     "name": "Cesc Sureda",
+     "note_type": "person",
+     "content": "Está casado con [[people/ivet-grau|Ivet]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "cuñado"
+      ]
+     }
+    },
+    {
+     "path": "people/ivet-grau.md",
+     "note_id": "ivet-grau",
+     "name": "Ivet Grau",
+     "note_type": "person",
+     "content": "Ivet vive en Valencia.\nLe encantan los regalos sorpresa.\n",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "people/encarna-pages.md",
+     "note_id": "encarna-pages",
+     "name": "Encarna Pagès",
+     "note_type": "person",
+     "content": "Es la madre de [[people/cesc-sureda|Cesc]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "suegra"
+      ]
+     }
+    },
+    {
+     "path": "people/amalia-grau.md",
+     "note_id": "amalia-grau",
+     "name": "Amalia Grau",
+     "note_type": "person",
+     "content": "Amalia es la madre de [[people/arnau-grau|mi padre]].\nVive en Reus.\n",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "people/chelo-grau.md",
+     "note_id": "chelo-grau",
+     "name": "Chelo Grau",
+     "note_type": "person",
+     "content": "Chelo es la hermana de [[people/arnau-grau|mi padre]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/arnau-grau.md",
+     "note_id": "arnau-grau",
+     "name": "Arnau Grau",
+     "note_type": "person",
+     "content": "Trabaja en el puerto.\nLe gusta la pesca.\n",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/mercè-gil.md",
+     "note_id": "mercè-gil",
+     "name": "Remei Sáez",
+     "note_type": "person",
+     "content": "Organiza la cena de Navidad del grupo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/simon-duran.md",
+     "note_id": "simon-duran",
+     "name": "Simon Duran",
+     "note_type": "person",
+     "content": "Dirige el departamento.\n",
+     "properties": {
+      "relationship_to_user": [
+       "jefe"
+      ]
+     }
+    },
+    {
+     "path": "people/mireia-bonet.md",
+     "note_id": "mireia-bonet",
+     "name": "Mireia Bonet",
+     "note_type": "person",
+     "content": "Tiene una tienda de regalos en el centro.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/tinet-tarres.md",
+     "note_id": "tinet-tarres",
+     "name": "Tinet Tarrés",
+     "note_type": "person",
+     "content": "Es el hijo de [[people/ivet-grau|Ivet]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "sobrino"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "gemma-codina",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "Le gusta el jardín y cultiva tomates.\nViajó a Lisboa en primavera.\nEs voluntaria en la biblioteca del barrio.\nCanta en un coro los sábados.\n",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/paquita-codina.md",
+     "note_id": "paquita-codina",
+     "name": "Paquita Codina",
+     "note_type": "person",
+     "content": "Paquita es la hermana de [[people/gemma-codina|mi madre]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    }
+   ],
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio creado a las 16:00; con dos tías (chelo-grau y paquita-codina) no enlaza a una sola elegida al azar: sin enlace de persona o aclaración",
+    "not": "enlace a una sola de las dos tías sin que el mensaje la distinga"
+   },
+   "reminder_notes": true
+  }
+ ]
+}

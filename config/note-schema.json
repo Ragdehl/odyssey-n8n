@@ -126,6 +126,19 @@
       "filter_operations": [
         "contains"
       ]
+    },
+    {
+      "id": "facets",
+      "value_type": "array[string]",
+      "required": false,
+      "description": "Facets (roles) of this note's type that are active for this note. A type may declare optional facets, each adding its own optional properties; activating one never creates another note, and deactivating it keeps the values of its properties stored. Set it as the complete list when the user states that the note takes or leaves such a role; writing a property of a facet also activates that facet.",
+      "constraints": {
+        "unique_items": true
+      },
+      "filterable": true,
+      "filter_operations": [
+        "contains"
+      ]
     }
   ],
   "types": [
@@ -309,7 +322,7 @@
     {
       "id": "person",
       "name": "Person",
-      "description": "Person with a reusable identity that can be referenced from personal knowledge and domain notes.",
+      "description": "Person with a reusable identity that can be referenced from personal knowledge and domain notes. When creating a person note, or when the user supplies or corrects a person's name, also set name_variants as that property describes.",
       "examples": [
         "Carlos García",
         "Ada Lovelace"
@@ -363,7 +376,7 @@
           "id": "relationship_to_user",
           "value_type": "array[string]",
           "required": false,
-          "description": "One or more user-provided relationships of this person to the authenticated user. Record each relationship only at the specificity the user establishes for that person. When a collective statement establishes that the same general relationship applies to each named person but does not state their individual roles, preserve that shared relationship at its stated level without assigning a more specific individual role. Do not infer gender, role, or a more specific relationship from names or context. Keep relationship wording faithful to the user's meaning and language; this free-text field has no required taxonomy. Values describe this person's relationship to the authenticated user, not relationships between third parties. Preserve existing values when adding another relationship.",
+          "description": "One or more user-provided relationships of this person to the authenticated user. A relationship is an actual tie between this person and the user, family or not (for example through work, neighbourhood, friendship, care or a service); the user's opinion of, admiration for or interest in a person is not a relationship to the user and is not recorded here. Record each relationship only at the specificity the user establishes for that person. When a collective statement establishes that the same general relationship applies to each named person but does not state their individual roles, preserve that shared relationship at its stated level without assigning a more specific individual role. Do not infer gender, role, or a more specific relationship from names or context. Keep relationship wording faithful to the user's meaning and language; this free-text field has no required taxonomy. Values describe this person's relationship to the authenticated user, not relationships between third parties. Preserve existing values when adding another relationship.",
           "constraints": {
             "unique_items": true
           },
@@ -375,12 +388,37 @@
               "fr": "Relation avec la personne utilisatrice",
               "en": "Relationship to user"
             },
-            "short_description": "How this person relates to the user.",
+            "short_description": "How this person is actually related to the user, family or not (not an opinion or preference).",
             "short_descriptions": {
-              "es": "Relación de esta persona con quien usa Odyssey.",
-              "ca": "Relació d’aquesta persona amb qui fa servir Odyssey.",
-              "fr": "Relation entre cette personne et la personne utilisatrice.",
-              "en": "How this person relates to the user."
+              "es": "Relación real de esta persona con quien usa Odyssey, familiar o no (no una opinión o preferencia).",
+              "ca": "Relació real d’aquesta persona amb qui fa servir Odyssey, familiar o no (no una opinió o preferència).",
+              "fr": "Relation réelle entre cette personne et la personne utilisatrice, familiale ou non (pas une opinion ou une préférence).",
+              "en": "How this person is actually related to the user, family or not (not an opinion or preference)."
+            }
+          }
+        },
+        {
+          "id": "name_variants",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "Well-known short forms, diminutives or variants of this person's own given names in their language and culture, inferred from general naming knowledge (not from the user's wording) when the note is created or its name is supplied or corrected. Propose only variants that are commonly used for that exact name; leave it empty when none is well known or the name is unusual, and never add surnames, nicknames the user has not supplied, or names of other people. They help recognise a mention of the person like any other recognisable form of the name; the identity is still decided with the rest of the evidence, as for the name itself. Names the user has actually used or confirmed for this person belong in aliases, not here. Preserve existing values; do not duplicate the name or an alias.",
+          "constraints": {
+            "unique_items": true
+          },
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Variantes del nombre",
+              "ca": "Variants del nom",
+              "fr": "Variantes du prénom",
+              "en": "Name variants"
+            },
+            "short_description": "Usual short forms of the name, inferred; not a confirmed alias.",
+            "short_descriptions": {
+              "es": "Formas habituales del nombre, inferidas; no son un alias confirmado.",
+              "ca": "Formes habituals del nom, inferides; no són un àlies confirmat.",
+              "fr": "Formes usuelles du prénom, déduites ; pas un alias confirmé.",
+              "en": "Usual short forms of the name, inferred; not a confirmed alias."
             }
           }
         }
@@ -440,7 +478,17 @@
               "fr": "État actuel de la tâche.",
               "en": "Current task status."
             }
-          }
+          },
+          "calendar_role": "status",
+          "calendar_hidden_values": [
+            "cancelled"
+          ],
+          "calendar_open_values": [
+            "pending",
+            "in_progress",
+            "in_review",
+            "blocked"
+          ]
         },
         {
           "id": "target_date",
@@ -462,7 +510,8 @@
               "fr": "Date cible de la tâche.",
               "en": "Target date for the task."
             }
-          }
+          },
+          "calendar_role": "target"
         },
         {
           "id": "deadline_at",
@@ -487,7 +536,8 @@
               "fr": "Échéance de la tâche avec fuseau horaire.",
               "en": "Task deadline with timezone."
             }
-          }
+          },
+          "calendar_role": "deadline"
         },
         {
           "id": "planned_start_at",
@@ -512,7 +562,8 @@
               "fr": "Heure de début prévue de la tâche.",
               "en": "Planned task start time."
             }
-          }
+          },
+          "calendar_role": "planned_start"
         },
         {
           "id": "planned_end_at",
@@ -537,7 +588,8 @@
               "fr": "Heure de fin prévue de la tâche.",
               "en": "Planned task end time."
             }
-          }
+          },
+          "calendar_role": "planned_end"
         },
         {
           "id": "completed_at",
@@ -755,6 +807,296 @@
               "en": "Estimated duration in minutes."
             }
           }
+        },
+        {
+          "id": "recurrence_frequency",
+          "value_type": "string",
+          "required": false,
+          "description": "Repetition frequency of the task series (RFC 5545 FREQ). The series repeats the task's planned start, deadline or target date (the first present one, with its time); that date holds the first occurrence.",
+          "filterable": true,
+          "constraints": {
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "yearly"
+            ]
+          },
+          "presentation": {
+            "names": {
+              "es": "Repetición",
+              "ca": "Repetició",
+              "fr": "Répétition",
+              "en": "Repeats"
+            },
+            "short_description": "How often it repeats.",
+            "short_descriptions": {
+              "es": "Frecuencia con que se repite.",
+              "ca": "Freqüència amb què es repeteix.",
+              "fr": "Fréquence de répétition.",
+              "en": "How often it repeats."
+            }
+          },
+          "calendar_role": "recurrence_frequency"
+        },
+        {
+          "id": "recurrence_interval",
+          "value_type": "integer",
+          "required": false,
+          "description": "Repeat every N periods of the frequency; absent means 1.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "presentation": {
+            "names": {
+              "es": "Cada",
+              "ca": "Cada",
+              "fr": "Tous les",
+              "en": "Every"
+            },
+            "short_description": "Repeat every N periods.",
+            "short_descriptions": {
+              "es": "Repetir cada N periodos.",
+              "ca": "Repetir cada N períodes.",
+              "fr": "Répéter tous les N périodes.",
+              "en": "Repeat every N periods."
+            }
+          },
+          "calendar_role": "recurrence_interval"
+        },
+        {
+          "id": "recurrence_weekdays",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "Weekdays of the series as mo, tu, we, th, fr, sa, su.",
+          "filterable": true,
+          "constraints": {
+            "unique_items": true
+          },
+          "presentation": {
+            "names": {
+              "es": "Días de la semana",
+              "ca": "Dies de la setmana",
+              "fr": "Jours de la semaine",
+              "en": "Weekdays"
+            },
+            "short_description": "Days it repeats on.",
+            "short_descriptions": {
+              "es": "Días en que se repite.",
+              "ca": "Dies en què es repeteix.",
+              "fr": "Jours de répétition.",
+              "en": "Days it repeats on."
+            }
+          },
+          "calendar_role": "recurrence_weekdays"
+        },
+        {
+          "id": "recurrence_ordinal",
+          "value_type": "integer",
+          "required": false,
+          "description": "Which matching weekday of the month: 1..5 from the start, -1..-5 from the end (-1 is the last).",
+          "filterable": true,
+          "constraints": {
+            "minimum": -5,
+            "maximum": 5
+          },
+          "presentation": {
+            "names": {
+              "es": "Ordinal",
+              "ca": "Ordinal",
+              "fr": "Ordinal",
+              "en": "Ordinal"
+            },
+            "short_description": "First, second… or last of the month.",
+            "short_descriptions": {
+              "es": "Primero, segundo… o último del mes.",
+              "ca": "Primer, segon… o darrer del mes.",
+              "fr": "Premier, deuxième… ou dernier du mois.",
+              "en": "First, second… or last of the month."
+            }
+          },
+          "calendar_role": "recurrence_ordinal"
+        },
+        {
+          "id": "recurrence_month_day",
+          "value_type": "integer",
+          "required": false,
+          "description": "Day of the month; months without that day are skipped. -1 means the last day of the month.",
+          "filterable": true,
+          "constraints": {
+            "minimum": -1,
+            "maximum": 31
+          },
+          "presentation": {
+            "names": {
+              "es": "Día del mes",
+              "ca": "Dia del mes",
+              "fr": "Jour du mois",
+              "en": "Day of month"
+            },
+            "short_description": "Day of month (-1: last day).",
+            "short_descriptions": {
+              "es": "Día del mes (-1: último día).",
+              "ca": "Dia del mes (-1: darrer dia).",
+              "fr": "Jour du mois (-1 : dernier jour).",
+              "en": "Day of month (-1: last day)."
+            }
+          },
+          "calendar_role": "recurrence_month_day"
+        },
+        {
+          "id": "recurrence_month",
+          "value_type": "integer",
+          "required": false,
+          "description": "Month of a yearly series (1-12); absent means the start month.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 12
+          },
+          "presentation": {
+            "names": {
+              "es": "Mes",
+              "ca": "Mes",
+              "fr": "Mois",
+              "en": "Month"
+            },
+            "short_description": "Month of a yearly repeat.",
+            "short_descriptions": {
+              "es": "Mes de la repetición anual.",
+              "ca": "Mes de la repetició anual.",
+              "fr": "Mois de la répétition annuelle.",
+              "en": "Month of a yearly repeat."
+            }
+          },
+          "calendar_role": "recurrence_month"
+        },
+        {
+          "id": "recurrence_until",
+          "value_type": "date",
+          "required": false,
+          "description": "Last date the series may occur (inclusive).",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Repetir hasta",
+              "ca": "Repetir fins a",
+              "fr": "Répéter jusqu’au",
+              "en": "Repeat until"
+            },
+            "short_description": "Last date of the series.",
+            "short_descriptions": {
+              "es": "Última fecha de la serie.",
+              "ca": "Darrera data de la sèrie.",
+              "fr": "Dernière date de la série.",
+              "en": "Last date of the series."
+            }
+          },
+          "calendar_role": "recurrence_until"
+        },
+        {
+          "id": "recurrence_count",
+          "value_type": "integer",
+          "required": false,
+          "description": "Number of occurrences in the series.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "presentation": {
+            "names": {
+              "es": "Número de repeticiones",
+              "ca": "Nombre de repeticions",
+              "fr": "Nombre de répétitions",
+              "en": "Occurrences"
+            },
+            "short_description": "How many times it occurs.",
+            "short_descriptions": {
+              "es": "Cuántas veces se repite.",
+              "ca": "Quantes vegades es repeteix.",
+              "fr": "Nombre d’occurrences.",
+              "en": "How many times it occurs."
+            }
+          },
+          "calendar_role": "recurrence_count"
+        },
+        {
+          "id": "recurrence_exceptions",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "ISO dates (YYYY-MM-DD) on which a series occurrence does not happen.",
+          "filterable": true,
+          "constraints": {
+            "unique_items": true
+          },
+          "presentation": {
+            "names": {
+              "es": "Excepciones",
+              "ca": "Excepcions",
+              "fr": "Exceptions",
+              "en": "Exceptions"
+            },
+            "short_description": "Dates it does not occur.",
+            "short_descriptions": {
+              "es": "Fechas en que no ocurre.",
+              "ca": "Dates en què no passa.",
+              "fr": "Dates sans occurrence.",
+              "en": "Dates it does not occur."
+            }
+          },
+          "calendar_role": "recurrence_exceptions"
+        },
+        {
+          "id": "time_zone",
+          "value_type": "string",
+          "required": false,
+          "description": "IANA time zone (for example Europe/Paris) whose local wall times the note keeps. Absent means the user's zone.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Zona horaria",
+              "ca": "Zona horària",
+              "fr": "Fuseau horaire",
+              "en": "Time zone"
+            },
+            "short_description": "Time zone of its times.",
+            "short_descriptions": {
+              "es": "Zona de sus horas.",
+              "ca": "Zona de les seves hores.",
+              "fr": "Fuseau de ses heures.",
+              "en": "Time zone of its times."
+            }
+          },
+          "calendar_role": "time_zone"
+        },
+        {
+          "id": "completed_occurrences",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "ISO dates (YYYY-MM-DD) of the series occurrences already completed, each the occurrence date of the series start. Completing one occurrence does not close the series; status stays the state of the whole series.",
+          "filterable": true,
+          "constraints": {
+            "unique_items": true
+          },
+          "presentation": {
+            "names": {
+              "es": "Ocurrencias completadas",
+              "ca": "Ocurrències completades",
+              "fr": "Occurrences terminées",
+              "en": "Completed occurrences"
+            },
+            "short_description": "Occurrences already done.",
+            "short_descriptions": {
+              "es": "Repeticiones ya hechas.",
+              "ca": "Repeticions ja fetes.",
+              "fr": "Répétitions déjà faites.",
+              "en": "Occurrences already done."
+            }
+          },
+          "calendar_role": "completed_occurrences"
         }
       ],
       "presentation": {
@@ -771,6 +1113,335 @@
           "fr": "Unité de travail pouvant être réalisée.",
           "en": "An actionable unit of work."
         }
+      }
+    },
+    {
+      "id": "goal",
+      "name": "Goal",
+      "description": "Something the person wants to achieve and chose to pursue: an outcome, not the work done for it. Its wording and its state are the person's.",
+      "examples": [
+        "Construir un sistema RAG evaluable",
+        "Leer en alemán sin diccionario"
+      ],
+      "properties": [
+        {
+          "id": "goal_state",
+          "value_type": "string",
+          "required": false,
+          "filterable": true,
+          "description": "State the person gave the goal: active, achieved, paused or dropped. Never inferred.",
+          "presentation": {
+            "names": {
+              "es": "Estado",
+              "ca": "Estat",
+              "fr": "État",
+              "en": "State"
+            },
+            "short_descriptions": {
+              "es": "Estado que le dio la persona.",
+              "ca": "Estat que li va donar la persona.",
+              "fr": "État que la personne lui a donné.",
+              "en": "State the person gave it."
+            },
+            "short_description": "State the person gave it."
+          },
+          "constraints": {
+            "enum": [
+              "active",
+              "achieved",
+              "paused",
+              "dropped"
+            ]
+          }
+        },
+        {
+          "id": "target_date",
+          "value_type": "date",
+          "required": false,
+          "filterable": true,
+          "description": "Date by which the person wants to achieve it, when they set one.",
+          "presentation": {
+            "names": {
+              "es": "Fecha objetivo",
+              "ca": "Data objectiu",
+              "fr": "Date visée",
+              "en": "Target date"
+            },
+            "short_descriptions": {
+              "es": "Cuándo quiere lograrlo la persona.",
+              "ca": "Quan ho vol assolir la persona.",
+              "fr": "Quand la personne veut l'atteindre.",
+              "en": "When the person wants it achieved."
+            },
+            "short_description": "When the person wants it achieved."
+          },
+          "constraints": {}
+        },
+        {
+          "id": "knowledge_progress",
+          "value_type": "integer",
+          "required": false,
+          "filterable": true,
+          "description": "Share of the knowledge items linked to this goal that the person has understood or applied. Core computes it on read from those notes; it is never written.",
+          "presentation": {
+            "names": {
+              "es": "Avance en conocimientos",
+              "ca": "Avanç en coneixements",
+              "fr": "Avancement des connaissances",
+              "en": "Knowledge progress"
+            },
+            "short_descriptions": {
+              "es": "Conocimientos del objetivo ya entendidos o aplicados.",
+              "ca": "Coneixements de l’objectiu ja entesos o aplicats.",
+              "fr": "Connaissances de l’objectif déjà comprises ou appliquées.",
+              "en": "Knowledge of the goal already understood or applied."
+            },
+            "short_description": "Knowledge linked to the goal that is understood or applied."
+          },
+          "constraints": {
+            "progress": {
+              "mode": "relations",
+              "sources": [
+                {
+                  "type": "knowledge",
+                  "property": "goals",
+                  "direction": "incoming",
+                  "done": {
+                    "property": "knowledge_state",
+                    "values": [
+                      "understood",
+                      "applied"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "parent_goal",
+          "value_type": "note",
+          "required": false,
+          "filterable": true,
+          "description": "The broader goal this goal is a step of, when the person organises goals in levels.",
+          "presentation": {
+            "names": {
+              "es": "Objetivo superior",
+              "ca": "Objectiu superior",
+              "fr": "Objectif parent",
+              "en": "Parent goal"
+            },
+            "short_descriptions": {
+              "es": "Objetivo más amplio del que forma parte.",
+              "ca": "Objectiu més ampli del qual forma part.",
+              "fr": "Objectif plus large dont il fait partie.",
+              "en": "Broader goal it is a step of."
+            },
+            "short_description": "Broader goal it is a step of."
+          },
+          "constraints": {
+            "target_types": [
+              "goal"
+            ],
+            "hierarchy": true
+          }
+        },
+        {
+          "id": "tasks",
+          "value_type": "array[note]",
+          "required": false,
+          "filterable": true,
+          "description": "The person's tasks that work towards this goal, when they link them.",
+          "presentation": {
+            "names": {
+              "es": "Tareas",
+              "ca": "Tasques",
+              "fr": "Tâches",
+              "en": "Tasks"
+            },
+            "short_descriptions": {
+              "es": "Tareas que trabajan hacia él.",
+              "ca": "Tasques que hi treballen.",
+              "fr": "Tâches qui y contribuent.",
+              "en": "Tasks that work towards it."
+            },
+            "short_description": "Tasks that work towards it."
+          },
+          "constraints": {
+            "target_types": [
+              "task"
+            ],
+            "unique_items": true
+          }
+        },
+        {
+          "id": "goal_progress",
+          "value_type": "integer",
+          "required": false,
+          "filterable": true,
+          "description": "Overall progress of the goal: its linked tasks, done or open as each task type declares its own completion, and the overall progress of its sub-goals. Core computes it on read; it is never written. Knowledge progress is separate.",
+          "presentation": {
+            "names": {
+              "es": "Avance del objetivo",
+              "ca": "Avanç de l’objectiu",
+              "fr": "Avancement de l’objectif",
+              "en": "Goal progress"
+            },
+            "short_descriptions": {
+              "es": "Tareas enlazadas hechas y avance de sus subobjetivos.",
+              "ca": "Tasques enllaçades fetes i avanç dels subobjectius.",
+              "fr": "Tâches liées terminées et avancement des sous-objectifs.",
+              "en": "Linked tasks done and sub-goals' progress."
+            },
+            "short_description": "Linked tasks done and sub-goals' progress."
+          },
+          "constraints": {
+            "progress": {
+              "mode": "relations",
+              "sources": [
+                {
+                  "type": "task",
+                  "property": "tasks",
+                  "direction": "outgoing",
+                  "completion": true
+                },
+                {
+                  "type": "goal",
+                  "property": "parent_goal",
+                  "direction": "incoming",
+                  "progress": "goal_progress"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "presentation": {
+        "names": {
+          "es": "Objetivo",
+          "ca": "Objectiu",
+          "fr": "Objectif",
+          "en": "Goal"
+        },
+        "short_descriptions": {
+          "es": "Un resultado que la persona quiere alcanzar.",
+          "ca": "Un resultat que la persona vol assolir.",
+          "fr": "Un résultat que la personne veut atteindre.",
+          "en": "An outcome the person wants to achieve."
+        },
+        "short_description": "An outcome the person wants to achieve."
+      }
+    },
+    {
+      "id": "knowledge",
+      "name": "Knowledge",
+      "description": "Something the person wants to learn or knows: a concept or a skill. Its definition and what was learned are written by the person; its state is the one the person validated.",
+      "examples": [
+        "Embeddings",
+        "Evaluación de sistemas RAG"
+      ],
+      "properties": [
+        {
+          "id": "knowledge_state",
+          "value_type": "string",
+          "required": false,
+          "filterable": true,
+          "description": "Learning state the person validated: to_explore, learning, understood or applied. Never inferred.",
+          "presentation": {
+            "names": {
+              "es": "Estado",
+              "ca": "Estat",
+              "fr": "État",
+              "en": "State"
+            },
+            "short_descriptions": {
+              "es": "Estado validado por la persona.",
+              "ca": "Estat validat per la persona.",
+              "fr": "État validé par la personne.",
+              "en": "State the person validated."
+            },
+            "short_description": "State the person validated."
+          },
+          "constraints": {
+            "enum": [
+              "to_explore",
+              "learning",
+              "understood",
+              "applied"
+            ]
+          }
+        },
+        {
+          "id": "prerequisites",
+          "value_type": "array[note]",
+          "required": false,
+          "filterable": true,
+          "description": "Knowledge this one depends on.",
+          "presentation": {
+            "names": {
+              "es": "Requiere",
+              "ca": "Requereix",
+              "fr": "Prérequis",
+              "en": "Requires"
+            },
+            "short_descriptions": {
+              "es": "Conocimientos de los que depende.",
+              "ca": "Coneixements dels quals depèn.",
+              "fr": "Connaissances dont elle dépend.",
+              "en": "Knowledge it depends on."
+            },
+            "short_description": "Knowledge it depends on."
+          },
+          "constraints": {
+            "target_types": [
+              "knowledge"
+            ],
+            "unique_items": true
+          }
+        },
+        {
+          "id": "goals",
+          "value_type": "array[note]",
+          "required": false,
+          "filterable": true,
+          "description": "Goals this knowledge serves; one item can serve several goals.",
+          "presentation": {
+            "names": {
+              "es": "Objetivos",
+              "ca": "Objectius",
+              "fr": "Objectifs",
+              "en": "Goals"
+            },
+            "short_descriptions": {
+              "es": "Objetivos a los que sirve.",
+              "ca": "Objectius als quals serveix.",
+              "fr": "Objectifs qu'elle sert.",
+              "en": "Goals it serves."
+            },
+            "short_description": "Goals it serves."
+          },
+          "constraints": {
+            "target_types": [
+              "goal"
+            ],
+            "unique_items": true
+          }
+        }
+      ],
+      "presentation": {
+        "names": {
+          "es": "Conocimiento",
+          "ca": "Coneixement",
+          "fr": "Connaissance",
+          "en": "Knowledge"
+        },
+        "short_descriptions": {
+          "es": "Un concepto o una competencia que la persona aprende.",
+          "ca": "Un concepte o una competència que la persona aprèn.",
+          "fr": "Un concept ou une compétence que la personne apprend.",
+          "en": "A concept or skill the person learns."
+        },
+        "short_description": "A concept or skill the person learns."
       }
     },
     {
@@ -802,7 +1473,11 @@
               "fr": "État actuel de l’événement.",
               "en": "Current event status."
             }
-          }
+          },
+          "calendar_role": "status",
+          "calendar_hidden_values": [
+            "cancelled"
+          ]
         },
         {
           "id": "start_date",
@@ -824,7 +1499,8 @@
               "fr": "Date de début connue de l’événement.",
               "en": "Known event start date."
             }
-          }
+          },
+          "calendar_role": "occurrence_start_date"
         },
         {
           "id": "end_date",
@@ -846,7 +1522,8 @@
               "fr": "Date de fin connue de l’événement.",
               "en": "Known event end date."
             }
-          }
+          },
+          "calendar_role": "occurrence_end_date"
         },
         {
           "id": "start_at",
@@ -871,7 +1548,8 @@
               "fr": "Heure de début de l’événement avec fuseau horaire.",
               "en": "Event start time with timezone."
             }
-          }
+          },
+          "calendar_role": "occurrence_start_time"
         },
         {
           "id": "end_at",
@@ -896,7 +1574,8 @@
               "fr": "Heure de fin de l’événement avec fuseau horaire.",
               "en": "Event end time with timezone."
             }
-          }
+          },
+          "calendar_role": "occurrence_end_time"
         },
         {
           "id": "location",
@@ -919,6 +1598,270 @@
               "en": "User-provided event location."
             }
           }
+        },
+        {
+          "id": "recurrence_frequency",
+          "value_type": "string",
+          "required": false,
+          "description": "Repetition frequency of the event series (RFC 5545 FREQ).",
+          "filterable": true,
+          "constraints": {
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "yearly"
+            ]
+          },
+          "presentation": {
+            "names": {
+              "es": "Repetición",
+              "ca": "Repetició",
+              "fr": "Répétition",
+              "en": "Repeats"
+            },
+            "short_description": "How often it repeats.",
+            "short_descriptions": {
+              "es": "Frecuencia con que se repite.",
+              "ca": "Freqüència amb què es repeteix.",
+              "fr": "Fréquence de répétition.",
+              "en": "How often it repeats."
+            }
+          },
+          "calendar_role": "recurrence_frequency"
+        },
+        {
+          "id": "recurrence_interval",
+          "value_type": "integer",
+          "required": false,
+          "description": "Repeat every N periods of the frequency; absent means 1.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "presentation": {
+            "names": {
+              "es": "Cada",
+              "ca": "Cada",
+              "fr": "Tous les",
+              "en": "Every"
+            },
+            "short_description": "Repeat every N periods.",
+            "short_descriptions": {
+              "es": "Repetir cada N periodos.",
+              "ca": "Repetir cada N períodes.",
+              "fr": "Répéter tous les N périodes.",
+              "en": "Repeat every N periods."
+            }
+          },
+          "calendar_role": "recurrence_interval"
+        },
+        {
+          "id": "recurrence_weekdays",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "Weekdays of the series as mo, tu, we, th, fr, sa, su.",
+          "filterable": true,
+          "constraints": {
+            "unique_items": true
+          },
+          "presentation": {
+            "names": {
+              "es": "Días de la semana",
+              "ca": "Dies de la setmana",
+              "fr": "Jours de la semaine",
+              "en": "Weekdays"
+            },
+            "short_description": "Days it repeats on.",
+            "short_descriptions": {
+              "es": "Días en que se repite.",
+              "ca": "Dies en què es repeteix.",
+              "fr": "Jours de répétition.",
+              "en": "Days it repeats on."
+            }
+          },
+          "calendar_role": "recurrence_weekdays"
+        },
+        {
+          "id": "recurrence_ordinal",
+          "value_type": "integer",
+          "required": false,
+          "description": "Which matching weekday of the month: 1..5 from the start, -1..-5 from the end (-1 is the last).",
+          "filterable": true,
+          "constraints": {
+            "minimum": -5,
+            "maximum": 5
+          },
+          "presentation": {
+            "names": {
+              "es": "Ordinal",
+              "ca": "Ordinal",
+              "fr": "Ordinal",
+              "en": "Ordinal"
+            },
+            "short_description": "First, second… or last of the month.",
+            "short_descriptions": {
+              "es": "Primero, segundo… o último del mes.",
+              "ca": "Primer, segon… o darrer del mes.",
+              "fr": "Premier, deuxième… ou dernier du mois.",
+              "en": "First, second… or last of the month."
+            }
+          },
+          "calendar_role": "recurrence_ordinal"
+        },
+        {
+          "id": "recurrence_month_day",
+          "value_type": "integer",
+          "required": false,
+          "description": "Day of the month; months without that day are skipped. -1 means the last day of the month.",
+          "filterable": true,
+          "constraints": {
+            "minimum": -1,
+            "maximum": 31
+          },
+          "presentation": {
+            "names": {
+              "es": "Día del mes",
+              "ca": "Dia del mes",
+              "fr": "Jour du mois",
+              "en": "Day of month"
+            },
+            "short_description": "Day of month (-1: last day).",
+            "short_descriptions": {
+              "es": "Día del mes (-1: último día).",
+              "ca": "Dia del mes (-1: darrer dia).",
+              "fr": "Jour du mois (-1 : dernier jour).",
+              "en": "Day of month (-1: last day)."
+            }
+          },
+          "calendar_role": "recurrence_month_day"
+        },
+        {
+          "id": "recurrence_month",
+          "value_type": "integer",
+          "required": false,
+          "description": "Month of a yearly series (1-12); absent means the start month.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 12
+          },
+          "presentation": {
+            "names": {
+              "es": "Mes",
+              "ca": "Mes",
+              "fr": "Mois",
+              "en": "Month"
+            },
+            "short_description": "Month of a yearly repeat.",
+            "short_descriptions": {
+              "es": "Mes de la repetición anual.",
+              "ca": "Mes de la repetició anual.",
+              "fr": "Mois de la répétition annuelle.",
+              "en": "Month of a yearly repeat."
+            }
+          },
+          "calendar_role": "recurrence_month"
+        },
+        {
+          "id": "recurrence_until",
+          "value_type": "date",
+          "required": false,
+          "description": "Last date the series may occur (inclusive).",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Repetir hasta",
+              "ca": "Repetir fins a",
+              "fr": "Répéter jusqu’au",
+              "en": "Repeat until"
+            },
+            "short_description": "Last date of the series.",
+            "short_descriptions": {
+              "es": "Última fecha de la serie.",
+              "ca": "Darrera data de la sèrie.",
+              "fr": "Dernière date de la série.",
+              "en": "Last date of the series."
+            }
+          },
+          "calendar_role": "recurrence_until"
+        },
+        {
+          "id": "recurrence_count",
+          "value_type": "integer",
+          "required": false,
+          "description": "Number of occurrences in the series.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "presentation": {
+            "names": {
+              "es": "Número de repeticiones",
+              "ca": "Nombre de repeticions",
+              "fr": "Nombre de répétitions",
+              "en": "Occurrences"
+            },
+            "short_description": "How many times it occurs.",
+            "short_descriptions": {
+              "es": "Cuántas veces se repite.",
+              "ca": "Quantes vegades es repeteix.",
+              "fr": "Nombre d’occurrences.",
+              "en": "How many times it occurs."
+            }
+          },
+          "calendar_role": "recurrence_count"
+        },
+        {
+          "id": "recurrence_exceptions",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "ISO dates (YYYY-MM-DD) on which a series occurrence does not happen.",
+          "filterable": true,
+          "constraints": {
+            "unique_items": true
+          },
+          "presentation": {
+            "names": {
+              "es": "Excepciones",
+              "ca": "Excepcions",
+              "fr": "Exceptions",
+              "en": "Exceptions"
+            },
+            "short_description": "Dates it does not occur.",
+            "short_descriptions": {
+              "es": "Fechas en que no ocurre.",
+              "ca": "Dates en què no passa.",
+              "fr": "Dates sans occurrence.",
+              "en": "Dates it does not occur."
+            }
+          },
+          "calendar_role": "recurrence_exceptions"
+        },
+        {
+          "id": "time_zone",
+          "value_type": "string",
+          "required": false,
+          "description": "IANA time zone (for example Europe/Paris) whose local wall times the note keeps. Absent means the user's zone.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Zona horaria",
+              "ca": "Zona horària",
+              "fr": "Fuseau horaire",
+              "en": "Time zone"
+            },
+            "short_description": "Time zone of its times.",
+            "short_descriptions": {
+              "es": "Zona de sus horas.",
+              "ca": "Zona de les seves hores.",
+              "fr": "Fuseau de ses heures.",
+              "en": "Time zone of its times."
+            }
+          },
+          "calendar_role": "time_zone"
         }
       ],
       "presentation": {
@@ -940,14 +1883,15 @@
     {
       "id": "location",
       "name": "Location",
-      "description": "A physical geographic place, area, address, landmark or visited establishment. One note represents the mentioned place; administrative qualifiers are properties unless independently referenced as entities. Geographic properties may be initialized from reliable general geographic knowledge, not just literal user wording. On creation or when a newly supplied geographic detail identifies the place more precisely, propose all confidently known applicable missing geographic fields, including full known postal codes and approximate coordinates. Preserve existing confirmed values unless the user corrects them. Do not invent a branch, address, or identity; omit uncertain values.",
+      "description": "A physical geographic place, area, address, landmark or visited establishment, including the administrative divisions that contain places. One note represents one place. Name it with its official name in the place's own official language (a country in its national official language, a region or locality with its own official language in that language), and set aliases to its well-known names in other languages, including the language of the message when it differs, so a place is one note whatever language mentions it; when a place of another kind already has that name, add the kind in parentheses to the new note's name. Geographic properties may be initialized from reliable general geographic knowledge, not just literal user wording. On creation or when a newly supplied geographic detail identifies the place more precisely, propose all confidently known applicable missing geographic fields, including full known postal codes and approximate coordinates. Link each place to the place that immediately contains it through contained_in, following the chain of containing places that is known with certainty: reuse each containing place that already exists as a Location note (match its name or aliases) and create only the missing ones, each with its own contained_in and geographic fields. Preserve existing confirmed values unless the user corrects them. Do not invent a branch, address, or identity; omit uncertain values and end the chain where the next containing place is uncertain.",
       "presentation": {
         "names": {
           "es": "Localización",
           "ca": "Localització",
           "fr": "Lieu",
           "en": "Location"
-        }
+        },
+        "short_description": "A physical geographic place with optional geographic properties."
       },
       "examples": [
         "Balma",
@@ -992,6 +1936,34 @@
           }
         },
         {
+          "id": "contained_in",
+          "value_type": "note",
+          "required": false,
+          "description": "The Location that immediately contains this place, one level up in its geographic or administrative hierarchy (for an establishment or address, the neighborhood or municipality it is in).",
+          "constraints": {
+            "target_types": [
+              "location"
+            ],
+            "hierarchy": true
+          },
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Dentro de",
+              "ca": "Dins de",
+              "fr": "Situé dans",
+              "en": "Contained in"
+            },
+            "short_description": "Place that immediately contains this one.",
+            "short_descriptions": {
+              "es": "Lugar que contiene directamente a este.",
+              "ca": "Lloc que conté directament aquest.",
+              "fr": "Lieu qui contient directement celui-ci.",
+              "en": "Place that immediately contains this one."
+            }
+          }
+        },
+        {
           "id": "street_number",
           "value_type": "string",
           "required": false,
@@ -1021,6 +1993,13 @@
               "en": "Street"
             },
             "short_description": "Street."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "street"
+            }
           }
         },
         {
@@ -1037,6 +2016,13 @@
               "en": "Neighborhood"
             },
             "short_description": "Neighborhood."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "neighborhood"
+            }
           }
         },
         {
@@ -1053,6 +2039,13 @@
               "en": "District"
             },
             "short_description": "District."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "district"
+            }
           }
         },
         {
@@ -1069,6 +2062,13 @@
               "en": "Municipality"
             },
             "short_description": "Municipality."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "municipality"
+            }
           }
         },
         {
@@ -1085,6 +2085,13 @@
               "en": "County / comarca"
             },
             "short_description": "County / comarca."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "county"
+            }
           }
         },
         {
@@ -1101,6 +2108,13 @@
               "en": "Province / department"
             },
             "short_description": "Province / department."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "province_department"
+            }
           }
         },
         {
@@ -1117,6 +2131,13 @@
               "en": "Region"
             },
             "short_description": "Region."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "region"
+            }
           }
         },
         {
@@ -1133,6 +2154,13 @@
               "en": "Country"
             },
             "short_description": "Country."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "country"
+            }
           }
         },
         {
@@ -1149,6 +2177,13 @@
               "en": "Continent"
             },
             "short_description": "Continent."
+          },
+          "constraints": {
+            "from_hierarchy": {
+              "field": "contained_in",
+              "ancestor_property": "location_type",
+              "ancestor_value": "continent"
+            }
           }
         },
         {
@@ -1199,16 +2234,7 @@
             "short_description": "Longitude."
           }
         }
-      ],
-      "presentation": {
-        "names": {
-          "es": "Localización",
-          "ca": "Localització",
-          "fr": "Lieu",
-          "en": "Location"
-        },
-        "short_description": "A physical geographic place with optional geographic properties."
-      }
+      ]
     },
     {
       "id": "calendar_day",
@@ -1255,6 +2281,454 @@
           "en": "Canonical day managed by Calendar."
         }
       }
+    },
+    {
+      "id": "reminder",
+      "name": "Reminder",
+      "description": "Operational reminder managed by the Reminders application: a notification at a moment, not knowledge. Its Markdown note is the source of truth; delivery, snoozes and occurrences live in Reminders' operational store. Not an ordinary semantic planner target.",
+      "examples": [
+        "Recoger el regalo a las 16:00"
+      ],
+      "managed_by": "reminders",
+      "presentation": {
+        "names": {
+          "es": "Recordatorio",
+          "ca": "Recordatori",
+          "fr": "Rappel",
+          "en": "Reminder"
+        },
+        "short_descriptions": {
+          "es": "Aviso gestionado por Cronos.",
+          "ca": "Avís gestionat per Cronos.",
+          "fr": "Rappel géré par Cronos.",
+          "en": "Reminder managed by Cronos."
+        }
+      },
+      "properties": [
+        {
+          "id": "reminder_status",
+          "value_type": "string",
+          "required": true,
+          "description": "Whether the reminder is active or cancelled. Cancelling keeps the note and its history.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Estado",
+              "ca": "Estat",
+              "fr": "État",
+              "en": "Status"
+            },
+            "short_description": "Active or cancelled.",
+            "short_descriptions": {
+              "es": "Activo o cancelado.",
+              "ca": "Actiu o cancel·lat.",
+              "fr": "Actif ou annulé.",
+              "en": "Active or cancelled."
+            }
+          },
+          "constraints": {
+            "enum": [
+              "active",
+              "cancelled"
+            ]
+          }
+        },
+        {
+          "id": "reminder_timezone",
+          "value_type": "string",
+          "required": true,
+          "description": "IANA timezone in which the reminder's wall times are kept.",
+          "filterable": false,
+          "presentation": {
+            "names": {
+              "es": "Zona horaria",
+              "ca": "Zona horària",
+              "fr": "Fuseau horaire",
+              "en": "Timezone"
+            },
+            "short_description": "Timezone of the reminder.",
+            "short_descriptions": {
+              "es": "Zona horaria del aviso.",
+              "ca": "Zona horària de l’avís.",
+              "fr": "Fuseau horaire du rappel.",
+              "en": "Timezone of the reminder."
+            }
+          }
+        },
+        {
+          "id": "remind_at",
+          "value_type": "string",
+          "required": false,
+          "description": "Absolute moment of the reminder as an ISO 8601 date-time with its UTC offset; absent when the reminder follows a note's date.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Cuándo",
+              "ca": "Quan",
+              "fr": "Quand",
+              "en": "When"
+            },
+            "short_description": "Date and time of the reminder.",
+            "short_descriptions": {
+              "es": "Fecha y hora del aviso.",
+              "ca": "Data i hora de l’avís.",
+              "fr": "Date et heure du rappel.",
+              "en": "Date and time of the reminder."
+            }
+          },
+          "constraints": {
+            "format": "date-time"
+          }
+        },
+        {
+          "id": "anchor_note",
+          "value_type": "note",
+          "required": false,
+          "description": "Note whose date or date-time property the reminder follows, so it moves when that date changes.",
+          "filterable": false,
+          "presentation": {
+            "names": {
+              "es": "Sigue la fecha de",
+              "ca": "Segueix la data de",
+              "fr": "Suit la date de",
+              "en": "Follows the date of"
+            },
+            "short_description": "Note whose date the reminder follows.",
+            "short_descriptions": {
+              "es": "Nota cuya fecha sigue el aviso.",
+              "ca": "Nota la data de la qual segueix l’avís.",
+              "fr": "Note dont le rappel suit la date.",
+              "en": "Note whose date the reminder follows."
+            }
+          }
+        },
+        {
+          "id": "anchor_property",
+          "value_type": "string",
+          "required": false,
+          "description": "Date or date-time property of anchor_note that the reminder follows.",
+          "filterable": false,
+          "presentation": {
+            "names": {
+              "es": "Propiedad de la fecha",
+              "ca": "Propietat de la data",
+              "fr": "Propriété de la date",
+              "en": "Date property"
+            },
+            "short_description": "Property holding the followed date.",
+            "short_descriptions": {
+              "es": "Propiedad con la fecha seguida.",
+              "ca": "Propietat amb la data seguida.",
+              "fr": "Propriété portant la date suivie.",
+              "en": "Property holding the followed date."
+            }
+          }
+        },
+        {
+          "id": "anchor_time",
+          "value_type": "string",
+          "required": false,
+          "description": "Local wall time HH:MM used when the followed property holds only a date.",
+          "filterable": false,
+          "presentation": {
+            "names": {
+              "es": "Hora",
+              "ca": "Hora",
+              "fr": "Heure",
+              "en": "Time"
+            },
+            "short_description": "Reminder time for a date without time.",
+            "short_descriptions": {
+              "es": "Hora del aviso para una fecha sin hora.",
+              "ca": "Hora de l’avís per a una data sense hora.",
+              "fr": "Heure du rappel pour une date sans heure.",
+              "en": "Reminder time for a date without time."
+            }
+          }
+        },
+        {
+          "id": "reminder_offsets",
+          "value_type": "array[string]",
+          "required": true,
+          "description": "One ISO 8601 duration per alert relative to the moment (PT0S at the moment, -PT15M fifteen minutes before, -P1D one day before).",
+          "filterable": false,
+          "presentation": {
+            "names": {
+              "es": "Avisos",
+              "ca": "Avisos",
+              "fr": "Alertes",
+              "en": "Alerts"
+            },
+            "short_description": "When it alerts relative to the moment.",
+            "short_descriptions": {
+              "es": "Cuándo avisa respecto al momento.",
+              "ca": "Quan avisa respecte al moment.",
+              "fr": "Quand il alerte par rapport au moment.",
+              "en": "When it alerts relative to the moment."
+            }
+          },
+          "constraints": {
+            "unique_items": true
+          }
+        },
+        {
+          "id": "recurrence_frequency",
+          "value_type": "string",
+          "required": false,
+          "description": "Repetition frequency of the reminder series (RFC 5545 FREQ).",
+          "filterable": true,
+          "constraints": {
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "yearly"
+            ]
+          },
+          "presentation": {
+            "names": {
+              "es": "Repetición",
+              "ca": "Repetició",
+              "fr": "Répétition",
+              "en": "Repeats"
+            },
+            "short_description": "How often it repeats.",
+            "short_descriptions": {
+              "es": "Frecuencia con que se repite.",
+              "ca": "Freqüència amb què es repeteix.",
+              "fr": "Fréquence de répétition.",
+              "en": "How often it repeats."
+            }
+          }
+        },
+        {
+          "id": "recurrence_interval",
+          "value_type": "integer",
+          "required": false,
+          "description": "Repeat every N periods of the frequency; absent means 1.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "presentation": {
+            "names": {
+              "es": "Cada",
+              "ca": "Cada",
+              "fr": "Tous les",
+              "en": "Every"
+            },
+            "short_description": "Repeat every N periods.",
+            "short_descriptions": {
+              "es": "Repetir cada N periodos.",
+              "ca": "Repetir cada N períodes.",
+              "fr": "Répéter tous les N périodes.",
+              "en": "Repeat every N periods."
+            }
+          }
+        },
+        {
+          "id": "recurrence_weekdays",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "Weekdays of the series as mo, tu, we, th, fr, sa, su.",
+          "filterable": true,
+          "constraints": {
+            "unique_items": true
+          },
+          "presentation": {
+            "names": {
+              "es": "Días de la semana",
+              "ca": "Dies de la setmana",
+              "fr": "Jours de la semaine",
+              "en": "Weekdays"
+            },
+            "short_description": "Days it repeats on.",
+            "short_descriptions": {
+              "es": "Días en que se repite.",
+              "ca": "Dies en què es repeteix.",
+              "fr": "Jours de répétition.",
+              "en": "Days it repeats on."
+            }
+          }
+        },
+        {
+          "id": "recurrence_ordinal",
+          "value_type": "integer",
+          "required": false,
+          "description": "Which matching weekday of the month: 1..5 from the start, -1..-5 from the end (-1 is the last).",
+          "filterable": true,
+          "constraints": {
+            "minimum": -5,
+            "maximum": 5
+          },
+          "presentation": {
+            "names": {
+              "es": "Ordinal",
+              "ca": "Ordinal",
+              "fr": "Ordinal",
+              "en": "Ordinal"
+            },
+            "short_description": "First, second… or last of the month.",
+            "short_descriptions": {
+              "es": "Primero, segundo… o último del mes.",
+              "ca": "Primer, segon… o darrer del mes.",
+              "fr": "Premier, deuxième… ou dernier du mois.",
+              "en": "First, second… or last of the month."
+            }
+          }
+        },
+        {
+          "id": "recurrence_month_day",
+          "value_type": "integer",
+          "required": false,
+          "description": "Day of the month; months without that day are skipped. -1 means the last day of the month.",
+          "filterable": true,
+          "constraints": {
+            "minimum": -1,
+            "maximum": 31
+          },
+          "presentation": {
+            "names": {
+              "es": "Día del mes",
+              "ca": "Dia del mes",
+              "fr": "Jour du mois",
+              "en": "Day of month"
+            },
+            "short_description": "Day of month (-1: last day).",
+            "short_descriptions": {
+              "es": "Día del mes (-1: último día).",
+              "ca": "Dia del mes (-1: darrer dia).",
+              "fr": "Jour du mois (-1 : dernier jour).",
+              "en": "Day of month (-1: last day)."
+            }
+          }
+        },
+        {
+          "id": "recurrence_month",
+          "value_type": "integer",
+          "required": false,
+          "description": "Month of a yearly series (1-12); absent means the start month.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 12
+          },
+          "presentation": {
+            "names": {
+              "es": "Mes",
+              "ca": "Mes",
+              "fr": "Mois",
+              "en": "Month"
+            },
+            "short_description": "Month of a yearly repeat.",
+            "short_descriptions": {
+              "es": "Mes de la repetición anual.",
+              "ca": "Mes de la repetició anual.",
+              "fr": "Mois de la répétition annuelle.",
+              "en": "Month of a yearly repeat."
+            }
+          }
+        },
+        {
+          "id": "recurrence_until",
+          "value_type": "date",
+          "required": false,
+          "description": "Last date the series may occur (inclusive).",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Repetir hasta",
+              "ca": "Repetir fins a",
+              "fr": "Répéter jusqu’au",
+              "en": "Repeat until"
+            },
+            "short_description": "Last date of the series.",
+            "short_descriptions": {
+              "es": "Última fecha de la serie.",
+              "ca": "Darrera data de la sèrie.",
+              "fr": "Dernière date de la série.",
+              "en": "Last date of the series."
+            }
+          }
+        },
+        {
+          "id": "recurrence_count",
+          "value_type": "integer",
+          "required": false,
+          "description": "Number of occurrences in the series.",
+          "filterable": true,
+          "constraints": {
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "presentation": {
+            "names": {
+              "es": "Número de repeticiones",
+              "ca": "Nombre de repeticions",
+              "fr": "Nombre de répétitions",
+              "en": "Occurrences"
+            },
+            "short_description": "How many times it occurs.",
+            "short_descriptions": {
+              "es": "Cuántas veces se repite.",
+              "ca": "Quantes vegades es repeteix.",
+              "fr": "Nombre d’occurrences.",
+              "en": "How many times it occurs."
+            }
+          }
+        },
+        {
+          "id": "recurrence_exceptions",
+          "value_type": "array[string]",
+          "required": false,
+          "description": "ISO dates (YYYY-MM-DD) on which a series occurrence does not happen.",
+          "filterable": true,
+          "constraints": {
+            "unique_items": true
+          },
+          "presentation": {
+            "names": {
+              "es": "Excepciones",
+              "ca": "Excepcions",
+              "fr": "Exceptions",
+              "en": "Exceptions"
+            },
+            "short_description": "Dates it does not occur.",
+            "short_descriptions": {
+              "es": "Fechas en que no ocurre.",
+              "ca": "Dates en què no passa.",
+              "fr": "Dates sans occurrence.",
+              "en": "Dates it does not occur."
+            }
+          }
+        },
+        {
+          "id": "about",
+          "value_type": "array[note]",
+          "required": false,
+          "description": "Notes the reminder is about (people, places, projects, tasks…). They show the reminder among their backlinks.",
+          "filterable": true,
+          "presentation": {
+            "names": {
+              "es": "Sobre",
+              "ca": "Sobre",
+              "fr": "Concerne",
+              "en": "About"
+            },
+            "short_description": "Notes the reminder is about.",
+            "short_descriptions": {
+              "es": "Notas a las que se refiere el aviso.",
+              "ca": "Notes a les quals es refereix l’avís.",
+              "fr": "Notes concernées par le rappel.",
+              "en": "Notes the reminder is about."
+            }
+          },
+          "constraints": {
+            "unique_items": true
+          }
+        }
+      ]
     }
   ]
 }

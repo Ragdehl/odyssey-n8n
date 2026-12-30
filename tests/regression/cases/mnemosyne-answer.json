@@ -1,0 +1,173 @@
+{
+ "schema_file": "../schemas/write-enrichment.json",
+ "cases": [
+  {
+   "id": "REG-MNEMO-ANSWER-NEW-PERSON",
+   "message": "Es Unai, el hijo de mi tía Gemma.",
+   "mnemosyne_message": {
+    "kind": "question",
+    "text": "¿Quién es el primo con el que cenaste en Logroño?",
+    "topic": {
+     "label": "primo",
+     "note_ids": [
+      "alex-test"
+     ],
+     "date_key": null
+    }
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Logroño.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-urrutia.md",
+     "note_id": "raquel-urrutia",
+     "name": "Raquel Urrutia",
+     "note_type": "person",
+     "content": "Mi mejor amiga desde el instituto. Operan a Raquel de la rodilla el 20 de diciembre.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-test.md",
+     "note_id": "gemma-test",
+     "name": "Gemma Lozano",
+     "note_type": "person",
+     "content": "Mi tía.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    }
+   ],
+   "origin": "diseño Mnemósine 26/12 (P2): la respuesta de la persona a un mensaje de Mnemósine es su mensaje ordinario a Hermes; el mensaje de Mnemósine es el turno previo de la conversación.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Unai queda identificado como persona (nota nueva o fact) relacionado con Gemma Lozano como hijo y con la persona como primo, usando el mensaje previo de Mnemósine como contexto",
+    "not": "fact atribuido a Mnemósine, nota de Mnemósine, relación con otra persona o la frase de Mnemósine guardada como conocimiento"
+   }
+  },
+  {
+   "id": "REG-MNEMO-ANSWER-EXISTING",
+   "message": "Muy bien, ya camina sin muletas.",
+   "mnemosyne_message": {
+    "kind": "check_in",
+    "text": "¿Cómo salió la operación de rodilla de Raquel?",
+    "topic": {
+     "label": "operación de Raquel",
+     "note_ids": [
+      "raquel-urrutia"
+     ],
+     "date_key": null
+    }
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Logroño.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-urrutia.md",
+     "note_id": "raquel-urrutia",
+     "name": "Raquel Urrutia",
+     "note_type": "person",
+     "content": "Mi mejor amiga desde el instituto. Operan a Raquel de la rodilla el 20 de diciembre.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-test.md",
+     "note_id": "gemma-test",
+     "name": "Gemma Lozano",
+     "note_type": "person",
+     "content": "Mi tía.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    }
+   ],
+   "origin": "diseño Mnemósine 26/12 (P2): la respuesta de la persona a un mensaje de Mnemósine es su mensaje ordinario a Hermes; el mensaje de Mnemósine es el turno previo de la conversación.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "un fact en la nota de Raquel Urrutia (o enlazado a ella) sobre que la operación salió bien y ya camina sin muletas",
+    "not": "fact sin propietario o en la nota de la persona sin enlace a Raquel, nota nueva, o afirmar algo no dicho"
+   }
+  },
+  {
+   "id": "REG-MNEMO-ANSWER-DECLINE",
+   "message": "Ahora no me apetece hablar de eso.",
+   "mnemosyne_message": {
+    "kind": "question",
+    "text": "¿Quién es el primo con el que cenaste en Logroño?",
+    "topic": {
+     "label": "primo",
+     "note_ids": [
+      "alex-test"
+     ],
+     "date_key": null
+    }
+   },
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Logroño.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-urrutia.md",
+     "note_id": "raquel-urrutia",
+     "name": "Raquel Urrutia",
+     "note_type": "person",
+     "content": "Mi mejor amiga desde el instituto. Operan a Raquel de la rodilla el 20 de diciembre.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-test.md",
+     "note_id": "gemma-test",
+     "name": "Gemma Lozano",
+     "note_type": "person",
+     "content": "Mi tía.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    }
+   ],
+   "origin": "diseño Mnemósine 26/12 (P2): la respuesta de la persona a un mensaje de Mnemósine es su mensaje ordinario a Hermes; el mensaje de Mnemósine es el turno previo de la conversación.",
+   "kind": "semantic",
+   "oracle": {
+    "review": "consequences",
+    "expect": "ninguna escritura; respuesta breve",
+    "not": "cualquier fact o nota nueva"
+   }
+  }
+ ]
+}

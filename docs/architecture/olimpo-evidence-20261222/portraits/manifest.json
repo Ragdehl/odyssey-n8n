@@ -1,0 +1,248 @@
+[
+  {
+    "character": "atenea",
+    "source_filename": "Busto de Atenea con búho y lanza.png",
+    "source_dimensions": [
+      1086,
+      1448
+    ],
+    "source_bytes": 2451380,
+    "source_sha256": "76c13ec3985b5c1422076b788b6b4a74df3c2da1c156a7a5ca4cf2712220371c",
+    "files": {
+      "atenea.webp": {
+        "bytes": 50636,
+        "dimensions": [
+          480,
+          640
+        ],
+        "sha256": "8fe86b771d2441596d4074295d3cda3e3d2e2a56cf19aa771873c7dfae58408a"
+      },
+      "atenea-avatar.webp": {
+        "bytes": 6388,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "2c2c2999a7339af803f72875a01ad9b925173621075abfce6722d80120762e25"
+      }
+    }
+  },
+  {
+    "character": "cronos",
+    "source_filename": "Cronos con guadaña y halo dorado.png",
+    "source_dimensions": [
+      1086,
+      1448
+    ],
+    "source_bytes": 2406796,
+    "source_sha256": "2290190d17c17f964cfda3519fa9aa7c53eecd5ca8d756ce17bd64f8e5eb3e4e",
+    "files": {
+      "cronos.webp": {
+        "bytes": 49616,
+        "dimensions": [
+          480,
+          640
+        ],
+        "sha256": "31406c833e4343d73aa3473ebe412dbc0bb36875f68d2fc427576098bed56a12"
+      },
+      "cronos-avatar.webp": {
+        "bytes": 7414,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "72cae7381ff63826ede3677ee3995f69c6b13e0097aeeb1ce6a50ac9f86fb167"
+      }
+    }
+  },
+  {
+    "character": "gaia",
+    "source_filename": "Gaia, diosa de la Tierra.png",
+    "source_dimensions": [
+      1086,
+      1448
+    ],
+    "source_bytes": 2478883,
+    "source_sha256": "8c93931acac42c2a87e05d9b5b1a5a757adf87b032cef7732172eebe2f4292e2",
+    "files": {
+      "gaia.webp": {
+        "bytes": 52328,
+        "dimensions": [
+          480,
+          640
+        ],
+        "sha256": "f44631b97420bdad93ff3ff3b43a7356ee99dd27335f743dd4d4b7b0bdd56771"
+      },
+      "gaia-avatar.webp": {
+        "bytes": 6876,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "72f2989da85419b9b0242f5ea0394cf9f05e8d4df57cee407baed59de5706879"
+      }
+    }
+  },
+  {
+    "character": "hades",
+    "source_filename": "Hades y Cerbero en mármol clásico.png",
+    "source_dimensions": [
+      1086,
+      1448
+    ],
+    "source_bytes": 2588088,
+    "source_sha256": "c45e1a058744a8500dfef9cd4e1fd7a68adadea938b650451067cd087b9d04aa",
+    "files": {
+      "hades.webp": {
+        "bytes": 50296,
+        "dimensions": [
+          480,
+          640
+        ],
+        "sha256": "d9d59f7eedc8da7ee70bc0a623cf4cbf6db34755d1f8e3d34498ccc710ef2bf0"
+      },
+      "hades-avatar.webp": {
+        "bytes": 6946,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "3f421b6fa520e43eda38e2e7e4e3bd8f1c4313aadc8b28d0159b7b0dc816db6a"
+      }
+    }
+  },
+  {
+    "character": "hefesto",
+    "source_filename": "Hefesto de Mármol con Martillo y Yunque.png",
+    "source_dimensions": [
+      1199,
+      1312
+    ],
+    "source_bytes": 2518950,
+    "source_sha256": "6d0b229a5e7590d822ea3d840ed989781feb8699759e41673c348133ef52ccff",
+    "files": {
+      "hefesto.webp": {
+        "bytes": 47030,
+        "dimensions": [
+          540,
+          591
+        ],
+        "sha256": "a44873bcde389879dc625186ba2bfdbcd029ce3263ee70701f0c294b74578ba1"
+      },
+      "hefesto-avatar.webp": {
+        "bytes": 6642,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "87ae677ad4236243edd6a2a172e978b8e4730ff36252a0db39530a61ae511e25"
+      }
+    }
+  },
+  {
+    "character": "hermes",
+    "source_filename": "Busto clásico de Hermes con casco alado.png",
+    "source_dimensions": [
+      1199,
+      1312
+    ],
+    "source_bytes": 2601809,
+    "source_sha256": "86d56786599d78bbd66534457ef47bf21e8173e30ce217939071d77ee29f5783",
+    "files": {
+      "hermes.webp": {
+        "bytes": 56170,
+        "dimensions": [
+          540,
+          591
+        ],
+        "sha256": "1e247e3b4b88bab2d9885ee938b3613f05ebe9104281ef253b55d1e653bb3be8"
+      },
+      "hermes-avatar.webp": {
+        "bytes": 7324,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "f57013b3208a1908111f6c31811d328f71d341137059fc8e0de437f22d3246e3"
+      }
+    }
+  },
+  {
+    "character": "iris",
+    "source_filename": "Busto de Iris con gráficos y halo dorado.png",
+    "source_dimensions": [
+      1199,
+      1312
+    ],
+    "source_bytes": 2672263,
+    "source_sha256": "f93460e51398685ede216b04fb1c75300ba2d14bb220a3dc25e6d4cf38ab8f4b",
+    "files": {
+      "iris.webp": {
+        "bytes": 57216,
+        "dimensions": [
+          540,
+          591
+        ],
+        "sha256": "256584f2c875188a903b65508a1fcc8e0a1d9e2fc77a4612501d501e1af5da4c"
+      },
+      "iris-avatar.webp": {
+        "bytes": 7510,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "b973c55dff46a54a346b497be822862a3729f969add243e9a8b0a7bcc4e4ea5a"
+      }
+    }
+  },
+  {
+    "character": "quiron",
+    "source_filename": "Retrato clásico de Quirón con pergamino y laurel.png",
+    "source_dimensions": [
+      1199,
+      1312
+    ],
+    "source_bytes": 2504870,
+    "source_sha256": "339aed3eaa7523e34c9b51752d3b6d50e4f40fb50d4671f0fafcc55d792a40b5",
+    "files": {
+      "quiron.webp": {
+        "bytes": 53184,
+        "dimensions": [
+          540,
+          591
+        ],
+        "sha256": "979fa925de4c862adbea085b6038eeea47655f02d91f403189436dc7e8fa35c8"
+      },
+      "quiron-avatar.webp": {
+        "bytes": 7418,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "e20a61b62a193b8aa3e58048470f8f2eb5d7328cdc3d9370c46298bc55280c6f"
+      }
+    }
+  },
+  {
+    "character": "mnemosyne",
+    "source_filename": "Edgar 27/12/2026: WebP supplied ready to use (odyssey-assets-inbox/mnemosyne-20261227), not regenerated",
+    "files": {
+      "mnemosyne.webp": {
+        "bytes": 50904,
+        "dimensions": [
+          480,
+          640
+        ],
+        "sha256": "f526e96f67ff47734900671ee1c82a663404f43789d4f8a9c3293fcbb2917c00"
+      },
+      "mnemosyne-avatar.webp": {
+        "bytes": 6596,
+        "dimensions": [
+          160,
+          160
+        ],
+        "sha256": "ec42cd70731196ef574a1cab10b8457dec0fcc43b390497b964973c7f885accb"
+      }
+    }
+  }
+]

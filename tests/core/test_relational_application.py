@@ -642,9 +642,9 @@ def test_singular_corrobating_facts_converge_on_one_current_identity(
         "people/edgar.md",
         "edgar",
         "Edgar",
-        fact("Mi mujer es [[Beatriz]].", 0) + "\n\n" + fact("Mi mujer es [[Beatriz]].", 1),
+        fact("Mi mujer es [[Margarita]].", 0) + "\n\n" + fact("Mi mujer es [[Margarita]].", 1),
     )
-    write_note(vault, "people/beatriz.md", "beatriz", "Beatriz Carrero", "")
+    write_note(vault, "people/margarita.md", "margarita", "Margarita Carrero", "")
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
         application, "get_context", lambda *args, **kwargs: calls.append(kwargs) or object()
@@ -659,7 +659,7 @@ def test_singular_corrobating_facts_converge_on_one_current_identity(
     result = run(vault, schema, plan, reasoner=reasoner, selector=selector)
 
     assert result.status is application.ApplicationStatus.COMPLETED
-    assert calls[0]["allowed_note_ids"] == frozenset({"beatriz"})
+    assert calls[0]["allowed_note_ids"] == frozenset({"margarita"})
     assert len(selector.requests) == 1
     assert len(selector.requests[0].candidates) == 2
     assert selector.requests[0].purpose == "relational_fact_relevance"
@@ -776,8 +776,8 @@ def test_semantic_relation_wording_selects_all_relevant_facts_without_literal_ma
     """Keep semantic spouse wording while Core, rather than the reasoner, owns identity choice."""
     vault = tmp_path / "vault"
     vault.mkdir()
-    write_note(vault, "people/edgar.md", "edgar", "Edgar", fact("Mi mujer es [[Beatriz]]."))
-    write_note(vault, "people/beatriz.md", "beatriz", "Beatriz Carrero", "")
+    write_note(vault, "people/edgar.md", "edgar", "Edgar", fact("Mi mujer es [[Margarita]]."))
+    write_note(vault, "people/margarita.md", "margarita", "Margarita Carrero", "")
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
         application, "get_context", lambda *args, **kwargs: calls.append(kwargs) or object()
@@ -790,7 +790,7 @@ def test_semantic_relation_wording_selects_all_relevant_facts_without_literal_ma
     result = run(vault, schema, plan, selector=AllFactSelector())
 
     assert result.status is application.ApplicationStatus.COMPLETED
-    assert calls[0]["allowed_note_ids"] == frozenset({"beatriz"})
+    assert calls[0]["allowed_note_ids"] == frozenset({"margarita"})
 
 
 def test_relational_read_rejects_invalid_or_failed_multi_fact_relevance_selection(
@@ -3332,3 +3332,111 @@ def test_new_reference_is_rolled_back_when_consuming_fact_cannot_be_written(
     assert source_result.reason == "ambiguous_existing_target"
     assert project_result.status is application.UnitStatus.DEFERRED
     assert project_result.reason == "DEPENDENCY_FAILED"
+
+
+def test_note_properties_bind_to_notes_created_by_the_same_write(
+    tmp_path: Path, schema: dict
+) -> None:
+    """A chain of new notes links by stable ID in dependency order, through ordinary validation."""
+    chain_schema = json.loads(json.dumps(schema))
+    place = next(item for item in chain_schema["types"] if item["id"] == "place")
+    place["properties"].append(
+        {
+            "id": "inside",
+            "value_type": "note",
+            "required": False,
+            "filterable": True,
+            "description": "Place that immediately contains this one.",
+            "constraints": {"target_types": ["place"], "hierarchy": True},
+        }
+    )
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(vault, "places/lake.md", "lake", "Lake", "", note_type="place")
+
+    def new(ref: str, name: str) -> dict[str, Any]:
+        return {"ref": ref, "state": "new", "type": "place", "mention": name, "name": name}
+
+    plan = lower_write_proposal(
+        bindings=(
+            new("r0", "Town"),
+            new("r1", "County"),
+            new("r2", "Region"),
+            {
+                "ref": "r3",
+                "state": "existing",
+                "type": "place",
+                "mention": "Lake",
+                "name": "Lake",
+                "stable_id": "lake",
+            },
+        ),
+        fact_result={"fact": {"destination": "r0", "text": "I visited Town."}},
+        property_result={
+            "properties": [
+                {"target_ref": "r0", "field": "inside", "op": "set", "value": "r1"},
+                {"target_ref": "r1", "field": "inside", "op": "set", "value": "r2"},
+                {"target_ref": "r3", "field": "inside", "op": "set", "value": "r2"},
+                {"target_ref": "r2", "field": "aliases", "op": "set", "value": ["Regió"]},
+                {"target_ref": "r3", "field": "aliases", "op": "set", "value": ["Llac"]},
+            ]
+        },
+        schema=chain_schema,
+        occurrence_date=None,
+    )
+
+    result = run(vault, chain_schema, plan)
+
+    assert result.status is application.ApplicationStatus.COMPLETED, result.action_results
+    notes = {
+        note.metadata["name"]: note
+        for note in (parse_note(path.read_text()) for path in domain_markdown_paths(vault))
+    }
+    assert set(notes) == {"Town", "County", "Region", "Lake"}
+    region_id = notes["Region"].metadata["id"]
+    assert notes["Town"].metadata["inside"] == notes["County"].metadata["id"]
+    assert notes["County"].metadata["inside"] == region_id
+    assert notes["Lake"].metadata["inside"] == region_id
+    assert "inside" not in notes["Region"].metadata
+    assert notes["Region"].metadata["aliases"] == ["Regió"]
+    assert notes["Lake"].metadata["aliases"] == ["Llac"]
+
+
+def test_new_notes_pointing_to_each_other_through_a_hierarchy_are_not_written(
+    tmp_path: Path, schema: dict
+) -> None:
+    """A cycle between two notes of the same write defers both creations instead of a loop."""
+    chain_schema = json.loads(json.dumps(schema))
+    place = next(item for item in chain_schema["types"] if item["id"] == "place")
+    place["properties"].append(
+        {
+            "id": "inside",
+            "value_type": "note",
+            "required": False,
+            "filterable": True,
+            "description": "Place that immediately contains this one.",
+            "constraints": {"target_types": ["place"], "hierarchy": True},
+        }
+    )
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    plan = lower_write_proposal(
+        bindings=tuple(
+            {"ref": ref, "state": "new", "type": "place", "mention": name, "name": name}
+            for ref, name in (("r0", "North"), ("r1", "South"))
+        ),
+        fact_result={"fact": {"destination": "r0", "text": "North is a place."}},
+        property_result={
+            "properties": [
+                {"target_ref": "r0", "field": "inside", "op": "set", "value": "r1"},
+                {"target_ref": "r1", "field": "inside", "op": "set", "value": "r0"},
+            ]
+        },
+        schema=chain_schema,
+        occurrence_date=None,
+    )
+
+    result = run(vault, chain_schema, plan)
+
+    assert result.status is not application.ApplicationStatus.COMPLETED
+    assert domain_markdown_paths(vault) == []

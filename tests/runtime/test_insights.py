@@ -1294,3 +1294,135 @@ def test_persisted_recipe_is_rerun_with_current_clock_bindings(tmp_path: Path):
     refreshed = _dashboard(service, "11111111-1111-4111-8111-111111111111")
     dynamic = next(item for item in refreshed["widgets"] if item["kind"] == "custom")
     assert dynamic["rows"] == [["2026-12-10", 3]]
+
+
+def test_a_personal_agent_consulting_iris_gets_the_same_chart_and_the_dashboard_is_untouched(
+    tmp_path: Path,
+):
+    """Olimpo 24/12: consulting Iris runs her existing recipe read only; nothing is saved."""
+    service, iris, _index_obj = _service(tmp_path)
+    actor_id = "11111111-1111-4111-8111-111111111111"
+    before = _dashboard(service, actor_id)["widgets"]
+    result = service.consult("Show my notes per type", actor_id=actor_id)
+    assert result["chart"]["state"] == "ready" and result["chart"]["rows"]
+    assert "layout" not in result["chart"]
+    assert iris.calls[0][0] == "Show my notes per type"
+    assert _dashboard(service, actor_id)["widgets"] == before
+
+
+# Iris DEV bug 25/12/2026 («Notes creades per setmana»): Iris returned a bar with the measure in
+# ``y_column`` and ``value_column`` null; Core saved it and the page drew an empty axis.
+_WEEKLY_SQL = (
+    "SELECT strftime('%Y-%W', created_at) AS week, COUNT(*) AS notes_created "
+    "FROM note_projection GROUP BY week ORDER BY week"
+)
+_WEEKLY_CHART = {
+    "type": "bar",
+    "title": "Notes creades per setmana",
+    "x_column": "week",
+    "y_column": "notes_created",
+    "value_column": None,
+    "series_column": None,
+    "x_label": "Setmana",
+    "y_label": "Notes creades",
+    "value_label": "",
+    "unit": "",
+}
+_ACTOR = AuthenticatedActorContext("11111111-1111-4111-8111-111111111111")
+
+
+def _weekly_service(tmp_path: Path, chart: Mapping[str, Any]):
+    class WeeklyIris(FakeIris):
+        def __call__(self, *_args):
+            return {
+                "status": "ready",
+                "explanation": "Weekly counts.",
+                "sql": _WEEKLY_SQL,
+                "chart": dict(chart),
+            }
+
+    def atlas(question, actor, clock):
+        return (
+            {"status": "resolved", "answer": "Counts per week.", "explanation": "Executed."},
+            (
+                {
+                    "tool_name": "execute_sql",
+                    "arguments": {"sql": _WEEKLY_SQL},
+                    "output": {
+                        "columns": ["week", "notes_created"],
+                        "rows": [["2026-44", 1], ["2026-48", 1], ["2026-49", 1]],
+                    },
+                },
+            ),
+        )
+
+    return _service(tmp_path, iris=WeeklyIris(), atlas=atlas)
+
+
+def test_iris_bar_with_its_measure_in_y_column_is_saved_with_value_column_and_reloads(
+    tmp_path: Path,
+):
+    service, _iris, _index_obj = _weekly_service(tmp_path, _WEEKLY_CHART)
+    created = service.handle("create", {"question": "Notes creades per setmana"}, _ACTOR)["widget"]
+    assert created["state"] == "ready"
+    assert (
+        created["chart"]["value_column"] == "notes_created" and created["chart"]["y_column"] is None
+    )
+    assert created["columns"] == ["week", "notes_created"]
+    assert [row[1] for row in created["rows"]] == [1, 1, 1]  # positive values reach the renderer
+    board = service.handle("dashboard", {}, _ACTOR)
+    [loaded] = [widget for widget in board["widgets"] if widget["kind"] == "custom"]
+    assert loaded["state"] == "ready" and loaded["chart"]["value_column"] == "notes_created"
+    assert loaded["rows"] == created["rows"]
+
+
+def test_a_recipe_saved_before_the_fix_is_read_with_its_named_measure_without_rewriting_it(
+    tmp_path: Path,
+):
+    service, _iris, _index_obj = _weekly_service(tmp_path, _WEEKLY_CHART)
+    legacy = {
+        "id": "insight-legacy",
+        "kind": "custom",
+        "question": "Notes creades per setmana",
+        "recipe_sql": _WEEKLY_SQL,
+        "chart": dict(_WEEKLY_CHART),
+        "layout": {"order": 4, "width": "normal", "height": "normal"},
+    }
+    rendered = service._run_widget(legacy)
+    assert rendered["state"] == "ready"
+    assert rendered["chart"]["value_column"] == "notes_created"
+    assert sum(row[1] for row in rendered["rows"]) == 3
+    assert legacy["chart"]["value_column"] is None  # the stored recipe itself is not changed
+
+
+@pytest.mark.parametrize(
+    "chart",
+    [
+        {**_WEEKLY_CHART, "y_column": None},  # no measure at all
+        {
+            **_WEEKLY_CHART,
+            "type": "heatmap",
+            "mode": "calendar",
+        },  # y_column is not a calendar heatmap's measure
+    ],
+)
+def test_a_chart_without_its_measure_is_not_saved_and_an_old_one_shows_an_honest_error(
+    tmp_path: Path, chart
+):
+    service, _iris, _index_obj = _weekly_service(tmp_path, chart)
+    with pytest.raises(InsightsProviderUnavailable):
+        service.handle("create", {"question": "Notes creades per setmana"}, _ACTOR)
+    assert not [
+        w for w in service.handle("dashboard", {}, _ACTOR)["widgets"] if w["kind"] == "custom"
+    ]
+    rendered = service._run_widget(
+        {
+            "id": "insight-old",
+            "kind": "custom",
+            "question": "q",
+            "recipe_sql": _WEEKLY_SQL,
+            "chart": dict(chart),
+            "layout": {"order": 4, "width": "normal", "height": "normal"},
+        }
+    )
+    assert rendered["state"] == "error" and rendered["rows"] == []

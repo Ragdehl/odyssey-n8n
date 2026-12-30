@@ -465,3 +465,92 @@ def test_concurrent_draft_edits_have_one_winner(tmp_path):
     winners = [result for result in results if result is not None]
     assert len(winners) == 1
     assert winners[0]["revision"] == draft["revision"] + 1
+
+
+def _facet_proposal(facet_id: str = "client") -> dict:
+    return {
+        "id": facet_id,
+        "name": "Cliente",
+        "meaning": "Persona que compra al usuario.",
+        "definition": "Papel de una persona que compra productos o servicios al usuario.",
+        "presentation": {
+            "names": {locale: "Cliente" for locale in ("es", "ca", "fr", "en")},
+            "short_descriptions": {
+                locale: "Compra al usuario." for locale in ("es", "ca", "fr", "en")
+            },
+        },
+    }
+
+
+def test_guided_draft_resolves_to_one_facet_and_keeps_that_scope(tmp_path):
+    """The user states a need; Hefesto picks a facet; the draft is then that facet only."""
+    repository = ForgeDraftRepository(tmp_path / "forge.sqlite3")
+    initial = _schema()
+    draft = repository.create("test", "edgar", "guided", initial, {"kind": "guide"})
+    proposal = _hefesto_proposal(
+        target={"kind": "add_facet", "type_id": "person"},
+        facet_proposal=_facet_proposal(),
+        property_proposals=[_property_proposal("client_since", "Cliente desde", "Año.")],
+        selected_property_ids=["client_since"],
+    )
+    candidate = compose_hefesto_proposal(draft["document"], draft["scope"], proposal)
+    person = next(item for item in candidate["types"] if item["id"] == "person")
+    assert [facet["id"] for facet in person["facets"]] == ["client"]
+    assert person["properties"][-1]["id"] == "client_since"
+    assert person["properties"][-1]["facet"] == "client"
+    validate_publish_compatibility(initial, candidate)
+
+    updated = repository.update("test", "edgar", "guided", draft["revision"], candidate)
+    assert updated["scope"]["_resolved"] == {"kind": "add_facet", "type_id": "person"}
+    assert updated["scope"]["_created_facet_id"] == "client"
+
+    # A later turn refines the same facet; touching another type is out of scope.
+    refined = compose_hefesto_proposal(
+        updated["document"],
+        updated["scope"],
+        _hefesto_proposal(
+            facet_proposal=_facet_proposal("ignored"),
+            property_proposals=[_property_proposal("client_tier", "Nivel", "Nivel del cliente.")],
+            selected_property_ids=["client_tier"],
+        ),
+    )
+    person = next(item for item in refined["types"] if item["id"] == "person")
+    assert [facet["id"] for facet in person["facets"]] == ["client"]
+    assert {p["id"] for p in person["properties"] if p.get("facet") == "client"} == {
+        "client_since",
+        "client_tier",
+    }
+    repository.update("test", "edgar", "guided", updated["revision"], refined)
+    outside = json.loads(json.dumps(refined))
+    next(item for item in outside["types"] if item["id"] == "project")["name"] = "Changed"
+    with pytest.raises(ForgeError):
+        validate_scope_change(
+            refined,
+            outside,
+            repository.get("test", "edgar", "guided")["scope"]
+            | {"kind": "add_facet", "type_id": "person"},
+        )
+
+
+def test_guided_draft_can_resolve_to_a_new_type_or_property():
+    schema = _schema()
+    as_type = compose_hefesto_proposal(
+        schema,
+        {"kind": "guide"},
+        _hefesto_proposal(
+            target={"kind": "create_type", "type_id": None}, type_proposal=_type_proposal()
+        ),
+    )
+    assert any(item["id"] == "book_character" for item in as_type["types"])
+    as_property = compose_hefesto_proposal(
+        schema,
+        {"kind": "guide"},
+        _hefesto_proposal(
+            target={"kind": "create_property", "type_id": "person"},
+            property_proposals=[_property_proposal("nickname_es", "Apodo", "Apodo.")],
+        ),
+    )
+    person = next(item for item in as_property["types"] if item["id"] == "person")
+    assert person["properties"][-1]["id"] == "nickname_es"
+    with pytest.raises(ForgeError, match="must name the object"):
+        compose_hefesto_proposal(schema, {"kind": "guide"}, _hefesto_proposal())

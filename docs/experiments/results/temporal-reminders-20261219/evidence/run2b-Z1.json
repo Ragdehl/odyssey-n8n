@@ -1,0 +1,20 @@
+{
+ "run": "run2b",
+ "case": "Z1",
+ "message": "Mi clase de yoga es cada martes a las 19:00 hora de Madrid, empezando el 5 de enero de 2027.",
+ "elapsed_s": 19.2,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado tu clase de yoga como evento recurrente: cada martes a las 19:00, hora de Madrid, desde el 5 de enero de 2027.",
+ "agent_usage": {
+  "input": 89382,
+  "output": 3066,
+  "calls": 4,
+  "cached": 0
+ },
+ "changed_notes": {
+  "Clase de yoga - ab17bf36-a187-4f0a-a864-fe911dc6677f.md": "---\ncreated_at: \"2026-12-19T19:58:02+01:00\"\ncreated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\nid: \"ab17bf36-a187-4f0a-a864-fe911dc6677f\"\nname: \"Clase de yoga\"\nrecurrence_frequency: \"weekly\"\nrecurrence_weekdays: [\"tu\"]\nrevision: 1\nschema_version: 3\nstart_at: \"2027-01-05T19:00:00+01:00\"\ntime_zone: \"Europe/Madrid\"\ntype: \"event\"\nupdated_at: \"2026-12-19T19:58:02+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- [[people/alex-test|Mi]] clase de yoga es cada martes a las 19:00 hora de Madrid, empezando el 5 de enero de 2027.\n  <!-- odyssey:fact request=unit-cdcc270bc63dfa93127315a18db8c16a79e20db5874a19c05303fb439641fb9f ordinal=0 -->"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

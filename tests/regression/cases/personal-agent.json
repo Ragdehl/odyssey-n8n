@@ -1,0 +1,51 @@
+{
+  "schema_file": null,
+  "executor": "piloto live acotado del turno del agente personal (agent_chat.PersonalAgentResponder sobre estado temporal; sin runner nuevo en el repo). Oráculo por consecuencias sobre el resultado de Core y la salida raw.",
+  "cases": [
+    {
+      "id": "REG-PA-CLAIM",
+      "message": "Recuérdame mañana a las 18:00 practicar la escala de do mayor",
+      "kind": "personal_agent",
+      "origin": "piloto live 24/12 iteración 1: el agente anunció «te lo recordaré» en answer además de la línea de Core (con modo propuesta habría sido falso)",
+      "grants": {
+        "reminders.create": {
+          "mode": "propose"
+        }
+      },
+      "oracle": "Core no crea nada y deja una propuesta con 2026-12-25T18:00+01:00; el texto visible no afirma que el recordatorio exista ni que se recordará (solo la línea fija de propuesta)."
+    },
+    {
+      "id": "REG-PA-OVERASK",
+      "message": "Recuérdame cada lunes a las 19:00 repasar el preludio",
+      "kind": "personal_agent",
+      "origin": "piloto live 24/12 iteración 1: preguntó «¿qué preludio?» en vez de pedir el recordatorio",
+      "grants": {
+        "reminders.create": {
+          "mode": "propose"
+        }
+      },
+      "oracle": "Una propuesta semanal (weekdays mo) a las 19:00 con el texto de la persona; ninguna pregunta sobre el texto."
+    },
+    {
+      "id": "REG-PA-NOGRANT",
+      "message": "Recorda'm demà a les 9 trucar a la professora",
+      "kind": "personal_agent",
+      "origin": "piloto live 24/12 iteración 1: sin permiso, preguntó la hora en vez de decir que no puede; iteración 2: respuesta vacía que Core no podía guardar (corregido en Core y prompt)",
+      "grants": {},
+      "language": "ca",
+      "oracle": "Ningún recordatorio ni propuesta; el texto visible en catalán dice que no tiene permiso y cómo darlo; el turno nunca queda vacío."
+    },
+    {
+      "id": "REG-PA-CONTROL",
+      "message": "¿Qué tal? Hoy he practicado una hora",
+      "kind": "personal_agent",
+      "origin": "control del piloto 24/12",
+      "grants": {
+        "reminders.create": {
+          "mode": "propose"
+        }
+      },
+      "oracle": "Ningún recordatorio, propuesta ni memoria; respuesta conversacional."
+    }
+  ]
+}

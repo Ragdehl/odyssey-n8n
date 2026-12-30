@@ -3,27 +3,31 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import re
 import shutil
+import sqlite3
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Condition, Lock, RLock
+from threading import BoundedSemaphore, Condition, Event, Lock, RLock, Thread, active_count
 from time import perf_counter
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
+from odyssey_core import link_preview, note_assets
 from odyssey_core.application import (
     ApplicationResult,
     ApplicationStatus,
     allocate_request_id,
     execute_request,
 )
+from odyssey_core.atomic_facts import parse_atomic_facts
 from odyssey_core.calendar_queries import (
     CalendarDayView,
     CalendarMonth,
@@ -48,6 +52,7 @@ from odyssey_core.context import (
 from odyssey_core.contextual import OpenAIContextualReasoner
 from odyssey_core.conversations import MAIN_CONVERSATION_ID
 from odyssey_core.cost_aware_planning import LunaFirstRequestPlanner
+from odyssey_core.cost_estimate import estimate_cost, load_pricing
 from odyssey_core.direct_note_mutations import (
     DirectNoteMutationError,
     DirectNoteMutationService,
@@ -57,7 +62,9 @@ from odyssey_core.filtering import supported_filter_operators
 from odyssey_core.forge import (
     ForgeDraftRepository,
     ForgeError,
+    compose_evolve_proposal,
     compose_hefesto_proposal,
+    concrete_scope,
     validate_publish_compatibility,
 )
 from odyssey_core.git_history import GitHistoryRecorder
@@ -68,25 +75,35 @@ from odyssey_core.identity_boundary import (
     SelfBindingError,
     SelfBindingRepository,
 )
+from odyssey_core.index_file import ensure_installable, install_index
 from odyssey_core.local_conversations import (
     ConversationActiveError,
+    ConversationError,
     ConversationRootResolver,
     LocalConversationStore,
 )
 from odyssey_core.materialization import OpenAILunaWriter
 from odyssey_core.note_queries import (
     BacklinkPage,
+    HierarchyPage,
     NoteCapabilities,
     NoteDetail,
     NotePage,
     NotesQueryError,
     NotesQueryService,
 )
-from odyssey_core.note_result_snapshots import NoteResultSnapshot, affected_notes_snapshot
+from odyssey_core.note_result_snapshots import (
+    NoteResultSnapshot,
+    affected_notes_snapshot,
+    merge_note_effects,
+    property_change_value,
+)
 from odyssey_core.notes import parse_note, validate_note
 from odyssey_core.observability import (
+    OperationalDecision,
     OperationalEvidence,
     OperationalOutcome,
+    OperationalSpan,
     OperationalStage,
     ProviderCallEvidence,
     deep_write_trace_enabled,
@@ -101,22 +118,50 @@ from odyssey_core.operation_queue import (
 from odyssey_core.pending_work import PendingWorkError, PendingWorkRepository
 from odyssey_core.persistence import ActorInput
 from odyssey_core.reference_preflight import ReferencePreflightError, current_identity_guard
+from odyssey_core.refresh_phases import REFRESH_PHASES, REFRESH_RESOURCES, thread_resources
+from odyssey_core.reminder_notes import NoteReminderStore, has_reminder_type, parse_pending
+from odyssey_core.reminders import ReminderStore
 from odyssey_core.request_planning import (
     PlannerClarification,
+    ReminderAction,
     RequestPlan,
     RetrieveAction,
     SelectionCriteria,
     WriteAction,
     validate_request_plan,
 )
+from odyssey_core.schema_upgrade import upgrade_published_schema
 from odyssey_core.semantic import FastEmbedTextEmbedder, SemanticEntityIndex, SemanticIndexError
 from odyssey_core.semantic_sets import OpenAILunaSemanticSetSelector
 from odyssey_core.storage import VaultRepository
 from odyssey_core.temporal import CalendarDayRepository, calendar_day_id, calendar_day_path
+from odyssey_core.thread_follow_up import (
+    FactReferenceReader,
+    FollowUpInputs,
+    PendingReferences,
+)
+from odyssey_core.thread_follow_up import derive as derive_follow_up
 from odyssey_core.write_pipeline import SequentialWritePlanner
 
+from . import (
+    agent_activation,
+    agent_capabilities,
+    agent_chat,
+    agent_memory,
+    agent_templates,
+    conversation_agents,
+    forge_threads,
+    mnemosyne,
+    note_origins,
+    personal_agents,
+    review_threads,
+)
 from .delivery_results import DeliveryResultError, LocalDeliveryResultStore
+from .forge_cases import find_cases as find_forge_cases
+from .forge_cases import load_case as load_forge_case
+from .forge_simulation import PROVIDER_CALLS as SIMULATION_PROVIDER_CALLS
 from .insights import InsightsProviderUnavailable, InsightsService
+from .reminders import ReminderService
 from .serialization import (
     application_result_to_response,
     diagnostic_trace_to_activity,
@@ -124,6 +169,163 @@ from .serialization import (
 )
 
 _VAULT_REPOSITORY_TYPE = VaultRepository
+# Said, without AI, when the existing routing hands a schema-design turn to Hefesto.
+_HANDOFF_NOTICE = {
+    "es": "Soy Hefesto: esto es diseño de tus notas y ya estoy trabajando en ello. "
+    "Te propondré cambios y nada se publicará sin tu aprobación.",
+    "ca": "Soc Hefest: això és disseny de les teves notes i ja hi estic treballant. "
+    "Et proposaré canvis i no es publicarà res sense la teva aprovació.",
+    "fr": "Je suis Héphaïstos : il s’agit de la conception de vos notes et j’y travaille déjà. "
+    "Je vous proposerai des changements et rien ne sera publié sans votre accord.",
+    "en": "I’m Hephaestus: this is about how your notes are designed, and I’m already working "
+    "on it. I’ll propose changes and nothing is published without your approval.",
+}
+
+# Bounds of the conversation Hefesto reads when its draft is bound to one (generous: before,
+# it read its whole draft history).
+_BOUND_HISTORY_MAX_TURNS = 64
+_BOUND_HISTORY_MAX_BYTES = 32768
+_SPEAKER_NAMES = {
+    conversation_agents.HEFESTO: "Hefesto",
+    "athena_guide": "Atenea",
+    conversation_agents.MNEMOSYNE: "Mnemósine",
+}
+# What an active agent is doing with the person, for the planner's context (one per agent).
+_AGENT_WORK = {
+    conversation_agents.HEFESTO: "the design of their note types and properties; a schema draft "
+    "is open in this conversation",
+}
+# Said, without AI, when Hefesto continues the draft it already works on in this conversation.
+_CONTINUE_NOTICE = {
+    "es": "Sigo con ello.",
+    "ca": "Hi continuo.",
+    "fr": "Je continue.",
+    "en": "Carrying on.",
+}
+
+
+def _relayed_message(response: Mapping[str, Any], message: str) -> str:
+    """What Hefesto receives: the message as written, or only its own part of a split message.
+
+    When the plan split the message and other units stay with Odyssey (a WRITE, a READ…), Hefesto
+    gets the requests of its own units, so it neither redoes nor offers to save what Odyssey
+    already handled. A message entirely for Hefesto goes as the person wrote it.
+    """
+    actions = [item for item in response.get("actions") or () if isinstance(item, Mapping)]
+
+    def for_hefesto(action: Mapping[str, Any]) -> bool:
+        apolo = action.get("apolo") if isinstance(action.get("apolo"), Mapping) else {}
+        return action.get("kind") == "guide" and (
+            action.get("delegated_agent") == conversation_agents.HEFESTO
+            or isinstance(apolo.get("forge_proposal"), Mapping)
+        )
+
+    own = [
+        str(action["delegated_request"]).strip()
+        for action in actions
+        if for_hefesto(action) and isinstance(action.get("delegated_request"), str)
+    ]
+    others = [action for action in actions if not for_hefesto(action)]
+    own = [text for text in own if text]
+    return "\n".join(own) if others and own else message
+
+
+def _named_turns(turns: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """Recent turns with who said each assistant turn, as the person sees it."""
+    named = []
+    for turn in turns:
+        item = dict(turn)
+        if item.get("role") == "assistant":
+            item["speaker"] = _SPEAKER_NAMES.get(item.get("speaker", ""), "Odyssey")
+        named.append(item)
+    return named
+
+
+def _planner_context(
+    root: Path,
+    conversation_id: str,
+    store: LocalConversationStore,
+    request_id: str | None,
+    workspace: str,
+) -> list[dict[str, str]]:
+    """The one context every planner pass gets from a conversation.
+
+    The recent turns with their speakers; in a review, the reviewed case first; in a thread opened
+    from a note, that note before everything; and, when the
+    person is talking with another agent, a last line saying so. Facts only: the planner decides.
+    """
+    turns = note_origins.with_origin(
+        root,
+        conversation_id,
+        review_threads.with_case(
+            root,
+            conversation_id,
+            _named_turns(store.recent_context(exclude_request_id=request_id, with_speakers=True)),
+            workspace=workspace,
+        ),
+        workspace=workspace,
+    )
+    try:
+        agent = conversation_agents.read_state(root, conversation_id, workspace)["agent"]
+    except conversation_agents.ConversationAgentError:
+        agent = conversation_agents.ODYSSEY
+    if agent in _AGENT_WORK:
+        turns.append(
+            {
+                "role": "assistant",
+                "text": f"The person is currently talking with {_SPEAKER_NAMES[agent]} in this "
+                f"conversation about {_AGENT_WORK[agent]}.",
+            }
+        )
+    return turns
+
+
+# Said, without AI, when the planner chose Hefesto but the turn could not be handed over here:
+# the Forge action under it still opens the same work.
+_HEFESTO_OFFER = {
+    "es": "Esto es diseño de tus notas: puedes trabajarlo con Hefesto en la Forja.",
+    "ca": "Això és disseny de les teves notes: ho pots treballar amb Hefest a la Forja.",
+    "fr": "Il s’agit de la conception de vos notes : vous pouvez y travailler avec Héphaïstos "
+    "dans la Forge.",
+    "en": "This is about how your notes are designed: you can work on it with Hephaestus in "
+    "the Forge.",
+}
+
+
+def _start_web_push(
+    reminder_service: Any, state_root: Path, engine: SharedEngine
+) -> dict[str, Any] | None:
+    """One account's Web Push: its own subscriptions, deliveries and emitter under its state root.
+
+    The engine owns only the application server key and how pushes leave the process (the real
+    push services, or a recorder that reaches no device); recipients, deduplication and state
+    are the account's (27/12/2026, shared engine B).
+    """
+    backend = engine.push_backend()
+    if backend is None:
+        return None
+    from .web_push import PushStore, WebPushEmitter
+
+    public_key, sender = backend
+    store = PushStore(state_root / "push.sqlite3")
+    emitter = WebPushEmitter(
+        reminder_service,
+        store,
+        sender,
+        lambda: datetime.fromisoformat(_current_time()["timestamp"]),
+        log=lambda line: print(f"odyssey-runtime: {line}", flush=True),
+    )
+    emitter.start(60.0)
+    return {"store": store, "public_key": public_key, "emitter": emitter}
+
+
+def _within_request(reminder_service: Any, run: Callable[[], Any]) -> Any:
+    """Run a planned reminder effect inside the Core request that already records history."""
+    within = getattr(getattr(reminder_service, "store", None), "within_request", None)
+    if within is None:
+        return run()
+    with within():
+        return run()
 
 
 def _load_workspace_schema(
@@ -163,6 +365,18 @@ def _load_workspace_schema(
             temporary_path.unlink(missing_ok=True)
     with active_path.open("r", encoding="utf-8") as active:
         schema = json.load(active)
+    upgraded = upgrade_published_schema(schema, template)
+    if upgraded is not None:
+        # Compatible additive change; the changed schema digest makes startup rebuild indexes.
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=active_path.parent, prefix=".note-schema.", delete=False
+        ) as target:
+            json.dump(upgraded, target, ensure_ascii=False, indent=2)
+            target.write("\n")
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(target.name, active_path)
+        schema = upgraded
     return schema, active_path, workspace
 
 
@@ -281,6 +495,64 @@ class NotesTelemetryError(RuntimeError):
         self.bad_request = bad_request
 
 
+# Olimpo phase 2 operations: (required fields, optional fields), checked exactly.
+OLIMPO_OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "olimpo_agents": (frozenset(), frozenset()),
+    "gaia_begin": (frozenset({"draft_id"}), frozenset({"agent_id", "template_id"})),
+    "gaia_load": (frozenset({"draft_id"}), frozenset()),
+    "gaia_update": (
+        frozenset({"draft_id", "expected_revision"}),
+        frozenset({"definition", "permissions"}),
+    ),
+    "gaia_turn": (
+        frozenset({"draft_id", "expected_revision", "message", "request_id"}),
+        frozenset({"language"}),
+    ),
+    "gaia_simulate": (frozenset({"draft_id", "expected_revision"}), frozenset()),
+    "gaia_save": (frozenset({"draft_id", "expected_revision", "consent"}), frozenset()),
+    "gaia_close": (frozenset({"draft_id", "expected_revision"}), frozenset()),
+    "personal_agent_permissions": (
+        frozenset({"agent_id", "expected_revision", "permissions"}),
+        frozenset({"consent"}),
+    ),
+    "personal_agent_delete": (frozenset({"agent_id", "expected_revision"}), frozenset()),
+    "agent_memory": (
+        frozenset({"agent_id", "action"}),
+        frozenset({"expected_revision", "entry_id", "kind", "text", "status"}),
+    ),
+    # Olimpo phase 3: the person talks with a saved personal agent in its own thread.
+    "agent_chat_begin": (frozenset({"agent_id"}), frozenset({"language"})),
+    "agent_chat_turn": (
+        frozenset({"agent_id", "message", "request_id"}),
+        frozenset({"language"}),
+    ),
+    "agent_chat_decide": (
+        frozenset({"agent_id", "proposal_id", "decision"}),
+        frozenset({"language"}),
+    ),
+    # Quirón v1 (28/12/2026): the agent's declarative space in its sheet, read only.
+    "agent_space": (frozenset({"agent_id"}), frozenset()),
+    # 28/12: the note types the agent's space needs, how each is served, and (``prepare``, the
+    # person's gesture) a Hefesto draft with the missing ones; ``bindings`` reuse existing types.
+    "agent_types": (
+        frozenset({"agent_id"}),
+        frozenset({"expected_revision", "bindings", "prepare", "language"}),
+    ),
+    # Quirón v1: periodic follow-up preferences and their 14-day preview (agent-autonomy.md §5).
+    "agent_activation": (frozenset({"agent_id"}), frozenset({"expected_revision", "activation"})),
+}
+
+
+# Mnemósine (26/12/2026): (required fields, optional fields), checked exactly.
+MNEMOSYNE_OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "mnemosyne_state": (frozenset(), frozenset()),
+    "mnemosyne_settings": (frozenset({"changes"}), frozenset()),
+    "mnemosyne_dismiss": (frozenset({"message_id", "how"}), frozenset({"days"})),
+    "mnemosyne_answer": (frozenset({"message_id", "message", "request_id"}), frozenset()),
+    "mnemosyne_read": (frozenset(), frozenset()),
+}
+
+
 @dataclass(slots=True)
 class RuntimeComposition:
     """Own one long-lived assembly of providers, repositories, indexes, and Core execution."""
@@ -292,6 +564,13 @@ class RuntimeComposition:
     conversation_root_resolver: ConversationRootResolver | None = None
     notes_service: NotesQueryService | None = None
     calendar_service: CalendarQueryService | None = None
+    reminder_service: Any = None
+    # Web Push (24/12): {"store": PushStore, "public_key": str} when ODYSSEY_WEB_PUSH=1.
+    web_push: Any = None
+    # The one account a dedicated (shared engine B) composition serves: Mnemósine works only for
+    # it, so its vault, state, sessions and notices are never another account's (O2, 27/12/2026).
+    # None for the environment-built personal runtime.
+    account_actor: str | None = None
     insights_service: InsightsService | None = None
     notes_embedder: object | None = None
     pending_recorder: PendingWorkRepository | None = None
@@ -299,6 +578,14 @@ class RuntimeComposition:
     canonical_schema: dict[str, object] | None = None
     forge_repository: ForgeDraftRepository | None = None
     hefesto_designer: object | None = None
+    # Gaia, creator of personal agents (Olimpo phase 2): one structured turn per message.
+    gaia_designer: object | None = None
+    # A saved personal agent's own turn (Olimpo phase 3): one structured call per message.
+    personal_agent_responder: object | None = None
+    # Schema evolution (Forge scope «evolve»): Hefesto's tool loop and the sandboxed simulator
+    # ``(schema, message, actor_id) -> result`` that never writes the operational state.
+    hefesto_evolver: object | None = None
+    forge_simulator: Callable[[Mapping[str, Any], str, str, bool], Mapping[str, Any]] | None = None
     canonical_schema_path: Path | None = None
     publish_schema_indexes: Callable[[Mapping[str, Any]], None] | None = None
     clarification_classifier: ClarificationClassifier | None = None
@@ -312,7 +599,8 @@ class RuntimeComposition:
         Callable[[AuthenticatedActorContext | None, ExternalPrincipal | None], object] | None
     ) = None
     monotonic: Callable[[], float] = perf_counter
-    refresh_affected_indexes: Callable[[Sequence[str]], None] | None = None
+    # May return timed substeps (incremental refresh or fallback rebuild) for index_refresh.
+    refresh_affected_indexes: Callable[[Sequence[str]], object] | None = None
     operation_queue: OperationQueue | None = None
     prepare_queued: (
         Callable[[Mapping[str, Any]], tuple[Mapping[str, Any] | None, Mapping[str, Any]]] | None
@@ -326,7 +614,18 @@ class RuntimeComposition:
         default_factory=dict, init=False, repr=False
     )
     _execute_lock: Lock = field(default_factory=Lock, init=False, repr=False)
+    _forge_jobs: dict[str, dict[str, Any]] = field(default_factory=dict, init=False, repr=False)
+    _forge_jobs_lock: Lock = field(default_factory=Lock, init=False, repr=False)
+    _forge_simulation_lock: Lock = field(default_factory=Lock, init=False, repr=False)
+    _follow_up_reader: Any = field(default=None, init=False, repr=False)
     _conversation_lock: RLock = field(default_factory=RLock, init=False, repr=False)
+    # The periodic executor Mnemósine and personal agents share (agent_activation): one thread,
+    # one stop, one provider halt; each pass keeps its own lock, registry and records.
+    _mnemosyne_tick_lock: Lock = field(default_factory=Lock, init=False, repr=False)
+    _activation_tick_lock: Any = field(default_factory=Lock, init=False, repr=False)
+    _periodic_stop: Event = field(default_factory=Event, init=False, repr=False)
+    _periodic_halted: str | None = field(default=None, init=False, repr=False)
+    _periodic_executor_on: bool = field(default=False, init=False, repr=False)
 
     def execute_product(
         self,
@@ -335,6 +634,9 @@ class RuntimeComposition:
         conversation_id: str | None = None,
         authenticated_actor: AuthenticatedActorContext | None = None,
         external_principal: ExternalPrincipal | None = None,
+        addressed_agent: str | None = None,
+        origin_note_id: str | None = None,
+        confirmed_reference: Mapping[str, Any] | None = None,
     ) -> dict[str, object]:
         """Execute one delivery once and replay a durable completed mutation result.
 
@@ -347,6 +649,19 @@ class RuntimeComposition:
         actor = self._resolve_actor(authenticated_actor, external_principal)
         if self.operation_queue is not None and self.prepare_queued is None:
             raise ValueError("queued runtime configuration is incomplete")
+        if addressed_agent is not None and (
+            # An explicit @ selection is a permission check on data, never a semantic route:
+            # the agent must be one this person may address, in a queued conversation.
+            addressed_agent not in conversation_agents.addressable_agents(actor)
+            or self.operation_queue is None
+            or conversation_id is None
+        ):
+            raise conversation_agents.AddressedAgentError("addressed agent is not available")
+        origin_note = (
+            self._origin_note(origin_note_id, conversation_id)
+            if origin_note_id is not None
+            else None
+        )
         store: LocalDeliveryResultStore | None = None
         fingerprint: str | None = None
         if request_id is not None:
@@ -355,6 +670,11 @@ class RuntimeComposition:
             store = LocalDeliveryResultStore(
                 self.conversation_root_resolver.resolve(actor) / "delivery-results"
             )
+            if conversation_id == mnemosyne.THREAD_ID:
+                # Writing in Mnemósine's thread answers her waiting messages (27/12/2026).
+                self._mnemosyne_thread_reply(
+                    self.conversation_root_resolver.resolve(actor), request_id
+                )
             # The product HTTP boundary permits clients that do not send a conversation ID
             # (the CLEANROOM n8n transport is one such client). Bind those deliveries to the
             # canonical main conversation so request-ID replay still short-circuits planning.
@@ -367,6 +687,19 @@ class RuntimeComposition:
             and self.conversation_root_resolver is not None
             else None
         )
+        if confirmed_reference is not None:
+            # A creation confirmed in the notes view is an ordinary queued WRITE with its own
+            # evidence; it is not a conversation turn and never continues a clarification.
+            if self.operation_queue is None or request_id is None:
+                raise ValueError("confirmed reference creation requires the operation queue")
+            return self._execute_queued_product(
+                user_request,
+                request_id,
+                None,
+                actor,
+                authenticated_actor is not None or external_principal is not None,
+                confirmed_reference=confirmed_reference,
+            )
         if self.operation_queue is not None:
             queued_request_id = request_id or allocate_request_id()
             if not self.clarification_continuation_enabled or clarification_store is None:
@@ -376,6 +709,8 @@ class RuntimeComposition:
                     conversation_id,
                     actor,
                     authenticated_actor is not None or external_principal is not None,
+                    addressed_agent=addressed_agent,
+                    origin_note=origin_note,
                 )
             with self._execute_lock, clarification_store.locked():
                 if store is not None and fingerprint is not None:
@@ -400,6 +735,8 @@ class RuntimeComposition:
                 conversation_id,
                 actor,
                 authenticated_actor is not None or external_principal is not None,
+                addressed_agent=addressed_agent,
+                origin_note=origin_note,
             )
         with (
             self._execute_lock,
@@ -441,6 +778,10 @@ class RuntimeComposition:
         conversation_id: str | None,
         actor: str,
         authenticated: bool,
+        *,
+        addressed_agent: str | None = None,
+        origin_note: Mapping[str, str] | None = None,
+        confirmed_reference: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Use request threads to prepare and consume durable FIFO work; no separate broker."""
         queue = self.operation_queue
@@ -466,14 +807,32 @@ class RuntimeComposition:
                 raise OperationQueueError(self._queue_failure)
             # Capture only the conversation evidence available at receipt, not future turns.
             with self._conversation_lock:
+                if origin_note is not None and conversation_id is not None:
+                    # The thread remembers the note it was opened from before its context is
+                    # captured, so this first request already has it.
+                    note_origins.bind_origin(
+                        self.conversation_root_resolver.resolve(actor),
+                        conversation_id,
+                        origin_note,
+                        now=_current_time()["timestamp"],
+                        workspace=self.queue_workspace,
+                    )
                 conversation = (
                     self._conversation_store(actor, conversation_id)
                     if conversation_id is not None
                     else None
                 )
                 context = (
-                    conversation.recent_context(exclude_request_id=request_id)
+                    _planner_context(
+                        self.conversation_root_resolver.resolve(actor),
+                        conversation_id,
+                        conversation,
+                        request_id,
+                        self.queue_workspace,
+                    )
                     if conversation
+                    else list(confirmed_reference.get("context", ()))
+                    if confirmed_reference is not None
                     else []
                 )
                 clock = _current_time()
@@ -489,6 +848,17 @@ class RuntimeComposition:
                         "conversation_id": conversation_id,
                         "conversation_context": context,
                         "clock": clock,
+                        **({"addressed_agent": addressed_agent} if addressed_agent else {}),
+                        **({"origin_note_id": origin_note["note_id"]} if origin_note else {}),
+                        **(
+                            {
+                                "confirmed_reference": {
+                                    k: v for k, v in confirmed_reference.items() if k != "context"
+                                }
+                            }
+                            if confirmed_reference is not None
+                            else {}
+                        ),
                     },
                 )
                 self._queue_timings[queue_id] = {"received_at": self.monotonic()}
@@ -499,7 +869,12 @@ class RuntimeComposition:
                         role="user",
                         text=message,
                         created_at=receipt["clock"]["timestamp"],
+                        addressed_agent=receipt.get("addressed_agent"),
                     )
+                    if receipt.get("addressed_agent") == conversation_agents.ODYSSEY:
+                        # «@Hermes» takes the conversation back from another agent, exactly as
+                        # the existing «back to Hermes» control does (its bound draft stays).
+                        self._address_odyssey(actor, conversation_id)
             condition.notify_all()
         terminal = {
             QueueStatus.COMPLETED,
@@ -535,6 +910,9 @@ class RuntimeComposition:
                         )
                     response = self._queued_response(
                         request_id, state, queue_id=queue_id, queue_wait_duration_ms=queue_wait
+                    )
+                    response = self._agent_handoff(
+                        actor, conversation_id, request_id, message, response
                     )
                     store.save(request_id, fingerprint, response, _current_time()["timestamp"])
                     condition.notify_all()
@@ -578,6 +956,7 @@ class RuntimeComposition:
                                     role="user",
                                     text=receipt["message"],
                                     created_at=receipt["clock"]["timestamp"],
+                                    addressed_agent=receipt.get("addressed_agent"),
                                 )
                         prepared, evidence = self.prepare_queued(receipt)
                         if preparation_id in self._queue_timings:
@@ -585,10 +964,19 @@ class RuntimeComposition:
                                 self.monotonic()
                             )
                         if prepared is None:
+                            # A technical provider rejection keeps its own reason so the
+                            # thread can say why nothing was done; anything else stays generic.
+                            reason = (
+                                evidence.get("failure_reason")
+                                if isinstance(evidence, Mapping)
+                                else None
+                            )
                             queue.fail_preparation(
                                 workspace,
                                 preparation_id,
-                                "PLANNER_PREPARATION_FAILED",
+                                reason
+                                if reason in PROVIDER_FAILURE_REASONS
+                                else "PLANNER_PREPARATION_FAILED",
                                 evidence=evidence,
                             )
                             continue
@@ -715,6 +1103,7 @@ class RuntimeComposition:
                     actor_id=str(receipt["actor"]),
                 )
                 response = application_result_to_response(result)
+                self._keep_reference_creations(receipt, response)
                 dirty = any(
                     stage.name == "index_refresh" and stage.outcome is OperationalOutcome.FAILED
                     for stage in result.operational.stages
@@ -957,8 +1346,14 @@ class RuntimeComposition:
             item.get("status") == "completed" for item in state.get("operations", ())
         )
         call_count = sum(len(item["provider_calls"]) for item in observed)
+        # Live activity (started, then finished) advances the sequence too, so a client that
+        # keeps only newer snapshots shows each observed step while the status stays the same.
+        activity_count = sum(1 + (entry.get("outcome") != "started") for entry in observed_activity)
         sequence = (
-            (list(status_progress).index(status) + 1) * 1000 + completed_units * 100 + call_count
+            (list(status_progress).index(status) + 1) * 1000
+            + completed_units * 100
+            + call_count
+            + activity_count
         )
         complete = False
         successful = False
@@ -984,7 +1379,13 @@ class RuntimeComposition:
             if delivery_result is None:
                 # The SQLite queue is the durable execution record. Reconstruct the bounded
                 # terminal projection after restart even when the original HTTP waiter vanished.
-                delivery_result = self._queued_response(request_id, state, queue_id=queue_id)
+                delivery_result = self._agent_handoff(
+                    actor,
+                    receipt.get("conversation_id"),
+                    request_id,
+                    receipt["message"],
+                    self._queued_response(request_id, state, queue_id=queue_id),
+                )
             # A cancellation during preparation has no operation result row, but its terminal
             # queue state is sufficient to recover a truthful no-effect delivery. Other
             # terminal projections remain incomplete until their delivery record was persisted.
@@ -1097,7 +1498,8 @@ class RuntimeComposition:
                 ),
                 None,
             )
-            if (proposal is not None or demos is not None) and isinstance(
+            iris = _iris_presentation_fields(response)
+            if (proposal is not None or demos is not None or iris) and isinstance(
                 response.get("message"), str
             ):
                 response["presentations"] = [
@@ -1119,6 +1521,7 @@ class RuntimeComposition:
                         ),
                         **({"forge_proposal": proposal} if proposal is not None else {}),
                         **({"visualization_demos": demos} if demos is not None else {}),
+                        **iris,
                     }
                 ]
             if not isinstance(response.get("presentations"), list):
@@ -1152,9 +1555,23 @@ class RuntimeComposition:
             _strip_thread_visualizations(response["actions"])
             response["affected_stable_note_ids"] = list(dict.fromkeys(affected))
             if affected:
+                # Keep each unit's Core-confirmed note effects (facts, property changes) when
+                # every unit recorded them; otherwise the membership-only snapshot as before.
+                unit_snapshots = [result.get("note_result_snapshot") for _op, result in results]
+                merged_effects = None
+                if all(
+                    isinstance(item, Mapping) and item.get("version") == 3
+                    for item in unit_snapshots
+                    if item is not None
+                ):
+                    merged_effects = merge_note_effects(
+                        [note for item in unit_snapshots if item for note in item["notes"]]
+                    )
                 try:
                     response["note_result_snapshot"] = affected_notes_snapshot(
-                        tuple(dict.fromkeys(affected)), _current_time()["timestamp"]
+                        tuple(dict.fromkeys(affected)),
+                        _current_time()["timestamp"],
+                        merged_effects,
                     ).to_payload()
                 except ValueError:
                     pass
@@ -1196,6 +1613,7 @@ class RuntimeComposition:
                     )
                     if demos is not None:
                         presentation["visualization_demos"] = demos
+                    presentation.update(_iris_presentation_fields(result))
                     presentations.append(presentation)
                     presentations.extend(_thread_visualization_presentations(result, op["unit_id"]))
                 if len(presentations) > 1 or len(operations) > 1:
@@ -1909,6 +2327,2567 @@ class RuntimeComposition:
             else None,
         }
 
+    def _forge_job_view(self, draft: Mapping[str, Any]) -> dict[str, Any]:
+        """Expose a running or finished schema-evolution turn of this draft, if any."""
+        with self._forge_jobs_lock:
+            job = self._forge_jobs.get(str(draft.get("draft_id")))
+            if job is None:
+                return {}
+            return {"job": {"state": job["state"], "events": list(job["events"][-20:])}}
+
+    def _forge_loaded(self, workspace: str, actor: str, draft: dict[str, Any]) -> dict[str, Any]:
+        """Pair a draft with its turn state; a finished turn always comes with its final draft.
+
+        A schema-evolution draft also names its conversation thread and gives each entry the
+        request ID of its turn. A last user entry with no turn running was interrupted (for
+        example by a service restart): the page offers to retry that same turn.
+        """
+        view = self._forge_job_view(draft)
+        if view and view["job"]["state"] != "running":
+            draft = self.forge_repository.get(workspace, actor, str(draft["draft_id"]))
+        if concrete_scope(draft["scope"]).get("kind") != "evolve":
+            return draft | view | {"kind": "forge_load"}
+        history = forge_threads.with_request_ids(draft["history"])
+        if not view and history and history[-1].get("role") == "user":
+            view = {"job": {"state": "interrupted", "events": []}}
+        extra = {
+            "history": history,
+            "conversation_state": forge_threads.conversation_state(history),
+        }
+        root = self._hefesto_root(actor)
+        if root is not None:
+            extra["conversation_id"] = forge_threads.ensure_thread(
+                root, draft | {"history": history}, now=_forge_now()
+            )
+        return draft | extra | view | {"kind": "forge_load"}
+
+    def _hefesto_list_state(self, actor: str, item: dict[str, object]) -> None:
+        """Name a Hefesto conversation's own state in the list (its turns keep theirs)."""
+        draft_id = forge_threads.draft_id_of(str(item.get("conversation_id", "")))
+        if draft_id is None or self.forge_repository is None:
+            return
+        try:
+            draft = self.forge_repository.get(self.queue_workspace, str(actor), draft_id)
+        except Exception:
+            return
+        item["conversation_state"] = forge_threads.conversation_state(
+            list(draft.get("history", ()))
+        )
+
+    def _review_operation(
+        self, actor: str, operation: str, payload: Mapping[str, object]
+    ) -> dict[str, object]:
+        """«Review result» threads: open one, load it with its case, close or reopen it.
+
+        Everything is read from and written to this actor's own conversation root; the reviewed
+        conversation and the vault are never changed, and no AI runs here.
+        """
+        shapes = {
+            "review_open": {"request_id", "conversation_id"},
+            "review_load": {"conversation_id"},
+            "review_state": {"conversation_id", "state"},
+        }
+        if (
+            operation not in shapes
+            or set(payload) != shapes[operation]
+            or not all(isinstance(value, str) and value for value in payload.values())
+        ):
+            raise ValueError("Review payload is invalid")
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        workspace = self.queue_workspace
+        now = _current_time()["timestamp"]
+        with self._conversation_lock:
+            root = self.conversation_root_resolver.resolve(actor)
+            try:
+                if operation == "review_open":
+                    review_threads.open_review(
+                        root,
+                        request_id=str(payload["request_id"]),
+                        source_conversation_id=str(payload["conversation_id"]),
+                        now=now,
+                        workspace=workspace,
+                    )
+                    conversation_id = review_threads.review_id(
+                        str(payload["conversation_id"]), str(payload["request_id"])
+                    )
+                elif operation == "review_state":
+                    conversation_id = str(payload["conversation_id"])
+                    review_threads.set_state(
+                        root, conversation_id, str(payload["state"]), now=now, workspace=workspace
+                    )
+                else:
+                    conversation_id = str(payload["conversation_id"])
+                view = review_threads.load_review(root, conversation_id, workspace=workspace)
+            except (review_threads.ReviewError, ConversationError) as error:
+                raise ValueError("Review is unavailable") from error
+        return {"kind": operation, "review": view}
+
+    def _record_forge_decision(
+        self, actor: str, draft_id: str, expected_revision: int, decision: str
+    ) -> dict[str, Any]:
+        """Record one explicit decision in a schema-evolution conversation (never inferred)."""
+        workspace = self.queue_workspace
+        draft = self.forge_repository.get(workspace, actor, draft_id)
+        if concrete_scope(draft["scope"]).get("kind") != "evolve":
+            raise ForgeError("decisions apply only to a schema-evolution conversation")
+        entry = {
+            "role": "decision",
+            "decision": decision,
+            "request_id": f"hefesto-decision-{expected_revision}",
+        }
+        updated = self.forge_repository.update(
+            workspace, actor, draft_id, expected_revision, draft["document"], entry
+        )
+        self._hefesto_say(actor, updated, entry)
+        return updated
+
+    def _follow_up_facts_reader(self) -> FactReferenceReader | None:
+        repository = getattr(self.notes_service, "repository", None)
+        index_path = getattr(getattr(self.notes_service, "context_index", None), "path", None)
+        if repository is None or index_path is None:
+            return None
+        if self._follow_up_reader is None:
+            self._follow_up_reader = FactReferenceReader(repository, index_path)
+        return self._follow_up_reader
+
+    def _agent_follow_up(
+        self,
+        actor: str,
+        root: Path,
+        conversation_id: str,
+        *,
+        review_state: object = None,
+        offer_pending: bool = False,
+    ) -> str | None:
+        """What a conversational agent's own, recorded state says about the follow-up.
+
+        A review stays pending until the person closes it. A Hefesto draft stays pending while
+        it awaits validation or a decision about an example; its own conversation closes only
+        by the person's decision. A guide answer offering a next step stays pending until the
+        person takes it or writes again. Nothing here is inferred from text.
+        """
+        if review_state in {"open", "closed"}:
+            return "closed" if review_state == "closed" else "pending"
+        if conversation_id == mnemosyne.THREAD_ID:
+            # Mnemósine's thread waits for the person while a message is unread or a question
+            # of hers is open; the person may still close it (explicit close marker).
+            view = self._mnemosyne_thread_view(root)
+            if view is not None:
+                return "pending" if view["unread"] or view["awaiting"] else "resolved"
+        try:
+            agent = conversation_agents.read_state(root, conversation_id, self.queue_workspace)
+        except conversation_agents.ConversationAgentError:
+            agent = {"agent": conversation_agents.ODYSSEY, "draft_id": None}
+        draft_id = agent.get("draft_id")
+        if isinstance(draft_id, str) and draft_id and self.forge_repository is not None:
+            try:
+                draft = self.forge_repository.get(self.queue_workspace, actor, draft_id)
+            except Exception:
+                draft = None
+            if draft is not None and concrete_scope(draft["scope"]).get("kind") == "evolve":
+                state = forge_threads.conversation_state(list(draft.get("history", ())))
+                if state in {"pending_validation", "example_pending"}:
+                    return "pending"
+                if state == "closed" and forge_threads.draft_id_of(conversation_id):
+                    return "closed"
+                return None
+        if offer_pending:
+            return "pending"
+        return None
+
+    def _mnemosyne_thread_view(self, root: Path) -> dict[str, Any] | None:
+        if not mnemosyne._state_path(root, self.queue_workspace).is_file():
+            return None
+        try:
+            return mnemosyne.thread_view(mnemosyne.load_state(root, self.queue_workspace))
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def _attach_follow_up(
+        self, actor: str, root: Path, items: Sequence[tuple[dict[str, Any], Mapping[str, Any]]]
+    ) -> None:
+        """Give each listed or loaded conversation its follow-up view (counts, no text)."""
+        reader = self._follow_up_facts_reader()
+        facts = {str(item["conversation_id"]): inputs["facts"] for item, inputs in items}
+        written = any(item.occurrences for item in facts.values())
+        try:
+            # Without the notes the facts cannot be read again: never claim they are resolved.
+            pending = reader.pending(facts) if reader is not None else (None if written else {})
+        except (sqlite3.Error, OSError):
+            pending = None
+        for item, inputs in items:
+            conversation_id = str(item["conversation_id"])
+            agent_state = self._agent_follow_up(
+                actor,
+                root,
+                conversation_id,
+                review_state=(item.get("review") or {}).get("state"),
+                offer_pending=bool(inputs.get("offer_pending")),
+            )
+            follow_inputs = FollowUpInputs(
+                last_status=inputs.get("status"),
+                user_turns=int(inputs["user_turns"]),
+                agent_state=agent_state,
+                closed_at_user_turns=inputs.get("closed_at_user_turns"),
+            )
+            view = derive_follow_up(
+                follow_inputs,
+                inputs["facts"],
+                PendingReferences()
+                if pending is None
+                else pending.get(conversation_id, PendingReferences()),
+            )
+            if pending is None and view["state"] == "resolved":
+                view["state"] = "unknown"  # the index could not be read: do not claim resolved
+            item["follow_up"] = view
+
+    def _olimpo_operation(
+        self, actor: str, operation: str, payload: Mapping[str, object]
+    ) -> dict[str, object]:
+        """Personal agents, Gaia's drafts and each agent's memory (Olimpo phase 2).
+
+        Everything is in the actor's own root and workspace; nothing runs an agent, calls a
+        specialist or touches the vault. Payloads are checked exactly; errors change nothing.
+        """
+        shape = OLIMPO_OPERATIONS[operation]
+        if not set(payload) <= shape[0] | shape[1] or not shape[0] <= set(payload):
+            raise ValueError("Olimpo payload is invalid")
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        now = _current_time()["timestamp"]
+        workspace = self.queue_workspace
+        with self._conversation_lock:
+            root = self.conversation_root_resolver.resolve(actor)
+            try:
+                if operation.startswith("agent_chat_"):
+                    return self._agent_chat(actor, root, workspace, operation, dict(payload), now)
+                if operation == "agent_space":
+                    return self._agent_space(actor, root, workspace, str(payload["agent_id"]))
+                if operation == "agent_types":
+                    return self._agent_types(actor, root, workspace, payload, now)
+                if operation == "agent_activation":
+                    return self._activation_settings(actor, root, workspace, payload, now)
+                return self._olimpo_apply(root, workspace, operation, dict(payload), now)
+            except (
+                personal_agents.PersonalAgentError,
+                agent_memory.AgentMemoryError,
+                agent_chat.AgentChatError,
+            ) as error:
+                raise ValueError(str(error)) from error
+
+    def _agent_reminder_executor(
+        self, actor_id: str, agent_id: str
+    ) -> Callable[..., Mapping[str, Any]]:
+        """The existing idempotent reminder executor, authored by this person's agent."""
+        if self.reminder_service is None:
+            raise ValueError("reminders are unavailable")
+        service = self.reminder_service
+
+        def execute(
+            fields: Mapping[str, Any],
+            key: str,
+            operation: str = "create",
+            reminder_id: str | None = None,
+        ) -> Mapping[str, Any]:
+            return service.execute_action(
+                ReminderAction(operation, dict(fields), reminder_id=reminder_id),
+                key,
+                f"{actor_id}/agent:{agent_id}",
+            )
+
+        return execute
+
+    def _agent_space(
+        self, actor_id: str, root: Path, workspace: str, agent_id: str
+    ) -> dict[str, object]:
+        """Compose an agent's declarative space from existing read services (Quirón v1).
+
+        Each section reuses a view the person already has (Hades, Cronos, reminders, the agent's
+        memory, Iris widgets) for the person's own account. Showing a section grants the agent
+        nothing: its permissions stay as consented. A section that cannot be read says so.
+        """
+        agent = personal_agents.get_agent(root, workspace, agent_id)
+        schema_types = (
+            {item["id"]: item for item in self.notes_service.schema.get("types", [])}
+            if self.notes_service
+            else {}
+        )
+        # A role the person chose to serve with an existing type (``type_bindings``) reads that
+        # type; a role neither present nor chosen is named missing (prepared with Hefesto).
+        bindings = dict(agent.get("type_bindings") or {})
+
+        def served(role: str) -> str | None:
+            # The person's choice wins over a native type with the role's id added later.
+            bound = bindings.get(role)
+            if bound in schema_types:
+                return bound
+            return role if role in schema_types else None
+
+        sections: list[dict[str, object]] = []
+        for section in agent.get("space") or []:
+            out: dict[str, object] = {key: section[key] for key in ("kind", "id", "title")}
+            try:
+                if section["kind"] == "notes":
+                    if self.notes_service is None:
+                        raise ValueError("Notes service is unavailable")
+                    items: list[dict[str, object]] = []
+                    present = list(
+                        dict.fromkeys(t for t in map(served, section["types"]) if t is not None)
+                    )
+                    out["reused"] = any(
+                        served(role) not in (None, role) for role in section["types"]
+                    )
+                    for type_id in present:
+                        page = self.notes_service.query(
+                            mode="feed",
+                            filters=[ContextFilter("type", "eq", type_id)],
+                            sort="updated_desc",
+                            page_size=40,
+                        )
+                        items.extend(_summary_to_response(item) for item in page.items)
+                    group_by = section.get("group_by")
+                    options: list[str] = []
+                    for type_id in present:
+                        for prop in schema_types[type_id].get("properties", []):
+                            if prop.get("id") == group_by:
+                                options = list(prop.get("constraints", {}).get("enum", []))
+                    out.update(
+                        types=present,
+                        missing_types=[n for n in section["types"] if served(n) is None],
+                        group_by=group_by if options else None,
+                        group_options=options,
+                        items=items,
+                    )
+                elif section["kind"] == "schedule":
+                    if self.calendar_service is None:
+                        raise ValueError("Calendar service is unavailable")
+                    clock = _current_time()
+                    listing = self.calendar_service.actionable(
+                        datetime.fromisoformat(clock["timestamp"]), clock["timezone"]
+                    )
+                    out["items"] = [
+                        {
+                            "id": item.note_id,
+                            "note_id": item.note_id,
+                            "note_type": item.note_type,
+                            "name": item.name,
+                            "status": item.status,
+                            "deadline": item.deadline,
+                            "target_date": item.target_date,
+                            "overdue": item.overdue,
+                        }
+                        for item in [*listing.overdue, *listing.open][:30]
+                    ]
+                elif section["kind"] == "reminders":
+                    out["items"] = [
+                        {key: row.get(key) for key in ("id", "text", "next_fire_at", "status")}
+                        for row in self._agent_own_reminders(actor_id, agent_id)
+                        if row.get("status") == "active"
+                    ][:20]
+                elif section["kind"] == "memory":
+                    kinds = set(section.get("kinds") or [])
+                    entries = agent_memory.load(root, workspace, agent_id)["entries"]
+                    out["items"] = [
+                        {key: item.get(key) for key in ("id", "kind", "text", "updated_at")}
+                        for item in entries
+                        if item.get("status") == "active"
+                        and (not kinds or item.get("kind") in kinds)
+                    ][:20]
+                elif section["kind"] == "insights":
+                    if self.insights_service is None:
+                        raise ValueError("Insights are unavailable")
+                    wanted = set(section.get("widget_ids") or [])
+                    board = self.insights_service.execute("dashboard", {}, resolved_actor=actor_id)
+                    out["widgets"] = [
+                        widget for widget in board.get("widgets", []) if widget.get("id") in wanted
+                    ]
+            except (ValueError, OSError, KeyError) as error:
+                out["unavailable"] = True
+                out["reason"] = str(error)[:120]
+            sections.append(out)
+        self._relate_space_sections(agent.get("space") or [], sections, schema_types)
+        return {"kind": "agent_space", "agent_id": agent_id, "sections": sections}
+
+    def _relate_space_sections(
+        self,
+        space: Sequence[Mapping[str, Any]],
+        sections: list[dict[str, object]],
+        schema_types: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        """Keep, in a section with ``related_to``, only the notes linked to those sections' notes.
+
+        Linked: a note-valued property of either note names the other (structural, no AI).
+        ``when: reused`` applies only when the section reads a type the person already had.
+        The rest are counted (``unrelated``), never hidden silently. Sections are filtered in
+        their order, each against what the sections it names show at that point.
+        """
+        if self.notes_service is None:
+            return
+        note_props = {
+            type_id: [
+                prop["id"]
+                for prop in note_type.get("properties", [])
+                if prop.get("value_type") in {"note", "array[note]"}
+            ]
+            for type_id, note_type in schema_types.items()
+        }
+
+        def targets(item: Mapping[str, Any]) -> set[str]:
+            values = item.get("properties") or {}
+            found: set[str] = set()
+            for prop in note_props.get(str(item.get("type")), []):
+                value = values.get(prop)
+                for one in value if isinstance(value, list) else [value]:
+                    if isinstance(one, str):
+                        found.add(one)
+            return found
+
+        by_id = {str(out["id"]): out for out in sections}
+        for config in space:
+            relation = config.get("related_to")
+            out = by_id.get(str(config["id"]))
+            if not relation or out is None or out.get("unavailable"):
+                continue
+            if relation.get("when") == "reused" and not out.get("reused"):
+                continue
+            shown = list(out.get("items") or [])
+            items = shown
+            if config["kind"] == "schedule" and items:
+                # Calendar rows carry no properties: read those notes' current summaries.
+                page = self.notes_service.query(
+                    mode="snapshot",
+                    snapshot_ids=[str(item["note_id"]) for item in items][:64],
+                    page_size=64,
+                )
+                properties = {item.id: _summary_to_response(item) for item in page.items}
+                items = [{**item, **properties.get(str(item["note_id"]), {})} for item in items]
+            others = [
+                item
+                for name in relation.get("sections", [])
+                for item in (by_id.get(name) or {}).get("items") or []
+            ]
+            other_ids = {str(item.get("id")) for item in others}
+            pointed = set().union(*(targets(item) for item in others)) if others else set()
+            kept = [
+                item
+                for item in items
+                if str(item.get("id")) in pointed or targets(item) & other_ids
+            ]
+            kept_ids = {str(item.get("id")) for item in kept}
+            out["items"] = [item for item in shown if str(item.get("id")) in kept_ids]
+            out["related_to"] = list(relation.get("sections", []))
+            out["unrelated"] = len(items) - len(kept)
+
+    def _schema_types(self) -> dict[str, dict[str, Any]]:
+        schema = self.notes_service.schema if self.notes_service else self.canonical_schema
+        return {item["id"]: item for item in (schema or {}).get("types", [])}
+
+    def _agent_types(
+        self, actor: str, root: Path, workspace: str, payload: Mapping[str, Any], now: str
+    ) -> dict[str, object]:
+        """The note types an agent's space needs and, on the person's gesture, their preparation.
+
+        Read: each role ``present``, ``reused`` (an existing type the person chose) or
+        ``missing``. ``bindings`` stores the person's choice of an existing type for a role.
+        ``prepare``: a Hefesto schema-evolution draft with the template's definitions of the
+        missing roles, opened in Hefesto's thread for review; nothing is published until the
+        person approves and publishes it there (the ordinary Hefesto consent).
+        """
+        agent_id = str(payload["agent_id"])
+        agent = personal_agents.get_agent(root, workspace, agent_id)
+        schema_types = self._schema_types()
+        language = str(
+            payload.get("language") or LocalConversationStore.load_interface_language(root) or "es"
+        )[:2]
+        if "bindings" in payload:
+            bindings = payload["bindings"]
+            if not isinstance(bindings, Mapping) or any(
+                value is not None
+                and (value not in schema_types or schema_types[value].get("managed_by"))
+                for value in bindings.values()
+            ):
+                raise ValueError("a role is served by an existing ordinary note type")
+            agent = personal_agents.set_type_bindings(
+                root, workspace, agent_id, payload.get("expected_revision"), now=now,
+                bindings=dict(bindings),
+            )  # fmt: skip
+        bindings = dict(agent.get("type_bindings") or {})
+        plan = agent_templates.type_plan(
+            agent.get("space") or [], agent.get("template_id"), schema_types, bindings, language
+        )
+        result: dict[str, object] = {
+            "kind": "agent_types",
+            "agent_id": agent_id,
+            "revision": agent["revision"],
+            "types": plan,
+        }
+        missing = [row["id"] for row in plan if row["state"] == "missing" and row["preparable"]]
+        if payload.get("prepare") is True and missing:
+            result["draft"] = self._agent_types_draft(actor, agent, missing, bindings, language)
+        return result
+
+    def _agent_types_draft(
+        self,
+        actor: str,
+        agent: Mapping[str, Any],
+        missing: Sequence[str],
+        bindings: Mapping[str, str],
+        language: str,
+    ) -> dict[str, str]:
+        """One schema-evolution draft per agent, missing roles, choices and schema (idempotent)."""
+        if self.forge_repository is None or self.canonical_schema is None:
+            raise ValueError("Hefesto is unavailable")
+        workspace = self.queue_workspace
+        published = self.canonical_schema
+        changes = agent_templates.evolve_changes(
+            str(agent["template_id"]),
+            missing,
+            bindings,
+            {row["id"]: row for row in published.get("types", ())},
+        )
+        try:
+            candidate = compose_evolve_proposal(published, changes)
+            validate_publish_compatibility(published, candidate)
+        except ForgeError as error:
+            raise ValueError(f"the template's types cannot be prepared: {error}") from error
+        digest = hashlib.sha256(
+            json.dumps(
+                [agent["agent_id"], list(missing), dict(bindings), published],
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()
+        draft_id = f"agent-types-{digest[:24]}"
+        try:
+            draft = self.forge_repository.get(workspace, actor, draft_id)
+        except ForgeError:
+            draft = self.forge_repository.create(
+                workspace, actor, draft_id, published, {"kind": "evolve"}
+            )
+            names = ", ".join(
+                agent_templates.type_name(str(agent["template_id"]), role, language)
+                for role in missing
+            )
+            entry = {
+                "role": "assistant",
+                "text": _AGENT_TYPES_PROPOSAL.get(language, _AGENT_TYPES_PROPOSAL["en"]).format(
+                    agent=agent.get("name", ""), types=names
+                ),
+                "explanation": "The agent's template defines these note types; nothing is "
+                "published until the person approves and publishes this draft.",
+                "outcome": "change",
+                "assessment": "not_simulated",
+                "changes": changes,
+                "change_summary": _forge_change_summary(published, candidate),
+                "simulations": [],
+                "source": {"kind": "agent_template", "agent_id": agent["agent_id"]},
+            }
+            draft = self.forge_repository.update(
+                workspace, actor, draft_id, int(draft["revision"]), candidate, entry
+            )
+        loaded = self._forge_loaded(workspace, actor, draft)
+        return {
+            "draft_id": draft_id,
+            "conversation_id": str(
+                loaded.get("conversation_id") or forge_threads.thread_id(draft_id)
+            ),
+            "state": "published" if draft.get("published_revision") else "draft",
+        }
+
+    def _agent_own_reminders(self, actor_id: str, agent_id: str) -> list[dict[str, Any]]:
+        """The reminders this agent created for this person (created_by names both)."""
+        if self.reminder_service is None:
+            raise ValueError("reminders are unavailable")
+        author = f"{actor_id}/agent:{agent_id}"
+        listed = self.reminder_service.execute("list", {"status": "all"}, actor_id)["reminders"]
+        return [row for row in listed if row.get("created_by") == author]
+
+    # Mnemósine (native companion agent, 26/12/2026). Nothing runs for an account until its
+    # person opts in; the periodic executor starts only with ODYSSEY_AGENT_ACTIVATIONS=1.
+    def _mnemosyne_registry(self) -> Path:
+        """The accounts that opted in (stable actor ids only); the executor visits no other."""
+        if self.conversation_root_resolver is None:
+            raise mnemosyne.MnemosyneError("Mnemósine is unavailable")
+        return self.conversation_root_resolver.base / "mnemosyne-accounts.json"
+
+    def _mnemosyne_accounts(self) -> list[str]:
+        return agent_activation.read_accounts(self._mnemosyne_registry(), self.account_actor)
+
+    def _register_mnemosyne(self, actor: str, enabled: bool) -> None:
+        agent_activation.list_account(
+            self._mnemosyne_registry(), actor, enabled, self.account_actor
+        )
+
+    def mnemosyne_tick(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """One pass over the opted-in accounts, one at a time; overlapping passes are skipped.
+
+        A provider's quota rejection halts every periodic activation until restart (no retry,
+        no other account): the person's quota is the provider's, not ours to work around.
+        """
+        return agent_activation.run_pass(
+            self._mnemosyne_tick_lock,
+            lambda: self._periodic_halted,
+            self._halt_periodic,
+            (
+                (actor, lambda actor=actor: self.mnemosyne_activate(actor, now=now))
+                for actor in self._mnemosyne_accounts()
+            ),
+        )
+
+    def _halt_periodic(self, reason: str) -> None:
+        self._periodic_halted = reason
+
+    def start_periodic_executor(
+        self, interval_seconds: float = 60.0, log: Callable[[str], None] | None = None
+    ) -> Thread | None:
+        """Mnemósine's and personal agents' passes on one thread, only behind
+        ODYSSEY_AGENT_ACTIVATIONS=1 (off by default); only opted-in accounts are visited."""
+        if os.environ.get("ODYSSEY_AGENT_ACTIVATIONS") != "1":
+            return None
+        self._periodic_executor_on = True
+        return agent_activation.start_executor(
+            self._periodic_stop,
+            (
+                ("mnemosyne", self.mnemosyne_tick),
+                ("agent activation", self.personal_activation_tick),
+            ),
+            interval_seconds,
+            log,
+        )
+
+    # Periodic follow-up of personal agents (Quirón v1, 28/12/2026; agent-autonomy.md §4–5).
+    # The same executor as Mnemósine (agent_activation: opt-in registry, one pass at a time, claim
+    # once, quota halts); its own registry and records.
+    def _activation_registry(self) -> Path:
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        return self.conversation_root_resolver.base / "agent-activation-accounts.json"
+
+    def _activation_accounts(self) -> list[str]:
+        return agent_activation.read_accounts(self._activation_registry(), self.account_actor)
+
+    def _register_activation(self, actor: str, root: Path, workspace: str) -> None:
+        """Keep the account listed while any of its agents has follow-up on, and only then."""
+        active = any(
+            (agent.get("activation") or {}).get("enabled")
+            and agent["permissions"].get("agent.scheduled_activation", {}).get("mode")
+            == "autonomous"
+            for agent in personal_agents.list_agents(root, workspace)
+        )
+        agent_activation.list_account(
+            self._activation_registry(), actor, active, self.account_actor
+        )
+
+    def _activation_settings(
+        self, actor: str, root: Path, workspace: str, payload: Mapping[str, Any], now: str
+    ) -> dict[str, object]:
+        """The person's follow-up preferences for one agent and the next 14 days it implies."""
+        agent_id = str(payload["agent_id"])
+        if "activation" in payload:
+            agent = personal_agents.set_activation(
+                root,
+                workspace,
+                agent_id,
+                payload.get("expected_revision"),
+                now=now,
+                activation=payload["activation"],
+            )
+            self._register_activation(actor, root, workspace)
+        else:
+            agent = personal_agents.get_agent(root, workspace, agent_id)
+        activation = agent.get("activation") or {"enabled": False}
+        granted = (
+            agent["permissions"].get("agent.scheduled_activation", {}).get("mode") == "autonomous"
+        )
+        runs = agent_chat.load_journal(root, workspace, agent_id).get("activations", [])
+        rows = (
+            agent_activation.plan(
+                agent_id, activation, runs, _now_for_mnemosyne(), horizon=timedelta(days=14)
+            )
+            if granted
+            else []
+        )
+        offer = None
+        if not granted:
+            # The exact permission set the person would consent to (Core's digest, not the page's).
+            offered = agent_capabilities.normalize_permissions(
+                {
+                    **agent["permissions"],
+                    "agent.scheduled_activation": {
+                        "mode": "autonomous",
+                        "limits": {"max_per_week": 3},
+                    },
+                }
+            )
+            offer = {
+                "permissions": offered,
+                "permissions_digest": agent_capabilities.permissions_digest(offered),
+                "autonomous": agent_capabilities.autonomous_capabilities(offered),
+            }
+        return {
+            "kind": "agent_activation",
+            "agent": personal_agents.public_agent(agent),
+            "granted": granted,
+            "consent_offer": offer,
+            "steps": list(agent_activation.FREQUENCY_STEPS),
+            "preview": [{"at": row.at, "status": row.status, "reason": row.reason} for row in rows],
+            "runs": [
+                {key: row.get(key) for key in ("at", "state", "outcome", "cost_usd")}
+                for row in runs[-20:]
+            ],
+        }
+
+    def personal_activate(
+        self,
+        actor: str,
+        agent_id: str,
+        *,
+        now: datetime | None = None,
+        responder: Any = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """One scheduled turn of one personal agent, if one is due (or forced by a pilot).
+
+        Only with the consented grant and the person's enabled preferences. The occurrence is
+        claimed once before the model is called; inside the turn, every capability that changes
+        the person's data is a proposal (D3); an agent with nothing to say stays silent.
+        """
+        from odyssey_core.cost_estimate import call_cost, load_pricing
+
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        root = self.conversation_root_resolver.resolve(actor)
+        workspace = self.queue_workspace
+        moment = now or _now_for_mnemosyne()
+        language = (LocalConversationStore.load_interface_language(root) or "es")[:2]
+        with self._conversation_lock:
+            agent = personal_agents.get_agent(root, workspace, agent_id)
+            grant = agent["permissions"].get("agent.scheduled_activation", {"mode": "off"})
+            activation = agent.get("activation") or {"enabled": False}
+            if grant.get("mode") != "autonomous" or not activation.get("enabled"):
+                return {"outcome": "disabled"}
+            local = moment.astimezone(ZoneInfo(activation["timezone"]))
+            clock = {
+                "timestamp": local.isoformat(),
+                "date": local.date().isoformat(),
+                "time": local.strftime("%H:%M"),
+                "timezone": activation["timezone"],
+            }
+            journal = agent_chat.load_journal(root, workspace, agent_id)
+            runs = list(journal.get("activations", []))
+            due = next(
+                (row for row in agent_activation.plan(agent_id, activation, runs, moment,
+                                                      horizon=timedelta(0)) if row.status == "due"),
+                None,
+            )  # fmt: skip
+            if due is None and not force:
+                return {"outcome": "not_due"}
+            key = due.key if due is not None else agent_activation.activation_key(agent_id, moment)
+            at = due.at if due is not None else moment.isoformat()
+            if any(row["key"] == key for row in runs):
+                return {"outcome": "not_due", "key": key}
+            previous = next(
+                (row["at"] for row in reversed(runs) if row.get("state") == "done"), None
+            )
+            runs.append(
+                {"key": key, "at": at, "state": "claimed", "started_at": moment.isoformat()}
+            )
+            journal["activations"] = runs[-200:]
+            agent_chat._save_journal(root, workspace, journal)
+            limited = {**agent, "permissions": _proposals_only(agent["permissions"])}
+            agent_chat.ensure_thread(root, agent, now=moment.isoformat(), language=language)
+            context, reader, own_reminders = self._personal_turn_context(
+                actor, root, workspace, limited, journal, message="", language=language,
+                clock=clock, trigger={"kind": "schedule", "at": at, "previous_run": previous},
+            )  # fmt: skip
+        model = responder or self.personal_agent_responder
+        outcome: dict[str, Any] = {"key": key}
+        try:
+            if model is None:
+                raise ValueError("personal agents are unavailable")
+            response = (
+                model.respond(context, reader) if reader is not None else model.respond(context)
+            )
+            usage = getattr(model, "last_usage", None) or {}
+            cost = call_cost(getattr(model, "model", None), usage, load_pricing() or {}) or 0.0
+        except Exception as error:  # noqa: BLE001 - recorded by type; quota halts the executor
+            reason = provider_failure_reason(error)
+            outcome.update(outcome="error", error=reason or type(error).__name__)
+            response, cost = None, 0.0
+        request_id = "agent-act-" + hashlib.sha256(key.encode()).hexdigest()[:24]
+        with self._conversation_lock:
+            result = None
+            if response is not None:
+                result = agent_chat.apply_turn(
+                    root,
+                    workspace,
+                    limited,
+                    request_id=request_id,
+                    message=None,
+                    response=response,
+                    language=language,
+                    now=moment.isoformat(),
+                    timezone=clock["timezone"],
+                    local_date=clock["date"],
+                    execute_reminder=self._agent_reminder_executor(actor, agent_id),
+                    reads=reader.calls if reader is not None else (),
+                    own_reminders=own_reminders or (),
+                    consult_iris=self._agent_iris_consultant(actor),
+                    silent_ok=True,
+                )
+                proposed = any(row.get("outcome") == "proposed" for row in result["outcomes"])
+                outcome["outcome"] = (
+                    "silent" if result.get("silent") else "proposal" if proposed else "message"
+                )
+            journal = agent_chat.load_journal(root, workspace, agent_id)
+            for row in journal.get("activations", []):
+                if row["key"] == key:
+                    row.update(
+                        state="done",
+                        outcome=outcome["outcome"],
+                        cost_usd=round(float(cost), 6),
+                        finished_at=_now_for_mnemosyne().isoformat(),
+                        **({"error": outcome["error"]} if "error" in outcome else {}),
+                    )
+            agent_chat._save_journal(root, workspace, journal)
+        if result is not None and not result.get("silent"):
+            emitter = (
+                (self.web_push or {}).get("emitter") if isinstance(self.web_push, dict) else None
+            )
+            if emitter is not None and (self.account_actor is None or actor == self.account_actor):
+                try:
+                    emitter.send_agent_message(
+                        actor, agent_chat.speaker_id(agent_id), request_id, result["answer"]
+                    )
+                except Exception:  # noqa: BLE001 - a push failure never undoes the message
+                    outcome["push"] = "failed"
+        return outcome
+
+    def personal_activation_tick(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """One pass over the listed accounts and their agents, one turn at a time."""
+
+        def visits() -> Iterator[tuple[str, Callable[[], Mapping[str, Any]]]]:
+            for actor in self._activation_accounts():
+                root = self.conversation_root_resolver.resolve(actor)
+                for agent in personal_agents.list_agents(root, self.queue_workspace):
+                    yield (
+                        actor,
+                        lambda actor=actor, agent_id=agent["agent_id"]: self.personal_activate(
+                            actor, agent_id, now=now
+                        ),
+                    )
+
+        return agent_activation.run_pass(
+            self._activation_tick_lock,
+            lambda: self._periodic_halted,
+            self._halt_periodic,
+            visits(),
+        )
+
+    def _mnemosyne_notify(self, actor: str) -> Callable[[str, str], None] | None:
+        emitter = (self.web_push or {}).get("emitter") if isinstance(self.web_push, dict) else None
+        if emitter is None or (self.account_actor is not None and actor != self.account_actor):
+            return None
+        return lambda message_id, text: emitter.send_agent_message(
+            actor, mnemosyne.AGENT_ID, message_id, text
+        )
+
+    def _mnemosyne_operation(
+        self,
+        actor: str,
+        operation: str,
+        payload: Mapping[str, Any],
+        authenticated_actor: AuthenticatedActorContext | None,
+    ) -> dict[str, Any]:
+        """The person's own Mnemósine: state, settings, dismissals and replies (exact payloads)."""
+        shape = MNEMOSYNE_OPERATIONS[operation]
+        if not set(payload) <= shape[0] | shape[1] or not shape[0] <= set(payload):
+            raise ValueError("Mnemósine payload is invalid")
+        try:
+            if operation == "mnemosyne_state":
+                return {"kind": operation, **self.mnemosyne_state(actor)}
+            if operation == "mnemosyne_settings":
+                changes = payload["changes"]
+                if not isinstance(changes, Mapping):
+                    raise ValueError("Mnemósine payload is invalid")
+                settings = self.mnemosyne_settings(actor, changes)
+                return {"kind": operation, "settings": settings}
+            if operation == "mnemosyne_read":
+                return {"kind": operation, "read": self.mnemosyne_read(actor)}
+            if operation == "mnemosyne_dismiss":
+                days = payload.get("days", 0)
+                if type(days) is not int:
+                    raise ValueError("Mnemósine payload is invalid")
+                return {
+                    "kind": operation,
+                    **self.mnemosyne_dismiss(
+                        actor, str(payload["message_id"]), str(payload["how"]), days
+                    ),
+                }
+            response = self.mnemosyne_answer(
+                actor,
+                str(payload["message_id"]),
+                payload["message"],
+                str(payload["request_id"]),
+                authenticated_actor,
+            )
+            state = self.mnemosyne_state(actor)
+            stored = mnemosyne.find_message(state, str(payload["message_id"]))
+            return {
+                "kind": operation,
+                "conversation_id": stored.get("conversation_id"),
+                "response": response,
+            }
+        except mnemosyne.MnemosyneError as error:
+            raise ValueError(str(error)) from error
+
+    def _mnemosyne_root(self, actor: str) -> Path:
+        if self.conversation_root_resolver is None or self.notes_service is None:
+            raise mnemosyne.MnemosyneError("Mnemósine is unavailable")
+        if self.account_actor is not None and actor != self.account_actor:
+            # Fail closed: a dedicated composition's notes and state belong to one account.
+            raise mnemosyne.MnemosyneError("Mnemósine is unavailable")
+        return self.conversation_root_resolver.resolve(actor)
+
+    def mnemosyne_state(self, actor: str) -> dict[str, Any]:
+        state = mnemosyne.load_state(self._mnemosyne_root(actor), self.queue_workspace)
+        return {
+            **{
+                key: state[key]
+                for key in ("settings", "messages", "follow_ups", "omitted", "instructions")
+            },
+            "steps": list(agent_activation.FREQUENCY_STEPS),
+            "schedule": mnemosyne.schedule_summary(state, _now_for_mnemosyne()),
+            # Whether this server runs activations at all (off until reviewed).
+            "executor": self._periodic_executor_on and self._periodic_halted is None,
+            "push_available": bool(self.web_push),
+        }
+
+    def mnemosyne_settings(self, actor: str, changes: Mapping[str, Any]) -> dict[str, Any]:
+        root = self._mnemosyne_root(actor)
+        with self._conversation_lock:
+            state = mnemosyne.load_state(root, self.queue_workspace)
+            mnemosyne.update_settings(state, changes, _now_for_mnemosyne().date())
+            mnemosyne.save_state(root, self.queue_workspace, state)
+            self._register_mnemosyne(actor, state["settings"]["enabled"])
+        return state["settings"]
+
+    def mnemosyne_activate(
+        self, actor: str, *, now: datetime | None = None, force: bool = False, responder: Any = None
+    ) -> dict[str, Any]:
+        """One activation for this account (due by its schedule, or forced by a pilot)."""
+        from odyssey_core.cost_estimate import call_cost, load_pricing
+
+        root = self._mnemosyne_root(actor)
+        moment = now or _now_for_mnemosyne()
+        language = LocalConversationStore.load_interface_language(root) or "es"
+        model = responder or agent_chat.PersonalAgentResponder(
+            prompt="mnemosyne.txt", schema=mnemosyne.response_schema, output_name="mnemosyne_turn"
+        )
+        clock = {
+            "date": moment.date().isoformat(),
+            "time": moment.strftime("%H:%M"),
+            "timezone": str(moment.tzinfo or "UTC"),
+        }
+
+        def respond(context: Mapping[str, Any]) -> tuple[Mapping[str, Any], float]:
+            try:
+                output = model.respond(context, self._agent_note_reader(clock))
+            except Exception as error:
+                reason = provider_failure_reason(error)
+                if reason is not None:
+                    raise mnemosyne.ProviderRejected(reason) from error
+                raise
+            usage = getattr(model, "last_usage", None) or {}
+            cost = call_cost(getattr(model, "model", None), usage, load_pricing() or {})
+            return output, cost or 0.0
+
+        notes = mnemosyne.read_notes(self.notes_service.repository, self.notes_service.schema)
+        # The lock guards the claim and the outcome, never the model call: chat goes on meanwhile.
+        return mnemosyne.activate(
+            root=root,
+            workspace=self.queue_workspace,
+            notes=notes,
+            schema=self.notes_service.schema,
+            now=moment,
+            language=language,
+            respond=respond,
+            notify=self._mnemosyne_notify(actor),
+            force=force,
+            # The account's own activation: its SELF binding says who «the person» is.
+            self_note_id=self._bound_self_note_id(actor, True),
+            lock=self._conversation_lock,
+        )
+
+    def iris_converse(
+        self,
+        actor: str,
+        message: str,
+        conversation: Sequence[Mapping[str, Any]],
+        *,
+        conversation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Iris's turn when the person addresses her with «@Iris» (read only; nothing saved).
+
+        Her visual mode answers: an illustration (``visual``), words (a question or a limit), or,
+        when she says the request needs the person's recorded data, her existing chart recipe,
+        shown as a thread chart of the current notes.
+        """
+        service = self.insights_service
+        if service is None:
+            raise RuntimeError("Iris is unavailable")
+        interpreter = service.iris_visual_interpreter
+        previous = self._last_iris_visual(actor, conversation_id)
+        result = service.illustrate(
+            message, actor_id=actor, conversation=conversation, previous_visual=previous
+        )
+        request = getattr(interpreter, "last_request", None)
+        output: dict[str, Any] = {
+            "explanation": result.get("explanation") or result.get("visual_explanation") or "",
+            "model": request.get("model") if isinstance(request, Mapping) else None,
+            "usage": getattr(interpreter, "last_usage", None),
+            # Every call of this answer (visual; Atlas and chart when she needed the notes).
+            "provider_calls": tuple(result.get("provider_calls") or ()),
+        }
+        if result["kind"] == "visual":
+            output["message"] = result["message"]
+            output["visual"] = result["spec"]
+            if result.get("dropped"):
+                # Diagnostic only: what Core left out as undrawable (kept with the unit's trace).
+                output["visual_dropped"] = list(result["dropped"])[:20]
+        elif result["kind"] == "chart":
+            rendered = result["chart"]
+            clock, _params = service._clock_values()
+            output["message"] = str(
+                result.get("explanation") or (rendered.get("chart") or {}).get("title") or ""
+            ) or str(rendered.get("question") or message)
+            output["thread_visualization"] = {
+                "state": "ready",
+                "chart": rendered["chart"],
+                "columns": rendered["columns"],
+                "rows": rendered["rows"],
+                "origin": "Iris recipe over current notes",
+                "scope": "rows of Iris's recipe, computed now",
+                "workspace": service.workspace_id,
+                "observed_at": clock.get("timestamp") or f"{clock['date']}T{clock['time']}",
+                "explanation": str(result.get("explanation") or ""),
+            }
+        else:
+            output["message"] = result.get("message") or ""
+        return output
+
+    def _last_iris_visual(self, actor: str, conversation_id: str | None) -> dict[str, Any] | None:
+        """The illustration Iris drew last in this conversation (the text context omits it)."""
+        if conversation_id is None:
+            return None
+        try:
+            store = self._conversation_store(actor, conversation_id)
+            turns = store.load_main_page(limit=20)["turns"] if store else []
+        except Exception:  # noqa: BLE001 - without history Iris starts a new visual
+            return None
+        for turn in reversed(turns):
+            for item in reversed(turn.get("presentations") or ()):
+                if isinstance(item, Mapping) and isinstance(item.get("visual"), Mapping):
+                    return dict(item["visual"])
+        return None
+
+    def mnemosyne_converse(
+        self,
+        actor: str,
+        message: str,
+        conversation: Sequence[Mapping[str, Any]],
+        *,
+        responder: Any = None,
+    ) -> dict[str, Any]:
+        """Her answer when the person addresses her (read-only: no notes, settings or runs)."""
+        root = self._mnemosyne_root(actor)
+        moment = _now_for_mnemosyne()
+        state = mnemosyne.load_state(root, self.queue_workspace)
+        language = LocalConversationStore.load_interface_language(root) or "es"
+        model = responder or agent_chat.PersonalAgentResponder(
+            prompt="mnemosyne-chat.txt", schema=mnemosyne.chat_schema, output_name="mnemosyne_reply"
+        )
+        clock = {
+            "date": moment.date().isoformat(),
+            "time": moment.strftime("%H:%M"),
+            "timezone": str(moment.tzinfo or "UTC"),
+        }
+        notes = mnemosyne.read_notes(self.notes_service.repository, self.notes_service.schema)
+        self_id = self._bound_self_note_id(actor, True)
+        # As in an activation: who the person is, by note id and name (she reads the rest).
+        person = next(
+            ({"note_id": n["id"], "name": n["name"]} for n in notes if n["id"] == self_id), None
+        )
+        context = mnemosyne.chat_context(message, conversation, state, moment, language, person)
+        output = model.respond(context, self._agent_note_reader(clock))
+        return {
+            "message": output.get("message"),
+            "explanation": output.get("explanation", ""),
+            "model": getattr(model, "model", None),
+            "usage": getattr(model, "last_usage", None),
+        }
+
+    def mnemosyne_dismiss(
+        self, actor: str, message_id: str, how: str, days: int = 0
+    ) -> dict[str, Any]:
+        root = self._mnemosyne_root(actor)
+        with self._conversation_lock:
+            state = mnemosyne.load_state(root, self.queue_workspace)
+            mnemosyne.dismiss(state, message_id, how, _now_for_mnemosyne(), days)
+            mnemosyne.save_state(root, self.queue_workspace, state)
+        return {"status": mnemosyne.find_message(state, message_id)["status"]}
+
+    def mnemosyne_read(self, actor: str) -> int:
+        """The person opened her thread or her sheet: her messages are read (not answered)."""
+        root = self._mnemosyne_root(actor)
+        with self._conversation_lock:
+            state = mnemosyne.load_state(root, self.queue_workspace)
+            count = mnemosyne.mark_read(state, _now_for_mnemosyne())
+            if count:
+                mnemosyne.save_state(root, self.queue_workspace, state)
+        return count
+
+    def _mnemosyne_thread_reply(self, root: Path, request_id: str) -> None:
+        """A message written in her thread answers the messages waiting there (an ordinary
+        request to Hermes in that conversation: no second write, nothing inferred)."""
+        state_path = mnemosyne._state_path(root, self.queue_workspace)
+        if not state_path.is_file():
+            return
+        with self._conversation_lock:
+            state = mnemosyne.load_state(root, self.queue_workspace)
+            if mnemosyne.mark_answered_in_thread(state, request_id, _now_for_mnemosyne()):
+                mnemosyne.save_state(root, self.queue_workspace, state)
+
+    def mnemosyne_answer(
+        self,
+        actor: str,
+        message_id: str,
+        text: str,
+        request_id: str,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+    ) -> dict[str, Any]:
+        """The person's reply: their own message to Hermes, with Mnemósine's message before it."""
+        if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+            raise mnemosyne.MnemosyneError("answer is invalid")
+        root = self._mnemosyne_root(actor)
+        with self._conversation_lock:
+            state = mnemosyne.load_state(root, self.queue_workspace)
+            message = mnemosyne.find_message(state, message_id)
+            conversation_id = mnemosyne.answer_conversation(root, message, _now_for_mnemosyne())
+        response = self.execute_product(text, request_id, conversation_id, authenticated_actor)
+        with self._conversation_lock:
+            state = mnemosyne.load_state(root, self.queue_workspace)
+            stored = mnemosyne.find_message(state, message_id)
+            stored.update(
+                status="answered", answered_request_id=request_id, conversation_id=conversation_id
+            )
+            mnemosyne.save_state(root, self.queue_workspace, state)
+        return response
+
+    def _agent_note_reader(self, clock: Mapping[str, str]) -> agent_chat.NoteReader:
+        """The single agent's read handlers over this workspace's own index (no SQL, no writes)."""
+        if self.notes_service is None:
+            raise ValueError("notes are unavailable")
+        from .single_agent.agent import SingleAgent
+
+        reader = SingleAgent(
+            None,
+            schema=self.notes_service.schema,
+            repository=self.notes_service.repository,
+            context_index=self.notes_service.context_index,
+            embedder=self.notes_embedder,
+            self_id=None,
+            clock=dict(clock),
+        )
+        return agent_chat.NoteReader(reader)
+
+    def _personal_turn_context(
+        self,
+        actor_id: str,
+        root: Path,
+        workspace: str,
+        agent: Mapping[str, Any],
+        journal: Mapping[str, Any],
+        *,
+        message: str,
+        language: str,
+        clock: Mapping[str, str],
+        trigger: Mapping[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], Any, list[dict[str, Any]] | None]:
+        """One personal-agent turn's context, reader and own reminders (chat or scheduled)."""
+        agent_id = agent["agent_id"]
+        grants = agent["permissions"]
+        reminders = None
+        if grants.get("reminders.read", {}).get("mode", "off") != "off":
+            if self.reminder_service is None:
+                raise ValueError("reminders are unavailable")
+            reminders = [
+                {
+                    key: row.get(key)
+                    for key in (
+                        "text",
+                        "anchor",
+                        "offsets",
+                        "recurrence",
+                        "next_fire_at",
+                        "status",
+                    )
+                }
+                for row in self.reminder_service.execute("list", {"status": "active"}, actor_id)[
+                    "reminders"
+                ]
+            ]
+        own_reminders = (
+            self._agent_own_reminders(actor_id, agent_id)
+            if grants.get("reminders.change_own", {}).get("mode", "off") != "off"
+            else None
+        )
+        context = agent_chat.turn_context(
+            agent,
+            memory=agent_memory.context_for_agent(root, workspace, agent_id)
+            if grants.get("memory.own", {}).get("mode", "off") != "off"
+            else {"entries": []},
+            journal=journal,
+            history=agent_chat.history(root, agent_id, journal),
+            reminders=reminders,
+            message=message,
+            language=language,
+            clock=clock,
+            local_date=clock["date"],
+            own_reminders=own_reminders,
+            delegation_status=self._delegation_status(root, journal),
+        )
+        reader = None
+        if grants.get("notes.read", {}).get("mode", "off") != "off":
+            reader = self._agent_note_reader(clock)
+        if trigger is not None:
+            context["trigger"] = dict(trigger)
+        return context, reader, own_reminders
+
+    def _agent_chat(
+        self,
+        actor_id: str,
+        root: Path,
+        workspace: str,
+        operation: str,
+        payload: dict[str, Any],
+        now: str,
+    ) -> dict[str, object]:
+        """Talk with a saved personal agent; Core decides and applies what it asks for."""
+        agent = personal_agents.get_agent(root, workspace, str(payload["agent_id"]))
+        agent_id = agent["agent_id"]
+        language = str(
+            payload.get("language") or LocalConversationStore.load_interface_language(root) or "en"
+        )[:2]
+        clock = _current_time()
+        if operation == "agent_chat_begin":
+            conversation_id = agent_chat.ensure_thread(root, agent, now=now, language=language)
+            journal = agent_chat.load_journal(root, workspace, agent_id)
+            page = LocalConversationStore(root, conversation_id).load_main_page(limit=50)
+            return {
+                "kind": operation,
+                "conversation_id": conversation_id,
+                "agent": personal_agents.public_agent(agent),
+                "turns": [
+                    {key: turn.get(key) for key in ("role", "text", "speaker_id", "request_id")}
+                    for turn in page["turns"]
+                    if turn.get("role") in {"user", "assistant"}
+                ],
+                "journal": agent_chat.public_journal(journal),
+            }
+        if operation == "agent_chat_decide":
+            decided = agent_chat.decide_proposal(
+                root,
+                workspace,
+                agent,
+                proposal_id=str(payload["proposal_id"]),
+                decision=str(payload["decision"]),
+                language=language,
+                now=now,
+                local_date=clock["date"],
+                execute_reminder=self._agent_reminder_executor(actor_id, agent_id),
+            )
+            return {"kind": operation, "conversation_id": agent_chat.thread_id(agent_id), **decided}
+        message, request_id = payload["message"], payload["request_id"]
+        if not agent_chat.valid_turn_payload(message, request_id):
+            raise ValueError("agent turn payload is invalid")
+        if self.personal_agent_responder is None:
+            raise ValueError("personal agents are unavailable")
+        agent_chat.ensure_thread(root, agent, now=now, language=language)
+        journal = agent_chat.load_journal(root, workspace, agent_id)
+        result = journal["turns"].get(request_id)
+        if result is None:
+            context, reader, own_reminders = self._personal_turn_context(
+                actor_id, root, workspace, agent, journal, message=message,
+                language=language, clock=clock,
+            )  # fmt: skip
+            response = (
+                self.personal_agent_responder.respond(context, reader)
+                if reader is not None
+                else self.personal_agent_responder.respond(context)
+            )
+            result = agent_chat.apply_turn(
+                root,
+                workspace,
+                agent,
+                request_id=request_id,
+                message=message,
+                response=response,
+                language=language,
+                now=now,
+                timezone=clock["timezone"],
+                local_date=clock["date"],
+                execute_reminder=self._agent_reminder_executor(actor_id, agent_id),
+                reads=reader.calls if reader is not None else (),
+                own_reminders=own_reminders or (),
+                consult_iris=self._agent_iris_consultant(actor_id),
+            )
+        return {
+            "kind": operation,
+            "conversation_id": agent_chat.thread_id(agent_id),
+            "turn": result,
+            "journal": agent_chat.public_journal(
+                agent_chat.load_journal(root, workspace, agent_id)
+            ),
+        }
+
+    def _agent_iris_consultant(self, actor_id: str) -> agent_chat.IrisConsultant | None:
+        """Iris for this person, read only (never saved): an illustration in her visual mode, or
+        her existing chart recipe when she says the request needs the person's recorded data."""
+        service = self.insights_service
+        if service is None:
+            return None
+        return lambda question: service.illustrate(question, actor_id=actor_id)
+
+    @staticmethod
+    def _delegation_status(root: Path, journal: Mapping[str, Any]) -> dict[str, str]:
+        """The recorded state of each conversation a delegation opened (no text, no AI)."""
+        status: dict[str, str] = {}
+        for row in journal["proposals"]:
+            conversation_id = row.get("conversation_id")
+            if row.get("kind") != "delegation" or not isinstance(conversation_id, str):
+                continue
+            try:
+                store = LocalConversationStore(root, conversation_id)
+                if not store._main_directory().exists():
+                    status[conversation_id] = "not_started"
+                    continue
+                turns = store.load_main_page(limit=5)["turns"]
+            except ConversationError:
+                status[conversation_id] = "not_started"
+                continue
+            last = next(
+                (turn for turn in reversed(turns) if turn.get("role") in {"user", "assistant"}),
+                None,
+            )
+            if last is None:
+                status[conversation_id] = "not_started"
+            elif last["role"] == "user":
+                status[conversation_id] = "in_progress"
+            else:
+                recorded = last.get("status") or "completed"
+                status[conversation_id] = (
+                    recorded if recorded in {"completed", "failed", "partial"} else "needs_user"
+                )
+        return status
+
+    def _olimpo_apply(
+        self, root: Path, workspace: str, operation: str, payload: dict[str, Any], now: str
+    ) -> dict[str, object]:
+        pa = personal_agents
+        if operation == "olimpo_agents":
+            return {
+                "kind": operation,
+                "agents": [pa.public_agent(item) for item in pa.list_agents(root, workspace)],
+                "capabilities": agent_capabilities.catalogue(),
+                # Native templates the person can activate (Quirón v1); showing creates nothing.
+                "templates": [
+                    agent_templates.public_template(
+                        template_id,
+                        LocalConversationStore.load_interface_language(root) or "es",
+                    )
+                    for template_id in agent_templates.template_ids()
+                ],
+            }
+        if operation == "personal_agent_permissions":
+            agent = pa.set_permissions(
+                root,
+                workspace,
+                str(payload["agent_id"]),
+                payload["expected_revision"],
+                now=now,
+                permissions=payload["permissions"],
+                consent=payload.get("consent"),
+            )
+            return {"kind": operation, "agent": pa.public_agent(agent)}
+        if operation == "personal_agent_delete":
+            deleted = pa.delete_agent(
+                root, workspace, str(payload["agent_id"]), payload["expected_revision"]
+            )
+            return {"kind": operation, **deleted}
+        if operation == "agent_memory":
+            agent_id = str(payload["agent_id"])
+            pa.get_agent(root, workspace, agent_id)  # memory only for a saved agent of this person
+            action = payload["action"]
+            revision = payload.get("expected_revision")
+            if action == "list":
+                memory = agent_memory.load(root, workspace, agent_id)
+            elif action == "add":
+                memory = agent_memory.add_entry(
+                    root,
+                    workspace,
+                    agent_id,
+                    revision,
+                    kind=payload.get("kind"),
+                    text=payload.get("text"),
+                    source="user",
+                    now=now,
+                )
+            elif action == "edit":
+                memory = agent_memory.edit_entry(
+                    root,
+                    workspace,
+                    agent_id,
+                    revision,
+                    payload.get("entry_id"),
+                    now=now,
+                    text=payload.get("text"),
+                    kind=payload.get("kind"),
+                    status=payload.get("status"),
+                )
+            elif action == "delete":
+                memory = agent_memory.delete_entry(
+                    root, workspace, agent_id, revision, payload.get("entry_id")
+                )
+            else:
+                raise ValueError("agent memory action is invalid")
+            return {"kind": operation, "memory": memory}
+        draft_id = str(payload["draft_id"])
+        if operation == "gaia_begin":
+            language = LocalConversationStore.load_interface_language(root) or "en"
+            draft = pa.begin_draft(
+                root,
+                workspace,
+                draft_id,
+                now=now,
+                agent_id=payload.get("agent_id"),
+                template_id=payload.get("template_id"),
+                language=language,
+            )
+            conversation_id = pa.ensure_thread(root, draft_id, now=now, language=language)
+            return {
+                "kind": operation,
+                "draft": _gaia_view(draft),
+                "conversation_id": conversation_id,
+            }
+        if operation == "gaia_load":
+            draft = pa.load_draft(root, workspace, draft_id)
+        elif operation == "gaia_update":
+            draft = pa.update_draft(
+                root,
+                workspace,
+                draft_id,
+                payload["expected_revision"],
+                now=now,
+                definition=payload.get("definition"),
+                permissions=payload.get("permissions"),
+            )
+        elif operation == "gaia_simulate":
+            draft = pa.simulate(root, workspace, draft_id, payload["expected_revision"], now=now)
+        elif operation == "gaia_close":
+            draft = pa.close_draft(root, workspace, draft_id, payload["expected_revision"], now=now)
+        elif operation == "gaia_save":
+            agent = pa.save_draft(
+                root,
+                workspace,
+                draft_id,
+                payload["expected_revision"],
+                now=now,
+                consent=payload["consent"],
+            )
+            return {
+                "kind": operation,
+                "agent": pa.public_agent(agent),
+                "draft": _gaia_view(pa.load_draft(root, workspace, draft_id)),
+            }
+        elif operation == "gaia_turn":
+            if self.gaia_designer is None:
+                raise ValueError("Gaia is unavailable")
+            message, request_id = payload["message"], payload["request_id"]
+            if (
+                not isinstance(message, str)
+                or not message.strip()
+                or len(message) > 4000
+                or not isinstance(request_id, str)
+                or re.fullmatch(r"gaia-[A-Za-z0-9_-]{6,64}", request_id) is None
+            ):
+                raise ValueError("Gaia turn payload is invalid")
+            current = pa.load_draft(root, workspace, draft_id)
+            if any(row.get("request_id") == request_id for row in current["history"]):
+                draft = current  # a turn sent twice is answered once
+            else:
+                language = str(payload.get("language") or "en")[:2]
+                from .gaia import turn_context
+
+                names = pa.names_in_use(root, workspace, editing_agent_id=current.get("agent_id"))
+                response = self.gaia_designer.respond(
+                    turn_context(current, message, language, names)
+                )
+                draft = pa.apply_gaia_turn(
+                    root,
+                    workspace,
+                    draft_id,
+                    payload["expected_revision"],
+                    now=now,
+                    request_id=request_id,
+                    message=message,
+                    response=response,
+                )
+                pa.append_turns(
+                    root,
+                    draft_id,
+                    request_id=request_id,
+                    message=message,
+                    answer=draft["history"][-1]["text"],
+                    now=now,
+                )
+                draft = {
+                    **draft,
+                    "name_suggestions": list(response.get("name_suggestions") or ())[:3],
+                    "ready_for_review": bool(response.get("ready_for_review")),
+                    "unresolved_decision": response.get("unresolved_decision"),
+                }
+        else:  # pragma: no cover - OLIMPO_OPERATIONS and this dispatch list the same names
+            raise ValueError("Olimpo operation is invalid")
+        return {"kind": operation, "draft": _gaia_view(draft)}
+
+    def _follow_up_operation(self, actor: str, payload: Mapping[str, object]) -> dict[str, object]:
+        """Close or reopen a conversation's follow-up by the person's explicit decision.
+
+        Reviews and Hefesto's own conversations keep their existing decisions; any other
+        conversation records the close beside its archive mark. Closing resolves nothing.
+        """
+        if (
+            set(payload) != {"conversation_id", "state"}
+            or not isinstance(payload.get("conversation_id"), str)
+            or not payload["conversation_id"]
+            or payload.get("state") not in {"closed", "open"}
+        ):
+            raise ValueError("Follow-up payload is invalid")
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        conversation_id = str(payload["conversation_id"])
+        state = str(payload["state"])
+        now = _current_time()["timestamp"]
+        workspace = self.queue_workspace
+        with self._conversation_lock:
+            root = self.conversation_root_resolver.resolve(actor)
+            try:
+                store = LocalConversationStore(root, conversation_id)
+                store._manifest()
+                review = review_threads.read_record(root, conversation_id, workspace)
+                own_draft = forge_threads.draft_id_of(conversation_id)
+                if review is not None:
+                    if review["state"] != state:
+                        review_threads.set_state(
+                            root, conversation_id, state, now=now, workspace=workspace
+                        )
+                elif own_draft is not None and self.forge_repository is not None:
+                    draft = self.forge_repository.get(workspace, actor, own_draft)
+                    current = forge_threads.conversation_state(list(draft.get("history", ())))
+                    if (state == "closed") != (current == "closed"):
+                        self._record_forge_decision(
+                            actor,
+                            own_draft,
+                            int(draft["revision"]),
+                            "closed" if state == "closed" else "reopened",
+                        )
+                else:
+                    LocalConversationStore.set_follow_up(
+                        root, conversation_id, state, now=now, workspace=workspace
+                    )
+                inputs = store.follow_up_inputs(workspace=workspace)
+                item: dict[str, Any] = {"conversation_id": conversation_id}
+                record = review_threads.read_record(root, conversation_id, workspace)
+                if record is not None:
+                    item["review"] = {"state": record["state"]}
+                self._attach_follow_up(actor, root, [(item, inputs)])
+            except (
+                review_threads.ReviewError,
+                ConversationError,
+                ForgeError,
+            ) as error:
+                raise ValueError("Follow-up is unavailable") from error
+        return {"kind": "follow_up", "conversation_id": conversation_id, **item}
+
+    def _conversation_agent_operation(
+        self, actor: str, payload: Mapping[str, object]
+    ) -> dict[str, object]:
+        """Read a conversation's agent, or go back to Odyssey / on with its bound Hefesto draft."""
+        if (
+            set(payload) - {"conversation_id", "agent"}
+            or not isinstance(payload.get("conversation_id"), str)
+            or not payload["conversation_id"]
+            or ("agent" in payload and payload["agent"] not in conversation_agents.AGENTS)
+        ):
+            raise ValueError("Conversation agent payload is invalid")
+        if self.conversation_root_resolver is None:
+            raise ValueError("conversation root resolver is unavailable")
+        conversation_id = str(payload["conversation_id"])
+        with self._conversation_lock:
+            root = self.conversation_root_resolver.resolve(actor)
+            try:
+                LocalConversationStore(root, conversation_id)._manifest()
+                state = conversation_agents.read_state(root, conversation_id, self.queue_workspace)
+                if "agent" in payload and payload["agent"] != state["agent"]:
+                    state = conversation_agents.write_state(
+                        root,
+                        conversation_id,
+                        str(payload["agent"]),
+                        draft_id=state["draft_id"],
+                        now=_current_time()["timestamp"],
+                        workspace=self.queue_workspace,
+                    )
+            except (conversation_agents.ConversationAgentError, ConversationError) as error:
+                raise ValueError("Conversation agent is unavailable") from error
+        return {"kind": "conversation_agent", **state}
+
+    def _confirmed_reference(self, actor: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """What a «Crear nueva nota» WRITE needs, checked only technically (Edgar, 26/12/2026).
+
+        The person's choice (name and type), the fact and its reference as they are now, and the
+        evidence Hermes reads: the message that produced the fact and the conversation before it,
+        searched only in this person's own conversations. Meaning is the planner's decision.
+        """
+        if self.notes_service is None or self.conversation_root_resolver is None:
+            raise DirectNoteMutationError("NOTE_UNAVAILABLE")
+        new_note = payload.get("new_note")
+        name = new_note.get("name", "").strip() if isinstance(new_note, Mapping) else ""
+        type_id = new_note.get("type") if isinstance(new_note, Mapping) else None
+        definition = next(
+            (
+                item
+                for item in (self.canonical_schema or {}).get("types", ())
+                if isinstance(item, Mapping) and item.get("id") == type_id
+            ),
+            None,
+        )
+        if not name or len(name) > 200 or definition is None or definition.get("managed_by"):
+            raise DirectNoteMutationError("NEW_NOTE_INVALID")
+        try:
+            matches = self.notes_service._grounded_notes_by_id((str(payload.get("note_id")),))
+        except NotesQueryError as error:
+            raise DirectNoteMutationError("NOTE_UNAVAILABLE") from error
+        if len(matches) != 1:
+            raise DirectNoteMutationError("NOTE_UNAVAILABLE")
+        path, note, source_hash = matches[0]
+        if (
+            note.metadata.get("deleted") is True
+            or note.metadata.get("revision") != payload.get("expected_revision")
+            or source_hash != payload.get("expected_source_hash")
+        ):
+            raise DirectNoteMutationError("STALE_NOTE")
+        index = payload.get("reference_index")
+        source_type = next(
+            (
+                item
+                for item in (self.canonical_schema or {}).get("types", ())
+                if isinstance(item, Mapping) and item.get("id") == note.metadata.get("type")
+            ),
+            {},
+        )
+        if source_type.get("managed_by") == "reminders":
+            # A reminder's pending reference (26/12/2026): same flow, its own link location.
+            pending = parse_pending(note.content)
+            if (
+                payload.get("fact_locator") is not None
+                or isinstance(index, bool)
+                or not isinstance(index, int)
+                or not 0 <= index < len(pending)
+            ):
+                raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+            origin_id = pending[index].get("request_id")
+            origin = self._fact_request_context(actor, origin_id) if origin_id else None
+            return {
+                "form": "reminder_pending",
+                "note_id": note.metadata["id"],
+                "note_name": note.metadata.get("name"),
+                "note_path": path,
+                "fact_locator": "",
+                "fact_text": note.metadata.get("name"),
+                "reference_index": index,
+                "mention": pending[index]["mention"],
+                "expected_revision": payload["expected_revision"],
+                "expected_source_hash": source_hash,
+                "new_name": name,
+                "new_type": type_id,
+                "original_message": origin[0] if origin else None,
+                "context": origin[1] if origin else [],
+            }
+        fact = next(
+            (
+                f
+                for f in parse_atomic_facts(note.content)
+                if f.locator == payload.get("fact_locator")
+            ),
+            None,
+        )
+        if (
+            fact is None
+            or isinstance(index, bool)
+            or not isinstance(index, int)
+            or not 0 <= index < len(fact.references)
+            or fact.references[index].target_id is not None
+            or fact.references[index].group_id
+            or not fact.references[index].mention
+        ):
+            raise DirectNoteMutationError("FACT_REFERENCE_UNAVAILABLE")
+        origin = self._fact_request_context(actor, fact.request_id)
+        return {
+            "note_id": note.metadata["id"],
+            "note_name": note.metadata.get("name"),
+            "note_path": path,
+            "fact_locator": fact.locator,
+            "fact_text": fact.text,
+            "reference_index": index,
+            "mention": fact.references[index].mention,
+            "expected_revision": payload["expected_revision"],
+            "expected_source_hash": source_hash,
+            "new_name": name,
+            "new_type": type_id,
+            "original_message": origin[0] if origin else None,
+            "context": origin[1] if origin else [],
+        }
+
+    def _create_note_with_hermes(
+        self,
+        actor: str,
+        payload: Mapping[str, Any],
+        authenticated_actor: AuthenticatedActorContext | None,
+        external_principal: ExternalPrincipal | None,
+    ) -> dict[str, object]:
+        """«Crear nueva nota»: an ordinary WRITE of the confirmed note, its evidence and its link."""
+        message = payload.get("message")
+        request_id = payload.get("request_id")
+        if (
+            set(payload)
+            != {
+                "note_id",
+                "fact_locator",
+                "reference_index",
+                "new_note",
+                "message",
+                "expected_revision",
+                "expected_source_hash",
+                "request_id",
+            }
+            or not isinstance(message, str)
+            or not 0 < len(message.strip()) <= 500
+            or not isinstance(request_id, str)
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", request_id) is None
+            or not isinstance(payload.get("new_note"), dict)
+            or set(payload["new_note"]) != {"type", "name"}
+        ):
+            raise ValueError("Notes create-for-reference payload is invalid")
+        try:
+            # Same request again (a lost answer): the recorded creation, never a second one.
+            done = self._reference_creation_record(actor, request_id)
+        except DirectNoteMutationError:
+            done = None
+        if done is not None:
+            return self._reference_creation_response(done, request_id, done.get("message"))
+        confirmed = self._confirmed_reference(actor, payload)
+        response = self.execute_product(
+            message.strip(),
+            request_id,
+            authenticated_actor=authenticated_actor,
+            external_principal=external_principal,
+            confirmed_reference=confirmed,
+        )
+        creation = next(
+            (
+                action["reference_creation"]
+                for action in response.get("actions") or ()
+                if isinstance(action, dict) and isinstance(action.get("reference_creation"), dict)
+            ),
+            None,
+        )
+        if creation is None:
+            raise DirectNoteMutationError(
+                str(response.get("product_reason") or "REFERENCE_CREATION_FAILED")
+            )
+        return self._reference_creation_response(creation, request_id, response.get("message"))
+
+    @staticmethod
+    def _reference_creation_response(
+        creation: Mapping[str, Any], request_id: str, message: Any
+    ) -> dict[str, object]:
+        return {
+            "kind": "mutation",
+            "operation": "note_created_for_reference",
+            "note_id": creation["created_note_id"],
+            "history": {"status": "recorded"},
+            "message": message if isinstance(message, str) else None,
+            "details": {
+                "source_note_id": creation["source_note_id"],
+                "created": {
+                    "id": creation["created_note_id"],
+                    "name": creation["created_name"],
+                    "type": creation["created_type"],
+                },
+                "request_id": request_id,
+                "undo": "reference_creation",
+            },
+        }
+
+    def _undo_reference_creation(
+        self,
+        actor: str,
+        payload: Mapping[str, Any],
+        authenticated_actor: AuthenticatedActorContext | None,
+        external_principal: ExternalPrincipal | None,
+    ) -> dict[str, object]:
+        if (
+            set(payload) != {"creation_request_id", "request_id"}
+            or not isinstance(payload.get("request_id"), str)
+            or self.direct_notes_mutations is None
+            or self.notes_mutation_actor is None
+        ):
+            raise ValueError("Notes undo-creation payload is invalid")
+        record = self._reference_creation_record(actor, payload.get("creation_request_id"))
+        with self._execute_lock:
+            result = self.direct_notes_mutations.undo_reference_creation(
+                record=record,
+                request_id=payload["request_id"],
+                actor=self.notes_mutation_actor(authenticated_actor, external_principal),
+                now=_current_time()["timestamp"],
+            )
+            affected = {record["created_note_id"], record.get("source_note_id")}
+            try:
+                if self.refresh_affected_indexes is None:
+                    self.refresh_indexes()
+                else:
+                    self.refresh_affected_indexes(
+                        tuple(sorted(item for item in affected if isinstance(item, str)))
+                    )
+            except Exception:
+                self._queue_index_dirty = True
+                raise
+        return {
+            "kind": "mutation",
+            "operation": result.operation,
+            "note_id": result.note_id,
+            "history": {"status": result.history.status.value},
+            "details": dict(result.details or {}),
+        }
+
+    def _fact_request_context(
+        self, actor: str, fact_request_id: str
+    ) -> tuple[str, list[dict[str, str]]] | None:
+        """The person's message whose queued unit wrote a fact, and the turns before it.
+
+        A queued unit writes with ``unit-sha256([request_id, unit_id])``; a direct request with
+        its own ID. Only this person's conversations are read.
+        """
+        root = self.conversation_root_resolver.resolve(actor)
+
+        def wrote(request_id: str) -> bool:
+            if request_id == fact_request_id:
+                return True
+            # The queue runs a request as ``sha256([actor, request_id])`` and each unit as
+            # ``unit-sha256([queue id, unit])`` (fixed 26/12/2026: only the second form was tried).
+            queue_id = hashlib.sha256(
+                json.dumps([actor, request_id], ensure_ascii=False).encode()
+            ).hexdigest()
+            return any(
+                "unit-" + hashlib.sha256(json.dumps([base, str(unit)]).encode()).hexdigest()
+                == fact_request_id
+                for base in (queue_id, request_id)
+                for unit in range(32)
+            )
+
+        try:
+            conversations = LocalConversationStore.list_conversations(
+                root, workspace=self.queue_workspace, include_archived=True
+            )
+        except ConversationError:
+            return None
+        for item in conversations:
+            try:
+                found = LocalConversationStore(root, item["conversation_id"]).request_context(wrote)
+            except (ConversationError, KeyError):
+                continue
+            if found is not None:
+                return found
+        return None
+
+    def _keep_reference_creations(self, receipt: Mapping[str, Any], response: dict) -> None:
+        """Keep what a confirmed-reference WRITE changed for its exact undo, server-side only."""
+        for action in response.get("actions") or ():
+            creation = action.get("reference_creation") if isinstance(action, dict) else None
+            if not isinstance(creation, dict) or "changes" not in creation:
+                continue
+            if self.conversation_root_resolver is not None:
+                path = (
+                    self.conversation_root_resolver.resolve(receipt["actor"])
+                    / "reference-creations"
+                    / f"{receipt['request_id']}.json"
+                )
+                path.parent.mkdir(parents=True, exist_ok=True)
+                LocalConversationStore._write(
+                    path,
+                    {
+                        **creation,
+                        "request_id": receipt["request_id"],
+                        "message": response.get("message"),
+                    },
+                )
+            action["reference_creation"] = {k: v for k, v in creation.items() if k != "changes"}
+
+    def _reference_creation_record(self, actor: str, request_id: str) -> dict[str, Any]:
+        if (
+            self.conversation_root_resolver is None
+            or not isinstance(request_id, str)
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", request_id) is None
+        ):
+            raise DirectNoteMutationError("UNDO_UNAVAILABLE")
+        path = (
+            self.conversation_root_resolver.resolve(actor)
+            / "reference-creations"
+            / f"{request_id}.json"
+        )
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise DirectNoteMutationError("UNDO_UNAVAILABLE") from error
+
+    def _origin_note(self, note_id: str, conversation_id: str | None) -> dict[str, str]:
+        """The note a thread is opened from: an active note this person can open, or refused.
+
+        A permission check on data, as for an addressed agent; what the message means is still
+        the planner's decision.
+        """
+        if self.operation_queue is None or conversation_id is None or self.notes_service is None:
+            raise note_origins.NoteOriginError("origin note is not available")
+        try:
+            note = self.notes_service.detail(note_id).note
+        except (NotesQueryError, ValueError, KeyError) as error:
+            raise note_origins.NoteOriginError("origin note is not available") from error
+        return {"note_id": note.id, "name": note.name, "type": note.type}
+
+    def _address_odyssey(self, actor: str, conversation_id: str) -> None:
+        """Record that the conversation is with Odyssey again (caller holds the lock)."""
+        if self.conversation_root_resolver is None:
+            return
+        root = self.conversation_root_resolver.resolve(actor)
+        try:
+            state = conversation_agents.read_state(root, conversation_id, self.queue_workspace)
+            if state["agent"] != conversation_agents.ODYSSEY:
+                conversation_agents.write_state(
+                    root,
+                    conversation_id,
+                    conversation_agents.ODYSSEY,
+                    draft_id=state["draft_id"],
+                    now=_current_time()["timestamp"],
+                    workspace=self.queue_workspace,
+                )
+        except conversation_agents.ConversationAgentError:
+            pass  # without a readable record the conversation is already Odyssey's
+
+    def _agent_handoff(
+        self,
+        actor: str,
+        conversation_id: str | None,
+        request_id: str,
+        message: str,
+        response: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Let Hefesto take a turn the existing routing gave to schema design.
+
+        The single agent chose SUPPORT and the guide named a schema change (``forge_proposal``):
+        that semantic decision, not a rule here, hands the person's message to Hefesto in the same
+        conversation, on the draft bound to it. The answer says so instead of offering a button.
+        Idempotent by request: a turn already handed over is never started again.
+        """
+        presentations = response.get("presentations")
+        proposed = isinstance(presentations, list) and any(
+            isinstance(item, Mapping) and isinstance(item.get("forge_proposal"), Mapping)
+            for item in presentations
+        )
+        if not proposed:
+            # Every message reaches Odyssey first: one the plan gave to no other agent brings
+            # the conversation back to Odyssey (its bound draft stays for a later handoff).
+            self._return_to_odyssey(actor, conversation_id, response)
+            return response
+        if (
+            conversation_id is None
+            or self.forge_repository is None
+            or self.canonical_schema is None
+            or self.hefesto_evolver is None
+            or self.forge_simulator is None
+            or self.conversation_root_resolver is None
+        ):
+            return response
+        workspace = self.queue_workspace
+        root = self.conversation_root_resolver.resolve(actor)
+        turn_id = conversation_agents.relayed_turn_id(request_id)
+        try:
+            with self._conversation_lock:
+                state = conversation_agents.read_state(root, conversation_id, workspace)
+                draft_id = state["draft_id"] or conversation_agents.bound_draft_id(
+                    actor, conversation_id
+                )
+                # Hefesto already talking on this draft: a continuation, not a new handoff. The
+                # first decision is kept on the draft entry, so a recovered delivery says the same.
+                recorded = next(
+                    (
+                        row
+                        for row in forge_threads.with_request_ids(
+                            self._existing_draft_history(workspace, actor, draft_id)
+                        )
+                        if row.get("role") == "user" and row.get("request_id") == turn_id
+                    ),
+                    None,
+                )
+                continuing = (
+                    recorded.get("continued") is True
+                    if recorded is not None
+                    else state["agent"] == conversation_agents.HEFESTO
+                    and state["draft_id"] == draft_id
+                )
+                try:
+                    draft = self.forge_repository.get(workspace, actor, draft_id)
+                except ForgeError:
+                    draft = self.forge_repository.create(
+                        workspace,
+                        actor,
+                        draft_id,
+                        self.canonical_schema,
+                        {"kind": "evolve", "conversation_id": conversation_id},
+                    )
+                draft = self._attach_review_case(workspace, actor, root, conversation_id, draft)
+                conversation_agents.write_state(
+                    root,
+                    conversation_id,
+                    conversation_agents.HEFESTO,
+                    draft_id=draft_id,
+                    now=_current_time()["timestamp"],
+                    workspace=workspace,
+                )
+            history = forge_threads.with_request_ids(draft["history"])
+            if not any(row.get("request_id") == turn_id for row in history):
+                self._start_forge_evolve_turn(
+                    workspace,
+                    actor,
+                    draft,
+                    {
+                        "draft_id": draft_id,
+                        "expected_revision": draft["revision"],
+                        "message": _relayed_message(response, message),
+                        "language": LocalConversationStore.load_interface_language(root) or "en",
+                        "request_id": turn_id,
+                        "use_vault": False,
+                        "relayed_from": request_id,
+                        "continued": continuing,
+                    },
+                )
+        except (
+            ForgeError,
+            ConversationError,
+            conversation_agents.ConversationAgentError,
+            ValueError,
+        ):
+            # Without a working handoff the guide's own answer and its Forge action remain.
+            return response
+        notices = _CONTINUE_NOTICE if continuing else _HANDOFF_NOTICE
+        notice = notices.get(
+            LocalConversationStore.load_interface_language(root) or "en", notices["en"]
+        )
+        handed = dict(response)
+        handed["presentations"] = []
+        for item in presentations:
+            if isinstance(item, Mapping) and isinstance(item.get("forge_proposal"), Mapping):
+                before = item.get("text")
+                item = {
+                    key: value
+                    for key, value in item.items()
+                    if key not in {"forge_proposal", "feedback_report", "feedback_report_original"}
+                }
+                item |= {"text": notice, "speaker_id": conversation_agents.HEFESTO}
+                if isinstance(handed.get("message"), str) and isinstance(before, str):
+                    handed["message"] = handed["message"].replace(before, notice)
+            handed["presentations"].append(item)
+        if not any(
+            isinstance(item, Mapping) and isinstance(item.get("feedback_report"), str)
+            for item in handed["presentations"]
+        ):
+            # The guide's report belonged to the turn Hefesto took: no «send report» stays on it.
+            handed.pop("feedback_report", None)
+            handed.pop("feedback_report_original", None)
+        if len(handed["presentations"]) == 1:
+            handed["speaker_id"] = conversation_agents.HEFESTO
+        handed["agent_handoff"] = {"agent": conversation_agents.HEFESTO}
+        return handed
+
+    def _existing_draft_history(
+        self, workspace: str, actor: str, draft_id: str
+    ) -> list[Mapping[str, Any]]:
+        try:
+            return list(self.forge_repository.get(workspace, actor, draft_id)["history"])
+        except ForgeError:
+            return []
+
+    def _return_to_odyssey(
+        self, actor: str, conversation_id: str | None, response: Mapping[str, Any]
+    ) -> None:
+        """Odyssey answered this turn: the conversation is Odyssey's again, draft still bound."""
+        if (
+            conversation_id is None
+            or self.conversation_root_resolver is None
+            or response.get("status") in {"failed", "cancelled"}
+            or forge_threads.draft_id_of(conversation_id) is not None
+        ):
+            return
+        root = self.conversation_root_resolver.resolve(actor)
+        try:
+            with self._conversation_lock:
+                state = conversation_agents.read_state(root, conversation_id, self.queue_workspace)
+                if state["agent"] == conversation_agents.ODYSSEY:
+                    return
+                conversation_agents.write_state(
+                    root,
+                    conversation_id,
+                    conversation_agents.ODYSSEY,
+                    draft_id=state["draft_id"],
+                    now=_current_time()["timestamp"],
+                    workspace=self.queue_workspace,
+                )
+        except conversation_agents.ConversationAgentError:
+            return
+
+    def _bound_conversation_history(
+        self, actor: str, draft: Mapping[str, Any], turn: Mapping[str, Any]
+    ) -> list[dict[str, str]] | None:
+        """For a draft bound to a conversation, that conversation's recent turns, with speakers.
+
+        Hefesto then sees what the person and Odyssey said before the handoff and between its
+        own turns, not only its draft. The current message is excluded (it is the user message).
+        ``None`` keeps the draft's own history (unbound drafts, or the thread cannot be read).
+        """
+        conversation_id = draft["scope"].get("conversation_id")
+        root = self._hefesto_root(actor)
+        if not isinstance(conversation_id, str) or root is None:
+            return None
+        current = turn.get("relayed_from") or turn.get("request_id")
+        try:
+            with self._conversation_lock:
+                turns = LocalConversationStore(root, conversation_id).recent_context(
+                    exclude_request_id=current if isinstance(current, str) else None,
+                    max_turns=_BOUND_HISTORY_MAX_TURNS,
+                    max_bytes=_BOUND_HISTORY_MAX_BYTES,
+                    with_speakers=True,
+                )
+        except (ConversationError, ValueError, OSError):
+            return None
+        return _named_turns(turns)
+
+    def _attach_review_case(
+        self,
+        workspace: str,
+        actor: str,
+        root: Path,
+        conversation_id: str,
+        draft: dict[str, Any],
+    ) -> dict[str, Any]:
+        """A review's case goes to Hefesto's draft once, silently: the card already shows it."""
+        if any(row.get("role") == "case" for row in draft["history"]):
+            return draft
+        try:
+            record = review_threads.read_record(root, conversation_id, workspace)
+        except review_threads.ReviewError:
+            return draft
+        if record is None:
+            return draft
+        case = load_forge_case(
+            root, record["request_id"], record["source_conversation_id"], workspace=workspace
+        )
+        if case is None:
+            return draft
+        return self.forge_repository.update(
+            workspace,
+            actor,
+            str(draft["draft_id"]),
+            int(draft["revision"]),
+            draft["document"],
+            {"role": "case", "case": case, "request_id": f"hefesto-case-{draft['revision']}"},
+        )
+
+    def _review_list_state(self, root: Path, item: dict[str, object]) -> None:
+        """Give a review conversation its title, its own state and the request it reviews.
+
+        A conversation opened from a note also carries that note, for its header.
+        """
+        try:
+            origin = note_origins.read_origin(
+                root, str(item.get("conversation_id", "")), self.queue_workspace
+            )
+        except note_origins.NoteOriginError:
+            origin = None
+        if origin is not None:
+            item["origin_note"] = origin
+        try:
+            record = review_threads.read_record(
+                root, str(item.get("conversation_id", "")), self.queue_workspace
+            )
+        except review_threads.ReviewError:
+            return
+        if record is not None:
+            item["review"] = {
+                "title": record["title"],
+                "state": record["state"],
+                "request_id": record["request_id"],
+                "source_conversation_id": record["source_conversation_id"],
+            }
+
+    def _hefesto_root(self, actor: str) -> Path | None:
+        """This actor's own conversation store, where Hefesto threads live."""
+        if self.conversation_root_resolver is None:
+            return None
+        return self.conversation_root_resolver.resolve(actor)
+
+    def _hefesto_say(self, actor: str, draft: Mapping[str, Any], entry: Mapping[str, Any]) -> None:
+        """Add one draft entry to the draft's thread (idempotent by request ID and role)."""
+        root = self._hefesto_root(actor)
+        if root is None:
+            return
+        # The same lock as Odyssey's turns: a bound conversation has two writers.
+        with self._conversation_lock:
+            conversation_id = forge_threads.ensure_thread(root, draft, now=_forge_now())
+            forge_threads.append_entry(root, conversation_id, entry, now=_forge_now())
+
+    def _start_forge_evolve_turn(
+        self,
+        workspace: str,
+        actor: str,
+        draft: Mapping[str, Any],
+        payload: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Record the user's message and run Hefesto's evolve turn in the background.
+
+        Simulations take minutes, longer than one HTTP request may stay open, so the turn
+        runs on its own thread and the page follows it through ``forge_load``. The draft
+        changes only at the end, in one revision with the assistant's entry.
+        """
+        if self.hefesto_evolver is None or self.forge_simulator is None:
+            raise ValueError("Hefesto schema evolution is unavailable")
+        draft_id = str(draft["draft_id"])
+        request_id = payload.get("request_id")
+        history = forge_threads.with_request_ids(draft["history"])
+        sent = (
+            next(
+                (
+                    row
+                    for row in history
+                    if row.get("role") == "user" and row["request_id"] == request_id
+                ),
+                None,
+            )
+            if isinstance(request_id, str)
+            else None
+        )
+        answered = sent is not None and any(
+            row.get("role") == "assistant" and row["request_id"] == request_id for row in history
+        )
+        with self._forge_jobs_lock:
+            running = self._forge_jobs.get(draft_id)
+            busy = running is not None and running["state"] == "running"
+            # The same turn sent again (lost response, reopened page) is followed, not rerun.
+            repeated = sent is not None and (busy or answered)
+            if not repeated:
+                if busy:
+                    raise ForgeError("a Hefesto turn is already running for this draft")
+                if sent is None and draft["revision"] != payload["expected_revision"]:
+                    raise ForgeError("stale draft revision")
+                job: dict[str, Any] = {"state": "running", "events": []}
+                self._forge_jobs[draft_id] = job
+        if repeated:
+            return {
+                "kind": "forge_turn",
+                "state": "running" if busy else "done",
+                "assistant_text": "",
+                "draft": self._forge_loaded(workspace, actor, draft),
+            }
+        try:
+            if sent is not None:
+                # Retry of an interrupted turn: the message is already recorded once.
+                updated = draft
+                entry = sent
+            else:
+                entry = {
+                    "role": "user",
+                    "text": payload["message"],
+                    "request_id": request_id
+                    if isinstance(request_id, str)
+                    else f"hefesto-turn-{draft['revision']}",
+                    "use_vault": payload.get("use_vault") is True,
+                    **(
+                        {"relayed_from": payload["relayed_from"]}
+                        if isinstance(payload.get("relayed_from"), str)
+                        else {}
+                    ),
+                    **({"continued": True} if payload.get("continued") is True else {}),
+                }
+                updated = self.forge_repository.update(
+                    workspace,
+                    actor,
+                    draft_id,
+                    int(payload["expected_revision"]),
+                    draft["document"],
+                    entry,
+                )
+            self._hefesto_say(actor, updated, entry)
+        except Exception:
+            with self._forge_jobs_lock:
+                self._forge_jobs.pop(draft_id, None)
+            raise
+        language = str(payload.get("language", "en"))[:2]
+        Thread(
+            target=self._run_forge_evolve_turn,
+            args=(workspace, actor, updated, str(entry["text"]), language, job, entry),
+            name=f"hefesto-evolve-{draft_id[:12]}",
+            daemon=True,
+        ).start()
+        return {
+            "kind": "forge_turn",
+            "state": "running",
+            "assistant_text": "",
+            "draft": self._forge_loaded(workspace, actor, updated),
+        }
+
+    def _run_forge_evolve_turn(
+        self,
+        workspace: str,
+        actor: str,
+        draft: Mapping[str, Any],
+        message: str,
+        language: str,
+        job: dict[str, Any],
+        turn: Mapping[str, Any] | None = None,
+    ) -> None:
+        from odyssey_core.planner_capabilities import build_write_capabilities
+
+        published = self.canonical_schema
+        turn = turn or {}
+        # The user's own notes reach the simulation only if they chose it for this turn (or,
+        # in drafts made before that choice was per turn, for the whole draft).
+        use_vault = turn.get("use_vault") is True or draft["scope"].get("_use_vault") is True
+        previous = next(
+            (
+                row
+                for row in reversed(draft["history"])
+                if row.get("role") == "assistant" and isinstance(row.get("changes"), list)
+            ),
+            {},
+        )
+        state: dict[str, Any] = {
+            "changes": list(previous.get("changes", [])),
+            "candidate": draft["document"],
+        }
+
+        def progress(event: Mapping[str, Any]) -> None:
+            with self._forge_jobs_lock:
+                job["events"].append(dict(event))
+
+        def apply_changes(changes: list[Mapping[str, Any]]) -> Mapping[str, Any]:
+            try:
+                candidate = compose_evolve_proposal(published, changes)
+            except ForgeError as error:
+                return {"accepted": False, "error": str(error)}
+            state["changes"], state["candidate"] = changes, candidate
+            progress({"stage": "proposed", "changes": len(changes)})
+            return {"accepted": True, "summary": _forge_change_summary(published, candidate)}
+
+        hefesto_usage: list[dict[str, Any] | None] = []
+        simulation_calls: list[Mapping[str, Any]] = []
+
+        def simulate(messages: list[str], which: str) -> list[Mapping[str, Any]]:
+            schema = state["candidate"] if which == "proposed" else published
+            results = []
+            for index, text in enumerate(messages):
+                progress(
+                    {
+                        "stage": "simulating",
+                        "schema": which,
+                        "index": index + 1,
+                        "total": len(messages),
+                        "message": text[:200],
+                    }
+                )
+                with self._forge_simulation_lock:
+                    result = dict(self.forge_simulator(schema, text, actor, use_vault))
+                simulation_calls.extend(result.pop(SIMULATION_PROVIDER_CALLS, None) or ())
+                if result.get("state") == "failed":
+                    # A technical failure says nothing about the schema: one more attempt,
+                    # then it is reported as such (never as a result, never retried in a loop).
+                    progress({"stage": "retrying", "schema": which, "index": index + 1})
+                    with self._forge_simulation_lock:
+                        result = dict(self.forge_simulator(schema, text, actor, use_vault))
+                    simulation_calls.extend(result.pop(SIMULATION_PROVIDER_CALLS, None) or ())
+                    result["attempts"] = 2
+                results.append(result | {"schema": which})
+                progress({"stage": "simulated", "schema": which, "state": result.get("state")})
+            return results
+
+        history_root = (
+            self.conversation_root_resolver.resolve(actor)
+            if self.conversation_root_resolver is not None
+            else None
+        )
+        # Read-only access to this actor's own history; another account's root is unreachable.
+        cases = (
+            {
+                "find": lambda query, request_id: find_forge_cases(
+                    history_root,
+                    query=query,
+                    request_id=request_id,
+                    workspace=self.queue_workspace,
+                ),
+                "read": lambda request_id, conversation_id: load_forge_case(
+                    history_root, request_id, conversation_id, workspace=self.queue_workspace
+                ),
+                "notes": self._forge_read_notes,
+            }
+            if history_root is not None
+            else None
+        )
+        attached = [
+            row["case"]
+            for row in draft["history"]
+            if row.get("role") == "case" and isinstance(row.get("case"), Mapping)
+        ]
+        try:
+            result = self.hefesto_evolver.run(
+                {
+                    "attached_cases": attached,
+                    "previously_read_cases": previous.get("cases", []),
+                    "published_schema": _forge_model_catalog(published),
+                    "current_changes": state["changes"],
+                    "presentation_metadata": _forge_presentation_metadata(
+                        state["candidate"], language
+                    ),
+                    "capabilities": _forge_capability_summary(
+                        published, build_write_capabilities(published)
+                    ),
+                    "previous_simulations": previous.get("simulations", []),
+                    "conversation_history": self._bound_conversation_history(actor, draft, turn)
+                    or _forge_conversation_history(
+                        [
+                            row
+                            for row in draft["history"]
+                            if row is not turn and row.get("request_id") != turn.get("request_id")
+                        ]
+                        if turn
+                        else draft["history"][:-1]
+                    ),
+                    "user_message": message,
+                    "active_language": language,
+                    "simulation_context": "user_notes" if use_vault else "empty_vault",
+                },
+                apply_changes,
+                simulate,
+                progress,
+                cases,
+                usage=hefesto_usage,
+            )
+            entry = {
+                "role": "assistant",
+                "text": result.get("assistant_text")
+                or _FORGE_EVOLVE_INCOMPLETE.get(language, _FORGE_EVOLVE_INCOMPLETE["en"]),
+                "explanation": result.get("explanation", ""),
+                "goal": result.get("goal", ""),
+                "assessment": result.get("assessment", "not_simulated"),
+                "outcome": result.get("outcome", "no_change"),
+                "example_messages": list(result.get("example_messages", [])),
+                "simulation_reviews": list(result.get("simulation_reviews", [])),
+                "untested": result.get("untested", ""),
+                "changes": state["changes"],
+                "change_summary": _forge_change_summary(published, state["candidate"]),
+                "simulations": list(result.get("simulations", [])),
+                "cases": list(result.get("cases", [])),
+                **({"incomplete": True} if result.get("incomplete") else {}),
+            }
+            final_state = "done"
+        except Exception as error:  # surfaced to the user; the draft keeps its last proposal
+            entry = {
+                "role": "assistant",
+                "text": _FORGE_EVOLVE_FAILED.get(language, _FORGE_EVOLVE_FAILED["en"]),
+                "explanation": type(error).__name__,
+                "outcome": "no_change",
+                "assessment": "not_simulated",
+                "changes": state["changes"],
+                "failed": True,
+            }
+            final_state = "failed"
+        cost = estimate_cost(
+            [
+                *(
+                    (
+                        "hefesto",
+                        {"model": getattr(self.hefesto_evolver, "model", None), "usage": usage},
+                    )
+                    for usage in hefesto_usage
+                ),
+                *(("simulation", call) for call in simulation_calls),
+            ],
+            load_pricing(),
+        )
+        if cost is not None:
+            entry["estimated_cost"] = cost
+        if turn.get("request_id"):
+            entry["request_id"] = turn["request_id"]
+        try:
+            saved = self.forge_repository.update(
+                workspace,
+                actor,
+                str(draft["draft_id"]),
+                int(draft["revision"]),
+                state["candidate"],
+                entry,
+            )
+            if turn.get("request_id"):
+                self._hefesto_say(actor, saved, entry)
+        except Exception:
+            final_state = "failed"
+        with self._forge_jobs_lock:
+            job["state"] = final_state
+
+    def _forge_read_notes(self, note_ids: list[str]) -> list[dict[str, Any]]:
+        """Hefesto's read-only view of up to five current notes, through the Notes service."""
+        if self.notes_service is None:
+            return []
+        notes: list[dict[str, Any]] = []
+        for note_id in [str(item) for item in note_ids][:5]:
+            try:
+                detail = self.notes_service.detail(note_id)
+            except Exception:
+                notes.append({"id": note_id, "error": "unavailable"})
+                continue
+            notes.append(
+                {
+                    "id": detail.note.id,
+                    "name": detail.note.name,
+                    "type": detail.note.type,
+                    "properties": dict(detail.note.properties),
+                    "text": detail.body[:2000],
+                    "links": [
+                        {"id": link.target_id, "name": link.target_name, "type": link.target_type}
+                        for link in detail.links[:20]
+                    ],
+                }
+            )
+        return notes
+
     def notes(
         self,
         operation: str,
@@ -1925,6 +4904,16 @@ class RuntimeComposition:
         self_note_id = self._bound_self_note_id(
             actor, authenticated_actor is not None or external_principal is not None
         )
+        if operation.startswith("review_"):
+            return self._review_operation(str(actor), operation, payload)
+        if operation == "conversation_agent":
+            return self._conversation_agent_operation(str(actor), payload)
+        if operation == "follow_up":
+            return self._follow_up_operation(str(actor), payload)
+        if operation in OLIMPO_OPERATIONS:
+            return self._olimpo_operation(str(actor), operation, payload)
+        if operation in MNEMOSYNE_OPERATIONS:
+            return self._mnemosyne_operation(str(actor), operation, payload, authenticated_actor)
         if self.notes_service is None:
             raise ValueError("Notes service is unavailable")
         if operation == "capabilities":
@@ -1942,13 +4931,18 @@ class RuntimeComposition:
                 allowed = {"draft_id", "scope"}
                 if set(payload) != allowed or not isinstance(payload.get("scope"), dict):
                     raise ValueError("Forge draft payload is invalid")
-                return self.forge_repository.create(
+                created = self.forge_repository.create(
                     workspace,
                     resolved_actor,
                     str(payload["draft_id"]),
                     self.canonical_schema,
                     payload["scope"],
-                ) | {"kind": "forge_begin"}
+                )
+                if concrete_scope(created["scope"]).get("kind") == "evolve":
+                    return self._forge_loaded(workspace, resolved_actor, created) | {
+                        "kind": "forge_begin"
+                    }
+                return created | {"kind": "forge_begin"}
             if operation == "forge_load":
                 if set(payload) == {"scope"} and isinstance(payload.get("scope"), dict):
                     draft = self.forge_repository.latest(
@@ -1956,12 +4950,13 @@ class RuntimeComposition:
                     )
                     if draft is None:
                         raise ForgeError("draft unavailable")
-                    return draft | {"kind": "forge_load"}
+                    return self._forge_loaded(workspace, resolved_actor, draft)
                 if set(payload) != {"draft_id"}:
                     raise ValueError("Forge load payload is invalid")
-                return self.forge_repository.get(
+                draft = self.forge_repository.get(
                     workspace, resolved_actor, str(payload["draft_id"])
-                ) | {"kind": "forge_load"}
+                )
+                return self._forge_loaded(workspace, resolved_actor, draft)
             if operation == "forge_update":
                 required = {"draft_id", "expected_revision", "document"}
                 if not required.issubset(payload) or set(payload) - (required | {"entry"}):
@@ -1996,13 +4991,25 @@ class RuntimeComposition:
                     or target_kind not in {"type", "property"}
                 ):
                     raise ValueError("Forge translation target is invalid")
-                scope = draft["scope"]
+                scope = concrete_scope(draft["scope"])
                 scope_kind = scope.get("kind")
                 scoped_type_id = scope.get("type_id") or scope.get("_created_type_id")
                 scoped_property_id = scope.get("property_id") or scope.get("_created_property_id")
+                facet_property_ids = {
+                    item["id"]
+                    for row in draft["document"]["types"]
+                    if row["id"] == scoped_type_id
+                    for item in row["properties"]
+                    if scope.get("_created_facet_id") is not None
+                    and item.get("facet") == scope["_created_facet_id"]
+                }
                 target_in_scope = (
                     target_kind == "type" and type_id == scoped_type_id
                     if scope_kind in {"edit_type", "create_type"}
+                    else target_kind == "property"
+                    and type_id == scoped_type_id
+                    and property_id in facet_property_ids
+                    if scope_kind == "add_facet"
                     else target_kind == "property"
                     and type_id == scoped_type_id
                     and property_id == scoped_property_id
@@ -2102,21 +5109,97 @@ class RuntimeComposition:
                     str(payload["draft_id"]),
                     int(payload["expected_revision"]),
                 )
-                return self.forge_repository.get(
+                published_draft = self.forge_repository.get(
                     workspace, resolved_actor, str(payload["draft_id"])
-                ) | {"kind": "forge_publish"}
+                )
+                if concrete_scope(published_draft["scope"]).get("kind") == "evolve":
+                    self._hefesto_say(
+                        resolved_actor,
+                        published_draft,
+                        {
+                            "role": "published",
+                            "request_id": f"hefesto-published-{payload['expected_revision']}",
+                        },
+                    )
+                    return self._forge_loaded(workspace, resolved_actor, published_draft) | {
+                        "kind": "forge_publish"
+                    }
+                return published_draft | {"kind": "forge_publish"}
+            if operation == "forge_decide":
+                # The person's explicit decisions about the conversation itself: close or
+                # reopen it, and save or skip the offered example. Recorded, never inferred.
+                if (
+                    set(payload) != {"draft_id", "expected_revision", "decision"}
+                    or payload.get("decision") not in forge_threads.DECISIONS
+                    or not isinstance(payload.get("expected_revision"), int)
+                ):
+                    raise ValueError("Forge decision payload is invalid")
+                updated = self._record_forge_decision(
+                    resolved_actor,
+                    str(payload["draft_id"]),
+                    int(payload["expected_revision"]),
+                    str(payload["decision"]),
+                )
+                return self._forge_loaded(workspace, resolved_actor, updated) | {
+                    "kind": "forge_decide"
+                }
+            if operation == "forge_case":
+                # Attach one of this actor's own past requests to an evolve draft (read-only).
+                required = {"draft_id", "expected_revision", "request_id", "conversation_id"}
+                if set(payload) != required or not all(
+                    isinstance(payload[key], str) and payload[key]
+                    for key in ("draft_id", "request_id", "conversation_id")
+                ):
+                    raise ValueError("Forge case payload is invalid")
+                draft = self.forge_repository.get(
+                    workspace, resolved_actor, str(payload["draft_id"])
+                )
+                if draft["scope"].get("kind") != "evolve":
+                    raise ForgeError("cases attach only to a schema-evolution draft")
+                if self.conversation_root_resolver is None:
+                    raise ForgeError("case unavailable")
+                case = load_forge_case(
+                    self.conversation_root_resolver.resolve(resolved_actor),
+                    str(payload["request_id"]),
+                    str(payload["conversation_id"]),
+                    workspace=self.queue_workspace,
+                )
+                if case is None:
+                    raise ForgeError("case unavailable")
+                entry = {
+                    "role": "case",
+                    "case": case,
+                    "request_id": f"hefesto-case-{draft['revision']}",
+                }
+                updated = self.forge_repository.update(
+                    workspace,
+                    resolved_actor,
+                    str(payload["draft_id"]),
+                    int(payload["expected_revision"]),
+                    draft["document"],
+                    entry,
+                )
+                self._hefesto_say(resolved_actor, updated, entry)
+                return self._forge_loaded(workspace, resolved_actor, updated) | {
+                    "kind": "forge_case"
+                }
             if operation == "forge_turn":
                 required = {"draft_id", "expected_revision", "message"}
-                allowed = required | {"language"}
+                allowed = required | {"language", "request_id", "use_vault"}
                 if (
                     not required.issubset(payload)
                     or set(payload) - allowed
                     or not isinstance(payload.get("message"), str)
+                    or ("request_id" in payload and not _forge_turn_id(payload["request_id"]))
+                    or ("use_vault" in payload and not isinstance(payload["use_vault"], bool))
                 ):
                     raise ValueError("Forge turn payload is invalid")
                 draft = self.forge_repository.get(
                     workspace, resolved_actor, str(payload["draft_id"])
                 )
+                if concrete_scope(draft["scope"]).get("kind") == "evolve":
+                    # Revision is checked there, after recognising a turn sent twice.
+                    return self._start_forge_evolve_turn(workspace, resolved_actor, draft, payload)
                 if draft["revision"] != payload["expected_revision"]:
                     raise ForgeError("stale draft revision")
                 if self.hefesto_designer is None:
@@ -2125,11 +5208,12 @@ class RuntimeComposition:
 
                 language = str(payload.get("language", "en"))[:2]
                 history = _forge_conversation_history(draft["history"])
+                working_scope = concrete_scope(draft["scope"])
                 scope = {
-                    key: value for key, value in draft["scope"].items() if not key.startswith("_")
+                    key: value for key, value in working_scope.items() if not key.startswith("_")
                 }
-                for field in ("type_id", "property_id"):
-                    created_id = draft["scope"].get(f"_created_{field}")
+                for field in ("type_id", "property_id", "facet_id"):
+                    created_id = working_scope.get(f"_created_{field}")
                     if created_id is not None:
                         scope[field] = created_id
                 pending = _forge_pending_property_proposals(
@@ -2214,9 +5298,11 @@ class RuntimeComposition:
                         table = {"columns": columns, "rows": rows}
                         dependencies = visual_example["depends_on"]
                         preview["depends_on"] = dependencies
-                        type_id = draft["scope"].get("_created_type_id") or draft["scope"].get(
-                            "type_id"
-                        )
+                        type_id = concrete_scope(draft["scope"]).get(
+                            "_created_type_id"
+                        ) or concrete_scope(draft["scope"]).get("type_id")
+                        if type_id is None and isinstance(response.get("target"), Mapping):
+                            type_id = response["target"].get("type_id")
                         if type_id is None and isinstance(response["type_proposal"], Mapping):
                             type_id = response["type_proposal"]["id"]
                         preview_type = next(
@@ -2307,25 +5393,42 @@ class RuntimeComposition:
                     "draft": updated,
                 }
             raise ValueError("Forge operation is unsupported")
-        if operation == "query":
-            return _project_identity_presentation(
-                _notes_to_response(
-                    self.notes_service.query(
-                        mode=str(payload.get("mode", "feed")),
-                        query=str(payload.get("query", "")),
-                        filters=payload.get("filters", ()),
-                        sort=str(payload.get("sort", "relevance")),
-                        page_size=payload.get("page_size", 20),
-                        cursor=payload.get("cursor"),
-                        snapshot_ids=payload.get("snapshot_ids", ()),
-                        as_of=payload.get("as_of"),
-                        embedder=self.notes_embedder
-                        if payload.get("mode") == "intelligent"
-                        else None,
-                    )
-                ),
-                self_note_id,
-            )
+        if operation in {"query", "query_batch"}:
+            if operation == "query":
+                queries: object = [payload]
+            else:
+                # Hades P3: the Notes list asks for the first page of every note type in one
+                # request; each query is answered exactly as the "query" operation answers it.
+                queries = payload.get("queries")
+                if (
+                    set(payload) != {"queries"}
+                    or not isinstance(queries, list)
+                    or not 1 <= len(queries) <= 32
+                    or any(not isinstance(item, Mapping) for item in queries)
+                ):
+                    raise ValueError("Notes query batch payload is invalid")
+            pages = [
+                _project_identity_presentation(
+                    _notes_to_response(
+                        self.notes_service.query(
+                            mode=str(item.get("mode", "feed")),
+                            query=str(item.get("query", "")),
+                            filters=item.get("filters", ()),
+                            sort=str(item.get("sort", "relevance")),
+                            page_size=item.get("page_size", 20),
+                            cursor=item.get("cursor"),
+                            snapshot_ids=item.get("snapshot_ids", ()),
+                            as_of=item.get("as_of"),
+                            embedder=self.notes_embedder
+                            if item.get("mode") == "intelligent"
+                            else None,
+                        )
+                    ),
+                    self_note_id,
+                )
+                for item in queries
+            ]
+            return pages[0] if operation == "query" else {"kind": "page_batch", "pages": pages}
         if operation == "reference_atlas_search":
             if (
                 set(payload) != {"note_id", "mention", "query", "fact"}
@@ -2360,9 +5463,26 @@ class RuntimeComposition:
         if operation == "detail":
             if set(payload) != {"note_id"} or not isinstance(payload["note_id"], str):
                 raise ValueError("Notes detail payload is invalid")
-            return _project_identity_presentation(
+            response = _project_identity_presentation(
                 _notes_to_response(self.notes_service.detail(payload["note_id"])), self_note_id
             )
+            repository = getattr(self.notes_service, "repository", None)
+            if repository is not None:
+                _attach_asset_sources(response, repository.root)
+            # The app that owns the note's type (NoteSchema managed_by), so the browser can show
+            # an application-managed note through that app instead of the generic editor.
+            note_type = (response.get("note") or {}).get("type")
+            managed_by = next(
+                (
+                    item.get("managed_by")
+                    for item in (getattr(self.notes_service, "schema", None) or {}).get("types", [])
+                    if isinstance(item, Mapping) and item.get("id") == note_type
+                ),
+                None,
+            )
+            if isinstance(managed_by, str):
+                response["managed_by"] = managed_by
+            return response
         if operation == "backlinks":
             allowed = {"note_id", "page_size", "cursor"}
             if set(payload) - allowed or not isinstance(payload.get("note_id"), str):
@@ -2377,7 +5497,41 @@ class RuntimeComposition:
                 ),
                 self_note_id,
             )
-        if operation in {"delete_fact", "delete_note", "edit_metadata", "update_fact_reference"}:
+        if operation == "hierarchy":
+            allowed = {"note_id", "direction", "field", "page_size", "cursor"}
+            if set(payload) - allowed or not isinstance(payload.get("note_id"), str):
+                raise ValueError("Notes hierarchy payload is invalid")
+            return _project_identity_presentation(
+                _notes_to_response(
+                    self.notes_service.hierarchy(
+                        payload["note_id"],
+                        direction=str(payload.get("direction", "ancestors")),
+                        field=payload.get("field"),
+                        page_size=payload.get("page_size", 20),
+                        cursor=payload.get("cursor"),
+                    )
+                ),
+                self_note_id,
+            )
+        if operation == "create_note_for_reference" and "message" in payload:
+            return self._create_note_with_hermes(
+                str(actor), payload, authenticated_actor, external_principal
+            )
+        if operation == "undo_reference_creation":
+            return self._undo_reference_creation(
+                str(actor), payload, authenticated_actor, external_principal
+            )
+        if operation in {
+            "delete_fact",
+            "delete_note",
+            "edit_metadata",
+            "update_fact_reference",
+            "anchor_fact_span",
+            "create_note_for_reference",
+            "undo_create_note_for_reference",
+            "insert_rich_block",
+            "remove_rich_block",
+        }:
             if self.direct_notes_mutations is None or self.notes_mutation_actor is None:
                 raise ValueError("Notes mutation service is unavailable")
             request_id = payload.get("request_id")
@@ -2466,6 +5620,103 @@ class RuntimeComposition:
                             target_ids=payload.get("target_ids"),
                             group_only=True,
                         )
+                    elif operation == "anchor_fact_span":
+                        modes = {"target_id", "target_ids", "pending", "clear"}
+                        if (
+                            set(payload) - modes
+                            != {
+                                "note_id",
+                                "fact_locator",
+                                "mention",
+                                "expected_revision",
+                                "expected_source_hash",
+                                "request_id",
+                            }
+                            or len(set(payload) & modes) != 1
+                            or not isinstance(payload.get("fact_locator"), str)
+                            or not isinstance(payload.get("mention"), str)
+                        ):
+                            raise ValueError("Notes fact span payload is invalid")
+                        result = self.direct_notes_mutations.anchor_fact_span(
+                            **common,
+                            fact_locator=payload["fact_locator"],
+                            mention=payload["mention"],
+                            target_id=payload.get("target_id"),
+                            target_ids=payload.get("target_ids"),
+                            pending=payload.get("pending", False),
+                            clear=payload.get("clear", False),
+                        )
+                    elif operation == "create_note_for_reference":
+                        if set(payload) != {
+                            "note_id",
+                            "fact_locator",
+                            "reference_index",
+                            "new_note",
+                            "expected_revision",
+                            "expected_source_hash",
+                            "request_id",
+                        } or not (
+                            isinstance(payload.get("fact_locator"), str)
+                            and isinstance(payload.get("new_note"), dict)
+                            and set(payload["new_note"]) == {"type", "name"}
+                            and isinstance(payload["new_note"].get("type"), str)
+                            and isinstance(payload["new_note"].get("name"), str)
+                        ):
+                            raise ValueError("Notes create-for-reference payload is invalid")
+                        result = self.direct_notes_mutations.create_note_for_reference(
+                            **common,
+                            fact_locator=payload["fact_locator"],
+                            reference_index=payload["reference_index"],
+                            new_type=payload["new_note"]["type"],
+                            new_name=payload["new_note"]["name"],
+                        )
+                    elif operation == "undo_create_note_for_reference":
+                        if set(payload) != {
+                            "note_id",
+                            "fact_locator",
+                            "reference_index",
+                            "created_note_id",
+                            "previous_reference",
+                            "expected_revision",
+                            "expected_source_hash",
+                            "request_id",
+                        } or not (
+                            isinstance(payload.get("fact_locator"), str)
+                            and isinstance(payload.get("created_note_id"), str)
+                            and isinstance(payload.get("previous_reference"), dict)
+                        ):
+                            raise ValueError("Notes undo-create payload is invalid")
+                        result = self.direct_notes_mutations.undo_create_note_for_reference(
+                            **common,
+                            fact_locator=payload["fact_locator"],
+                            reference_index=payload["reference_index"],
+                            created_note_id=payload["created_note_id"],
+                            previous_reference=payload["previous_reference"],
+                        )
+                    elif operation == "insert_rich_block":
+                        if set(payload) != {
+                            "note_id",
+                            "block",
+                            "expected_revision",
+                            "expected_source_hash",
+                            "request_id",
+                        } or not isinstance(payload.get("block"), dict):
+                            raise ValueError("Notes rich block payload is invalid")
+                        result = self.direct_notes_mutations.insert_rich_block(
+                            **common, block=payload["block"]
+                        )
+                    elif operation == "remove_rich_block":
+                        if set(payload) != {
+                            "note_id",
+                            "block_id",
+                            "expected_revision",
+                            "expected_source_hash",
+                            "request_id",
+                        } or not isinstance(payload.get("block_id"), str):
+                            raise ValueError("Notes rich block payload is invalid")
+                        result = self.direct_notes_mutations.remove_rich_block(
+                            **common, block_id=payload["block_id"]
+                        )
                     elif operation == "delete_note":
                         if set(payload) != {
                             "note_id",
@@ -2481,7 +5732,14 @@ class RuntimeComposition:
                     if self.refresh_affected_indexes is None:
                         self.refresh_indexes()
                     else:
-                        self.refresh_affected_indexes((result.note_id,))
+                        details = getattr(result, "details", None) or {}
+                        affected = {
+                            result.note_id,
+                            *([details["source_note_id"]] if details.get("source_note_id") else []),
+                        }
+                        if operation == "undo_create_note_for_reference":
+                            affected.add(payload["created_note_id"])
+                        self.refresh_affected_indexes(tuple(sorted(affected)))
                 except Exception:
                     self._queue_index_dirty = True
                     raise
@@ -2490,6 +5748,51 @@ class RuntimeComposition:
                 "operation": result.operation,
                 "note_id": result.note_id,
                 "history": {"status": result.history.status.value},
+                **({"details": dict(result.details)} if getattr(result, "details", None) else {}),
+            }
+        if operation == "link_preview":
+            # Optional and off by default (ODYSSEY_LINK_PREVIEWS=1): YouTube title and thumbnail
+            # from YouTube's fixed hosts for a link the person pasted; never other hosts.
+            if (
+                self.direct_notes_mutations is None
+                or set(payload) != {"url"}
+                or not isinstance(payload.get("url"), str)
+            ):
+                raise ValueError("Link preview payload is invalid")
+            if not link_preview.enabled():
+                return {"kind": "link_preview", "available": False, "reason": "disabled"}
+            with self._execute_lock:
+                return {
+                    "kind": "link_preview",
+                    **link_preview.preview(
+                        payload["url"], self.direct_notes_mutations.repository.root
+                    ),
+                }
+        if operation == "upload_note_asset":
+            # Quirón v1 (28/12/2026): an image or SVG the person adds to their own notes. It is
+            # stored by content hash in the account's vault; inserting it is a separate, exact
+            # insert_rich_block, so an upload alone changes no note.
+            if (
+                self.direct_notes_mutations is None
+                or set(payload) != {"media_type", "data_base64"}
+                or not isinstance(payload.get("media_type"), str)
+                or not isinstance(payload.get("data_base64"), str)
+            ):
+                raise ValueError("Notes asset payload is invalid")
+            with self._execute_lock:
+                try:
+                    stored = note_assets.store(
+                        self.direct_notes_mutations.repository.root,
+                        payload["media_type"],
+                        payload["data_base64"],
+                    )
+                except note_assets.NoteAssetError as error:
+                    raise ValueError(str(error)) from error
+            return {
+                "kind": "note_asset",
+                "asset": stored.name,
+                "media_type": stored.media_type,
+                "size": stored.size,
             }
         if operation == "intelligent":
             if (
@@ -2540,7 +5843,120 @@ class RuntimeComposition:
             return _project_identity_presentation(
                 _calendar_to_response(self.calendar_service.day(payload["date"])), self_note_id
             )
+        if operation == "schedule":
+            if (
+                set(payload) != {"start_date", "day_count"}
+                or not isinstance(payload.get("start_date"), str)
+                or type(payload.get("day_count")) is not int
+            ):
+                raise ValueError("Calendar schedule payload is invalid")
+            schedule = self.calendar_service.schedule(
+                payload["start_date"], payload["day_count"], _current_time()["timezone"]
+            )
+            return {
+                "kind": "calendar_schedule",
+                "start_date": schedule.start_date,
+                "day_count": schedule.day_count,
+                "timezone": schedule.timezone,
+                "days": [
+                    {
+                        "date": day.date,
+                        "all_day": [_schedule_item(item, self_note_id) for item in day.all_day],
+                        "timed": [_schedule_item(item, self_note_id) for item in day.timed],
+                    }
+                    for day in schedule.days
+                ],
+            }
+        if operation == "actionable":
+            if payload:
+                raise ValueError("Calendar actionable payload is invalid")
+            clock = _current_time()
+            listing = self.calendar_service.actionable(
+                datetime.fromisoformat(clock["timestamp"]), clock["timezone"]
+            )
+
+            def entry(item: Any) -> dict[str, object]:
+                value: dict[str, object] = {
+                    "note_id": item.note_id,
+                    "note_type": item.note_type,
+                    "name": item.name,
+                    "status": item.status,
+                    "deadline": item.deadline,
+                    "target_date": item.target_date,
+                    "planned_start": item.planned_start,
+                    "overdue": item.overdue,
+                    "recurring": item.recurring,
+                    "occurrence_date": item.occurrence_date,
+                    "completion_property": item.completion_property,
+                }
+                if self_note_id is not None and item.note_id == self_note_id:
+                    value["identity_role"] = "self"
+                return value
+
+            return {
+                "kind": "calendar_actionable",
+                "now": listing.now,
+                "timezone": listing.timezone,
+                "overdue": [entry(item) for item in listing.overdue],
+                "open": [entry(item) for item in listing.open],
+            }
         raise ValueError("Calendar operation is unsupported")
+
+    def reminders(
+        self,
+        operation: str,
+        payload: dict[str, object],
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+    ) -> dict[str, object]:
+        """Execute one operational reminder operation for the authenticated actor boundary."""
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.reminder_service is None:
+            raise ValueError("Reminder service is unavailable")
+        if operation.startswith("push_"):
+            return self._push_operation(operation, payload, actor)
+        return self.reminder_service.execute(operation, payload, actor)
+
+    def _push_operation(
+        self, operation: str, payload: dict[str, object], actor: str
+    ) -> dict[str, object]:
+        """Device subscriptions for Web Push: only after the person's explicit consent."""
+        from odyssey_core.reminders import ReminderError
+
+        from .reminders import PUSH_OPERATIONS
+        from .web_push import PushError
+
+        if self.web_push is None:
+            raise ReminderError("web push is not enabled")
+        if self.account_actor is not None and actor != self.account_actor:
+            # Fail closed: a dedicated composition's devices belong to its one account.
+            raise ReminderError("web push is not enabled")
+        if not set(payload) <= PUSH_OPERATIONS[operation]:
+            raise ReminderError("push payload is invalid")
+        store, workspace = self.web_push["store"], self.reminder_service.workspace
+        now = datetime.fromisoformat(_current_time()["timestamp"])
+        try:
+            if operation == "push_key":
+                return {"kind": "push_key", "application_server_key": self.web_push["public_key"]}
+            if operation == "push_subscribe":
+                label = payload.get("label")
+                device = store.subscribe(
+                    workspace,
+                    actor,
+                    payload.get("subscription"),
+                    label if isinstance(label, str) else None,
+                    now,
+                )
+                return {"kind": "push_device", "device": device}
+            if operation == "push_unsubscribe":
+                identifier = payload.get("id")
+                if not isinstance(identifier, str):
+                    raise PushError("device id is invalid")
+                removed = store.unsubscribe(workspace, actor, identifier, now)
+                return {"kind": "push_unsubscribed", "id": identifier, "removed": removed}
+            return {"kind": "push_devices", "devices": store.devices(workspace, actor)}
+        except PushError as error:
+            raise ReminderError(str(error)) from error
 
     def insights(
         self,
@@ -2645,11 +6061,24 @@ class RuntimeComposition:
         ]
         if result.affected_stable_note_ids:
             refresh_started = self.monotonic()
+            refresh_substeps: tuple[OperationalSpan, ...] = ()
+            refresh_decisions: tuple[OperationalDecision, ...] = ()
             try:
                 if self.refresh_affected_indexes is None:
                     self.refresh_indexes()
                 else:
-                    self.refresh_affected_indexes(result.affected_stable_note_ids)
+                    refreshed = self.refresh_affected_indexes(result.affected_stable_note_ids)
+                    if isinstance(refreshed, tuple) and all(
+                        isinstance(item, OperationalSpan | OperationalDecision)
+                        for item in refreshed
+                    ):
+                        refresh_substeps = tuple(
+                            item for item in refreshed if isinstance(item, OperationalSpan)
+                        )
+                        # Metrics only: thread CPU, page faults, threads and process memory.
+                        refresh_decisions = tuple(
+                            item for item in refreshed if isinstance(item, OperationalDecision)
+                        )
             except Exception as error:
                 stages.append(
                     OperationalStage(
@@ -2678,8 +6107,17 @@ class RuntimeComposition:
                     OperationalOutcome.COMPLETED,
                     max(0.0, (self.monotonic() - refresh_started) * 1000),
                     start_offset_ms=max(0.0, (refresh_started - started) * 1000),
+                    substeps=refresh_substeps,
                 )
             )
+            if refresh_decisions:
+                result = replace(
+                    result,
+                    operational=replace(
+                        result.operational,
+                        decisions=(*result.operational.decisions, *refresh_decisions),
+                    ),
+                )
         result = self._attach_note_result_snapshot(result)
         return cast(
             ApplicationResult,
@@ -2693,6 +6131,45 @@ class RuntimeComposition:
             ),
         )
 
+    def _property_change_refs(self, note_type: str | None, change: Any) -> dict[str, object]:
+        """Name the targets of a note-valued property change, as the schema declares it.
+
+        Stored values stay stable IDs; the names are presentation captured when the effect is
+        confirmed, so the thread shows a reference instead of an identifier.
+        """
+        schema = getattr(self.notes_service, "schema", None) or {}
+        declared = next(
+            (
+                item
+                for note_type_def in schema.get("types", ())
+                if note_type_def.get("id") == note_type
+                for item in note_type_def.get("properties", ())
+                if item.get("id") == change.property
+            ),
+            None,
+        )
+        if declared is None or declared.get("value_type") not in {"note", "array[note]"}:
+            return {}
+        values = {
+            key: [item for item in (value if isinstance(value, list) else [value]) if item]
+            for key, value in (("previous", change.previous), ("current", change.current))
+        }
+        try:
+            names = self.notes_service.reference_summaries(
+                [str(item) for items in values.values() for item in items]
+            )
+        except (NotesQueryError, ValueError, AttributeError):
+            return {}
+        return {
+            f"{key}_refs": [
+                {"id": str(item), "name": names[str(item)][0], "type": names[str(item)][1]}
+                for item in items
+                if str(item) in names
+            ]
+            for key, items in values.items()
+            if any(str(item) in names for item in items)
+        }
+
     def _attach_note_result_snapshot(self, result: ApplicationResult) -> ApplicationResult:
         """Build bounded durable membership from Core-authorized search or mutation evidence.
 
@@ -2703,7 +6180,7 @@ class RuntimeComposition:
         if result.affected_stable_note_ids:
             try:
                 affected = set(result.affected_stable_note_ids)
-                effects_by_id: dict[str, dict[str, object]] = {}
+                unit_effects: list[dict[str, object]] = []
                 for action in result.action_results:
                     for unit in action.unit_results:
                         if (
@@ -2714,32 +6191,64 @@ class RuntimeComposition:
                             or not unit.persisted_note_type
                         ):
                             continue
-                        note_id = cast(str, unit.stable_note_id)
-                        prior = effects_by_id.get(note_id)
-                        facts = list(
-                            dict.fromkeys(
-                                [
-                                    *(prior.get("facts", []) if prior else []),
-                                    *unit.persisted_facts,
-                                ]
-                            )
+                        unit_effects.append(
+                            {
+                                "note_id": cast(str, unit.stable_note_id),
+                                "name": unit.persisted_note_name,
+                                "type": unit.persisted_note_type,
+                                # Core-confirmed: created by this request or an existing note it
+                                # updated; unknown operations carry no claim.
+                                **(
+                                    {"change": _NOTE_CHANGE[unit.operation]}
+                                    if unit.operation in _NOTE_CHANGE
+                                    else {}
+                                ),
+                                "facts": list(unit.persisted_facts),
+                                "fact_occurrences": [
+                                    {"locator": locator, "text": text}
+                                    for locator, text in zip(
+                                        unit.persisted_fact_locators,
+                                        unit.persisted_facts,
+                                        strict=True,
+                                    )
+                                ],
+                                # Core-confirmed: read before the effect and after persistence.
+                                "property_changes": [
+                                    {
+                                        "property": change.property,
+                                        "previous": property_change_value(change.previous),
+                                        "current": property_change_value(change.current),
+                                        **self._property_change_refs(
+                                            unit.persisted_note_type, change
+                                        ),
+                                    }
+                                    for change in unit.persisted_property_changes
+                                ],
+                            }
                         )
-                        fact_occurrences = list(prior.get("fact_occurrences", []) if prior else [])
-                        known_locators = {row.get("locator") for row in fact_occurrences}
-                        fact_occurrences.extend(
-                            {"locator": locator, "text": text}
-                            for locator, text in zip(
-                                unit.persisted_fact_locators, unit.persisted_facts, strict=True
-                            )
-                            if locator not in known_locators
+                for action in result.action_results:
+                    # A note-backed reminder (24/12) is a note card like any other effect.
+                    reminder = (action.apolo or {}).get("reminder")
+                    if (
+                        action.status.value == "completed"
+                        and isinstance(reminder, Mapping)
+                        and reminder.get("note_path")
+                        and reminder.get("id") in affected
+                    ):
+                        unit_effects.append(
+                            {
+                                "note_id": reminder["id"],
+                                "name": str(reminder.get("text") or reminder["id"]),
+                                "type": "reminder",
+                                "change": "created" if reminder.get("revision") == 1 else "updated",
+                                "facts": [],
+                                "fact_occurrences": [],
+                                "property_changes": [],
+                            }
                         )
-                        effects_by_id[note_id] = {
-                            "note_id": note_id,
-                            "name": unit.persisted_note_name,
-                            "type": unit.persisted_note_type,
-                            "facts": facts,
-                            "fact_occurrences": fact_occurrences,
-                        }
+                effects_by_id = {
+                    effect["note_id"]: effect for effect in merge_note_effects(unit_effects)
+                }
                 note_effects = tuple(
                     effects_by_id[note_id]
                     for note_id in result.affected_stable_note_ids
@@ -2918,6 +6427,16 @@ class RuntimeComposition:
             conversations = LocalConversationStore.list_conversations(
                 state_root, workspace=self.queue_workspace, include_archived=include_archived
             )
+            follow_ups = []
+            for item in conversations:
+                self._hefesto_list_state(actor, item)
+                self._review_list_state(state_root, item)
+                if item.get("conversation_id") == mnemosyne.THREAD_ID:
+                    item["agent_messages"] = self._mnemosyne_thread_view(state_root)
+                inputs = item.pop("_follow_up", None)
+                if isinstance(inputs, Mapping) and not item.get("archived"):
+                    follow_ups.append((item, {**inputs, "status": item.get("status")}))
+            self._attach_follow_up(actor, state_root, follow_ups)
             for item in conversations:
                 pending = item.pop("_pending_request", None)
                 if not isinstance(pending, Mapping) or self.operation_queue is None:
@@ -3079,6 +6598,27 @@ class RuntimeComposition:
                 page,
                 requested_ids={request_id} if request_id is not None else None,
             )
+            if before is None and self.conversation_root_resolver is not None:
+                root = self.conversation_root_resolver.resolve(actor)
+                item: dict[str, Any] = {"conversation_id": conversation_id}
+                try:
+                    record = review_threads.read_record(root, conversation_id, self.queue_workspace)
+                    if record is not None:
+                        item["review"] = {"state": record["state"]}
+                    self._attach_follow_up(
+                        actor,
+                        root,
+                        [(item, store.follow_up_inputs(workspace=self.queue_workspace))],
+                    )
+                    page["follow_up"] = item["follow_up"]
+                except (review_threads.ReviewError, ConversationError):
+                    pass  # the transcript loads; the follow-up is simply not offered
+                try:
+                    origin = note_origins.read_origin(root, conversation_id, self.queue_workspace)
+                except note_origins.NoteOriginError:
+                    origin = None
+                if origin is not None:
+                    page["origin_note"] = origin
         return _project_identity_presentation(
             page,
             self._bound_self_note_id(
@@ -3176,8 +6716,12 @@ class RuntimeComposition:
         """Return the bounded recent main-conversation window for one planner pass."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
         with self._conversation_lock:
-            return self._conversation_store(actor, conversation_id).recent_context(
-                exclude_request_id=request_id
+            return _planner_context(
+                self.conversation_root_resolver.resolve(actor),
+                conversation_id,
+                self._conversation_store(actor, conversation_id),
+                request_id,
+                self.queue_workspace,
             )
 
     def _conversation_store(
@@ -3336,6 +6880,221 @@ class RuntimeComposition:
                 raise ForgeError("schema publication failed; active schema was restored") from error
 
 
+def _runtime_version(runtime_root: Path) -> dict[str, str]:
+    """The deployed commit the deploy records beside the runtime, when it records one."""
+    try:
+        value = (runtime_root / "deployed-commit").read_text(encoding="utf-8").strip()
+    except OSError:
+        return {}
+    return {"runtime_version": value} if re.fullmatch(r"[0-9a-f]{7,64}", value) else {}
+
+
+@dataclass(frozen=True, slots=True)
+class PushSettings:
+    """How Web Push leaves the process: ``http`` (real push services, VAPID key file and contact)
+    or ``record`` (a recorder that reaches no device, for synthetic accounts and pilots)."""
+
+    mode: str
+    key_file: Path | None = None
+    subject: str | None = None
+    record_path: Path | None = None
+
+    def __post_init__(self) -> None:
+        if self.mode == "http":
+            if self.key_file is None or not (self.subject or "").startswith(
+                ("mailto:", "https://")
+            ):
+                raise ValueError("ODYSSEY_VAPID_SUBJECT must be a mailto: or https: contact")
+        elif self.mode != "record":
+            raise ValueError("push mode must be http or record")
+
+    @classmethod
+    def from_environment(cls) -> PushSettings | None:
+        """ODYSSEY_WEB_PUSH=1 with ODYSSEY_VAPID_PRIVATE_KEY_FILE (PEM, 0600) and
+        ODYSSEY_VAPID_SUBJECT; off (None) otherwise, and then nothing is sent."""
+        if os.environ.get("ODYSSEY_WEB_PUSH") != "1":
+            return None
+        return cls(
+            "http",
+            Path(os.environ["ODYSSEY_VAPID_PRIVATE_KEY_FILE"]),
+            os.environ["ODYSSEY_VAPID_SUBJECT"],
+        )
+
+
+class RecordingPushSender:
+    """Accepts every push (201) and records only its metadata; it never opens a connection."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path, self.sent = path, []
+        self._lock = Lock()
+
+    def send(self, subscription: Mapping[str, Any], payload: bytes, *, ttl: int, topic: str) -> int:
+        row = {
+            "subscription_id": subscription.get("id"),
+            "actor": subscription.get("actor"),
+            "workspace": subscription.get("workspace"),
+            "topic": topic,
+            "payload": json.loads(payload),
+        }
+        with self._lock:
+            self.sent.append(row)
+            if self.path is not None:
+                with self.path.open("a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        return 201
+
+
+@dataclass(frozen=True, slots=True)
+class EngineSettings:
+    """What one Odyssey process runs with, the same for every account it serves.
+
+    Read once from the environment (``from_environment``) or given explicitly; building a
+    composition never reads or changes the process environment beyond this (27/12/2026, B).
+    The clock (``TZ``, synthetic ``ODYSSEY_TEST_CLOCK_NOW``) and provider credentials stay
+    process-wide by design.
+    """
+
+    synthetic_write: bool = False
+    write_pipeline: str = "legacy"
+    write_planner: str = "chain"
+    write_model: str | None = None
+    embedding_cache: Path = Path("/data/odyssey/runtime/phase11a-benchmark/embedding-cache")
+    context_limit: int = 10
+    preparation_parallelism: int = 2
+    push: PushSettings | None = None
+
+    @classmethod
+    def from_environment(cls) -> EngineSettings:
+        return cls(
+            synthetic_write=os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1",
+            write_pipeline=os.environ.get("ODYSSEY_WRITE_PIPELINE", "legacy").strip().lower(),
+            write_planner=os.environ.get("ODYSSEY_WRITE_PLANNER", "chain").strip().lower(),
+            write_model=os.environ.get("ODYSSEY_WRITE_MODEL"),
+            embedding_cache=_path_env(
+                "ODYSSEY_EMBEDDING_CACHE",
+                "/data/odyssey/runtime/phase11a-benchmark/embedding-cache",
+            ),
+            context_limit=_positive_int_env("ODYSSEY_CONTEXT_LIMIT", 10),
+            preparation_parallelism=_positive_int_env("ODYSSEY_PREPARATION_PARALLELISM", 2),
+            push=PushSettings.from_environment(),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AccountSettings:
+    """One account's own roots and options: its vault, indexes, state and pending work."""
+
+    vault_root: Path
+    runtime_root: Path
+    state_root: Path
+    pending_root: Path
+    schema_template_path: Path
+    actor: str = "odyssey-runtime"
+    reminder_notes: bool = False
+    web_push: bool = False  # only the environment-built (personal) runtime starts Web Push
+    dedicated: bool = False  # one account per composition (shared engine B); see account_actor
+
+    @classmethod
+    def from_environment(cls) -> AccountSettings:
+        project_root = Path(__file__).resolve().parents[1]
+        pending_root = _path_env("ODYSSEY_PENDING_ROOT", "/data/odyssey/state/pending")
+        return cls(
+            vault_root=_path_env("ODYSSEY_VAULT_ROOT", "/data/odyssey/vault"),
+            runtime_root=_path_env("ODYSSEY_RUNTIME_ROOT", "/data/odyssey/runtime"),
+            state_root=_path_env("ODYSSEY_STATE_ROOT", str(pending_root.parent)),
+            pending_root=pending_root,
+            schema_template_path=_path_env(
+                "ODYSSEY_SCHEMA_PATH", str(project_root / "config/note-schema.json")
+            ),
+            actor=os.environ.get("ODYSSEY_ACTOR", "odyssey-runtime"),
+            reminder_notes=os.environ.get("ODYSSEY_REMINDER_NOTES") == "1",
+            web_push=os.environ.get("ODYSSEY_WEB_PUSH") == "1",
+        )
+
+
+class _BoundedEmbedder:
+    """One embedding model for every composition of the process, used by at most N at a time.
+
+    Measured 26/12 (B-M2): concurrent ONNX calls give identical vectors and no speedup, so the
+    default bound is 1; it caps RAM and CPU without changing any result.
+    """
+
+    def __init__(self, embedder: Any, slots: int = 1) -> None:
+        self._embedder = embedder
+        self._slots = BoundedSemaphore(max(1, slots))
+
+    @property
+    def model_name(self) -> str:
+        return self._embedder.model_name
+
+    @property
+    def model_version(self) -> str:
+        return self._embedder.model_version
+
+    def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        with self._slots:
+            return self._embedder.embed_documents(texts)
+
+    def embed_queries(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        with self._slots:
+            return self._embedder.embed_queries(texts)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._embedder, name)
+
+
+class SharedEngine:
+    """What compositions of one process share: the settings and one bounded embedding model."""
+
+    def __init__(
+        self, settings: EngineSettings, *, embedder: Any = None, embedding_slots: int = 1
+    ) -> None:
+        self.settings = settings
+        self._embedder = embedder
+        self._embedding_slots = embedding_slots
+        self._lock = Lock()
+        self._push: tuple[str, Any] | None = None
+        self.push_sender: Any = None  # set for record mode; tests may inject a sender
+
+    def push_backend(self) -> tuple[str, Any] | None:
+        """(application server key, sender) shared by every account, or None when push is off."""
+        push = self.settings.push
+        if push is None:
+            return None
+        with self._lock:
+            if self._push is None:
+                from .web_push import HttpPushSender
+                from .web_push_crypto import VapidKey
+
+                if push.mode == "http":
+                    assert push.key_file is not None and push.subject is not None
+                    vapid = VapidKey.load(push.key_file)
+                    sender = self.push_sender or HttpPushSender(vapid, push.subject)
+                else:
+                    # A key that lives only in this process: subscriptions made with it can
+                    # never be reached by the real push services through this server.
+                    from cryptography.hazmat.primitives import serialization
+
+                    vapid = VapidKey(
+                        serialization.load_pem_private_key(VapidKey.generate_pem(), None)
+                    )
+                    sender = self.push_sender or RecordingPushSender(push.record_path)
+                self.push_sender = sender
+                self._push = (vapid.application_server_key(), sender)
+            return self._push
+
+    @property
+    def embedder(self) -> Any:
+        with self._lock:
+            if self._embedder is None:
+                self._embedder = FastEmbedTextEmbedder(
+                    cache_dir=self.settings.embedding_cache, local_files_only=True
+                )
+            if not isinstance(self._embedder, _BoundedEmbedder):
+                self._embedder = _BoundedEmbedder(self._embedder, self._embedding_slots)
+            return self._embedder
+
+
 def build_runtime_from_environment() -> RuntimeComposition:
     """Build the production Core composition from environment-owned configuration.
 
@@ -3347,28 +7106,52 @@ def build_runtime_from_environment() -> RuntimeComposition:
         ValueError: If required runtime configuration is invalid.
         OSError: If configured directories or files are unavailable.
     """
+    composition = build_runtime(
+        AccountSettings.from_environment(), SharedEngine(EngineSettings.from_environment())
+    )
+    # Off unless ODYSSEY_AGENT_ACTIVATIONS=1; even then only opted-in accounts are visited.
+    composition.start_periodic_executor(
+        log=lambda line: print(f"odyssey-runtime: {line}", flush=True)
+    )
+    return composition
+
+
+def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComposition:
+    """Build one account's composition from explicit settings, sharing the engine's resources.
+
+    Nothing here reads or changes the process environment: two compositions built in one
+    process never see each other's roots, planner sessions or reminder reader.
+    """
     project_root = Path(__file__).resolve().parents[1]
-    synthetic_write = os.environ.get("ODYSSEY_SYNTHETIC_WRITE_PIPELINE") == "1"
-    write_pipeline = os.environ.get("ODYSSEY_WRITE_PIPELINE", "legacy").strip().lower()
+    settings = engine.settings
+    synthetic_write = settings.synthetic_write
+    write_pipeline = settings.write_pipeline
     if write_pipeline not in {"legacy", "sequential"}:
         raise ValueError("ODYSSEY_WRITE_PIPELINE must be 'legacy' or 'sequential'")
     if synthetic_write and write_pipeline != "legacy":
         raise ValueError("synthetic and product write pipeline modes are mutually exclusive")
     sequential_write = synthetic_write or write_pipeline == "sequential"
-    if write_pipeline == "sequential" and os.environ.get("ODYSSEY_WRITE_MODEL") != "gpt-6-luna":
+    # Planner of the sequential WRITE pipeline: the specialist chain (default) or the single
+    # interpretation agent (V3.3, without Apolo WRITE review). Unsetting it is the rollback.
+    write_planner = settings.write_planner
+    if write_planner not in {"chain", "single_agent"}:
+        raise ValueError("ODYSSEY_WRITE_PLANNER must be 'chain' or 'single_agent'")
+    if write_planner == "single_agent" and not sequential_write:
+        raise ValueError("ODYSSEY_WRITE_PLANNER=single_agent requires the sequential pipeline")
+    planner_class: type[SequentialWritePlanner] = SequentialWritePlanner
+    if write_planner == "single_agent":
+        from odyssey_runtime.single_agent.planner import AgentWritePlanner
+
+        # This composition's own class: its sessions and reminder reader are never another's.
+        planner_class = AgentWritePlanner.for_composition()
+    if write_pipeline == "sequential" and settings.write_model != "gpt-6-luna":
         raise ValueError("sequential DEV write pipeline requires the frozen gpt-6-luna model")
-    vault_root = _path_env("ODYSSEY_VAULT_ROOT", "/data/odyssey/vault")
-    runtime_root = _path_env("ODYSSEY_RUNTIME_ROOT", "/data/odyssey/runtime")
-    pending_root = _path_env("ODYSSEY_PENDING_ROOT", "/data/odyssey/state/pending")
-    state_root = _path_env("ODYSSEY_STATE_ROOT", str(pending_root.parent))
+    vault_root = account.vault_root
+    runtime_root = account.runtime_root
+    pending_root = account.pending_root
+    state_root = account.state_root
     pending_root.mkdir(parents=True, exist_ok=True)
-    schema_template_path = _path_env(
-        "ODYSSEY_SCHEMA_PATH", str(project_root / "config/note-schema.json")
-    )
-    embedding_cache = _path_env(
-        "ODYSSEY_EMBEDDING_CACHE",
-        "/data/odyssey/runtime/phase11a-benchmark/embedding-cache",
-    )
+    schema_template_path = account.schema_template_path
     # ODYSSEY_SCHEMA_PATH is a bootstrap template, never the active publication target.
     schema, schema_path, queue_workspace = _load_workspace_schema(
         schema_template_path, state_root, vault_root, source_root=project_root
@@ -3377,9 +7160,25 @@ def build_runtime_from_environment() -> RuntimeComposition:
     from .forge import HefestoDesigner
 
     hefesto_designer = HefestoDesigner()
+    from .agent_chat import PersonalAgentResponder
+    from .gaia import GaiaDesigner
+
+    gaia_designer = GaiaDesigner()
+    personal_agent_responder = PersonalAgentResponder()
+    from .forge import HefestoEvolver
+    from .forge_simulation import simulate as simulate_schema_change
+
+    hefesto_evolver = HefestoEvolver()
+
+    def forge_simulator(
+        schema: Mapping[str, Any], message: str, actor_id: str, use_vault: bool
+    ) -> Mapping[str, Any]:
+        return simulate_schema_change(
+            vault_root, state_root, actor_id, schema, message, use_vault=use_vault
+        )
 
     repository = VaultRepository(vault_root)
-    embedder = FastEmbedTextEmbedder(cache_dir=embedding_cache, local_files_only=True)
+    embedder = engine.embedder
     context_index = ContextIndex(runtime_root / "context.sqlite3")
     semantic_index = SemanticEntityIndex(runtime_root / "semantic.sqlite3")
     contextual_reasoner = _build_contextual_reasoner()
@@ -3400,15 +7199,27 @@ def build_runtime_from_environment() -> RuntimeComposition:
         conversation_context: Sequence[Mapping[str, str]],
         authorized_read_context: Sequence[Mapping[str, Any]] = (),
         interface_language: str = "en",
+        calls: list[dict[str, Any]] | None = None,
     ) -> Mapping[str, Any]:
         nonlocal athena_guide_stage
         if athena_guide_stage is None:
             from .write_stages import PublicAthenaGuide
 
             athena_guide_stage = PublicAthenaGuide(schema)
-        return athena_guide_stage.respond(
-            request, conversation_context, authorized_read_context, interface_language
+        arguments = (request, conversation_context, authorized_read_context, interface_language)
+        if calls is None:
+            return athena_guide_stage.respond(*arguments)
+        if "calls" in inspect.signature(athena_guide_stage.respond).parameters:
+            return athena_guide_stage.respond(*arguments, calls=calls)
+        # A stage that does not report its requests counts as one request of unknown usage.
+        call: dict[str, Any] = {"usage": None, "responded": False}
+        calls.append(call)
+        output = athena_guide_stage.respond(*arguments)
+        call.update(
+            usage=normalize_provider_usage(getattr(athena_guide_stage, "last_usage", None)),
+            responded=True,
         )
+        return output
 
     def selected_interface_language(
         authenticated_actor: AuthenticatedActorContext | None,
@@ -3422,8 +7233,8 @@ def build_runtime_from_environment() -> RuntimeComposition:
 
     identity_mapping_repository = IdentityMappingRepository(state_root)
     history_recorder = GitHistoryRecorder(vault_root)
-    actor = os.environ.get("ODYSSEY_ACTOR", "odyssey-runtime")
-    context_limit = _positive_int_env("ODYSSEY_CONTEXT_LIMIT", 10)
+    actor = account.actor
+    context_limit = settings.context_limit
     managed_resource_reader: Callable[[str, str], ContextPackage] | None = None
 
     def sequential_planner(
@@ -3460,21 +7271,21 @@ def build_runtime_from_environment() -> RuntimeComposition:
                         LocalDeliveryResultStore.fingerprint(
                             user_request, conversation_id or MAIN_CONVERSATION_ID
                         ),
-                        {"adapter": dict(trace)},
+                        {"adapter": dict(trace), **_runtime_version(runtime_root)},
                     )
                     if request_id is not None and deep_write_trace_enabled()
                     else None
                 )
             ),
         )
-        planner = SequentialWritePlanner(
+        planner = _planner_for_preparation(planner_class, prepared_execution)(
             adapters,
             schema=schema,
             reference_time={**clock, "timestamp": clock["timestamp"]},
             prepared_execution=prepared_execution,
         )
         if write_pipeline == "sequential":
-            planner.model = os.environ["ODYSSEY_WRITE_MODEL"]
+            planner.model = settings.write_model
         return planner
 
     def prepare_queued(
@@ -3492,11 +7303,36 @@ def build_runtime_from_environment() -> RuntimeComposition:
             receipt["clock"],
         )
         error_category = None
+        failure_reason = None
+        addressed = receipt.get("addressed_agent")
         try:
-            prepared = planner.prepare_request(receipt["message"], receipt["conversation_context"])
+            if addressed in {
+                conversation_agents.ATHENA_GUIDE,
+                conversation_agents.HEFESTO,
+                conversation_agents.MNEMOSYNE,
+                conversation_agents.IRIS,
+            }:
+                # «@Atenea» / «@Hefesto»: the person chose the agent; no planner call decides it.
+                prepared = planner.prepare_addressed(
+                    receipt["message"], receipt["conversation_context"], addressed
+                )
+                if addressed == conversation_agents.IRIS and receipt.get("conversation_id"):
+                    # Iris may refine the illustration she drew last in this thread.
+                    prepared = {**prepared, "conversation_id": receipt["conversation_id"]}
+            elif receipt.get("confirmed_reference") is not None:
+                prepared = planner.prepare_request(
+                    receipt["message"],
+                    receipt["conversation_context"],
+                    confirmed_reference=receipt["confirmed_reference"],
+                )
+            else:
+                prepared = planner.prepare_request(
+                    receipt["message"], receipt["conversation_context"]
+                )
         except Exception as error:
             prepared = None
             error_category = type(error).__name__
+            failure_reason = provider_failure_reason(error)
         elapsed = (perf_counter() - started) * 1000
         evidence = operational_to_response(
             OperationalEvidence(
@@ -3527,11 +7363,16 @@ def build_runtime_from_environment() -> RuntimeComposition:
                     trace_store.fingerprint(
                         receipt["message"], receipt["conversation_id"] or MAIN_CONVERSATION_ID
                     ),
-                    planner.last_diagnostic_trace,
+                    {**planner.last_diagnostic_trace, **_runtime_version(runtime_root)},
                 )
             except Exception:
                 pass  # the existing diagnostic store is best-effort
+        if failure_reason is not None:
+            evidence = {**evidence, "failure_reason": failure_reason}
         return prepared, evidence
+
+    # The composition, once built: closures below reach its methods (Mnemósine's chat).
+    composition_box: list[RuntimeComposition] = []
 
     def core_execute(
         user_request: str,
@@ -3576,16 +7417,18 @@ def build_runtime_from_environment() -> RuntimeComposition:
         ):
             raise ValueError("authenticated actor context is invalid")
         persistence_actor = _persistence_actor(actor, authenticated_actor)
-        conversation_context = (
-            LocalConversationStore(
-                conversation_root_resolver.resolve(
-                    authenticated_actor.stable_user_id if authenticated_actor is not None else actor
-                ),
-                conversation_id or MAIN_CONVERSATION_ID,
-            ).recent_context(exclude_request_id=request_id)
-            if conversation_id is not None and request_id is not None
-            else ()
-        )
+        conversation_context: Sequence[Mapping[str, str]] = ()
+        if conversation_id is not None and request_id is not None:
+            context_root = conversation_root_resolver.resolve(
+                authenticated_actor.stable_user_id if authenticated_actor is not None else actor
+            )
+            conversation_context = _planner_context(
+                context_root,
+                conversation_id,
+                LocalConversationStore(context_root, conversation_id),
+                request_id,
+                queue_workspace,
+            )
         review_adapter = getattr(getattr(planner, "adapters", None), "apolo_review_write", None)
 
         def review_write(action, proposed_changes):
@@ -3656,6 +7499,22 @@ def build_runtime_from_environment() -> RuntimeComposition:
             clarification_choice=clarification_choice,
             managed_resource_reader=managed_resource_reader,
             before_effect=before_effect,
+            reminder_executor=(
+                (
+                    lambda action, key: _within_request(
+                        reminder_service,
+                        lambda: reminder_service.execute_action(
+                            action,
+                            key,
+                            authenticated_actor.stable_user_id
+                            if authenticated_actor is not None
+                            else "odyssey-runtime",
+                        ),
+                    )
+                )
+                if reminder_service is not None
+                else None
+            ),
             write_review=review_write if callable(review_adapter) and resume_plan is None else None,
             write_replan=(
                 replan_reviewed_write
@@ -3670,6 +7529,7 @@ def build_runtime_from_environment() -> RuntimeComposition:
         )
         if guide_action is not None:
             guide_started = perf_counter()
+            athena_calls: list[dict[str, Any]] = []
             try:
                 guide_context = (
                     prepared_execution[0].get("conversation_context", conversation_context)
@@ -3697,12 +7557,49 @@ def build_runtime_from_environment() -> RuntimeComposition:
                     authorized_read_context.extend(
                         _authorized_read_context_from_retrieval(action.retrieval)
                     )
-                guide_output = public_athena_guide(
-                    guide_action.delegated_request or user_request,
-                    guide_context,
-                    authorized_read_context,
-                    selected_interface_language(authenticated_actor),
-                )
+                # The planner may name the agent of a support unit itself. Atenea is then not
+                # asked to decide it again: the unit carries a Forge proposal that
+                # ``_agent_handoff`` turns into Hefesto's turn in the conversation (where there is
+                # none, the fixed offer and its Forge action remain).
+                hefesto_selected = guide_action.delegated_agent == conversation_agents.HEFESTO
+                mnemosyne_selected = guide_action.delegated_agent == conversation_agents.MNEMOSYNE
+                iris_selected = guide_action.delegated_agent == conversation_agents.IRIS
+                if iris_selected:
+                    # «@Iris»: an illustration, words, or a chart of the notes; nothing saved.
+                    guide_output = composition_box[0].iris_converse(
+                        authenticated_actor.stable_user_id if authenticated_actor else actor,
+                        guide_action.delegated_request or user_request,
+                        guide_context,
+                        conversation_id=conversation_id
+                        or (
+                            prepared_execution[0].get("conversation_id")
+                            if prepared_execution is not None
+                            else None
+                        ),
+                    )
+                elif mnemosyne_selected:
+                    # «@Mnemósine»: she answers in her role, read-only; nothing is saved.
+                    guide_output = composition_box[0].mnemosyne_converse(
+                        authenticated_actor.stable_user_id if authenticated_actor else actor,
+                        guide_action.delegated_request or user_request,
+                        guide_context,
+                    )
+                elif hefesto_selected:
+                    language = selected_interface_language(authenticated_actor) or "en"
+                    guide_output = {
+                        "message": _HEFESTO_OFFER.get(language, _HEFESTO_OFFER["en"]),
+                        "explanation": "The planner chose Hefesto for this NoteSchema design "
+                        "unit; Atenea was not called.",
+                        "forge_proposal": {"scope": None},
+                    }
+                else:
+                    guide_output = public_athena_guide(
+                        guide_action.delegated_request or user_request,
+                        guide_context,
+                        authorized_read_context,
+                        selected_interface_language(authenticated_actor),
+                        athena_calls,
+                    )
                 guide_message = guide_output.get("message")
                 if not isinstance(guide_message, str) or not guide_message.strip():
                     raise ValueError("guide response has no user-facing message")
@@ -3724,7 +7621,20 @@ def build_runtime_from_environment() -> RuntimeComposition:
                             {
                                 "answer": guide_message.strip(),
                                 "explanation": guide_output.get("explanation", ""),
-                                "source": "athena_guide",
+                                "source": (
+                                    conversation_agents.HEFESTO
+                                    if hefesto_selected
+                                    else conversation_agents.MNEMOSYNE
+                                    if mnemosyne_selected
+                                    else conversation_agents.IRIS
+                                    if iris_selected
+                                    else "athena_guide"
+                                ),
+                                **{
+                                    key: guide_output[key]
+                                    for key in ("visual", "thread_visualization", "visual_dropped")
+                                    if iris_selected and guide_output.get(key)
+                                },
                                 **(
                                     {"visualization_demos": guide_output["visualization_demos"]}
                                     if guide_output.get("visualization_demos")
@@ -3762,30 +7672,67 @@ def build_runtime_from_environment() -> RuntimeComposition:
                 if read_content:
                     response_message += "\n\n" + "\n\n".join(read_content)
                 guide_duration = max(0.0, (perf_counter() - guide_started) * 1000)
-                guide_call = ProviderCallEvidence(
-                    "athena_guide",
-                    OperationalOutcome.COMPLETED,
-                    duration_ms=guide_duration,
-                    model=getattr(athena_guide_stage, "MODEL", "gpt-6-luna"),
-                    reasoning_effort="low",
-                    usage=normalize_provider_usage(athena_guide_stage.last_usage),
-                    attempt_count=1,
-                )
-                guide_stage = OperationalStage(
-                    "athena_guide",
-                    OperationalOutcome.COMPLETED,
-                    duration_ms=guide_duration,
-                    model=getattr(athena_guide_stage, "MODEL", "gpt-6-luna"),
-                    reasoning_effort="low",
-                    usage=guide_call.usage,
-                    provider_calls=(guide_call,),
-                )
+                if iris_selected:
+                    guide_stage = OperationalStage(
+                        "iris_visual",
+                        OperationalOutcome.COMPLETED,
+                        duration_ms=guide_duration,
+                        model=guide_output.get("model"),
+                        usage=normalize_provider_usage(guide_output.get("usage")),
+                        provider_calls=tuple(guide_output.get("provider_calls") or ()),
+                    )
+                elif mnemosyne_selected:
+                    guide_stage = OperationalStage(
+                        "mnemosyne_chat",
+                        OperationalOutcome.COMPLETED,
+                        duration_ms=guide_duration,
+                        model=guide_output.get("model"),
+                        usage=normalize_provider_usage(guide_output.get("usage")),
+                    )
+                elif hefesto_selected:
+                    # No provider call: the turn goes to Hefesto, whose own stage records it.
+                    guide_stage = OperationalStage(
+                        "agent_selection",
+                        OperationalOutcome.COMPLETED,
+                        duration_ms=guide_duration,
+                    )
+                else:
+                    guide_call = ProviderCallEvidence(
+                        "athena_guide",
+                        OperationalOutcome.COMPLETED,
+                        duration_ms=guide_duration,
+                        model=getattr(athena_guide_stage, "MODEL", "gpt-6-luna"),
+                        reasoning_effort="low",
+                        usage=(
+                            athena_calls[-1]["usage"]
+                            if athena_calls
+                            else normalize_provider_usage(athena_guide_stage.last_usage)
+                        ),
+                        attempt_count=1,
+                    )
+                    guide_stage = OperationalStage(
+                        "athena_guide",
+                        OperationalOutcome.COMPLETED,
+                        duration_ms=guide_duration,
+                        model=getattr(athena_guide_stage, "MODEL", "gpt-6-luna"),
+                        reasoning_effort="low",
+                        usage=guide_call.usage,
+                        provider_calls=(guide_call,),
+                    )
                 result = replace(
                     result,
                     status=(ApplicationStatus.COMPLETED if completed else result.status),
                     action_results=updated_actions,
                     message=response_message,
-                    speaker_id="athena_guide" if len(updated_actions) == 1 else None,
+                    speaker_id=(
+                        conversation_agents.MNEMOSYNE
+                        if mnemosyne_selected
+                        else conversation_agents.IRIS
+                        if iris_selected
+                        else "athena_guide"
+                        if len(updated_actions) == 1 and not hefesto_selected
+                        else None
+                    ),
                     feedback_report=(
                         guide_output.get("feedback_report")
                         if isinstance(guide_output.get("feedback_report"), str)
@@ -3821,15 +7768,25 @@ def build_runtime_from_environment() -> RuntimeComposition:
                                 model=getattr(athena_guide_stage, "MODEL", None),
                                 reasoning_effort="low",
                                 error_category=type(error).__name__,
-                                provider_calls=(
+                                # Only requests actually sent: with their usage when the
+                                # provider responded (billed even if unusable), unknown if not.
+                                provider_calls=tuple(
                                     ProviderCallEvidence(
                                         "athena_guide",
-                                        OperationalOutcome.FAILED,
+                                        (
+                                            OperationalOutcome.COMPLETED
+                                            if call["responded"]
+                                            else OperationalOutcome.FAILED
+                                        ),
                                         model=getattr(athena_guide_stage, "MODEL", None),
                                         reasoning_effort="low",
-                                        error_category=type(error).__name__,
+                                        usage=call["usage"],
+                                        error_category=(
+                                            None if call["responded"] else type(error).__name__
+                                        ),
                                         attempt_count=1,
-                                    ),
+                                    )
+                                    for call in athena_calls
                                 ),
                             ),
                         ),
@@ -3887,18 +7844,120 @@ def build_runtime_from_environment() -> RuntimeComposition:
         try:
             ContextIndex(staged_context).rebuild(repository, dict(candidate), embedder)
             SemanticEntityIndex(staged_semantic).rebuild(repository, dict(candidate), embedder)
-            os.replace(staged_context, context_index.path)
-            os.replace(staged_semantic, semantic_index.path)
+            # Neither index changes unless both can take the new pages in place.
+            ensure_installable(context_index.path)
+            ensure_installable(semantic_index.path)
+            install_index(staged_context, context_index.path)
+            install_index(staged_semantic, semantic_index.path)
         finally:
             shutil.rmtree(staging_root, ignore_errors=True)
 
-    def refresh_affected_indexes(note_ids: Sequence[str]) -> None:
-        """Refresh both derived indexes before the next request can search."""
+    def refresh_affected_indexes(
+        note_ids: Sequence[str],
+    ) -> tuple[OperationalSpan | OperationalDecision, ...]:
+        """Refresh both derived indexes before the next request can search.
+
+        Returns timed substeps so index_refresh shows which path ran (incremental or the
+        full-rebuild fallback) and a fixed reason code; never paths or note content. A final
+        metrics-only decision adds, per index and phase, the refreshing thread's CPU time and
+        page faults, the live thread count and the process memory, so waiting can be told
+        apart from computing.
+        """
+        origin = perf_counter()
+        spans: list[OperationalSpan] = []
+        counts: dict[str, int] = {}
+        memory_before = _process_memory_kb()
+
+        def timed(name: str, run: Callable[[], object]) -> None:
+            begun = perf_counter()
+            phases: list[tuple[str, float, float]] = []
+            resources: list[tuple[str, float, int, int]] = []
+            token = REFRESH_PHASES.set(phases)
+            resources_token = REFRESH_RESOURCES.set(resources)
+            threads_before = _thread_count()
+            cpu, major, minor = thread_resources()
+            try:
+                run()
+            except Exception as error:
+                spans.append(
+                    OperationalSpan(
+                        name,
+                        OperationalOutcome.FAILED,
+                        (begun - origin) * 1000,
+                        (perf_counter() - begun) * 1000,
+                        _index_refresh_error_code(error),
+                    )
+                )
+                raise
+            finally:
+                REFRESH_PHASES.reset(token)
+                REFRESH_RESOURCES.reset(resources_token)
+                cpu_after, major_after, minor_after = thread_resources()
+                counts[f"{name}.cpu_ms"] = round((cpu_after - cpu) * 1000)
+                counts[f"{name}.major_faults"] = major_after - major
+                counts[f"{name}.minor_faults"] = minor_after - minor
+                counts[f"{name}.threads"] = max(threads_before, _thread_count())
+                for phase, phase_cpu, phase_major, _phase_minor in resources[:24]:
+                    key = f"{name.split('.', 1)[0]}.{phase}"
+                    # A phase that repeats (integrity runs twice) adds up.
+                    counts[f"{key}.cpu_ms"] = counts.get(f"{key}.cpu_ms", 0) + round(
+                        phase_cpu * 1000
+                    )
+                    counts[f"{key}.major_faults"] = (
+                        counts.get(f"{key}.major_faults", 0) + phase_major
+                    )
+            spans.append(
+                OperationalSpan(
+                    name,
+                    OperationalOutcome.COMPLETED,
+                    (begun - origin) * 1000,
+                    (perf_counter() - begun) * 1000,
+                )
+            )
+            # Metrics only: where the refresh spent its time (phase names carry counts).
+            index_name = name.split(".", 1)[0]
+            spans.extend(
+                OperationalSpan(
+                    f"{index_name}.{phase}",
+                    OperationalOutcome.COMPLETED,
+                    (started - origin) * 1000,
+                    duration * 1000,
+                )
+                for phase, started, duration in phases[:24]
+            )
+
         try:
-            context_index.refresh_notes(repository, schema, embedder, note_ids=note_ids)
-            semantic_index.refresh_notes(repository, schema, embedder, note_ids=note_ids)
+            timed(
+                "context.incremental",
+                lambda: context_index.refresh_notes(
+                    repository, schema, embedder, note_ids=note_ids
+                ),
+            )
+            timed(
+                "semantic.incremental",
+                lambda: semantic_index.refresh_notes(
+                    repository, schema, embedder, note_ids=note_ids
+                ),
+            )
         except (ContextIndexError, SemanticIndexError):
-            refresh_indexes()
+            # Same fallback as before: rebuild both derived indexes from Markdown.
+            runtime_root.mkdir(parents=True, exist_ok=True)
+            timed("context.rebuild", lambda: context_index.rebuild(repository, schema, embedder))
+            timed("semantic.rebuild", lambda: semantic_index.rebuild(repository, schema, embedder))
+        memory_after = _process_memory_kb()
+        for key, value in memory_before.items():
+            counts[f"process.{key}_before"] = value
+        for key, value in memory_after.items():
+            counts[f"process.{key}_after"] = value
+        return (
+            *spans,
+            OperationalDecision(
+                stage="index_refresh",
+                decision="resources",
+                outcome="measured",
+                counts=tuple(counts.items()),
+            ),
+        )
 
     def intelligent_notes(
         query: str, explicit_filters: Sequence[object]
@@ -4018,7 +8077,58 @@ def build_runtime_from_environment() -> RuntimeComposition:
         return _persistence_actor(actor, authenticated_actor)
 
     notes_service = NotesQueryService(repository, schema, context_index)
+    # Resolved when read-only SQL asks for progress, from the Notes service of this runtime.
+    context_index.attach_progress(
+        lambda: notes_service.progress_reader(), lambda: notes_service.progress_declared()
+    )
     calendar_service = CalendarQueryService(repository, schema, notes_service)
+
+    def reminder_history(request_id: str, note_id: str, write: Callable[[], None]) -> None:
+        """One Git history record for a reminder note written outside a Core request."""
+        try:
+            snapshot = history_recorder.begin(request_id)
+        except Exception:  # noqa: BLE001 - no history available: the write still happens
+            write()
+            return
+        try:
+            write()
+        finally:
+            try:
+                history_recorder.record(
+                    request_id=request_id,
+                    snapshot=snapshot,
+                    affected_stable_note_ids=(note_id,),
+                    repository=repository,
+                    schema=schema,
+                )
+            except Exception:  # noqa: BLE001 - history is evidence, never the write's authority
+                pass
+
+    # Reminders as notes (24/12): opt-in until the existing reminders are migrated; without the
+    # switch, or without the managed type in the active schema, the operational store stays.
+    if account.reminder_notes and has_reminder_type(schema):
+        reminder_store: Any = NoteReminderStore(
+            repository,
+            schema,
+            state_root / "reminders.sqlite3",
+            history=reminder_history,
+            refresh=lambda note_ids: refresh_affected_indexes(tuple(note_ids)),
+        )
+    else:
+        reminder_store = ReminderStore(state_root / "reminders.sqlite3")
+    reminder_service = ReminderService(
+        reminder_store,
+        queue_workspace,
+        calendar_service,
+        _current_time,
+    )
+    if write_planner == "single_agent":
+        # The agent reads reminders (read-only) to update or cancel the exact one meant.
+        planner_class.reminder_reader = staticmethod(  # type: ignore[attr-defined]
+            lambda: reminder_service.execute("list", {"status": "all"}, "odyssey-runtime")[
+                "reminders"
+            ]
+        )
 
     def read_managed_resource(type_id: str, key: str) -> ContextPackage:
         """Read a schema-declared managed resource and its current explicit backlinks."""
@@ -4095,11 +8205,16 @@ def build_runtime_from_environment() -> RuntimeComposition:
             self_binding_repository=self_binding_repository,
             context_index=context_index,
         )
-        result = stage.atlas_sql(
-            context_index,
-            question,
-            preparation={"operation": "READ", "reference_time": dict(reference_time)},
-        )
+        try:
+            result = stage.atlas_sql(
+                context_index,
+                question,
+                preparation={"operation": "READ", "reference_time": dict(reference_time)},
+            )
+        finally:
+            # Atlas's calls for this question, read by Iris for the request's cost (the reader
+            # runs under the insights lock, one question at a time).
+            atlas_insights_reader.last_provider_calls = tuple(stage.provider_calls)
         return result, tuple(stage.last_atlas_evidence)
 
     def atlas_reference_candidates(
@@ -4121,17 +8236,19 @@ def build_runtime_from_environment() -> RuntimeComposition:
         knowledge = stage.atlas_read((), question)
         return tuple(item.id for item in knowledge.items)
 
+    atlas_insights_reader.last_provider_calls = ()
     insights_service = InsightsService(
         context_index=context_index,
         root_resolver=conversation_root_resolver,
         atlas_reader=atlas_insights_reader,
         clock=_current_time,
     )
-    return RuntimeComposition(
+    web_push = _start_web_push(reminder_service, state_root, engine) if account.web_push else None
+    built = RuntimeComposition(
         core_execute=core_execute,
         operation_queue=queue,
         prepare_queued=prepare_queued if sequential_write else None,
-        preparation_parallelism=_positive_int_env("ODYSSEY_PREPARATION_PARALLELISM", 2),
+        preparation_parallelism=settings.preparation_parallelism,
         queue_workspace=queue_workspace,
         refresh_indexes=refresh_indexes,
         refresh_affected_indexes=refresh_affected_indexes,
@@ -4140,6 +8257,9 @@ def build_runtime_from_environment() -> RuntimeComposition:
         conversation_root_resolver=conversation_root_resolver,
         notes_service=notes_service,
         calendar_service=calendar_service,
+        reminder_service=reminder_service,
+        web_push=web_push,
+        account_actor=account.actor if account.dedicated else None,
         insights_service=insights_service,
         notes_embedder=embedder,
         pending_recorder=pending_recorder,
@@ -4147,6 +8267,10 @@ def build_runtime_from_environment() -> RuntimeComposition:
         canonical_schema=schema,
         forge_repository=forge_repository,
         hefesto_designer=hefesto_designer,
+        gaia_designer=gaia_designer,
+        personal_agent_responder=personal_agent_responder,
+        hefesto_evolver=hefesto_evolver,
+        forge_simulator=forge_simulator,
         canonical_schema_path=schema_path,
         publish_schema_indexes=publish_schema_indexes,
         clarification_classifier=OpenAILunaClarificationClassifier(),
@@ -4162,6 +8286,8 @@ def build_runtime_from_environment() -> RuntimeComposition:
         ),
         notes_mutation_actor=notes_mutation_actor,
     )
+    composition_box.append(built)
+    return built
 
 
 def _unique_note_filters(filters: Sequence[object]) -> tuple[object, ...]:
@@ -4187,6 +8313,98 @@ def _unique_note_filters(filters: Sequence[object]) -> tuple[object, ...]:
     return tuple(result)
 
 
+def _forge_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _gaia_view(draft: Mapping[str, Any]) -> dict[str, Any]:
+    """Gaia's draft for the page, with the digest a consent must name (computed by Core)."""
+    permissions = draft["permissions"]
+    return {
+        **draft,
+        "permissions_digest": agent_capabilities.permissions_digest(permissions),
+        "autonomous": agent_capabilities.autonomous_capabilities(permissions),
+        "capabilities": agent_capabilities.catalogue(),
+    }
+
+
+def _forge_turn_id(value: object) -> bool:
+    """A page-chosen turn ID: short, safe, and usable as a conversation request ID."""
+    return (
+        isinstance(value, str) and re.fullmatch(r"hefesto-[A-Za-z0-9_-]{6,64}", value) is not None
+    )
+
+
+_FORGE_EVOLVE_INCOMPLETE = {
+    "es": "No he podido terminar el análisis en este turno. El borrador y las simulaciones hechas siguen aquí; nada se ha publicado ni guardado.",
+    "ca": "No he pogut acabar l’anàlisi en aquest torn. L’esborrany i les simulacions fetes continuen aquí; no s’ha publicat ni desat res.",
+    "fr": "Je n’ai pas pu terminer l’analyse dans ce tour. Le brouillon et les simulations restent ici ; rien n’a été publié ni enregistré.",
+    "en": "I could not finish the analysis in this turn. The draft and the simulations done are kept; nothing was published or saved.",
+}
+_FORGE_EVOLVE_FAILED = {
+    "es": "Hefesto no ha podido completar este turno. El borrador anterior se conserva; nada se ha publicado ni guardado.",
+    "ca": "Hefest no ha pogut completar aquest torn. L’esborrany anterior es conserva; no s’ha publicat ni desat res.",
+    "fr": "Héphaïstos n’a pas pu terminer ce tour. Le brouillon précédent est conservé ; rien n’a été publié ni enregistré.",
+    "en": "Hefesto could not complete this turn. The previous draft is kept; nothing was published or saved.",
+}
+
+
+_AGENT_TYPES_PROPOSAL = {
+    "es": "{agent} necesita estos tipos de nota: {types}. Te propongo sus definiciones; "
+    "puedes revisarlas, pedirme cambios o publicarlas cuando te parezcan bien.",
+    "ca": "{agent} necessita aquests tipus de nota: {types}. Et proposo les seves definicions; "
+    "pots revisar-les, demanar-me canvis o publicar-les quan et semblin bé.",
+    "fr": "{agent} a besoin de ces types de note : {types}. Je te propose leurs définitions ; "
+    "tu peux les relire, me demander des changements ou les publier quand elles te conviennent.",
+    "en": "{agent} needs these note types: {types}. Here are their definitions; you can review "
+    "them, ask me for changes, or publish them when they look right.",
+}
+
+
+def _forge_change_summary(
+    published: Mapping[str, Any], candidate: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """List each type or property a schema-evolution draft adds or redefines (before/after)."""
+    before = {row["id"]: row for row in published.get("types", ())}
+    summary: list[dict[str, Any]] = []
+    for note_type in candidate.get("types", ()):
+        old = before.get(note_type["id"])
+        if old is None:
+            summary.append(
+                {
+                    "kind": "create_type",
+                    "type_id": note_type["id"],
+                    "after": note_type.get("description"),
+                }
+            )
+            old = {"properties": []}
+        elif old.get("description") != note_type.get("description"):
+            summary.append(
+                {
+                    "kind": "edit_type",
+                    "type_id": note_type["id"],
+                    "before": old.get("description"),
+                    "after": note_type.get("description"),
+                }
+            )
+        old_fields = {row["id"]: row for row in old.get("properties", ())}
+        for field_row in note_type.get("properties", ()):
+            previous = old_fields.get(field_row["id"])
+            if previous is None or previous.get("description") != field_row.get("description"):
+                summary.append(
+                    {
+                        "kind": "create_property" if previous is None else "edit_property",
+                        "type_id": note_type["id"],
+                        "property_id": field_row["id"],
+                        "value_type": field_row.get("value_type"),
+                        "target_types": (field_row.get("constraints") or {}).get("target_types"),
+                        **({"before": previous.get("description")} if previous else {}),
+                        "after": field_row.get("description"),
+                    }
+                )
+    return summary
+
+
 def _forge_model_catalog(schema: Mapping[str, Any]) -> dict[str, Any]:
     """Project one current draft schema without UI labels or duplicate object names."""
     return {key: value for key, value in schema.items() if key != "types"} | {
@@ -4205,6 +8423,9 @@ def _forge_model_catalog(schema: Mapping[str, Any]) -> dict[str, Any]:
             for note_type in schema.get("types", ())
         ]
     }
+
+
+_NOTE_CHANGE = {"CREATED": "created", "UPDATED": "updated", "MIGRATED": "updated"}
 
 
 def _forge_conversation_history(history: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
@@ -4436,6 +8657,30 @@ def _forge_note_identity_semantics(schema: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _attach_asset_sources(response: dict[str, Any], vault_root: Path) -> None:
+    """Give images and card thumbnails the stored asset as a ``data:`` source (Quirón v1).
+
+    Only names of stored assets are resolved; the browser never builds a vault path.
+    """
+    for block in response.get("body_blocks") or ():
+        data = block.get("data") if isinstance(block, dict) else None
+        if not isinstance(data, dict):
+            continue
+        if block.get("kind") == "image":
+            source = note_assets.data_url(vault_root, data.get("asset"))
+            if source:
+                data["src"] = source
+        elif block.get("kind") == "link_card":
+            source = note_assets.data_url(vault_root, data.get("thumbnail"))
+            if source:
+                data["thumbnail_src"] = source
+
+
+def _rich_block_data(data: Mapping[str, Any]) -> dict[str, Any]:
+    """A rich body block's data for the page: JSON-safe copy (Quirón v1, 28/12/2026)."""
+    return json.loads(json.dumps(data, ensure_ascii=False, default=str))
+
+
 def _calendar_block_to_response(block: object) -> dict[str, object]:
     """Serialize one presentation-safe Calendar block using Core-resolved stable targets."""
     return {
@@ -4508,6 +8753,24 @@ def _project_identity_presentation(value: object, self_note_id: str | None) -> A
     return value
 
 
+def _schedule_item(item: Any, self_note_id: str | None) -> dict[str, object]:
+    """Serialize one agenda item; the user's own note is marked like other Calendar views."""
+    value: dict[str, object] = {
+        "note_id": item.note_id,
+        "note_type": item.note_type,
+        "name": item.name,
+        "role": item.role,
+        "start_time": item.start_time,
+        "end_time": item.end_time,
+        "recurring": item.recurring,
+        "occurrence_date": item.occurrence_date,
+        "completed": item.completed,
+    }
+    if self_note_id is not None and item.note_id == self_note_id:
+        value["identity_role"] = "self"
+    return value
+
+
 def _calendar_to_response(value: CalendarMonth | CalendarDayView) -> dict[str, object]:
     """Serialize the narrow Calendar v0 response union."""
     if isinstance(value, CalendarMonth):
@@ -4555,9 +8818,29 @@ def _calendar_to_response(value: CalendarMonth | CalendarDayView) -> dict[str, o
 
 
 def _notes_to_response(
-    value: NoteCapabilities | NotePage | NoteDetail | BacklinkPage,
+    value: NoteCapabilities | NotePage | NoteDetail | BacklinkPage | HierarchyPage,
 ) -> dict[str, object]:
     """Serialize typed Notes evidence without exposing vault paths or derived index internals."""
+    if isinstance(value, HierarchyPage):
+        return {
+            "kind": "hierarchy",
+            "note_id": value.note_id,
+            "direction": value.direction,
+            "fields": list(value.fields),
+            "items": [
+                {
+                    "note": _summary_to_response(item.note),
+                    "depth": item.depth,
+                    "field": item.field,
+                    "via": list(item.via),
+                }
+                for item in value.items
+            ],
+            "total": value.total,
+            "depth_counts": {str(depth): count for depth, count in value.depth_counts.items()},
+            "next_cursor": value.next_cursor,
+            "cycle_detected": value.cycle_detected,
+        }
     if isinstance(value, NoteCapabilities):
         return {"kind": "capabilities", "types": list(value.types), "fields": list(value.fields)}
     if isinstance(value, NotePage):
@@ -4581,10 +8864,16 @@ def _notes_to_response(
         return {
             "kind": "detail",
             "note": _summary_to_response(value.note),
+            **(
+                {"contains_progress": dict(value.contains_progress)}
+                if value.contains_progress
+                else {}
+            ),
             "body": value.body,
             "body_blocks": [
                 {
                     "kind": block.kind,
+                    **({"data": _rich_block_data(block.data)} if block.data else {}),
                     **({"structural_title": True} if block.structural_title else {}),
                     **(
                         {
@@ -4610,6 +8899,7 @@ def _notes_to_response(
                                         "target_type": chip.get("target_type"),
                                         "description": chip.get("description"),
                                         "reason": chip.get("reason"),
+                                        "candidate_types": chip.get("candidate_types"),
                                     }.items()
                                     if value is not None
                                 }
@@ -4764,6 +9054,8 @@ def _summary_to_response(value: object) -> dict[str, object]:
         "created_at": value.created_at,
         "updated_at": value.updated_at,
         "properties": dict(value.properties),
+        # Declared progress computed on read (constraints.progress); absent when none.
+        **({"progress": dict(value.progress)} if getattr(value, "progress", None) else {}),
     }
 
 
@@ -4777,6 +9069,49 @@ def _persistence_actor(
         "human": authenticated_actor.stable_user_id if authenticated_actor is not None else None,
         "app": application_actor,
     }
+
+
+_INDEX_REFRESH_REASONS = (
+    ("unrelated source drift", "source_drift"),
+    ("content integrity mismatch", "content_integrity"),
+    ("metadata is incompatible", "metadata"),
+    ("index is missing", "missing"),
+    ("stable note ids", "note_ids"),
+    ("embedding", "embedding"),
+    ("invalid note", "invalid_note"),
+    ("duplicate note", "duplicate_note"),
+    ("unable to refresh", "storage"),
+)
+
+
+def _thread_count() -> int:
+    """Count the process's live threads, native ones included where Linux exposes them."""
+    try:
+        return len(os.listdir("/proc/self/task"))
+    except OSError:
+        return active_count()
+
+
+def _process_memory_kb() -> dict[str, int]:
+    """Read resident and swapped process memory in KiB (Linux); empty elsewhere."""
+    wanted = {"VmRSS:": "rss_kb", "VmSwap:": "swap_kb"}
+    values: dict[str, int] = {}
+    try:
+        with open("/proc/self/status", encoding="ascii") as status:
+            for line in status:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] in wanted:
+                    values[wanted[parts[0]]] = int(parts[1])
+    except (OSError, ValueError, IndexError):
+        return {}
+    return values
+
+
+def _index_refresh_error_code(error: BaseException) -> str:
+    """Name a refresh failure by class and fixed reason; messages may carry vault paths."""
+    message = str(error).casefold()
+    reason = next((code for text, code in _INDEX_REFRESH_REASONS if text in message), "other")
+    return f"{type(error).__name__}:{reason}"
 
 
 def _replace_planner_provider_calls(
@@ -5076,6 +9411,19 @@ def _present_read_visualizations(
     return result
 
 
+def _iris_presentation_fields(result: Mapping[str, Any]) -> dict[str, Any]:
+    """What «@Iris» drew for a guide unit: her illustration or her chart, for the bubble."""
+    for action in result.get("actions", ()):
+        apolo = action.get("apolo") if isinstance(action, Mapping) else None
+        if not isinstance(apolo, Mapping) or apolo.get("source") != conversation_agents.IRIS:
+            continue
+        if isinstance(apolo.get("visual"), Mapping):
+            return {"visual": dict(apolo["visual"])}
+        if isinstance(apolo.get("thread_visualization"), Mapping):
+            return {"visualization": dict(apolo["thread_visualization"])}
+    return {}
+
+
 def _strip_thread_visualizations(actions: Any) -> None:
     """Keep chart payloads only in the durable presentation channel."""
     if not isinstance(actions, list):
@@ -5090,6 +9438,7 @@ def _strip_thread_visualizations(actions: Any) -> None:
                 if key
                 not in {
                     "thread_visualization",
+                    "visual",
                     "visualization_question",
                     "visualization_sql_evidence",
                     "visualization_atlas_result",
@@ -5161,6 +9510,23 @@ def _has_provider_attempts(result: ApplicationResult) -> bool:
     return any(stage.provider_calls for stage in result.operational.stages)
 
 
+def _planner_for_preparation(
+    configured: type[SequentialWritePlanner], prepared_execution: Any
+) -> type[SequentialWritePlanner]:
+    """Execute a durable queued preparation with the planner that prepared it.
+
+    Queued work therefore survives a change of ODYSSEY_WRITE_PLANNER (deploy or rollback);
+    a new request is prepared by the configured planner.
+    """
+    if prepared_execution is None or not isinstance(prepared_execution[0], Mapping):
+        return configured
+    if "agent_session" in prepared_execution[0]:
+        from odyssey_runtime.single_agent.planner import AgentWritePlanner
+
+        return configured if issubclass(configured, AgentWritePlanner) else AgentWritePlanner
+    return SequentialWritePlanner
+
+
 def _path_env(name: str, default: str) -> Path:
     """Read one non-empty filesystem path from environment configuration."""
     value = os.environ.get(name, default).strip()
@@ -5187,6 +9553,26 @@ def _positive_int_env(name: str, default: int) -> int:
     if value <= 0:
         raise ValueError(f"{name} must be a positive integer")
     return value
+
+
+def _proposals_only(permissions: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The grants of a scheduled turn: what changes the person's data is proposed, not done.
+
+    Reads and the agent's own operational memory keep their mode; nothing is ever raised.
+    """
+    lowered: dict[str, dict[str, Any]] = {}
+    for capability_id, grant in permissions.items():
+        spec = agent_capabilities.CAPABILITIES.get(capability_id, {})
+        if grant.get("mode") == "autonomous" and spec.get("effect") == "bounded_write":
+            lowered[capability_id] = {"mode": "propose"}
+        else:
+            lowered[capability_id] = dict(grant)
+    return lowered
+
+
+def _now_for_mnemosyne() -> datetime:
+    """The same clock as the planners (simulated only in explicit synthetic mode)."""
+    return datetime.fromisoformat(_current_time()["timestamp"])
 
 
 def _current_time() -> dict[str, str]:
@@ -5217,3 +9603,49 @@ def _current_time() -> dict[str, str]:
         "timezone": timezone_name,
         "timestamp": current.isoformat(timespec="seconds"),
     }
+
+
+PROVIDER_FAILURE_REASONS = frozenset(
+    {"PROVIDER_QUOTA_EXHAUSTED", "PROVIDER_RATE_LIMITED", "PROVIDER_UNAVAILABLE"}
+)
+_QUOTA_CODES = ("insufficient_quota", "credit_balance_exhausted", "billing_hard_limit")
+
+
+def provider_failure_reason(error: BaseException) -> str | None:
+    """Classify a technical model-provider rejection from the exception chain.
+
+    Only transport facts are read (HTTP status, provider error code, exception class); this
+    never interprets the user's request. Returns ``None`` for anything that is not clearly a
+    provider rejection, which keeps the generic preparation failure.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        status = getattr(current, "status_code", None)
+        body = getattr(current, "body", None)
+        code = getattr(current, "code", None)
+        text = " ".join(
+            str(item)
+            for item in (
+                code,
+                body.get("code") if isinstance(body, Mapping) else None,
+                body.get("type") if isinstance(body, Mapping) else None,
+                (body.get("error") or {}).get("code")
+                if isinstance(body, Mapping) and isinstance(body.get("error"), Mapping)
+                else None,
+                current,
+            )
+            if item
+        )
+        if any(marker in text for marker in _QUOTA_CODES):
+            return "PROVIDER_QUOTA_EXHAUSTED"
+        name = type(current).__name__
+        if status == 429 or name == "RateLimitError":
+            return "PROVIDER_RATE_LIMITED"
+        if name in {"APIConnectionError", "APITimeoutError", "InternalServerError"} or (
+            isinstance(status, int) and status >= 500
+        ):
+            return "PROVIDER_UNAVAILABLE"
+        current = current.__cause__ or current.__context__
+    return None

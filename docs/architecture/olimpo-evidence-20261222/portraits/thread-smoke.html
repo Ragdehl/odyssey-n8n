@@ -1,0 +1,22 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="./styles.css"></head><body>
+<script>const th = new URLSearchParams(location.search).get("theme") || "dark"; document.documentElement.dataset.theme = th;</script>
+<main style="padding:.8rem;max-width:48rem;margin:auto;height:100dvh;overflow:auto"><section id="interaction" class="conversation"></section></main>
+<script type="module">
+// Synthetic thread (no real data): one message per speaker with an approved avatar.
+import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";
+const conv = document.getElementById("interaction");
+const lines = [
+  ["athena_guide", "Bienvenida a Odyssey. Te enseño cómo funciona cada reino."],
+  ["odyssey", "He guardado la comida con Alex Test en el día de hoy."],
+  ["hefesto", "He preparado un borrador del tipo «Receta» para que lo revises."],
+  ["iris", "Este mes has registrado 12 paseos; te muestro la evolución."],
+];
+for (const [id, text] of lines) {
+  const msg = document.createElement("article"); msg.className = "message message-odyssey";
+  const who = document.createElement("div"); who.className = "message-identity"; who.append(createSpeakerAvatarFor(id));
+  const name = document.createElement("strong"); name.className = "speaker-name"; name.textContent = speakerIdentity(id, "es").name; who.append(name);
+  const p = document.createElement("p"); p.className = "message-text"; p.textContent = text;
+  msg.append(who, p); conv.append(msg);
+}
+</script></body></html>

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,6 +11,102 @@ MAX_QUERY_BYTES = 512
 MAX_FILTERS = 16
 MAX_NOTE_IDS = 64
 MAX_ENCODED_BYTES = 16 * 1024
+MAX_PROPERTY_CHANGES = 64
+MAX_PROPERTY_VALUE_BYTES = 1024
+PROPERTY_CHANGE_KINDS = frozenset({"added", "modified", "removed"})
+REF_KEYS = ("previous_refs", "current_refs")
+# Whether a note was created by the request or an existing note was updated by it.
+NOTE_CHANGE_KINDS = frozenset({"created", "updated"})
+
+
+def property_change_value(value: Any) -> Any:
+    """Keep JSON values as read from the note; render other scalars (dates) as text."""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [property_change_value(item) for item in value]
+    return str(value)
+
+
+def merge_property_changes(
+    rows: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Combine one note's ordered changes: first value before, last value after."""
+    merged: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = row["property"]
+        if key in merged:
+            merged[key]["current"] = row["current"]
+            merged[key].pop("current_refs", None)
+            if "current_refs" in row:
+                merged[key]["current_refs"] = row["current_refs"]
+        else:
+            merged[key] = {
+                "property": key,
+                "previous": row["previous"],
+                "current": row["current"],
+                **{ref: row[ref] for ref in REF_KEYS if ref in row},
+            }
+    result = []
+    for row in merged.values():
+        if row["previous"] == row["current"]:
+            continue
+        change = (
+            "added"
+            if row["previous"] is None
+            else "removed"
+            if row["current"] is None
+            else "modified"
+        )
+        result.append(
+            {
+                "property": row["property"],
+                "change": change,
+                "previous": row["previous"],
+                "current": row["current"],
+                **{
+                    ref: row[ref]
+                    for ref in REF_KEYS
+                    if row.get(ref) and row[ref.removesuffix("_refs")] is not None
+                },
+            }
+        )
+    return result
+
+
+def merge_note_effects(
+    effects: Sequence[Mapping[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    """Merge per-unit note effects by stable ID without duplicating facts."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for effect in effects:
+        note_id = effect["note_id"]
+        prior = by_id.get(note_id)
+        if prior is None:
+            prior = by_id[note_id] = {
+                "note_id": note_id,
+                "name": effect["name"],
+                "type": effect["type"],
+                "facts": [],
+                "fact_occurrences": [],
+                "property_changes": [],
+            }
+        else:
+            prior["name"], prior["type"] = effect["name"], effect["type"]
+        if effect.get("change") in NOTE_CHANGE_KINDS and prior.get("change") != "created":
+            prior["change"] = effect["change"]
+        prior["facts"] = list(dict.fromkeys([*prior["facts"], *effect.get("facts", ())]))
+        known = {row["locator"] for row in prior["fact_occurrences"]}
+        prior["fact_occurrences"].extend(
+            dict(row) for row in effect.get("fact_occurrences", ()) if row["locator"] not in known
+        )
+        prior["property_changes"] = merge_property_changes(
+            [*prior["property_changes"], *effect.get("property_changes", ())]
+        )
+    for effect in by_id.values():
+        if not effect["property_changes"]:
+            effect.pop("property_changes")
+    return tuple(by_id.values())
 
 
 class NoteResultSnapshotError(ValueError):
@@ -179,6 +275,49 @@ def affected_notes_snapshot(
     return snapshot
 
 
+def _refs_ok(value: Any) -> bool:
+    """Named targets of a note-valued property change: stable ID, name and type at that time."""
+    return (
+        isinstance(value, list)
+        and len(value) <= MAX_NOTE_IDS
+        and all(
+            isinstance(ref, Mapping)
+            and set(ref) == {"id", "name", "type"}
+            and isinstance(ref["id"], str)
+            and 0 < len(ref["id"]) <= 128
+            and isinstance(ref["name"], str)
+            and 0 < len(ref["name"]) <= 240
+            and isinstance(ref["type"], str)
+            and 0 < len(ref["type"]) <= 80
+            for ref in value
+        )
+    )
+
+
+def _property_change_ok(item: Any) -> bool:
+    if (
+        not isinstance(item, Mapping)
+        or not {"property", "change", "previous", "current"} <= set(item)
+        or set(item) - {"property", "change", "previous", "current", *REF_KEYS}
+        or any(not _refs_ok(item[key]) for key in REF_KEYS if key in item)
+        or not isinstance(item["property"], str)
+        or not item["property"]
+        or len(item["property"]) > 128
+        or item["change"] not in PROPERTY_CHANGE_KINDS
+        or item["previous"] == item["current"]
+        or (item["change"] == "added") != (item["previous"] is None)
+        or (item["change"] == "removed") != (item["current"] is None)
+    ):
+        return False
+    try:
+        return all(
+            len(json.dumps(item[key], ensure_ascii=False).encode()) <= MAX_PROPERTY_VALUE_BYTES
+            for key in ("previous", "current")
+        )
+    except (TypeError, ValueError):
+        return False
+
+
 def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSnapshot:
     """Validate the closed v2 mutation-membership representation."""
     version = value.get("version")
@@ -211,7 +350,17 @@ def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSna
         for note_id, note in zip(ids, raw_notes, strict=True):
             if (
                 not isinstance(note, Mapping)
-                or set(note) - {"note_id", "name", "type", "facts", "fact_occurrences"}
+                or set(note)
+                - {
+                    "note_id",
+                    "name",
+                    "type",
+                    "change",
+                    "facts",
+                    "fact_occurrences",
+                    "property_changes",
+                }
+                or ("change" in note and note["change"] not in NOTE_CHANGE_KINDS)
                 or not {"note_id", "name", "type", "facts"} <= set(note)
                 or note.get("note_id") != note_id
                 or not isinstance(note.get("name"), str)
@@ -234,6 +383,8 @@ def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSna
                 "type": note["type"],
                 "facts": list(note["facts"]),
             }
+            if "change" in note:
+                normalized_note["change"] = note["change"]
             if "fact_occurrences" in note:
                 occurrences = note["fact_occurrences"]
                 if (
@@ -253,6 +404,15 @@ def _validate_affected_notes_snapshot(value: Mapping[str, Any]) -> NoteResultSna
                 ):
                     raise NoteResultSnapshotError("Note result snapshot is invalid")
                 normalized_note["fact_occurrences"] = [dict(item) for item in occurrences]
+            if "property_changes" in note:
+                changes = note["property_changes"]
+                if (
+                    not isinstance(changes, list)
+                    or len(changes) > MAX_PROPERTY_CHANGES
+                    or any(not _property_change_ok(item) for item in changes)
+                ):
+                    raise NoteResultSnapshotError("Note result snapshot is invalid")
+                normalized_note["property_changes"] = [dict(item) for item in changes]
             normalized.append(normalized_note)
         notes = tuple(normalized)
     snapshot = NoteResultSnapshot(

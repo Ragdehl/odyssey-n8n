@@ -1,0 +1,159 @@
+{
+ "title": "Proceso de pedido",
+ "description": "Ilustrativo: camino normal y, si falla el pago, reintento.",
+ "viewBox": [
+  0,
+  0,
+  560,
+  220
+ ],
+ "params": [
+  {
+   "id": "fails",
+   "kind": "toggle",
+   "label": "El pago falla",
+   "value": false
+  }
+ ],
+ "derived": [],
+ "elements": [
+  {
+   "type": "rect",
+   "x": 10,
+   "y": 80,
+   "width": 120,
+   "height": 46,
+   "rx": 8,
+   "fill": "paper",
+   "stroke": "ink"
+  },
+  {
+   "type": "text",
+   "x": 70,
+   "y": 108,
+   "text": "Pedido",
+   "anchor": "middle",
+   "font_size": 13
+  },
+  {
+   "type": "rect",
+   "x": 150,
+   "y": 80,
+   "width": 120,
+   "height": 46,
+   "rx": 8,
+   "fill": "paper",
+   "stroke": "ink"
+  },
+  {
+   "type": "text",
+   "x": 210,
+   "y": 108,
+   "text": "Pago",
+   "anchor": "middle",
+   "font_size": 13
+  },
+  {
+   "type": "g",
+   "visible": "!fails",
+   "children": [
+    {
+     "type": "rect",
+     "x": 290,
+     "y": 80,
+     "width": 120,
+     "height": 46,
+     "rx": 8,
+     "fill": "paper",
+     "stroke": "ink"
+    },
+    {
+     "type": "text",
+     "x": 350,
+     "y": 108,
+     "text": "Envío",
+     "anchor": "middle",
+     "font_size": 13
+    },
+    {
+     "type": "rect",
+     "x": 430,
+     "y": 80,
+     "width": 120,
+     "height": 46,
+     "rx": 8,
+     "fill": "paper",
+     "stroke": "ink"
+    },
+    {
+     "type": "text",
+     "x": 490,
+     "y": 108,
+     "text": "Entregado",
+     "anchor": "middle",
+     "font_size": 13
+    },
+    {
+     "type": "arrow",
+     "x1": 270,
+     "y1": 103,
+     "x2": 288,
+     "y2": 103
+    },
+    {
+     "type": "arrow",
+     "x1": 410,
+     "y1": 103,
+     "x2": 428,
+     "y2": 103
+    }
+   ]
+  },
+  {
+   "type": "g",
+   "visible": "fails",
+   "children": [
+    {
+     "type": "rect",
+     "x": 290,
+     "y": 150,
+     "width": 120,
+     "height": 46,
+     "rx": 8,
+     "fill": "paper",
+     "stroke": "ink"
+    },
+    {
+     "type": "text",
+     "x": 350,
+     "y": 178,
+     "text": "Reintento",
+     "anchor": "middle",
+     "font_size": 13
+    },
+    {
+     "type": "path",
+     "d": "M210 126 L210 173 L288 173",
+     "fill": "none",
+     "stroke": "#d9534f"
+    },
+    {
+     "type": "arrow",
+     "x1": 350,
+     "y1": 150,
+     "x2": 220,
+     "y2": 128,
+     "stroke": "#d9534f",
+     "dash": true
+    }
+   ]
+  },
+  {
+   "type": "arrow",
+   "x1": 130,
+   "y1": 103,
+   "x2": 148,
+   "y2": 103
+  }
+ ]
+}

@@ -17,6 +17,8 @@ Odyssey **interpreta qué quiere decir el usuario** (acción, entidades, referen
 
 **Excepción estructural, NO lingüística:** los **tipos de recursos gestionados por aplicaciones de Odyssey** pueden tener reglas específicas por su contrato de app y metadato `managed_by` (actualmente `calendar_day` bajo Calendar; Tasks, Events u otras Apps **solo cuando entren en el alcance aprobado**). Calendar define identidad de día y ciclo de vida; Temporal resuelve fechas; ambos reutilizan búsqueda, validación, enlaces, writer y persistencia comunes. Esta excepción permite funciones de app, **no** un `if frase contiene "hoy"`, `if type == person` ni código por tipo ordinario. Tampoco es licencia para añadir Tasks al MVP actual.
 
+- **Principio permanente (Edgar, 24/12/2026): el comportamiento específico vive en NoteSchema, el prompt general es genérico.** Lo propio de un tipo o propiedad (p. ej. qué enriquecer, qué variantes de nombre proponer) se declara en las descripciones/instrucciones de ese tipo o propiedad del NoteSchema, como el enriquecimiento geográfico; el prompt general no lleva listas, ejemplos por tipo ni reglas específicas.
+
 ## Identidad y recuperación relacional — regla transversal 16/11/2026
 
 **Búsqueda de CUALQUIER tipo de nota del NoteSchema, no exclusiva de personas:** la resolución de identidad puede aprovechar el nombre canónico, alias explícitos y fiables, propiedades tipadas, contenido semántico de todos los facts de la nota, referencias salientes y **backlinks entrantes desde otras notas**. Los backlinks son evidencia contextual del destino: se consultan como fuentes referenciantes con su contenido y procedencia, pero no se copian como facts nuevos en la nota destino.

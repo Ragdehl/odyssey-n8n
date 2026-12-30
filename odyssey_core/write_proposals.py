@@ -13,14 +13,26 @@ from .request_planning import (
     KnowledgeUnit,
     PlannerClarification,
     PropertyChange,
+    PropertyTarget,
     RequestPlan,
     SelectionCriteria,
     WriteAction,
 )
+from .schema_types import writable_field_definition
 from .temporal import TemporalValueError, calendar_day_id, normalize_iso_date
 
 _FACT_REFERENCE = re.compile(r"\{(r\d+)\|([^{}]+)\}")
 _FACT_REFERENCE_START = re.compile(r"\{(r\d+)([|}])")
+
+
+def visible_marker_text(text: str, mentions: Mapping[str, str | None]) -> str:
+    """Plain text of a proposal string that uses the fact marker syntax outside a fact.
+
+    ``{rN|label}`` becomes its visible label and a bare ``{rN}`` the reference's mention, so
+    operational text (a reminder's) never shows the planner's markers. No link is created.
+    """
+    text = _FACT_REFERENCE.sub(lambda match: match.group(2), text)
+    return re.sub(r"\{(r\d+)\}", lambda match: mentions.get(match.group(1)) or match.group(0), text)
 
 
 class WriteProposalError(ValueError):
@@ -539,6 +551,8 @@ def lower_write_proposal(
                 facts_by_owner.setdefault(ref, []).append(row)
 
     property_rows: dict[str, list[PropertyChange]] = {}
+    # (field, op, target_ref) rows whose value is a note this same write creates.
+    property_target_rows: dict[str, list[tuple[str, str, str]]] = {}
     property_operation_kinds: dict[tuple[str, str], str] = {}
     conflicted_property_fields: set[tuple[str, str]] = set()
     for row in property_changes:
@@ -595,14 +609,7 @@ def lower_write_proposal(
             continue
         property_operation_kinds[property_key] = operation_kind
         note_type = definitions[binding["type"]]
-        prop = next(
-            (
-                item
-                for item in note_type.get("properties", ())
-                if isinstance(item, Mapping) and item.get("id") == field
-            ),
-            None,
-        )
+        prop = writable_field_definition(schema, note_type, field)
         if prop is None:
             property_not_applied = True
             continue
@@ -618,6 +625,7 @@ def lower_write_proposal(
                 property_not_applied = True
                 continue
             resolved_ids: list[str] = []
+            new_target_refs: list[str] = []
             allowed_target_types = prop.get("constraints", {}).get("target_types")
             unresolved_value = False
             for target_ref in requested_refs:
@@ -628,10 +636,21 @@ def lower_write_proposal(
                 )
                 if (
                     target_binding is None
-                    or target_binding.get("state") not in {"existing", "self"}
-                    or not isinstance(target_binding.get("stable_id"), str)
                     or allowed_target_types is not None
                     and target_binding.get("type") not in allowed_target_types
+                ):
+                    unresolved_value = True
+                    break
+                if target_binding.get("state") == "new" and op != "remove_member":
+                    # A note created by this same write: bound to its stable ID by Core at
+                    # execution, after the creation, never invented here.
+                    if target_ref == ref:
+                        unresolved_value = True
+                        break
+                    new_target_refs.append(target_ref)
+                    continue
+                if target_binding.get("state") not in {"existing", "self"} or not isinstance(
+                    target_binding.get("stable_id"), str
                 ):
                     unresolved_value = True
                     break
@@ -639,6 +658,14 @@ def lower_write_proposal(
             if unresolved_value:
                 property_not_applied = True
                 continue
+            if new_target_refs:
+                target_rows = property_target_rows.setdefault(ref, [])
+                member_op = "set" if value_type == "note" else "add_member"
+                for target_ref in dict.fromkeys(new_target_refs):
+                    if (field, member_op, target_ref) not in target_rows:
+                        target_rows.append((field, member_op, target_ref))
+                if not (op == "set" and value_type == "array[note]"):
+                    continue
             if op == "set" and value_type == "array[note]":
                 resolved_ids = list(dict.fromkeys(resolved_ids))
             value = resolved_ids if op == "set" and value_type == "array[note]" else resolved_ids[0]
@@ -683,6 +710,20 @@ def lower_write_proposal(
             property_rows[ref] = [
                 change for change in property_rows.get(ref, ()) if change.field != field
             ]
+            property_target_rows[ref] = [
+                row for row in property_target_rows.get(ref, ()) if row[0] != field
+            ]
+    # A note field holds one value: an existing ID and a new note for it are a conflict.
+    for ref, rows in property_target_rows.items():
+        for field in {row[0] for row in rows if row[1] == "set"}:
+            if sum(1 for row in rows if row[0] == field) > 1 or any(
+                change.field == field for change in property_rows.get(ref, ())
+            ):
+                property_not_applied = True
+                property_target_rows[ref] = [row for row in rows if row[0] != field]
+                property_rows[ref] = [
+                    change for change in property_rows.get(ref, ()) if change.field != field
+                ]
 
     root_refs = tuple(dict.fromkeys(canonical_refs.values()))
     canonical_bindings = {ref: binding_by_ref[ref] for ref in root_refs}
@@ -741,8 +782,19 @@ def lower_write_proposal(
         name = binding["name"]
         is_owner = ref in facts_by_owner
         changes = tuple(property_rows.get(ref, ()))
+        targets = tuple(
+            PropertyTarget(field, op, unit_index[canonical_refs.get(target_ref, target_ref)])
+            for field, op, target_ref in property_target_rows.get(ref, ())
+            if canonical_refs.get(target_ref, target_ref) in unit_index
+        )
+        if len(targets) != len(property_target_rows.get(ref, ())):
+            property_not_applied = True
         has_fact = is_owner
-        intent = "record" if has_fact or state == "new" else ("amend" if changes else "record")
+        intent = (
+            "record"
+            if has_fact or state == "new"
+            else ("amend" if changes or targets else "record")
+        )
         query = mention
         entity = name
         if definitions[note_type].get("managed_by") == "calendar" and state in {"existing", "self"}:
@@ -769,12 +821,13 @@ def lower_write_proposal(
             type_explicit=False,
         )
         facts, references, fact_metadata = lower_fact_rows(facts_by_owner.get(ref, ()), ref)
-        lookup_only = not has_fact and not changes and state != "new"
+        lookup_only = not has_fact and not changes and not targets and state != "new"
         units.append(
             KnowledgeUnit(
                 target=target,
                 intent=intent,
                 properties=changes,
+                property_targets=targets,
                 tag_changes=(),
                 facts=facts,
                 references=references,

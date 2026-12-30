@@ -10,7 +10,7 @@ import re
 import sqlite3
 import tempfile
 from array import array
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
@@ -20,9 +20,12 @@ from types import MappingProxyType
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
+from odyssey_core import property_progress, rich_blocks
 from odyssey_core.atomic_facts import AtomicFactError, parse_atomic_facts
 from odyssey_core.filtering import supported_filter_operators
+from odyssey_core.index_file import install_index, open_index_writer, remove_sidecars
 from odyssey_core.notes import NoteFormatError, NoteValidationError, parse_note, validate_note
+from odyssey_core.refresh_phases import refresh_phase
 from odyssey_core.relationship_evidence import (
     RelationshipEvidence,
     RelationshipEvidenceError,
@@ -72,7 +75,8 @@ def extract_wikilink_targets(markdown: str) -> tuple[tuple[str, str], ...]:
     if not isinstance(markdown, str):
         raise TypeError("Markdown must be text")
     links: list[tuple[str, str]] = []
-    for match in _WIKILINK_PATTERN.finditer(markdown):
+    # Text inside fenced code or an odyssey-* block is not a link (Quirón v1, 28/12/2026).
+    for match in _WIKILINK_PATTERN.finditer(rich_blocks.mask_fences(markdown)):
         target = match.group(1).strip()
         label = (match.group(2) if match.group(2) is not None else target).strip()
         if (
@@ -89,6 +93,7 @@ def extract_wikilink_targets(markdown: str) -> tuple[tuple[str, str], ...]:
 
 def _humanize_wikilinks(markdown: str) -> str:
     """Replace wikilinks with their visible label or target text."""
+    markdown = rich_blocks.searchable_text(markdown)
     visible: list[str] = []
     offset = 0
     while (start := markdown.find("<!--", offset)) >= 0:
@@ -282,7 +287,10 @@ def _filter_definitions(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
             definitions[definition["id"]] = definition
     for note_type in types:
         for definition in note_type["properties"]:
-            if definition.get("filterable") is True:
+            # A computed progress has no stored value to filter on; Core derives it on read.
+            if definition.get("filterable") is True and not property_progress.is_computed(
+                definition
+            ):
                 field_id = definition["id"]
                 existing = definitions.get(field_id)
                 if existing is not None and (
@@ -636,9 +644,26 @@ def query_readonly_sql(
     parameters: Mapping[str, Any] | Sequence[Any] = (),
     *,
     row_limit: int | None = None,
+    progress: Callable[[], Callable[[str, str], int | None]] | None = None,
 ) -> dict[str, Any]:
-    """Run SQL through Odyssey's existing read-only SQLite authorizer for any isolated DB."""
+    """Run SQL through Odyssey's existing read-only SQLite authorizer for any isolated DB.
+
+    ``progress`` makes ``odyssey_progress(note_id, property_id)`` available: Core's declared
+    progress computed on read (property_progress), from one snapshot built on first use; NULL
+    when it is not computable, a cycle or not declared. Nothing is stored in the database.
+    """
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        if progress is not None:
+            snapshot: list[Callable[[str, str], int | None]] = []
+
+            def progress_value(note_id: object, field_id: object) -> int | None:
+                if not isinstance(note_id, str) or not isinstance(field_id, str):
+                    return None
+                if not snapshot:
+                    snapshot.append(progress())
+                return snapshot[0](note_id, field_id)
+
+            connection.create_function("odyssey_progress", 2, progress_value)
         if isinstance(parameters, Mapping) and "insights_timezone" in parameters:
             workspace_zone = ZoneInfo(str(parameters["insights_timezone"]))
 
@@ -709,16 +734,26 @@ class ContextIndex:
         if not isinstance(path, Path):
             raise TypeError("Context index path must be a pathlib.Path")
         self.path = path
+        # Declared progress for read-only SQL (attach_progress); none until Notes attaches it.
+        self._progress: Callable[[], Callable[[str, str], int | None]] | None = None
+        self._progress_declared: Callable[[], Sequence[str]] = tuple
         self._migrate_query_indexes()
+
+    def attach_progress(
+        self,
+        reader: Callable[[], Callable[[str, str], int | None]],
+        declared: Callable[[], Sequence[str]],
+    ) -> None:
+        """Offer Core's computed progress to read-only SQL as ``odyssey_progress`` (not stored)."""
+        self._progress = reader
+        self._progress_declared = declared
 
     def _migrate_query_indexes(self) -> None:
         """Idempotently add measured indexes to an existing valid derived index."""
         if not self.path.is_file():
             return
         try:
-            with closing(
-                sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True)
-            ) as connection:
+            with closing(open_index_writer(self.path)) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 metadata = dict(connection.execute("SELECT key, value FROM metadata"))
                 if any(metadata.get(key) != value for key, value in _INDEX_MARKERS.items()):
@@ -739,13 +774,31 @@ class ContextIndex:
         with closing(
             sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
         ) as connection:
-            return [
+            tables = [
                 {"name": name, "sql": sql}
                 for name, sql in connection.execute(
                     "SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name != ? ORDER BY name",
                     (INVENTORY_TABLE,),
                 )
             ]
+        declared = list(self._progress_declared()) if self._progress is not None else []
+        if declared:
+            tables.append(
+                {
+                    "name": "odyssey_progress",
+                    "sql": (
+                        "-- Read-only SQL function, not a table: odyssey_progress(note_id, "
+                        "property_id) returns the integer percentage 0-100 that Core computes "
+                        "on read from the schema's progress declaration, or NULL when it has no "
+                        "base, depends on itself or is not declared for that note's type. It "
+                        "is never stored in any table. It is the progress the note shows; "
+                        "recomputing it from related notes would miss its declared sources. "
+                        "property_id is the property's own id "
+                        "exactly as quoted here, without the type: " + ", ".join(declared) + "."
+                    ),
+                }
+            )
+        return tables
 
     def query_sql(
         self,
@@ -755,7 +808,9 @@ class ContextIndex:
         row_limit: int | None = None,
     ) -> dict[str, Any]:
         """Execute through the shared read-only SQLite boundary."""
-        return query_readonly_sql(self.path, sql, parameters, row_limit=row_limit)
+        return query_readonly_sql(
+            self.path, sql, parameters, row_limit=row_limit, progress=self._progress
+        )
 
     def rebuild(
         self,
@@ -794,10 +849,12 @@ class ContextIndex:
         if repository.contains_filesystem_path(self.path):
             raise ContextIndexError("Context index must be stored outside the Markdown vault")
         try:
-            snapshot = source_snapshot(repository, schema, self.path, note_ids)
-            relationship_projector = RelationshipEvidenceProjector.from_source_snapshot(
-                repository, schema, snapshot.notes
-            )
+            with refresh_phase("snapshot"):
+                snapshot = source_snapshot(repository, schema, self.path, note_ids)
+            with refresh_phase("relations"):
+                relationship_projector = RelationshipEvidenceProjector.from_source_snapshot(
+                    repository, schema, snapshot.notes
+                )
         except SourceInventoryError as error:
             raise ContextIndexError(str(error)) from error
         except RelationshipEvidenceError as error:
@@ -1005,6 +1062,8 @@ class ContextIndex:
         temporary = Path(temporary_name)
         try:
             with sqlite3.connect(temporary) as connection:
+                # Scratch file: discarded on failure, synced or copied durably on install.
+                connection.execute("PRAGMA synchronous=OFF")
                 connection.executescript("""
                     CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                     CREATE TABLE notes (
@@ -1101,7 +1160,7 @@ class ContextIndex:
                     connection.execute(statement)
                 seal_index_content(connection)
             snapshot.verify_current(repository)
-            os.replace(temporary, self.path)
+            install_index(temporary, self.path)
         except (OSError, sqlite3.Error, SourceInventoryError) as error:
             raise ContextIndexError("Unable to rebuild context index") from error
         finally:
@@ -1129,6 +1188,7 @@ class ContextIndex:
             if any(metadata.get(key) != value for key, value in _INDEX_MARKERS.items()):
                 raise ContextIndexError("Refusing to delete an unverified context index")
             self.path.unlink(missing_ok=True)
+            remove_sidecars(self.path)
         except ContextIndexError:
             raise
         except (OSError, sqlite3.Error) as error:

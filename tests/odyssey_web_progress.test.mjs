@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {createProcessingIndicator, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "../odyssey_web/progress.js";
+import {compactTokens, costSummaryText, createProcessingIndicator, renderCostBreakdown, renderCostSummary, renderExecutionFlow, renderJourneyFlow, startProgressPolling} from "../odyssey_web/progress.js";
 import {uiCatalog} from "../odyssey_web/ui-text.js";
 
 globalThis.ODYSSEY_DEPLOYMENT = {environment: "DEV"};
@@ -94,7 +94,8 @@ test("Journey is one AI result list, ignores technical stage labels, groups Atla
   assert.equal((journey.textContent.match(/Explicación: El texto conserva la afirmación original/g) ?? []).length, 1);
   assert.doesNotMatch(journey.textContent, /planner|secret/);
   assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Atlas")).length, 2);
-  assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Hermes")).length, 2);
+  // Hermes is also the visible name of the main agent: the identity stage reads «Hermes · identidades» (22/12).
+  assert.equal(journey.children.filter((row) => row.className === "journey-step").filter((row) => row.textContent.includes("Hermes") && !row.textContent.includes("Hermes · identidades")).length, 2);
   assert.match(journey.textContent, /Ada · Encontrada/);
   assert.match(journey.textContent, /Mara · Ambigua/);
   assert.match(journey.textContent, /Fecha de nacimiento/);
@@ -192,7 +193,7 @@ test("progress polling delivers the runtime snapshot and stops without affecting
 });
 
 test("agent display names follow the interface locale without changing stage identity", () => {
-  const expected = {es: ["Orfeo", "Atenea", "Gea", "Apolo"], ca: ["Orfeu", "Atena", "Gea", "Apol·lo"], fr: ["Orphée", "Athéna", "Gaïa", "Apollon"], en: ["Orpheus", "Athena", "Gaia", "Apollo"]};
+  const expected = {es: ["Orfeo", "Atenea", "Hermes · identidades", "Apolo"], ca: ["Orfeu", "Atena", "Hermes · identitats", "Apol·lo"], fr: ["Orphée", "Athéna", "Hermès · identités", "Apollon"], en: ["Orpheus", "Athena", "Hermes · identities", "Apollo"]};
   const activity = ["orfeo", "atenea", "gaia", "apolo"].map(name => ({name, outcome: "completed", summary: {}}));
   for (const [lang, labels] of Object.entries(expected)) {
     const localizedDoc = {...doc, documentElement: {lang}};
@@ -239,4 +240,65 @@ test("support Journey shows the actual public guide receipt alongside Orfeo's su
     assert.notEqual(uiCatalog(lang)["journey.ai.athena_guide.description"],uiCatalog(lang)["journey.ai.atenea.description"]);
     assert.equal(flow.children[1].querySelectorAll(".journey-step-output").length,0);
   }
+});
+
+test("Journey shows the single agent's observed rounds, tools and explanation as one card", () => {
+  const live = renderJourneyFlow({...doc, documentElement: {lang: "es"}}, {live: true, activity: [
+    {name: "single_agent.prepare", outcome: "completed", summary: {round: 1, tools: ["execute_sql", "read_notes"]}},
+    {name: "single_agent.prepare", outcome: "started", summary: {}},
+  ]});
+  const [card] = live.children;
+  assert.equal(live.children.length, 1);
+  assert.equal(card.querySelector("strong").textContent, "Hermes");
+  assert.equal(card.querySelector(".journey-step-status").textContent, "En curso");
+  assert.equal(card.querySelector(".journey-step-output").textContent, "Ronda 1 · consulta SQL, lectura de notas");
+  const done = renderJourneyFlow({...doc, documentElement: {lang: "es"}}, {
+    activity: [{name: "single_agent.prepare", outcome: "completed", summary: {round: 2, tools: ["submit_plan"], explanation: "Plan sintético."}}],
+    stages: [{name: "planner.preparation", provider_calls: [{name: "single_agent.prepare", outcome: "completed"}]}],
+  });
+  assert.equal(done.children.length, 1);
+  assert.match(done.textContent, /Ronda 2 · plan propuesto/);
+  assert.match(done.textContent, /Explicación: Plan sintético\./);
+  const receiptsOnly = renderJourneyFlow({...doc, documentElement: {lang: "es"}}, {
+    stages: [{name: "planner.preparation", provider_calls: [{name: "single_agent.prepare", outcome: "completed"}]}],
+  });
+  assert.equal(receiptsOnly.children[0].querySelector("strong").textContent, "Hermes");
+});
+
+test("the journey shows the estimated cost discreetly, per agent, and never an invented zero", () => {
+  const en = {...doc, documentElement: {lang: "en"}};
+  const cost = {
+    status: "partial", amount_usd: 0.00684, pricing_basis: "2026-12-22",
+    tokens: {input: 52340, cached_input: 41800, output: 4120},
+    by_agent: [
+      {agent: "odyssey", status: "estimated", amount_usd: 0.00684, calls: 4, unknown_calls: 0, tokens: {input: 52340, cached_input: 41800, output: 4120}},
+      {agent: "simulation", status: "unavailable", amount_usd: null, calls: 1, unknown_calls: 1},
+    ],
+  };
+  const summary = renderCostSummary(en, cost);
+  assert.equal(summary.textContent, "≥ $0.0068");
+  assert.match(summary.title, /2026-12-22/u);
+  const rows = renderCostBreakdown(en, cost).children.map((row) => row.textContent);
+  assert.deepEqual(rows, [
+    "Hermes ≈ $0.0068 · 52K input · 42K cached · 4.1K output",
+    "Simulations cost unknown · 1 calls without a price or recorded usage",
+  ]);
+  assert.equal(costSummaryText({status: "unavailable", amount_usd: null, pricing_basis: "2026-12-22"}, en), "cost unknown");
+  assert.equal(costSummaryText({status: "estimated", amount_usd: 0.012, pricing_basis: "2026-12-22", replayed: true}, en), "≈ $0.012 · no new cost");
+  assert.equal(renderCostSummary(en, undefined), null);
+  assert.equal(renderCostBreakdown(en, {status: "estimated", amount_usd: 0.1, pricing_basis: "2026-12-22"}), null);
+  assert.deepEqual([999, 1000, 1250, 9999, 12500, 1_250_000, -1].map(compactTokens), ["999", "1K", "1.3K", "10K", "13K", "1.3M", "?"]);
+});
+
+test("a finished request never leaves an agent «En curso» (DEV 24/12 18:39)", () => {
+  const activity = [{name: "single_agent", outcome: "started", summary: {}}];
+  const live = renderJourneyFlow(doc, {activity});
+  assert.match(live.textContent, /En curso/);
+  const failed = renderJourneyFlow(doc, {activity, terminal: {kind: "error"}});
+  assert.doesNotMatch(failed.textContent, /En curso/);
+  assert.match(failed.textContent, /Interrumpida/);
+  const done = renderJourneyFlow(doc, {activity, terminal: {kind: "completed"}});
+  assert.doesNotMatch(done.textContent, /En curso|Interrumpida/);
+  const closed = renderJourneyFlow(doc, {activity: [{name: "single_agent", outcome: "failed", summary: {}}], terminal: {kind: "error"}});
+  assert.match(closed.textContent, /Fallida/);
 });

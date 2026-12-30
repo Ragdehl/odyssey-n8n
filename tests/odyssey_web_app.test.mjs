@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
 
@@ -8,11 +9,13 @@ import {
   validateProductResponse,
 } from "../odyssey_web/client.js";
 import {createIcon} from "../odyssey_web/icons.js";
-import {createSpeakerAvatarFor, speakerIdentity} from "../odyssey_web/speaker-identities.js";
-import {renderJourneyFlow} from "../odyssey_web/progress.js";
+import {createFollowUpBadge, createFollowUpControl, createFollowUpMark, createHefestoThread, createReviewCard, isHefestoThread, isReviewThread, reviewTitle} from "../odyssey_web/notes.js";
+import {createSpeakerAvatarFor, medalUrl, parseAgentMention, portraitUrl, speakerIdentity, suggestAgents} from "../odyssey_web/speaker-identities.js";
+import {renderCostBreakdown, renderCostSummary, renderJourneyFlow} from "../odyssey_web/progress.js";
 import {renderInsightsChart} from "../odyssey_web/insights-chart.js";
 import {renderAthenaDemos} from "../odyssey_web/insights-chart.js";
-import {uiText} from "../odyssey_web/ui-text.js";
+import {uiPropertyLabel, uiText} from "../odyssey_web/ui-text.js";
+import {closeOlimpoSheet, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, NATIVE_AGENTS, openGaiaDraft, openPersonalChat, PERSONAL_AGENTS, personalAgentMention, renderOlimpo, suggestPersonalAgents} from "../odyssey_web/notes.js";
 
 let fixtureNumber = 0;
 
@@ -71,6 +74,16 @@ class FakeElement {
     for (const child of this.children) child.parentNode = null;
     this.children = [];
     this.append(...nodes);
+  }
+
+  before(...nodes) {
+    if (!this.parentNode) return;
+    const parent = this.parentNode;
+    for (const node of nodes) {
+      if (node.parentNode) node.remove();
+      node.parentNode = parent;
+      parent.children.splice(parent.children.indexOf(this), 0, node);
+    }
   }
 
   replaceWith(node) {
@@ -211,6 +224,10 @@ function createPage() {
     notesTab: new FakeElement("button"),
     calendarTab: new FakeElement("button"),
     insightsTab: new FakeElement("button"),
+    olimpo: new FakeElement("section"),
+    olimpoTab: new FakeElement("button"),
+    forge: new FakeElement("section"),
+    forgeTab: new FakeElement("button"),
     notesCalendarTab: new FakeElement("button"),
     calendarChatTab: new FakeElement("button"),
     calendarNotesTab: new FakeElement("button"),
@@ -218,6 +235,8 @@ function createPage() {
     clarificationStatus: new FakeElement("p"),
     conversationSearch: new FakeElement("input"), conversationFilter: new FakeElement("select"),
     activeRealmIcon: new FakeElement("span"), activeRealmTitle: new FakeElement("h1"), activeRealmSubtitle: new FakeElement("p"),
+    threadFollowUp: new FakeElement("div"),
+    threadOrigin: new FakeElement("button"),
     themeButtons: [new FakeElement("button"), new FakeElement("button"), new FakeElement("button")],
   };
   document._themeButtons = elements.themeButtons;
@@ -249,6 +268,8 @@ function createPage() {
     ["#notes-tab", elements.notesTab],
     ["#calendar-tab", elements.calendarTab],
     ["#insights-tab", elements.insightsTab],
+    ["#olimpo-tab", elements.olimpoTab], ["#olimpo-surface", elements.olimpo],
+    ["#forge-tab", elements.forgeTab], ["#forge-surface", elements.forge],
     ["#notes-calendar-tab", elements.notesCalendarTab],
     ["#calendar-chat-tab", elements.calendarChatTab],
     ["#calendar-notes-tab", elements.calendarNotesTab],
@@ -256,6 +277,8 @@ function createPage() {
     ["#clarification-status", elements.clarificationStatus],
     ["#conversation-search", elements.conversationSearch], ["#conversation-filter", elements.conversationFilter],
     ["#active-realm-icon", elements.activeRealmIcon], ["#chat-title", elements.activeRealmTitle], ["#realm-subtitle", elements.activeRealmSubtitle],
+    ["#thread-follow-up", elements.threadFollowUp],
+    ["#thread-origin", elements.threadOrigin],
   ]) {
     document._elements.set(selector, element);
   }
@@ -268,12 +291,13 @@ function createPage() {
   return {document, elements};
 }
 
-async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission, notesController = {}, environment = "DEV", progressSnapshot = {complete: true}, browserStorage = new Map()}) {
+async function mountApp({turns, olderTurns = [], conversations = [{conversation_id: "main"}], turnsByConversation = {}, requestProductResult, createSubmission, notesController = {}, environment = "DEV", progressSnapshot = {complete: true}, browserStorage = new Map(), followUps = {}}) {
   const {document, elements} = createPage();
   const persisted = [];
   const progressRequests = [];
   const createdThreads = [];
   const insightsCalls = [];
+  const conversationOperations = [];
   let conversationRows = conversations;
   let threadSequence = 0;
   let renderedWithoutRecovery = false;
@@ -298,6 +322,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     validateProductResponse,
     requestProductResult,
     requestConversation: async ({operation, payload}) => {
+      conversationOperations.push({operation, payload});
       if (operation === "preferences") return payload?.language ? {language: payload.language} : {language: conversationRows.length ? "es" : null};
       if (operation === "restore") { persisted.push({operation, ...payload}); conversationRows = conversationRows.map(item => item.conversation_id === payload.conversation_id ? {...item, archived: false} : item); return {conversation_id: payload.conversation_id, archived: false}; }
       if (operation === "list") {
@@ -329,7 +354,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
         return {conversation_id: payload.conversation_id};
       }
       if (operation === "load" && payload.before) return {conversation_id: payload.conversation_id, turns: olderTurns, has_older: false, before: null};
-      if (operation === "load") return {conversation_id: payload.conversation_id, turns: turnsByConversation[payload.conversation_id] ?? turns, has_older: olderTurns.length > 0, before: olderTurns.length > 0 ? "older-page" : null};
+      if (operation === "load") return {follow_up: followUps[payload.conversation_id], conversation_id: payload.conversation_id, turns: turnsByConversation[payload.conversation_id] ?? turns, has_older: olderTurns.length > 0, before: olderTurns.length > 0 ? "older-page" : null};
       if (operation === "main" && payload.before) {
         return {conversation_id: "main", turns: olderTurns, has_older: false, before: null};
       }
@@ -364,6 +389,9 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
       await persistAssistantTurn();
     },
   };
+  globalThis.__odysseyTestReview = {createReviewCard, isReviewThread, reviewTitle};
+  globalThis.__odysseyTestFollowUp = {createFollowUpBadge, createFollowUpControl, createFollowUpMark};
+  globalThis.__odysseyTestOlimpo = {closeOlimpoSheet, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, openGaiaDraft, openPersonalChat, personalAgentMention, renderOlimpo, suggestPersonalAgents};
   globalThis.__odysseyTestNotes = {
     mountNotes() { return notesController; },
     typeIcon() { return createIcon("notes"); },
@@ -407,12 +435,14 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   globalThis.__odysseyTestCalendar = {mountCalendar() {}};
   globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
   globalThis.__odysseyTestInsightsChart = {renderInsightsChart};
+  globalThis.__odysseyTestRichContent = await import("../odyssey_web/rich-content.js");
   globalThis.__odysseyTestAthenaDemos = {renderAthenaDemos};
   globalThis.__odysseyTestInsights = {mountInsights() { return {refresh() { insightsCalls.push("refresh"); }}; }};
   globalThis.__odysseyTestIcons = {createIcon};
-  globalThis.__odysseyTestSpeakerIdentities = {createSpeakerAvatarFor, speakerIdentity};
+  globalThis.__odysseyTestHefesto = {createHefestoThread, isHefestoThread};
+  globalThis.__odysseyTestSpeakerIdentities = {createSpeakerAvatarFor, medalUrl, parseAgentMention, portraitUrl, speakerIdentity, suggestAgents};
   globalThis.__odysseyTestPreferences = {mountPreferences() { return {close() {}, open() {}, chooseLanguage: async (language) => language, promptLanguage: async () => "es", languageSelectionVersion: () => 0, settleLanguageSelection: async () => "es"}; }};
-  globalThis.__odysseyTestUiText = {uiText};
+  globalThis.__odysseyTestUiText = {uiPropertyLabel, uiText};
   globalThis.__odysseyTestProgress = {
     createProcessingIndicator(doc) {
       const element = doc.createElement("section"); element.className = "live-progress";
@@ -420,28 +450,35 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     },
     renderExecutionFlow(doc, operational) { const stages = operational?.stages ?? []; const activity = operational?.activity ?? []; const root = doc.createElement("section"); root.className = "execution-flow"; if (!stages.length && !activity.length) { const empty = doc.createElement("p"); empty.className = "execution-flow-empty"; empty.textContent = "El detalle recibido no incluye etapas; no se puede reconstruir el flujo a partir de las métricas de cola."; root.append(empty); return root; } if (stages.length) { const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.className = "execution-graph"; svg.setAttribute("aria-label", `Ejecución observada: ${stages.length} etapa${stages.length === 1 ? "" : "s"}`); root.append(svg); } if (activity.length) { const summary = doc.createElement("p"); summary.textContent = `Resultados observados por IA ${activity.map((entry) => entry.summary?.fact ?? "").join(" ")}`; root.append(summary); } return root; },
     renderJourneyFlow,
+    renderCostBreakdown,
+    renderCostSummary,
     startProgressPolling({onProgress}) { onProgress(progressSnapshot); return () => {}; },
   };
   const source = await readFile(new URL("../odyssey_web/app.js", import.meta.url), "utf8");
   const testable = source
     .replace(/import \{[\s\S]*?\} from "\.\/client\.js";/, "const {ProductRequestError, createConversationId, createSubmission, findRecoverableSubmission, validateProductResponse, requestProductResult, requestConversation, renderProductResultWithContinuity} = globalThis.__odysseyTestClient;")
-    .replace('import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} = globalThis.__odysseyTestNotes;")
+    .replace('import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, createHefestoThread, isHefestoThread, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} = globalThis.__odysseyTestNotes; const {createHefestoThread, isHefestoThread} = globalThis.__odysseyTestHefesto;")
+    .replace('import {createReviewCard, isReviewThread, reviewTitle} from "./notes.js";', "const {createReviewCard, isReviewThread, reviewTitle} = globalThis.__odysseyTestReview;")
+    .replace('import {createFollowUpBadge, createFollowUpControl} from "./notes.js";', "const {createFollowUpBadge, createFollowUpControl} = globalThis.__odysseyTestFollowUp;")
+    .replace('import {closeOlimpoSheet, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, openGaiaDraft, openPersonalChat, personalAgentMention, renderOlimpo, suggestPersonalAgents} from "./notes.js";', "const {closeOlimpoSheet, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, openGaiaDraft, openPersonalChat, personalAgentMention, renderOlimpo, suggestPersonalAgents} = globalThis.__odysseyTestOlimpo;")
     .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
-    .replace('import {createProcessingIndicator, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
+    .replace('import {createProcessingIndicator, renderCostBreakdown, renderCostSummary, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderCostBreakdown, renderCostSummary, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
+    .replace('import {createPushControl, createReminderPanel, mountReminderNotifier, reminderPropertyValue, requestReminders} from "./reminders.js";', "const {createPushControl, createReminderPanel, mountReminderNotifier, reminderPropertyValue, requestReminders} = globalThis.__odysseyTestReminders ?? {createPushControl: () => null, createReminderPanel: () => null, mountReminderNotifier: () => ({check: async () => {}}), reminderPropertyValue: () => null, requestReminders: async () => ({})};")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestInsightsChart;")
     .replace('import {renderAthenaDemos} from "./insights-chart.js";', "const {renderAthenaDemos} = globalThis.__odysseyTestAthenaDemos;")
+    .replace('import {renderRichBlock, renderThreadText, saveToNoteButton} from "./rich-content.js";', "const {renderRichBlock, renderThreadText, saveToNoteButton} = globalThis.__odysseyTestRichContent;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
-    .replace('import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";', "const {createSpeakerAvatarFor, speakerIdentity} = globalThis.__odysseyTestSpeakerIdentities;")
+    .replace('import {createSpeakerAvatarFor, medalUrl, parseAgentMention, speakerIdentity, suggestAgents} from "./speaker-identities.js";', "const {createSpeakerAvatarFor, medalUrl, parseAgentMention, speakerIdentity, suggestAgents} = globalThis.__odysseyTestSpeakerIdentities;")
     .replace('import {mountPreferences} from "./preferences.js";', "const {mountPreferences} = globalThis.__odysseyTestPreferences;")
-    .replace('import {uiText as t} from "./ui-text.js";', "const {uiText: t} = globalThis.__odysseyTestUiText;")
+    .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;")
     .replace("void (async () => {", "globalThis.__odysseyAppReady = (async () => {");
   const fixtureSource = `${testable}\n// fixture ${fixtureNumber += 1}`;
   await import(`data:text/javascript;base64,${Buffer.from(fixtureSource).toString("base64")}`);
   await globalThis.__odysseyAppReady;
-  return {document, elements, persisted, progressRequests, createdThreads, insightsCalls, turnsByConversation, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
+  return {document, elements, persisted, conversationOperations, progressRequests, createdThreads, insightsCalls, turnsByConversation, storedTheme, renderedWithoutRecovery: () => renderedWithoutRecovery};
 }
 
 async function flush() {
@@ -476,9 +513,11 @@ test("new actor gets one durable localized Atenea welcome with no user turn or p
   });
   assert.deepEqual(reloaded.createdThreads, []);
   await openConversation(reloaded, "athena-welcome-v1");
-  assert.equal(reloaded.elements.conversation.children.length, 5);
+  // Five welcome messages plus the journey image above the first one (22/12/2026).
+  assert.equal(reloaded.elements.conversation.children.length, 6);
+  assert.equal(reloaded.elements.conversation.children[0].className, "odyssey-journey-hero");
   assert.ok(reloaded.elements.conversation.querySelector(".welcome-demo"));
-  assert.equal(reloaded.elements.conversation.querySelectorAll(".welcome-surface-card").length, 3);
+  assert.equal(reloaded.elements.conversation.querySelectorAll(".welcome-surface-card").length, 4);
   assert.equal(reloaded.elements.conversation.querySelectorAll(".welcome-demo-note").length, 3);
   assert.match(reloaded.elements.conversation.textContent, /Today.*I had lunch with Carlos/s);
   assert.match(reloaded.elements.conversation.textContent, /She is Carlos’s daughter.*She starts university in September/s);
@@ -573,7 +612,7 @@ test("an unmatched user turn still active in the runtime has no recovery control
   assert.equal(page.elements.conversation.querySelector(".recovery-control"), null);
 });
 
-test("the shell starts on Hades with three icon destinations and thread controls in the drawer", async () => {
+test("the shell starts on Hades with five icon destinations (Forja, then Olimpo last) and thread controls in the drawer", async () => {
   const index = await readFile(new URL("../odyssey_web/index.html", import.meta.url), "utf8");
   const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
   assert.match(index, /<meta name="color-scheme" content="dark light">/);
@@ -581,7 +620,11 @@ test("the shell starts on Hades with three icon destinations and thread controls
   assert.match(index, /id="calendar-tab"/);
   assert.match(index, /id="insights-tab"/);
   assert.doesNotMatch(index, /id="chat-tab"|id="maps-tab"/);
-  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 3);
+  assert.match(index, /id="olimpo-tab"/);
+  assert.match(index, /id="insights-tab"[^]*id="forge-tab"[^]*id="olimpo-tab"/);
+  assert.equal((index.match(/class="app-nav-button"/g) ?? []).length, 5);
+  // Type management moved to the Forge section: Hades keeps only note navigation controls.
+  assert.doesNotMatch(index, /id="notes-create-type"|id="notes-schema-info"/);
   assert.match(index, /id="conversation-search"/);
   assert.match(index, /id="conversation-filter"/);
   assert.match(index, /id="new-chat"/);
@@ -602,6 +645,13 @@ test("the shell starts on Hades with three icon destinations and thread controls
   assert.equal(page.elements.insightsTab.children[0].tagName, "svg");
   page.elements.insightsTab.click();
   assert.equal(page.elements.insights.hidden, false);
+  assert.equal(page.elements.forgeTab.children[0].tagName, "svg");
+  page.elements.forgeTab.click();
+  assert.equal(page.document.documentElement.dataset.activeView, "forge");
+  assert.equal(page.elements.forge.hidden, false);
+  assert.equal(page.elements.notes.hidden, true);
+  assert.equal(page.elements.forgeTab.getAttribute("aria-current"), "page");
+  assert.equal(page.elements.activeRealmTitle.textContent, "Forja de Hefesto");
 });
 
 test("feed renders persisted status and response count, then opens the selected thread", async () => {
@@ -628,7 +678,7 @@ test("feed keeps the most recently active conversation first with stable orderin
   assert.deepEqual(page.elements.feed.children.map((card) => card.dataset.conversationId), ["newer", "older"]);
 });
 
-test("persisted preparing, prepared, and executing states keep an active donut", async () => {
+test("persisted preparing, prepared, and executing states stay busy without the old donut", async () => {
   const page = await mountApp({
     turns: [],
     conversations: ["preparing", "prepared", "executing"].map((status, index) => ({
@@ -637,7 +687,9 @@ test("persisted preparing, prepared, and executing states keep an active donut",
     })),
   });
   for (const card of page.elements.feed.children.filter((item) => item.dataset.conversationId !== "existing-thread")) {
-    assert.equal(card.querySelector(".feed-donut").className.includes("is-indeterminate"), true);
+    assert.equal(card.querySelector(".feed-donut"), null);
+    assert.equal(card.getAttribute("aria-busy"), "true");
+    assert.equal(card.dataset.technicalState, "pending");
   }
 });
 
@@ -658,14 +710,17 @@ test("technical details retain provider attempts without the redundant graph", a
   assert.equal(page.elements.detailContent.querySelector(".execution-flow"), null);
   assert.equal(page.elements.detailContent.querySelector(".detail-stage").textContent.includes("model-a"), true);
   assert.equal(page.elements.detailContent.textContent.includes("No disponible"), true);
+  // The cost is visible beside the journey title without opening anything; unknown, never zero.
+  assert.equal(page.elements.conversation.children[0].querySelector(".journey-cost").textContent, "coste desconocido");
 });
 
-test("production feed keeps details private while retaining the compact state donut", async () => {
+test("production feed keeps details private and the technical state as text", async () => {
   const page = await mountApp({environment: "PROD", turns: [], conversations: [{conversation_id: "public", initial_message: "Consulta", status: "executing", request_detail: {
     request_id: "req-public", operational: {stages: [{name: "planner.preparation", provider_calls: [{name: "hermes"}]}]},
   }}]});
   const card = page.elements.feed.children[0];
-  assert.ok(card.querySelector(".feed-donut"));
+  assert.equal(card.querySelector(".feed-donut"), null);
+  assert.equal(card.dataset.technicalState, "pending");
   assert.equal(card.querySelector(".feed-detail"), null);
   assert.equal(card.querySelector(".feed-notes"), null);
   assert.equal(card.querySelector(".observed-milestone"), null);
@@ -810,7 +865,7 @@ test("mixed WRITE and SUPPORT keeps the saved result and Atenea voice in live de
   live[1].querySelector(".athena-forge-action").click();
   await flush();
   assert.deepEqual(forgeCalls, [{kind: "create_property", type_id: "person"}]);
-  assert.equal(page.document.documentElement.dataset.activeView, "notes");
+  assert.equal(page.document.documentElement.dataset.activeView, "forge");
   page.document.dispatchEvent(new CustomEvent("odyssey:forge-return-to-chat"));
   assert.equal(page.document.documentElement.dataset.activeView, "chat");
   assert.ok(live[0].querySelector(".note-set-button"));
@@ -1194,7 +1249,7 @@ test("five messages keep distinct threads across out-of-order replies and reload
   assert.equal(page.elements.input.disabled, false);
   for (const card of page.elements.feed.children.filter((item) => item.dataset.conversationId !== "existing-thread")) {
     assert.equal(card.textContent.includes("En curso"), true);
-    assert.equal(card.querySelector(".feed-donut").className.includes("is-indeterminate"), true);
+    assert.equal(card.getAttribute("aria-busy"), "true");
   }
 
   for (const index of [3, 0, 4, 1, 2]) {
@@ -1392,6 +1447,50 @@ test("conversation shows persisted facts beside each affected note", async () =>
   assert.equal(page.document.events.at(-1).detail.note_id, "ana");
 });
 
+test("every affected note says whether this request created or updated it, in a small top-right label", async () => {
+  const page = await mountApp({
+    turns: [
+      {request_id: "web-status", role: "user", text: "Guarda esto"},
+      {request_id: "web-status", role: "assistant", text: "Guardado.", note_result_snapshot: {
+        version: 3, kind: "affected_notes", executed_at: "2026-12-21T10:00:00Z",
+        note_ids: ["cena", "ana", "old"], total: 3, truncated: false,
+        notes: [
+          {note_id: "cena", name: "Cena", type: "event", change: "created", facts: ["Cena con Ana."]},
+          {note_id: "ana", name: "Ana", type: "person", change: "updated", facts: ["Ana vino a cenar."]},
+          {note_id: "old", name: "Antigua", type: "person", facts: ["Sin marca en turnos antiguos."]},
+        ],
+      }},
+    ],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+  });
+  await openConversation(page);
+  const bubbles = page.elements.conversation.children[1].querySelectorAll(".message-note-effect");
+  const label = (bubble) => bubble.querySelector(".note-status-badge")?.textContent ?? null;
+  assert.deepEqual(bubbles.map(label), ["Nueva", "Modificada", null], "an older turn without the mark claims nothing");
+  assert.deepEqual(bubbles.map((bubble) => bubble.dataset.noteStatus ?? null), ["created", "updated", null]);
+  // The label is its own corner element, before the name, which keeps its place and text.
+  assert.equal(bubbles[0].children[0].className, "message-note-status");
+  assert.equal(bubbles[0].querySelector(".message-note-effect-name").textContent, "Cena");
+});
+
+test("a Hefesto conversation in the list shows its own state, not its last turn's", async () => {
+  const page = await mountApp({
+    turns: [],
+    conversations: [
+      {conversation_id: "hefesto-forge-a", initial_message: "Mejorar eventos", status: "completed", response_count: 2, conversation_state: "pending_validation"},
+      {conversation_id: "hefesto-forge-b", initial_message: "Participantes", status: "completed", response_count: 3, conversation_state: "closed"},
+    ],
+  });
+  page.elements.conversationFilter.value = "active"; page.elements.conversationFilter.emit("change");
+  const active = page.elements.feed.children.filter((item) => item.dataset.conversationId);
+  assert.deepEqual(active.map((item) => item.dataset.conversationId), ["hefesto-forge-a"], "a finished turn does not finish the conversation");
+  assert.match(active[0].querySelector(".feed-meta").textContent, /Pendiente de validación/);
+  page.elements.conversationFilter.value = "completed"; page.elements.conversationFilter.emit("change");
+  const done = page.elements.feed.children.filter((item) => item.dataset.conversationId);
+  assert.deepEqual(done.map((item) => item.dataset.conversationId), ["hefesto-forge-b"]);
+  assert.match(done[0].querySelector(".feed-meta").textContent, /Cerrada/);
+});
+
 test("snapshot header label refreshes by stable note ID without changing historical snapshot text", async () => {
   const snapshot = {version: 3, kind: "affected_notes", executed_at: "2026-12-11T10:00:00Z", note_ids: ["stable-id"], total: 1, truncated: false,
     notes: [{note_id: "stable-id", name: "Axel Maxime Bonis", type: "person", facts: []}]};
@@ -1531,7 +1630,7 @@ test("persisted fact links hydrate from canonical Notes detail and open typed ta
   });
   await openConversation(page);
   await flush();
-  assert.deepEqual(detailsRequested, [{operation: "detail", payload: {note_id: "laura-note"}}]);
+  assert.deepEqual(detailsRequested.filter((call) => call.operation !== "conversation_agent"), [{operation: "detail", payload: {note_id: "laura-note"}}]);
   const fact = page.elements.conversation.children[1].querySelector(".message-note-effect-facts").children[0];
   const [self, laura, calendarDay] = fact.children.filter((child) => child.tagName === "a");
   assert.equal(self.children[0].tagName, "svg");
@@ -1650,7 +1749,7 @@ test("reload renders every saved delivery directly without sending a product req
   assert.equal(page.persisted.length, 0);
 });
 
-test("conversation reload keeps explicit Apolo identity and legacy assistant turns use Odyssey", async () => {
+test("conversation reload keeps explicit Apolo identity and legacy assistant turns use the main agent (Hermes)", async () => {
   const page = await mountApp({
     turns: [
       {request_id: "author-1", role: "user", text: "Pregunta"},
@@ -1667,7 +1766,7 @@ test("conversation reload keeps explicit Apolo identity and legacy assistant tur
   assert.equal(messages[0].querySelector(".speaker-name").textContent, "Apollo");
   assert.equal(messages[0].querySelector(".message-identity").children[0].className, "speaker-avatar speaker-avatar-apolo");
   assert.equal(messages[1].dataset.speakerId, "odyssey");
-  assert.equal(messages[1].querySelector(".speaker-name").textContent, "Odyssey");
+  assert.equal(messages[1].querySelector(".speaker-name").textContent, "Hermes", "the main agent's visible name; its ID stays odyssey");
 });
 
 test("mixed assistant units render in order with their real authors and feedback edits survive reload", async () => {
@@ -1713,7 +1812,7 @@ test("speaker registry localizes declared identities and leaves historical Atene
   assert.equal(speakerIdentity("atenea", "es").id, "odyssey");
   for (const id of ["unknown", "constructor", "__proto__", "toString"]) {
     assert.equal(speakerIdentity(id, "es").id, "odyssey");
-    assert.equal(speakerIdentity(id, "es").name, "Odyssey");
+    assert.equal(speakerIdentity(id, "es").name, "Hermes");
   }
 });
 
@@ -1721,4 +1820,1123 @@ test("chat bubbles keep user-right and assistant-left alignment in the flex tran
   const styles = await readFile(new URL("../odyssey_web/styles.css", import.meta.url), "utf8");
   assert.match(styles, /\.message-user\s*\{[^}]*align-self:\s*flex-end/u);
   assert.match(styles, /\.message-odyssey\s*\{[^}]*align-self:\s*flex-start/u);
+});
+
+test("a saved interface language loads the conversation feed with one list request", async () => {
+  const mounted = await mountApp({turns: [], conversations: [{conversation_id: "main", turn_count: 1}]});
+  const lists = mounted.conversationOperations.filter(({operation}) => operation === "list");
+  assert.equal(lists.length, 1);
+  assert.equal(lists[0].payload.welcome_language, "es");
+  assert.equal(lists[0].payload.include_archived, undefined);
+});
+
+test("historical thread shows Core-confirmed property changes with previous and new values", async () => {
+  const page = await mountApp({
+    turns: [
+      {request_id: "web-property-effects", role: "user", text: "Mensaje sintético"},
+      {request_id: "web-property-effects", role: "assistant", text: "Guardado.", note_result_snapshot: {
+        version: 3, kind: "affected_notes", executed_at: "2026-12-18T18:00:00Z",
+        note_ids: ["ana"], total: 1, truncated: false,
+        notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Ana cumple años en abril."], property_changes: [
+          {property: "birth_date", change: "added", previous: null, current: "1990-04-02"},
+          {property: "location", change: "modified", previous: "[[places/lyon|Lyon]]", current: "[[places/cadiz|Cádiz]]"},
+          {property: "status", change: "removed", previous: "activo", current: null},
+        ]}],
+      }},
+    ],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+  });
+  await openConversation(page);
+  const bubble = page.elements.conversation.children[1].querySelector(".message-note-effect");
+  const rows = bubble.querySelector(".message-note-effect-properties").children;
+  assert.deepEqual(rows.map((row) => row.textContent), [
+    "Fecha de nacimiento: sin valor → 1990-04-02",
+    "Lugar: Lyon → Cádiz",
+    "Estado: activo → sin valor",
+  ]);
+  assert.deepEqual(rows.map((row) => row.dataset.change), ["added", "modified", "removed"]);
+  assert.equal(bubble.querySelector(".message-note-effect-facts").textContent, "Ana cumple años en abril.");
+  assert.equal(bubble.textContent.includes("places/"), false);
+});
+
+test("thread without property evidence shows no property list", async () => {
+  const page = await mountApp({
+    turns: [{request_id: "web-no-properties", role: "assistant", text: "Guardado.", note_result_snapshot: {
+      version: 3, kind: "affected_notes", executed_at: "2026-12-18T18:00:00Z", note_ids: ["ana"], total: 1, truncated: false,
+      notes: [{note_id: "ana", name: "Ana", type: "person", facts: ["Hecho."]}],
+    }}],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+  });
+  await openConversation(page);
+  assert.equal(page.elements.conversation.querySelector(".message-note-effect-properties"), null);
+});
+
+// Regression (DEV 20/12 18:10, tests/regression/README.md): the provider rejected the first
+// preparation call for exhausted credit. The turn must end in a terminal error, never stay in
+// progress, keep the composer usable and keep the technical reason available in the detail.
+test("regression: provider credit exhaustion ends in a terminal error with its reason kept", async () => {
+  const failed = {
+    request_id: "quota-request", status: "failed", product_outcome: "CANNOT_ANSWER",
+    product_reason: "PROVIDER_QUOTA_EXHAUSTED", presentation_intent: "answer", thread_mode: "unknown", message: "PROVIDER_QUOTA_EXHAUSTED",
+    request_detail: {product_reason: "PROVIDER_QUOTA_EXHAUSTED", operational: {stages: [{name: "planner.preparation", outcome: "failed", error_category: "RateLimitError",
+      provider_calls: [{name: "single_agent.prepare", outcome: "failed", error_category: "RateLimitError", attempt_count: 1}]}]}},
+    affected_stable_note_ids: [], actions: [],
+  };
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "existing-thread"}],
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "quota-request", conversationId}),
+    requestProductResult: async () => failed,
+  });
+  await openConversation(page, "existing-thread");
+  page.elements.input.value = "Mi abuela vive en Els Pinars Blaus, en Mataró.";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await flush();
+  const nodes = page.elements.conversation.children;
+  assert.equal(nodes.some(node => node.className.includes("message-loading")), false, "no turn stays in progress");
+  assert.equal(nodes.some(node => node.querySelector(".journey-terminal-error")), true, "terminal error is shown");
+  assert.equal(page.elements.input.disabled === true, false, "composer stays usable");
+  assert.equal(page.persisted.some(turn => turn.request_id === "quota-request" && turn.role === "assistant" && turn.status === "in_progress"), false);
+  const reply = nodes.find(node => node.className.includes("message-odyssey"));
+  assert.ok(reply.querySelector(".detail-button"), "technical detail (reason, error category) stays reachable");
+  assert.match(reply.textContent, /saldo o la cuota/, "visible reason names the provider rejection");
+  assert.equal(reply.textContent.includes("PROVIDER_QUOTA_EXHAUSTED"), false, "raw code is not shown");
+  const card = page.elements.feed.children.find(node => node.dataset.conversationId === page.createdThreads?.[0]);
+  if (card) assert.equal(card.className.includes("feed-pending"), false, "thread card is not left pending");
+});
+
+test("regression: a reloaded failed turn shows its readable reason, never the raw code", async () => {
+  const page = await mountApp({
+    turns: [
+      {request_id: "old-fail", role: "user", text: "Mensaje sintético"},
+      {request_id: "old-fail", role: "assistant", status: "failed", text: "PROVIDER_QUOTA_EXHAUSTED"},
+      {request_id: "older-fail", role: "user", text: "Otro mensaje"},
+      {request_id: "older-fail", role: "assistant", status: "failed", text: "PLANNER_PREPARATION_FAILED"},
+    ],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+  });
+  await openConversation(page);
+  const replies = page.elements.conversation.children.filter(node => node.className.includes("message-odyssey"));
+  assert.match(replies[0].textContent, /saldo o la cuota/);
+  assert.match(replies[1].textContent, /terminó con error/);
+  assert.equal(replies.some(node => /[A-Z]+_[A-Z_]+/.test(node.querySelector(".message-text")?.textContent ?? "")), false);
+});
+
+// Regression (REG-READ-R15, 23/12/2026): a READ without answer text reaches the browser as a
+// failed cannot_answer whose message is the bare reason code. It must read as "the notes did not
+// answer this", localized, never as a generic request error, a resolved answer or the raw code.
+test("regression: a READ without answer text says the notes did not answer, live and reloaded", async () => {
+  const live = {
+    request_id: "read-no-answer", status: "failed", kind: "cannot_answer", message: "INCOMPLETE_EVIDENCE",
+    presentation_intent: "answer", thread_mode: "unknown", affected_stable_note_ids: [], actions: [],
+  };
+  const page = await mountApp({
+    turns: [
+      {request_id: "old-read", role: "user", text: "¿Cómo se llaman los padres de Laura?"},
+      {request_id: "old-read", role: "assistant", status: "failed", text: "NO_RELEVANT_EVIDENCE"},
+    ],
+    conversations: [{conversation_id: "existing-thread"}],
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "read-no-answer", conversationId}),
+    requestProductResult: async () => live,
+  });
+  await openConversation(page, "existing-thread");
+  page.elements.input.value = "¿Cómo se llaman los padres de Laura?";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await flush();
+  const replies = page.elements.conversation.children.filter(node => node.className.includes("message-odyssey"));
+  assert.ok(replies.length >= 2);
+  for (const reply of replies) {
+    const text = reply.querySelector(".message-text")?.textContent ?? "";
+    assert.match(text, /información suficiente para responder/);
+    assert.equal(/terminó con error|_EVIDENCE/.test(text), false);
+  }
+});
+
+// Regression (DEV 20/12, user capture; tests/regression/README.md): Core stores note-valued
+// properties as stable IDs, so a contained_in change showed a raw UUID. Expected: a named,
+// clickable reference for any note / array[note] property. Older turns without names get a
+// neutral chip, never the identifier.
+test("regression: note-valued property changes show named references, not stable IDs", async () => {
+  const page = await mountApp({
+    turns: [
+      {request_id: "web-ref-change", role: "user", text: "Mensaje sintético"},
+      {request_id: "web-ref-change", role: "assistant", text: "Guardado.", note_result_snapshot: {
+        version: 3, kind: "affected_notes", executed_at: "2026-12-20T18:00:00Z",
+        note_ids: ["11111111-1111-4111-8111-111111111111"], total: 1, truncated: false,
+        notes: [{note_id: "11111111-1111-4111-8111-111111111111", name: "Els Pinars Blaus", type: "location", facts: [], property_changes: [
+          {property: "contained_in", change: "added", previous: null, current: "22222222-2222-4222-8222-222222222222",
+           current_refs: [{id: "22222222-2222-4222-8222-222222222222", name: "Mataró", type: "location"}]},
+          {property: "location", change: "modified", previous: "33333333-3333-4333-8333-333333333333", current: "Calella"},
+        ]}],
+      }},
+    ],
+    requestProductResult: async () => { throw new Error("not exercised"); },
+  });
+  await openConversation(page);
+  const row = page.elements.conversation.children[1].querySelector(".message-note-effect-properties").children[0];
+  assert.equal(row.textContent.includes("22222222-"), false, "no raw stable ID");
+  assert.equal(row.textContent.includes("Mataró"), true);
+  assert.ok(row.querySelector(".reference-chip"), "clickable reference");
+  const legacy = page.elements.conversation.children[1].querySelector(".message-note-effect-properties").children[1];
+  assert.equal(legacy.textContent.includes("33333333-"), false, "legacy turn without names hides the ID");
+  assert.ok(legacy.querySelector(".reference-chip"));
+  assert.equal(legacy.textContent.includes("Calella"), true, "plain text values are unchanged");
+});
+
+// Regression (DEV 20/12 21:29, web-…): a completed multi-unit WRITE whose snapshot names
+// note-valued targets must be recovered from the persisted result, once, without resending.
+test("regression: a persisted multi-WRITE result with named references is recovered once without resending", async () => {
+  const turnsByConversation = {"thread-refs": []};
+  let sends = 0;
+  const id = (n) => `${n}${n}${n}${n}${n}${n}${n}${n}-${n}${n}${n}${n}-4${n}${n}${n}-8${n}${n}${n}-${n.repeat(12)}`;
+  const snapshot = {version: 3, kind: "affected_notes", executed_at: "2026-12-20T21:30:00Z",
+    note_ids: [id("1"), id("2")], total: 2, truncated: false, notes: [
+      {note_id: id("1"), name: "Els Pinars Blaus", type: "location", facts: [], property_changes: [
+        {property: "contained_in", change: "added", previous: null, current: id("3"), current_refs: [{id: id("3"), name: "Premià de Mar", type: "location"}]}]},
+      {note_id: id("2"), name: "Enviar informe", type: "task", facts: ["Depende de revisar el presupuesto."], property_changes: [
+        {property: "depends_on", change: "modified", previous: [id("4")], current: [id("4"), id("5")],
+          previous_refs: [{id: id("4"), name: "Revisar presupuesto", type: "task"}],
+          current_refs: [{id: id("4"), name: "Revisar presupuesto", type: "task"}, {id: id("5"), name: "Pedir firma", type: "task"}]}]},
+    ]};
+  const saved = {request_id: "refs-exact", status: "completed", kind: "acknowledgement", message: "He guardado los cambios.", note_result_snapshot: snapshot};
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "existing-thread"}], turnsByConversation,
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "refs-exact", conversationId}),
+    requestProductResult: async ({conversationId}) => {
+      sends += 1;
+      turnsByConversation[conversationId] = [
+        {request_id: "refs-exact", role: "user", text: "Mensaje sintético", saved_result: saved},
+        {request_id: "refs-exact", role: "assistant", text: saved.message, status: saved.status, note_result_snapshot: snapshot},
+      ];
+      throw new ProductRequestError("HTTP response lost", true);
+    },
+  });
+  page.elements.input.value = "Mensaje sintético";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await openConversation(page, page.createdThreads[0]);
+  await flush();
+  const text = page.elements.conversation.children.map(node => node.textContent).join(" ");
+  assert.equal(sends, 1, "the write is never resent");
+  assert.equal(page.elements.conversation.children.filter(node => node.textContent.includes(saved.message)).length, 1);
+  assert.equal(page.persisted.filter(turn => turn.role === "assistant" && turn.request_id === "refs-exact").length, 0);
+  for (const name of ["Premià de Mar", "Revisar presupuesto", "Pedir firma"]) assert.equal(text.includes(name), true, name);
+  assert.equal(/[0-9a-f]{8}-[0-9a-f]{4}-/.test(text), false, "no stable ID is shown");
+  assert.equal(page.elements.conversation.children.some(node => node.className.includes("message-error")), false);
+});
+
+test("«Review result» opens an independent review thread with its case, and leads back to the exact message", async () => {
+  // Design approved 21/12/2026: one visible action; a new review thread; no AI until the person explains.
+  const notesCalls = [];
+  let productCalls = 0;
+  let reviewState = "open";
+  const review = () => ({conversation_id: "review-0a1b2c", source_conversation_id: "main", request_id: "web-dinner",
+    title: "Cena el sábado", state: reviewState, created_at: "2026-12-21T22:00:00Z", updated_at: "2026-12-21T22:00:00Z",
+    case: {message: "Cena el sábado", created_at: "2026-12-20T20:00:00Z", answer: "Anotado.", status: "completed", saved: true,
+      affected: {total: 1, notes: [{note_id: "note-7f3a9c1e", name: "Sábado 26", type: "date", change: "updated"}]},
+      diagnostics: {available: true, explanations: [{stage: "single_agent.plan", explanation: "Plan dated fact."}], stages: []}, runtime_version: "83b145ca"}});
+  const page = await mountApp({
+    turns: [
+      {request_id: "web-dinner", role: "user", text: "Cena el sábado"},
+      {request_id: "web-dinner", role: "assistant", text: "Anotado.", note_result_snapshot: {
+        version: 2, kind: "affected_notes", executed_at: "2026-12-20T20:00:00Z", note_ids: ["a"], total: 1, truncated: false}},
+    ],
+    turnsByConversation: {"review-0a1b2c": [{request_id: "review-opening", role: "assistant", speaker_id: "odyssey", status: "completed", text: "¿Qué ha pasado? ¿Qué esperabas?"}]},
+    requestProductResult: async () => { productCalls += 1; throw new Error("no AI runs when a review opens"); },
+    notesController: {requestNotes: async ({operation, payload}) => {
+      if (operation === "conversation_agent") return {kind: "conversation_agent", conversation_id: payload.conversation_id, agent: "odyssey", draft_id: null};
+      notesCalls.push({operation, payload});
+      if (operation === "review_state") reviewState = payload.state;
+      if (operation.startsWith("review_")) return {kind: operation, review: review()};
+      throw new Error("unexpected notes call");
+    }},
+  });
+  await openConversation(page);
+  const answer = page.elements.conversation.children[1];
+  const action = answer.querySelector(".message-review");
+  assert.ok(action, "the action is on the assistant answer");
+  assert.equal(answer.children.at(-1), action, "it is the last thing of the answer");
+  assert.equal(action.textContent, "Notificar un problema");
+  assert.match(action.getAttribute("aria-label"), /Notificar un problema\. ¿No era lo que esperabas\?/);
+  assert.doesNotMatch(action.textContent, /viaje/i, "never confused with the message journey");
+  assert.equal(action.children[0].tagName, "svg");
+  assert.equal(page.elements.conversation.children[0].querySelector(".message-review"), null, "not on the user's message");
+  action.click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.deepEqual(notesCalls[0], {operation: "review_open", payload: {request_id: "web-dinner", conversation_id: "main"}});
+  assert.equal(productCalls, 0, "opening a review runs no request");
+  const card = page.elements.conversation.children[0];
+  assert.match(card.className, /review-case/);
+  assert.match(card.textContent, /Caso en revisión/);
+  assert.match(card.textContent, /Cena el sábado/);
+  assert.match(card.textContent, /Anotado\./);
+  assert.match(card.textContent, /Sábado 26/);
+  assert.doesNotMatch(card.textContent, /note-7f3a9c1e|review-0a1b2c|web-dinner/, "no IDs are shown");
+  assert.match(page.elements.conversation.children[1].textContent, /¿Qué ha pasado\? ¿Qué esperabas\?/);
+  assert.equal(page.elements.conversation.children[1].querySelector(".message-review"), null, "no review of a review");
+  assert.equal(page.elements.form.hidden, false, "the review thread takes the person's explanation");
+  // Closing is the review's own state; the card says so.
+  card.querySelector(".review-case-toggle").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.deepEqual(notesCalls.find((call) => call.operation === "review_state").payload, {conversation_id: "review-0a1b2c", state: "closed"});
+  assert.match(page.elements.conversation.children[0].textContent, /Revisión cerrada/);
+  // Back to the exact message of the original thread, which is unchanged.
+  page.elements.conversation.children[0].querySelector(".review-case-source").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const original = page.elements.conversation.children.find((node) => node.dataset.requestId === "web-dinner" && node.className.includes("message-odyssey"));
+  assert.ok(original, "the original thread is shown again");
+  assert.match(original.className, /message-focus/);
+  assert.equal(page.elements.conversation.children.length, 2, "the original conversation gained nothing");
+  assert.equal(productCalls, 0);
+});
+
+test("once a review exists the action opens it, with its own words in each language", async () => {
+  const conversations = [
+    {conversation_id: "main", initial_message: "Cena el sábado", status: "completed"},
+    {conversation_id: "review-0a1b2c", status: "completed", review: {conversation_id: "review-0a1b2c", source_conversation_id: "main", request_id: "web-dinner", title: "Cena el sábado", state: "open"}},
+  ];
+  const turns = [
+    {request_id: "web-dinner", role: "user", text: "Cena el sábado"},
+    {request_id: "web-dinner", role: "assistant", text: "Anotado."},
+    {request_id: "web-other", role: "user", text: "Otra cosa"},
+    {request_id: "web-other", role: "assistant", text: "Hecho."},
+  ];
+  const page = await mountApp({turns, conversations});
+  await openConversation(page);
+  const actions = page.elements.conversation.children.map((node) => node.querySelector(".message-review")).filter(Boolean);
+  assert.deepEqual(actions.map((item) => item.textContent), ["Ver revisión", "Notificar un problema"]);
+  assert.match(actions[0].getAttribute("aria-label"), /Abre la revisión que ya empezaste/);
+  assert.match(actions[0].className, /is-existing/);
+  for (const [language, created, existing] of [["ca", "Notifica un problema", "Obre la revisió"], ["fr", "Signaler un problème", "Ouvrir la révision"], ["en", "Report a problem", "Open the review"]]) {
+    assert.equal(uiText("review.action", {}, {documentElement: {lang: language}}), created);
+    assert.equal(uiText("review.openExisting", {}, {documentElement: {lang: language}}), existing);
+    assert.notEqual(uiText("review.action", {}, {documentElement: {lang: language}}), uiText("journey.title", {}, {documentElement: {lang: language}}));
+  }
+});
+
+function mountBoundHefesto({productResult}) {
+  const notesCalls = [];
+  const productMessages = [];
+  const state = {agent: "hefesto"};
+  const draft = {kind: "forge_load", draft_id: "forge-bound1", revision: 2, document: {types: []}, published_revision: null,
+    history: [{role: "user", request_id: "hefesto-relay1", text: "Quiero una propiedad acompañantes en los viajes", relayed_from: "web-trip"},
+      {role: "assistant", request_id: "hefesto-relay1", text: "Propongo «acompañantes».", changes: [], simulations: []}]};
+  const mounted = mountApp({
+    turns: [],
+    conversations: [{conversation_id: "thread-trip", initial_message: "Quiero una propiedad acompañantes en los viajes", status: "completed"}],
+    turnsByConversation: {"thread-trip": [
+      {request_id: "web-trip", role: "user", text: "Quiero una propiedad acompañantes en los viajes"},
+      {request_id: "web-trip", role: "assistant", text: "Soy Hefesto: esto es diseño de tus notas.", speaker_id: "hefesto", status: "completed"},
+      {request_id: "hefesto-relay1", role: "assistant", text: "Propongo «acompañantes».", speaker_id: "hefesto", status: "completed"},
+    ]},
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: `web-${productMessages.length + 1}`, conversationId}),
+    requestProductResult: async ({submission}) => { productMessages.push(submission.request); return productResult(state); },
+    notesController: {requestNotes: async ({operation, payload}) => {
+      notesCalls.push({operation, payload});
+      if (operation === "conversation_agent") {
+        if (payload.agent) state.agent = payload.agent;
+        return {kind: "conversation_agent", conversation_id: payload.conversation_id, agent: state.agent, draft_id: "forge-bound1"};
+      }
+      return draft;
+    }},
+  });
+  return {mounted, notesCalls, productMessages, state};
+}
+
+test("an ordinary conversation handed to Hefesto keeps talking to it after reload, through Odyssey's single entry", async () => {
+  // User decisions 21/12/2026: any conversation starts with Odyssey and every message reaches it first;
+  // the agent its plan chose is explicit state. A continuation stays with Hefesto on the same draft.
+  const harness = mountBoundHefesto({productResult: () => ({request_id: "web-more", status: "completed", kind: "answer",
+    message: "Sigo con ello.", speaker_id: "hefesto", presentations: [{text: "Sigo con ello.", unit_id: "0", speaker_id: "hefesto"}]})});
+  const page = await harness.mounted;
+  const {notesCalls} = harness;
+  // Opening (as after a reload) reads the explicit agent state, no provider call.
+  await openConversation(page, "thread-trip");
+  for (let i = 0; i < 3; i += 1) await flush();
+  assert.deepEqual(notesCalls[0], {operation: "conversation_agent", payload: {conversation_id: "thread-trip"}});
+  assert.deepEqual(notesCalls[1], {operation: "forge_load", payload: {draft_id: "forge-bound1"}});
+  const bar = page.elements.form.querySelector(".agent-bar");
+  assert.ok(bar, "the composer says who is talking");
+  assert.match(bar.textContent, /Hablando con Hefesto/);
+  const before = notesCalls.length;
+  page.elements.input.value = "Y que sea una lista de personas";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(harness.productMessages.length, 1, "the message goes to Odyssey first");
+  assert.equal(notesCalls.some((call) => call.operation === "forge_turn"), false, "never straight to Hefesto");
+  const after = notesCalls.slice(before).map((call) => call.operation);
+  assert.ok(after.includes("conversation_agent") && after.includes("forge_load"), "it follows Hefesto's new turn on the same draft");
+  assert.ok(page.elements.form.querySelector(".agent-bar"), "still talking with Hefesto");
+  // Back to Odyssey: explicit, durable, and the composer is Odyssey's again.
+  page.elements.form.querySelector(".agent-bar-back").click();
+  for (let i = 0; i < 3; i += 1) await flush();
+  assert.ok(notesCalls.some((call) => call.operation === "conversation_agent" && call.payload.agent === "odyssey"), "the choice is saved");
+  assert.equal(page.elements.form.querySelector(".agent-bar"), null);
+  assert.equal(page.elements.form.querySelector(".hefesto-vault"), null);
+});
+
+test("a message Odyssey's plan keeps for itself brings the conversation back from Hefesto", async () => {
+  const harness = mountBoundHefesto({productResult: (state) => {
+    state.agent = "odyssey"; // what the runtime records when no unit goes to Hefesto
+    return {request_id: "web-note", status: "completed", kind: "acknowledgement", message: "He registrado el cine con Laia."};
+  }});
+  const page = await harness.mounted;
+  await openConversation(page, "thread-trip");
+  for (let i = 0; i < 3; i += 1) await flush();
+  assert.ok(page.elements.form.querySelector(".agent-bar"));
+  page.elements.input.value = "Apunta que el sábado fui al cine con Laia";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(harness.productMessages.length, 1);
+  assert.equal(page.elements.form.querySelector(".agent-bar"), null, "Odyssey is talking again");
+  assert.equal(harness.notesCalls.some((call) => call.operation === "conversation_agent" && call.payload.agent), false,
+    "the return is the plan's, not a click");
+});
+
+test("a Hefesto conversation opens in the chat view with its bubbles and its composer talks to Hefesto", async () => {
+  const notesCalls = [];
+  let productCalls = 0;
+  const draft = {kind: "forge_load", draft_id: "forge-9", revision: 3, document: {types: []}, published_revision: null,
+    history: [{role: "user", request_id: "hefesto-r1", text: "Vull participants"},
+      {role: "assistant", request_id: "hefesto-r1", text: "Proposo participants.", changes: [], simulations: []}]};
+  const page = await mountApp({
+    turns: [],
+    conversations: [{conversation_id: "hefesto-forge-9", initial_message: "Vull participants", status: "completed", has_conversational_support: true, last_speaker_id: "hefesto"}],
+    turnsByConversation: {"hefesto-forge-9": [
+      {request_id: "hefesto-welcome", role: "assistant", text: "Soc Hefest.", speaker_id: "hefesto", status: "completed"},
+      {request_id: "hefesto-r1", role: "user", text: "Vull participants"},
+      {request_id: "hefesto-r1", role: "assistant", text: "Proposo participants.", speaker_id: "hefesto", status: "completed"},
+    ]},
+    requestProductResult: async () => { productCalls += 1; throw new Error("Hefesto messages never go to the product pipeline"); },
+    notesController: {requestNotes: async ({operation, payload}) => {
+      notesCalls.push({operation, payload});
+      if (operation === "forge_turn") return {kind: "forge_turn", state: "running", assistant_text: "", draft};
+      return draft;
+    }},
+  });
+  await openConversation(page, "hefesto-forge-9");
+  const bubbles = page.elements.conversation.children.filter((node) => String(node.className).includes("message-"));
+  assert.deepEqual(bubbles.map((node) => node.dataset.speakerId), ["hefesto", "user", "hefesto"]);
+  assert.equal(bubbles[2].querySelector(".message-hefesto"), null, "no «improve with Hefesto» on Hefesto itself");
+  assert.equal(page.elements.form.hidden, false, "the composer stays available");
+  assert.equal(notesCalls[0].operation, "forge_load");
+  page.elements.input.value = "I també la data";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  const turn = notesCalls.find((call) => call.operation === "forge_turn");
+  assert.equal(turn.payload.draft_id, "forge-9");
+  assert.equal(turn.payload.message, "I també la data");
+  assert.match(turn.payload.request_id, /^hefesto-[0-9a-f]{16}$/);
+  assert.equal(productCalls, 0);
+});
+
+const FOLLOW_PENDING = {state: "pending", pending_references: 2, pending_groups: 1, reasons: ["references"], derivable: true};
+const FOLLOW_RESOLVED = {state: "resolved", pending_references: 0, pending_groups: 0, reasons: [], derivable: true};
+const FOLLOW_CLOSED = {state: "closed", pending_references: 2, pending_groups: 1, reasons: [], derivable: true};
+
+test("follow-up marks differ by shape and say their state, apart from the technical donut", () => {
+  globalThis.document = {documentElement: {lang: "es"}};
+  const doc = {createElement: (tag) => new FakeElement(tag)};
+  const t = (key, values) => uiText(key, values, globalThis.document);
+  const pending = createFollowUpMark(doc, FOLLOW_PENDING, t);
+  assert.equal(pending.className, "follow-up-mark is-pending");
+  assert.equal(pending.getAttribute("role"), "img");
+  assert.equal(pending.getAttribute("aria-label"), "Seguimiento: pendiente · 2 referencias sin resolver · 1 grupo con miembros sin confirmar");
+  assert.equal(createFollowUpMark(doc, FOLLOW_RESOLVED, t).className, "follow-up-mark is-resolved");
+  assert.equal(createFollowUpMark(doc, FOLLOW_CLOSED, t).getAttribute("aria-label").startsWith("Seguimiento: cerrado"), true);
+  // An older conversation whose facts cannot be read again shows only its technical state.
+  assert.equal(createFollowUpMark(doc, {...FOLLOW_RESOLVED, state: "unknown", derivable: false}, t), null);
+  assert.equal(createFollowUpMark(doc, undefined, t), null);
+  globalThis.document = {documentElement: {lang: "en"}};
+  assert.equal(createFollowUpMark(doc, {...FOLLOW_RESOLVED, state: "pending", reasons: ["agent"]}, t).getAttribute("aria-label"), "Follow-up: pending · the agent awaits your reply");
+});
+
+test("the thread control opens a keyboard menu, says closing confirms nothing, and toggles state", async () => {
+  globalThis.document = {documentElement: {lang: "es"}};
+  const doc = {createElement: (tag) => new FakeElement(tag)};
+  const t = (key, values) => uiText(key, values, globalThis.document);
+  const calls = [];
+  let shown = 0;
+  const control = createFollowUpControl({document: doc, followUp: FOLLOW_PENDING, t, onState: async (state) => calls.push(state), onShowPending: () => { shown += 1; }});
+  const [toggle, menu] = control.children;
+  assert.equal(toggle.tagName, "button");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(menu.hidden, true);
+  toggle.click();
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(menu.hidden, false);
+  assert.deepEqual(menu.children.map((item) => item.textContent), [
+    "Seguimiento: pendiente · 2 referencias sin resolver · 1 grupo con miembros sin confirmar",
+    "Ver pendientes", "Cerrar seguimiento", "Cerrar no confirma ninguna referencia.",
+  ]);
+  control.emit("keydown", {key: "Escape"});
+  assert.equal(menu.hidden, true);
+  toggle.click();
+  menu.children[1].click();
+  assert.equal(shown, 1);
+  toggle.click();
+  menu.children[2].click();
+  await flush();
+  assert.deepEqual(calls, ["closed"]);
+  const closed = createFollowUpControl({document: doc, followUp: FOLLOW_CLOSED, t, onState: async (state) => calls.push(state)});
+  closed.children[0].click();
+  assert.deepEqual(closed.children[1].children.map((item) => item.textContent).slice(1), ["Reabrir seguimiento"]);
+  closed.children[1].children[1].click();
+  await flush();
+  assert.deepEqual(calls, ["closed", "open"]);
+});
+
+test("Activos keeps a completed write with grey references, and leaves closed or resolved ones out", async () => {
+  const page = await mountApp({turns: [], conversations: [
+    {conversation_id: "thread-grey", initial_message: "Playa con mi familia", status: "completed", created_at: "2026-12-22T10:00:00Z", follow_up: FOLLOW_PENDING},
+    {conversation_id: "thread-done", initial_message: "Cena con Leo", status: "completed", created_at: "2026-12-22T09:00:00Z", follow_up: FOLLOW_RESOLVED},
+    {conversation_id: "thread-closed", initial_message: "Viaje", status: "completed", created_at: "2026-12-22T08:00:00Z", follow_up: FOLLOW_CLOSED},
+    {conversation_id: "thread-old", initial_message: "Antigua", status: "completed", created_at: "2026-12-01T08:00:00Z", follow_up: {...FOLLOW_RESOLVED, state: "unknown", derivable: false}},
+  ]});
+  const ids = () => page.elements.feed.children.map((card) => card.dataset.conversationId);
+  page.elements.conversationFilter.value = "active"; page.elements.conversationFilter.emit("change");
+  assert.deepEqual(ids(), ["thread-grey"]);
+  page.elements.conversationFilter.value = "completed"; page.elements.conversationFilter.emit("change");
+  assert.deepEqual(ids(), ["thread-done", "thread-closed", "thread-old"]);
+  page.elements.conversationFilter.value = "all"; page.elements.conversationFilter.emit("change");
+  const card = page.elements.feed.children[0];
+  const badge = card.querySelector(".follow-up-badge");
+  assert.equal(badge.dataset.followUp, "pending");
+  assert.equal(badge.tagName.toLowerCase(), "button");
+  page.elements.threadView.hidden = true;
+  badge.click();
+  await flush();
+  assert.equal(page.elements.threadView.hidden, false, "the badge opens its thread");
+  assert.equal(badge.querySelector(".follow-up-badge-text").textContent, "pendiente");
+  assert.ok(badge.getAttribute("aria-label").startsWith("Seguimiento: pendiente"));
+  assert.equal(card.querySelector(".feed-donut"), null, "only the follow-up is drawn");
+  assert.equal(card.dataset.technicalState, "completed", "the technical state is kept, not drawn");
+  assert.equal(page.elements.feed.children[1].querySelector(".follow-up-badge").dataset.followUp, "resolved");
+  assert.ok(card.querySelector(".feed-meta").textContent.includes("2 referencias sin resolver"));
+  assert.equal(page.elements.feed.children[3].querySelector(".follow-up-badge"), null);
+});
+
+test("the open thread shows its follow-up, closes it, and refreshes after notes change elsewhere", async () => {
+  const followUps = {"thread-grey": FOLLOW_PENDING};
+  const notesCalls = [];
+  const page = await mountApp({
+    turns: [], followUps,
+    turnsByConversation: {"thread-grey": [{request_id: "r1", role: "user", text: "Playa con mi familia"}, {request_id: "r1", role: "assistant", text: "Guardado.", status: "completed"}]},
+    // The server derives the listed follow-up again on every list, like the load.
+    conversations: [{conversation_id: "thread-grey", initial_message: "Playa con mi familia", status: "completed", created_at: "2026-12-22T10:00:00Z", get follow_up() { return followUps["thread-grey"]; }}],
+    notesController: {requestNotes: async ({operation, payload}) => {
+      notesCalls.push({operation, payload});
+      if (operation === "follow_up") { followUps["thread-grey"] = FOLLOW_CLOSED; return {kind: "follow_up", conversation_id: payload.conversation_id, follow_up: FOLLOW_CLOSED}; }
+      if (operation === "conversation_agent") return {kind: "conversation_agent", conversation_id: payload.conversation_id, agent: "odyssey", draft_id: null};
+      throw new Error("unexpected");
+    }},
+  });
+  await openConversation(page, "thread-grey");
+  const toggle = () => page.elements.threadFollowUp.querySelector(".follow-up-toggle");
+  assert.equal(toggle().dataset.followUp, "pending");
+  toggle().click();
+  page.elements.threadFollowUp.querySelector(".follow-up-state").click();
+  await flush(); await flush();
+  assert.deepEqual(notesCalls.filter((item) => item.operation === "follow_up"), [{operation: "follow_up", payload: {conversation_id: "thread-grey", state: "closed"}}]);
+  assert.equal(toggle().dataset.followUp, "closed");
+  // A reference resolved from Notes: the thread reads its follow-up again without a reload.
+  followUps["thread-grey"] = FOLLOW_RESOLVED;
+  page.document.dispatchEvent(new CustomEvent("odyssey:notes-mutated", {detail: {source: "notes"}}));
+  await flush(); await flush();
+  assert.equal(toggle().dataset.followUp, "resolved");
+  const loads = page.conversationOperations.filter((item) => item.operation === "load" && item.payload.limit === 1);
+  assert.equal(loads.length, 1);
+  // A new message thread: the previous thread's mark goes away with it.
+  page.elements.newRequest.click();
+  await flush();
+  assert.equal(page.elements.threadFollowUp.children.length, 0);
+});
+
+test("Olimpo shows the native agents read-only, Quirón as a personal template and a new-agent card that opens Gaia", async () => {
+  const page = await mountApp({turns: []});
+  page.elements.olimpoTab.click();
+  await flush();
+  const surface = page.elements.olimpo;
+  assert.equal(surface.hidden, false);
+  assert.equal(page.elements.notes.hidden, true);
+  assert.equal(page.elements.olimpoTab.getAttribute("aria-current"), "page");
+  const cards = surface.querySelectorAll(".olimpo-card").filter(card => card.dataset.agent);
+  assert.deepEqual(cards.map(card => card.dataset.agent), [...NATIVE_AGENTS, ...PERSONAL_AGENTS].map(agent => agent.id));
+  assert.deepEqual(cards.map(card => card.dataset.agent), ["hermes", "hades", "cronos", "iris", "atenea", "hefesto", "gaia", "mnemosyne", "quiron"]);
+  // Native cards only open a read-only sheet; the one other control creates an agent with Gaia.
+  const enabled = surface.querySelectorAll("button").filter(button => !button.disabled);
+  assert.equal(enabled.length, cards.length + 1);
+  assert.ok(enabled.filter(button => !button.className.includes("olimpo-new")).every(button => button.className === "olimpo-card-open"));
+  const create = surface.querySelector(".olimpo-new");
+  assert.equal(create.disabled, false);
+  assert.match(create.textContent, /Crear con Gaia/);
+  // Every card shows its approved sculpture (card composition, local same-origin file).
+  const sources = cards.map(card => card.querySelector("img")?.src);
+  // Mnemósine (26/12) has no approved sculpture yet: her card shows the pending icon, no image.
+  assert.deepEqual(sources, ["hermes", "hades", "cronos", "iris", "atenea", "hefesto", "gaia", "mnemosyne", "quiron"].map(name => `./portraits/${name}.webp`));
+  // Hermes keeps the mythological reference in the compact role and in the full description.
+  const hermes = cards.find(card => card.dataset.agent === "hermes");
+  assert.match(hermes.textContent, /Hades|Hadès/);
+  assert.match(hermes.title, /(Hades|Hadès).*(memoria|memory|mémoire|memòria)/);
+  // Quirón (v1, 28/12) is a personal template: its card is personal, activated from its sheet.
+  const quiron = cards.find(card => card.dataset.agent === "quiron");
+  assert.match(quiron.querySelector(".olimpo-badge").textContent, /Personal/);
+});
+
+function fakeOlimpoBackend() {
+  // In-memory stand-in for the runtime's Olimpo operations; the digest is opaque to the page.
+  const calls = [];
+  const capabilities = [
+    {id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]},
+    {id: "reminders.create", kind: "tool", effect: "bounded_write", modes: ["off", "propose", "autonomous"], limits: {max_per_day: {min: 1, max: 10, default: 3}}},
+    {id: "delegate.hefesto.schema", kind: "delegation", effect: "schema_proposal", modes: ["off", "propose"], specialist: "hefesto", separate_approval: "schema_publication"},
+  ];
+  const off = () => Object.fromEntries(capabilities.map(c => [c.id, {mode: "off"}]));
+  let draft = null;
+  let agents = [];
+  let memory = {revision: 0, entries: []};
+  const chatTurns = [{role: "assistant", text: "Soy Euterpe. Te acompaño en tu práctica de piano.", speaker_id: "pa-0123456789abcdef"}];
+  let proposals = [];
+  let delegatedActions = [];
+  let visuals = [];
+  const view = () => ({...draft, capabilities, permissions_digest: `digest-${draft.revision}`, autonomous: Object.entries(draft.permissions).filter(([, g]) => g.mode === "autonomous").map(([id]) => id)});
+  const handle = async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "conversation_agent") return {kind: "conversation_agent", conversation_id: payload.conversation_id, agent: "odyssey", draft_id: null};
+    if (operation === "olimpo_agents") return {kind: operation, agents, capabilities};
+    if (operation === "gaia_begin") { draft = {draft_id: payload.draft_id, revision: 1, state: "drafting", agent_id: null, definition: {name: "", description: "", mission: "", instructions: "", portrait: {kind: "placeholder", accent: "sage"}}, permissions: off(), proposed_permissions: [], simulations: [], history: []}; return {kind: operation, draft: view(), conversation_id: `gaia-${payload.draft_id}`}; }
+    if (payload.expected_revision !== undefined && draft && operation.startsWith("gaia_") && payload.expected_revision !== draft.revision) throw new Error("stale");
+    if (operation === "gaia_turn") {
+      draft.history.push({role: "user", text: payload.message}, {role: "assistant", text: "Te propongo a Euterpe."});
+      draft.definition = {...draft.definition, name: "Euterpe", mission: "Practicar piano."};
+      draft.proposed_permissions = [{capability_id: "reminders.create", mode: "autonomous", reason: "Sesiones."}];
+      draft.revision += 1;
+      return {kind: operation, draft: {...view(), name_suggestions: ["Euterpe", "Orfeo"]}};
+    }
+    if (operation === "gaia_update") { if (payload.permissions) draft.permissions = {...off(), ...payload.permissions}; if (payload.definition) draft.definition = {...draft.definition, ...payload.definition}; draft.simulations = []; draft.revision += 1; return {kind: operation, draft: view()}; }
+    if (operation === "gaia_simulate") {
+      draft.simulations = [{effects: "none", capabilities: capabilities.map(c => ({capability_id: c.id, decision: {off: "not_granted", consult: "consult", propose: "proposal", autonomous: "autonomous"}[draft.permissions[c.id].mode], executor_exists: true})), scenarios: [{request: "Recuérdame practicar el jueves", capability_id: "reminders.create", decision: "autonomous"}]}];
+      draft.revision += 1; return {kind: operation, draft: view()};
+    }
+    if (operation === "gaia_save") {
+      if (payload.consent.permissions_digest !== `digest-${draft.revision}` || payload.consent.accepted !== true) throw new Error("consent");
+      const agent = {agent_id: "pa-0123456789abcdef", revision: 1, ...draft.definition, permissions: draft.permissions, consent: payload.consent, permission_history: [{at: "2026-12-23T10:00:00Z", by: "user", via: "gaia", changes: [{capability_id: "reminders.create"}]}]};
+      agents = [agent]; draft.state = "saved"; draft.revision += 1;
+      return {kind: operation, agent, draft: view()};
+    }
+    if (operation === "agent_memory") {
+      if (payload.action === "add") memory = {revision: memory.revision + 1, entries: [...memory.entries, {id: "m-1", kind: payload.kind, text: payload.text, source: "user", status: "active"}]};
+      return {kind: operation, memory};
+    }
+    if (operation === "personal_agent_permissions") { agents[0] = {...agents[0], revision: agents[0].revision + 1, permissions: {...off(), ...payload.permissions}}; return {kind: operation, agent: agents[0]}; }
+    if (operation === "agent_chat_begin") return {kind: operation, conversation_id: `agent-${payload.agent_id}`, agent: agents[0], turns: chatTurns, journal: {revision: 1, proposals, actions: delegatedActions, visuals}};
+    if (operation === "agent_chat_turn") {
+      chatTurns.push({role: "user", text: payload.message}, {role: "assistant", text: "Claro.\n\nPropuesta de recordatorio, pendiente de tu confirmación: practicar (25/12/2026 18:00).", speaker_id: payload.agent_id});
+      if (payload.message.startsWith("iris")) {
+        visuals = [{visual_id: "v-1", state: "ready", title: "Prácticas", request: "prácticas por semana", chart: {chart: {type: "bar", title: "Prácticas", x_column: "w", value_column: "n"}, columns: ["w", "n"], rows: [["s1", 2]], state: "ready"}}];
+        proposals = [];
+      } else proposals = payload.message.startsWith("atenea")
+        ? [{proposal_id: "p-3", kind: "delegation", capability_id: "delegate.atenea.support", specialist: "Atenea", addressed_agent: "athena_guide", separate_approval: "github_submission", request: "¿Cómo comparto una nota?", status: "pending"}]
+        : payload.message.startsWith("tarea")
+        ? [{proposal_id: "p-2", kind: "delegation", capability_id: "tasks.create", specialist: "Hermes", request: "Crea una tarea: repasar el preludio", status: "pending"}]
+        : [{proposal_id: "p-1", spec: {text: "practicar", anchor: {kind: "absolute", at: "2026-12-25T18:00:00+01:00"}}, status: "pending"}];
+      return {kind: operation, conversation_id: `agent-${payload.agent_id}`, turn: {answer: chatTurns.at(-1).text, outcomes: []}, journal: {revision: 2, proposals, actions: [], visuals}};
+    }
+    if (operation === "agent_chat_decide" && payload.proposal_id === "p-3") {
+      proposals = [];
+      const delegation = {conversation_id: "thread-3333333333333333333333333333aaaa", request_id: "delegation-333333333333333333333333", message: "¿Cómo comparto una nota?", specialist: "Atenea", addressed_agent: "athena_guide"};
+      return {kind: operation, proposal: {proposal_id: payload.proposal_id, status: "accepted"}, journal: {revision: 3, proposals, actions: []}, delegation};
+    }
+    if (operation === "agent_chat_decide" && payload.proposal_id === "p-2") {
+      proposals = [];
+      const delegation = {conversation_id: "thread-0123456789abcdef0123456789abcdef", request_id: "delegation-0123456789abcdef01234567", message: "Crea una tarea: repasar el preludio", specialist: "Hermes"};
+      delegatedActions = [{capability_id: "tasks.create", decision: "confirmed_by_user", outcome: "delegated", conversation_id: delegation.conversation_id}];
+      return {kind: operation, proposal: {proposal_id: payload.proposal_id, status: "accepted"}, journal: {revision: 3, proposals, actions: delegatedActions}, delegation};
+    }
+    if (operation === "agent_chat_decide") { proposals = []; chatTurns.push({role: "assistant", text: "Te lo recordaré: practicar.", speaker_id: payload.agent_id}); return {kind: operation, proposal: {proposal_id: payload.proposal_id, status: "accepted"}, journal: {revision: 3, proposals, actions: []}}; }
+    throw new Error(`unexpected ${operation}`);
+  };
+  return {calls, handle};
+}
+
+const find = (root, ...selectors) => selectors.reduce((node, selector) => node?.querySelector(selector) ?? null, root);
+
+test("Gaia defines, simulates and saves a personal agent only with explicit consent; its sheet shows permissions and memory", async () => {
+  const backend = fakeOlimpoBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelector(".olimpo-new").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const panel = () => surface.querySelector(".gaia-panel");
+  assert.ok(panel(), "the new-agent card opens Gaia's panel");
+  assert.match(panel().querySelector(".gaia-chat").textContent, /Soy Gaia/);
+  const begin = backend.calls.find(call => call.operation === "gaia_begin");
+  assert.match(begin.payload.draft_id, /^gaia-[0-9a-f]+$/);
+  // A message to Gaia: she drafts the profile and proposes; permissions stay off.
+  find(panel(), ".gaia-composer", "textarea").value = "Quiero practicar piano";
+  panel().querySelector(".gaia-composer").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(panel().querySelectorAll("input").find(input => input.name === "name").value, "Euterpe");
+  const reminders = panel().querySelectorAll(".gaia-permission").find(row => row.dataset.capability === "reminders.create");
+  assert.equal(reminders.querySelector("select").value, "off");
+  assert.match(reminders.querySelector(".gaia-proposal").textContent, /Gaia propone: Autónomo/);
+  // The person applies the proposal and saves permissions; then simulates without effects.
+  find(reminders, ".gaia-proposal", ".gaia-chip").click();
+  find(panel(), ".gaia-permissions").querySelectorAll(".gaia-secondary").at(-1).click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.deepEqual(backend.calls.find(call => call.operation === "gaia_update").payload.permissions, {"reminders.create": {mode: "autonomous", limits: {max_per_day: 3}}});
+  find(panel(), ".gaia-simulation", ".gaia-secondary").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.match(panel().querySelector(".gaia-simulation").textContent, /no se ha ejecutado nada/);
+  assert.match(panel().querySelector(".gaia-simulation").textContent, /Recuérdame practicar el jueves/);
+  // Saving needs both checks: the general consent and the named autonomous one.
+  const checks = find(panel(), ".gaia-consent").querySelectorAll("input");
+  assert.equal(checks.length, 2);
+  assert.match(panel().querySelector(".gaia-consent").textContent, /Euterpe actúe sin preguntarme en «Crear recordatorios» \(máximo 3 al día\)/);
+  panel().querySelector(".gaia-primary").click();
+  await flush();
+  assert.equal(backend.calls.some(call => call.operation === "gaia_save"), false, "no save without consent");
+  for (const box of checks) box.checked = true;
+  panel().querySelector(".gaia-primary").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const save = backend.calls.find(call => call.operation === "gaia_save");
+  assert.deepEqual(save.payload.consent, {accepted: true, permissions_digest: "digest-4", autonomous: ["reminders.create"]});
+  // The saved agent's sheet: permissions it can only lower here, its trace and its own memory.
+  const sheet = surface.querySelector(".personal-sheet");
+  assert.ok(sheet, "saving opens the agent's sheet");
+  assert.match(sheet.textContent, /Euterpe/);
+  assert.match(sheet.querySelector(".olimpo-sheet-action").textContent, /Hablar con Euterpe/);
+  assert.equal(sheet.querySelector(".olimpo-sheet-action").dataset.action, "talk");
+  const lower = find(sheet, ".gaia-permission", "select");
+  assert.deepEqual(lower.children.map(option => option.value), ["off", "propose", "autonomous"]);
+  assert.match(sheet.textContent, /No son notas de Hades/);
+  find(sheet, ".memory-add", "input").value = "Prefiere sesiones cortas.";
+  sheet.querySelector(".memory-add").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.match(surface.querySelector(".personal-sheet").textContent, /Prefiere sesiones cortas\./);
+  assert.match(surface.querySelector(".personal-sheet").textContent, /Escrito por ti/);
+  // Revoking from the sheet needs no consent.
+  find(surface, ".personal-sheet", ".gaia-permission", "select").value = "off";
+  find(surface, ".personal-sheet", ".gaia-permission", "select").emit("change");
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.deepEqual(backend.calls.find(call => call.operation === "personal_agent_permissions").payload.permissions, {});
+  assert.equal(backend.calls.some(call => ["forge_turn", "query"].includes(call.operation)), false, "no other agent or note operation ran");
+});
+
+test("A saved personal agent talks in its own thread from its sheet or «@Name»; proposals wait for the person", async () => {
+  const backend = fakeOlimpoBackend();
+  let productCalls = 0;
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle},
+    requestProductResult: async () => { productCalls += 1; throw new Error("Hermes must not receive «@Euterpe»"); }});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  // Create and save Euterpe through the same Gaia flow (proposals stay proposals).
+  surface.querySelector(".olimpo-new").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const gaia = () => surface.querySelector(".gaia-panel");
+  find(gaia(), ".gaia-composer", "textarea").value = "Quiero practicar piano";
+  gaia().querySelector(".gaia-composer").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  for (const box of find(gaia(), ".gaia-consent").querySelectorAll("input")) box.checked = true;
+  gaia().querySelector(".gaia-primary").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  // «Hablar con Euterpe» opens its thread: the fixed welcome, its scope, and no Hermes composer.
+  find(surface, ".personal-sheet", ".olimpo-sheet-action").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const chat = () => surface.querySelector(".agent-chat-panel");
+  assert.ok(chat(), "the sheet opens the agent's chat");
+  assert.match(chat().textContent, /Soy Euterpe/);
+  assert.match(chat().querySelector(".agent-chat-scope").textContent, /Solo actúa cuando le escribes/);
+  find(chat(), ".gaia-composer", "textarea").value = "Recuérdame practicar mañana a las 18";
+  chat().querySelector(".gaia-composer").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  const turn = backend.calls.find(call => call.operation === "agent_chat_turn");
+  assert.equal(turn.payload.agent_id, "pa-0123456789abcdef");
+  assert.match(turn.payload.request_id, /^agent-[0-9a-f]+$/);
+  assert.match(chat().textContent, /pendiente de tu confirmación/);
+  const proposal = chat().querySelector(".agent-proposal");
+  assert.equal(proposal.dataset.proposalId, "p-1");
+  proposal.querySelector(".gaia-primary").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.deepEqual(backend.calls.find(call => call.operation === "agent_chat_decide").payload, {agent_id: "pa-0123456789abcdef", proposal_id: "p-1", decision: "accept", language: "es"});
+  assert.equal(chat().querySelector(".agent-proposal"), null);
+  assert.match(chat().textContent, /Te lo recordaré: practicar/);
+  // Typing «@Eu» suggests Euterpe (a personal agent) beside Odyssey's own agents.
+  page.elements.form.append(page.elements.input);
+  page.elements.input.value = "@Eu";
+  page.elements.input.emit("input");
+  const personalOption = page.elements.form.querySelectorAll(".mention-option").find(option => option.dataset.personal === "true");
+  assert.equal(personalOption?.dataset.agent, "pa-0123456789abcdef");
+  personalOption.click();
+  assert.equal(page.elements.input.value, "@Euterpe ");
+  // «@Euterpe …» in the main composer goes to Euterpe's own thread, not to Hermes.
+  page.elements.input.value = "@euterpe recuérdame la escala el viernes";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 6; i += 1) await flush();
+  const routed = backend.calls.filter(call => call.operation === "agent_chat_turn").at(-1);
+  assert.equal(routed.payload.message, "recuérdame la escala el viernes");
+  assert.equal(productCalls, 0, "Hermes received nothing");
+  assert.equal(backend.calls.some(call => ["forge_turn", "query"].includes(call.operation)), false);
+});
+
+test("A confirmed request for Hermes is sent once, as the person's own message, to a new conversation", async () => {
+  const backend = fakeOlimpoBackend();
+  const sent = [];
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle},
+    requestProductResult: async ({submission, conversationId}) => { sent.push({submission, conversationId}); return {status: "completed", reply: "Hecho."}; }});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelector(".olimpo-new").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const gaia = () => surface.querySelector(".gaia-panel");
+  find(gaia(), ".gaia-composer", "textarea").value = "Quiero practicar piano";
+  gaia().querySelector(".gaia-composer").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  for (const box of find(gaia(), ".gaia-consent").querySelectorAll("input")) box.checked = true;
+  gaia().querySelector(".gaia-primary").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  find(surface, ".personal-sheet", ".olimpo-sheet-action").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const chat = () => surface.querySelector(".agent-chat-panel");
+  find(chat(), ".gaia-composer", "textarea").value = "tarea: repasar el preludio";
+  chat().querySelector(".gaia-composer").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  // The card shows the exact request; nothing is sent before the person confirms.
+  const proposal = chat().querySelector(".agent-proposal");
+  assert.equal(proposal.dataset.operation, "delegation");
+  assert.equal(proposal.querySelector(".agent-proposal-request").textContent, "Crea una tarea: repasar el preludio");
+  assert.match(proposal.querySelector(".gaia-primary").textContent, /Enviar a Hermes/);
+  assert.equal(sent.length, 0);
+  proposal.querySelector(".gaia-primary").click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.equal(sent.length, 1, "the approved request is delivered once");
+  assert.equal(sent[0].submission.request, "Crea una tarea: repasar el preludio");
+  assert.equal(sent[0].submission.requestId, "delegation-0123456789abcdef01234567");
+  assert.equal(sent[0].conversationId, "thread-0123456789abcdef0123456789abcdef");
+});
+
+test("Atenea gets the confirmed request by explicit selection, and Iris's real chart appears in the agent's thread", async () => {
+  const backend = fakeOlimpoBackend();
+  const sent = [];
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle},
+    requestProductResult: async ({submission, conversationId}) => { sent.push({submission, conversationId}); return {status: "completed", reply: "Hecho."}; }});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelector(".olimpo-new").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const gaia = () => surface.querySelector(".gaia-panel");
+  find(gaia(), ".gaia-composer", "textarea").value = "Quiero practicar piano";
+  gaia().querySelector(".gaia-composer").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  for (const box of find(gaia(), ".gaia-consent").querySelectorAll("input")) box.checked = true;
+  gaia().querySelector(".gaia-primary").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  find(surface, ".personal-sheet", ".olimpo-sheet-action").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const chat = () => surface.querySelector(".agent-chat-panel");
+  const say = async (text) => { find(chat(), ".gaia-composer", "textarea").value = text; chat().querySelector(".gaia-composer").emit("submit", {preventDefault() {}}); for (let i = 0; i < 4; i += 1) await flush(); };
+  await say("iris: prácticas por semana");
+  const relay = chat().querySelector(".agent-relay");
+  assert.equal(relay?.dataset.specialist, "iris");
+  assert.match(relay.textContent, /Iris ha preparado esta visualización/);
+  assert.equal(sent.length, 0, "consulting Iris sends nothing to a conversation");
+  await say("atenea: ¿cómo comparto una nota?");
+  const card = chat().querySelector(".agent-proposal");
+  assert.equal(card.dataset.specialist, "athena_guide");
+  assert.match(card.textContent, /Petición para Atenea/);
+  assert.match(card.querySelector(".agent-proposal-approval").textContent, /enviar a GitHub/);
+  card.querySelector(".gaia-primary").click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].submission.addressedAgent, "athena_guide");
+  assert.equal(sent[0].submission.request, "¿Cómo comparto una nota?");
+  assert.equal(sent[0].conversationId, "thread-3333333333333333333333333333aaaa");
+});
+
+test("«@Name» names a personal agent only by its exact name, and a native or unknown name is not one", () => {
+  const agents = [{agent_id: "pa-1", name: "Euterpe"}, {agent_id: "pa-2", name: "Clío Musa"}];
+  assert.deepEqual(personalAgentMention("@Euterpe, hola", agents), {agent: agents[0], request: "hola"});
+  assert.equal(personalAgentMention("@ClioMusa ve", agents).agent.agent_id, "pa-2");
+  assert.equal(personalAgentMention("@Euter hola", agents), null);
+  assert.equal(personalAgentMention("hola @Euterpe", agents), null);
+  assert.equal(personalAgentMention("@Euterpe hola", null), null);
+});
+
+test("«@» suggestions list the person's own agents after Odyssey's, by name prefix", () => {
+  const agents = [{agent_id: "pa-1", name: "Euterpe"}, {agent_id: "pa-2", name: "Clío Musa"}];
+  assert.deepEqual(suggestPersonalAgents("@eu", agents).map(a => a.agent_id), ["pa-1"]);
+  assert.deepEqual(suggestPersonalAgents("@clio", agents).map(a => a.agent_id), ["pa-2"]);
+  assert.equal(suggestPersonalAgents("@", agents).length, 2);
+  assert.deepEqual(suggestPersonalAgents("@eu hola", agents), []);
+  assert.deepEqual(suggestPersonalAgents("@eu", null), []);
+});
+
+test("A Gaia thread from the conversation list opens her panel in Olimpo, never Hermes' composer", async () => {
+  const calls = [];
+  const draft = {draft_id: "gaia-abc123", revision: 3, state: "drafting", agent_id: null, definition: {name: "Clío", description: "", mission: "", instructions: "", portrait: {kind: "placeholder", accent: "sea"}},
+    permissions: {"notes.read": {mode: "off"}}, proposed_permissions: [], simulations: [], history: [{role: "user", text: "Hola"}, {role: "assistant", text: "Hola, soy Gaia."}],
+    capabilities: [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}], permissions_digest: "d", autonomous: []};
+  const page = await mountApp({turns: [], conversations: [{conversation_id: "gaia-gaia-abc123", initial_message: "Hola", status: "completed"}],
+    notesController: {requestNotes: async ({operation, payload}) => {
+      calls.push(operation);
+      if (operation === "gaia_load") return {kind: operation, draft};
+      if (operation === "olimpo_agents") return {kind: operation, agents: [], capabilities: draft.capabilities};
+      return {kind: "conversation_agent", conversation_id: payload.conversation_id, agent: "odyssey", draft_id: null};
+    }}});
+  await openConversation(page, "gaia-gaia-abc123");
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.ok(calls.includes("gaia_load"));
+  assert.equal(page.elements.olimpo.hidden, false);
+  assert.match(page.elements.olimpo.querySelector(".gaia-chat").textContent, /Hola, soy Gaia\./);
+});
+
+const part = (sheet, name) => sheet.querySelectorAll(".olimpo-sheet-section").find(section => section.dataset.section === name);
+
+test("An Olimpo card opens a generic read-only sheet with current and later capabilities and a way back", async () => {
+  const page = await mountApp({turns: []});
+  page.elements.olimpoTab.click();
+  await flush();
+  const surface = page.elements.olimpo;
+  const openSheet = id => surface.querySelectorAll(".olimpo-card").find(card => card.dataset.agent === id).querySelector(".olimpo-card-open").click();
+  openSheet("hades");
+  let sheet = surface.querySelector(".olimpo-sheet");
+  assert.equal(sheet?.dataset.agent, "hades");
+  assert.equal(surface.querySelectorAll(".olimpo-card").length, 0);
+  const sections = sheet.querySelectorAll(".olimpo-sheet-section").map(section => section.dataset.section);
+  assert.deepEqual(sections, ["odyssey", "memory", "can", "myth"]);
+  assert.match(part(sheet, "myth").textContent, /Cerbero|Cerberus|Cèrber|Cerbère/);
+  assert.ok(part(sheet, "can").querySelectorAll("li").length >= 2);
+  // Nothing in a sheet edits the agent; the only actions are going back and the agent's own action.
+  assert.deepEqual(sheet.querySelectorAll("button").map(button => button.className), ["olimpo-sheet-back", "olimpo-sheet-action"]);
+  // A language change keeps the open sheet, now localized.
+  page.document.documentElement.lang = "fr";
+  page.document.dispatchEvent({type: "odyssey:interface-language-change"});
+  sheet = surface.querySelector(".olimpo-sheet");
+  assert.equal(sheet?.dataset.agent, "hades");
+  assert.match(sheet.querySelector(".olimpo-sheet-back").textContent, /Olympe/);
+  page.document.documentElement.lang = "es";
+  page.document.dispatchEvent({type: "odyssey:interface-language-change"});
+  sheet.querySelector(".olimpo-sheet-back").click();
+  assert.equal(surface.querySelector(".olimpo-sheet"), null);
+  assert.equal(surface.querySelectorAll(".olimpo-card").filter(card => card.dataset.agent).length, 9);
+  // Gaia (phase 2) creates agents: her sheet says what she does now and offers to start.
+  openSheet("gaia");
+  sheet = surface.querySelector(".olimpo-sheet");
+  assert.equal(sheet.querySelector(".olimpo-sheet-action").dataset.action, "create");
+  assert.equal(sheet.querySelector(".olimpo-sheet-action").disabled, false);
+  assert.match(part(sheet, "can").textContent, /consentimiento explícito/);
+  assert.match(part(sheet, "later").textContent, /Retratos personales/);
+  sheet.querySelector(".olimpo-sheet-back").click();
+  // Quirón (v1, 28/12): a guide the person activates through Gaia's draft and consent.
+  for (const id of ["quiron"]) {
+    openSheet(id);
+    sheet = surface.querySelector(".olimpo-sheet");
+    const action = sheet.querySelector(".olimpo-sheet-action");
+    assert.equal(action.dataset.action, "activate");
+    assert.equal(action.disabled, false);
+    assert.match(action.textContent, /Activar a Quirón/);
+    assert.match(part(sheet, "can").textContent, /itinerario que tú validas/);
+    assert.doesNotMatch(sheet.textContent, /mentor|examen|evalúa|puntúa/i);
+    sheet.querySelector(".olimpo-sheet-back").click();
+  }
+  // The header tab always returns to the catalogue.
+  openSheet("iris");
+  page.elements.olimpoTab.click();
+  assert.equal(surface.querySelector(".olimpo-sheet"), null);
+});
+
+test("A sheet's action opens a realm, or a draft thread addressed with the existing @mention", async () => {
+  const submissions = [];
+  const page = await mountApp({
+    turns: [],
+    createSubmission: (request, _crypto, conversationId) => {
+      const submission = {request, requestId: `o-${submissions.length + 1}`, conversationId};
+      submissions.push(submission);
+      return submission;
+    },
+    requestProductResult: () => new Promise(() => {}),
+  });
+  const surface = page.elements.olimpo;
+  const action = id => {
+    page.elements.olimpoTab.click();
+    surface.querySelectorAll(".olimpo-card").find(card => card.dataset.agent === id).querySelector(".olimpo-card-open").click();
+    return surface.querySelector(".olimpo-sheet-action");
+  };
+  // Realms without their own conversation open their section.
+  for (const [id, view] of [["hades", "notes"], ["cronos", "calendar"], ["iris", "insights"]]) {
+    const button = action(id);
+    assert.equal(button.dataset.action, "realm");
+    button.click();
+    assert.equal(page.document.documentElement.dataset.activeView, view);
+  }
+  // Conversational agents: a new draft thread whose composer names them; nothing is sent or saved yet.
+  const {form, input} = page.elements;
+  form.append(input);
+  page.document.documentElement.lang = "es";
+  for (const [id, speaker, name] of [["hermes", "odyssey", "Hermes"], ["atenea", "athena_guide", "Atenea"], ["hefesto", "hefesto", "Hefesto"]]) {
+    const button = action(id);
+    assert.equal(button.dataset.action, "talk");
+    button.click();
+    await flush();
+    assert.equal(page.document.documentElement.dataset.activeView, "chat");
+    assert.equal(input.value, `@${name} `);
+    assert.equal(form.querySelector(".mention-chip")?.dataset.agent, speaker);
+    assert.equal(submissions.length, 0);
+  }
+  input.value = "@Atenea ¿qué es un fact?";
+  input.emit("input");
+  form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].addressedAgent, "athena_guide");
+  assert.equal(submissions[0].request, "¿qué es un fact?");
+});
+
+test("The approved compass emblem marks Odyssey in the menu and the welcome, and nowhere else", async () => {
+  const html = readFileSync(new URL("../odyssey_web/index.html", import.meta.url), "utf8");
+  assert.match(html, /<img class="brand-mark drawer-mark brand-emblem" src="\.\/portraits\/odyssey-compass-96\.webp" alt="" width="32" height="32"/);
+  assert.equal((html.match(/odyssey-compass/g) ?? []).length, 1, "only the menu heading in the page itself");
+  const hero = createJourneyHero(new FakeDocument());
+  const emblem = hero.querySelector(".odyssey-journey-emblem");
+  assert.equal(emblem.src, "./portraits/odyssey-compass-96.webp");
+  assert.equal(emblem.alt, "", "decorative: the word Odyssey beside it is the name");
+  assert.match(hero.querySelector(".odyssey-journey-brand").textContent, /Odyssey/);
+  // Hermes' portrait, the header's realm medallions and the nav icons keep their own images.
+  for (const file of ["speaker-identities.js", "icons.js"]) {
+    assert.doesNotMatch(readFileSync(new URL(`../odyssey_web/${file}`, import.meta.url), "utf8"), /odyssey-compass/);
+  }
+});
+
+test("Realm headings show the realm's approved medal, Forja and Olimpo included", async () => {
+  const page = await mountApp({turns: []});
+  const icon = () => page.elements.activeRealmIcon;
+  for (const [tab, god] of [["notesTab", "hades"], ["calendarTab", "cronos"], ["insightsTab", "iris"], ["forgeTab", "forge"], ["olimpoTab", "olimpo"]]) {
+    page.elements[tab].click();
+    const image = icon().querySelector("img");
+    assert.equal(image?.className, "realm-medal");
+    assert.equal(image.src, `./portraits/${god}-medal.webp`);
+    // Edgar, 23/12: the medallion goes only beside the title, never on the navigation icons.
+    for (const nav of ["notesTab", "calendarTab", "insightsTab", "olimpoTab"]) {
+      assert.equal(page.elements[nav].querySelector("img"), null, `${nav} keeps its line icon`);
+      assert.ok(page.elements[nav].querySelector("svg"), `${nav} keeps its line icon`);
+    }
+  }
+  assert.equal(medalUrl("gaia"), null);
+});
+
+test("approved portraits: square avatars for threads and realm headings, full composition for cards", () => {
+  assert.equal(portraitUrl("odyssey"), "./portraits/hermes-avatar.webp");
+  assert.equal(portraitUrl("athena_guide"), "./portraits/atenea-avatar.webp");
+  assert.equal(portraitUrl("hades", {card: true}), "./portraits/hades.webp");
+  // Quirón has an approved card portrait for his «coming soon» card; he is not a conversational speaker.
+  assert.equal(portraitUrl("quiron", {card: true}), "./portraits/quiron.webp");
+  assert.equal(speakerIdentity("quiron").id, "odyssey");
+  assert.equal(portraitUrl("__proto__"), null);
+  const avatar = createSpeakerAvatarFor("hefesto");
+  assert.equal(avatar.src, "./portraits/hefesto-avatar.webp");
+  // Agents without an approved Olimpo portrait keep their earlier portrait.
+  assert.match(createSpeakerAvatarFor("atlas").src, /^data:image\//);
+});
+
+test("Hermes is only a visible name: the persisted agent ID and the Gaia stage ID stay unchanged", () => {
+  assert.equal(speakerIdentity("odyssey", "es").id, "odyssey");
+  assert.equal(speakerIdentity("odyssey", "fr").name, "Hermès");
+  assert.equal(uiText("journey.ai.gaia.name") === "Gaia", false, "Gaia is reserved for the agent creator");
+});
+
+
+test("@ in the composer: suggestions, a recipient chip, explicit sending and the chip after reload", async () => {
+  const submissions = [];
+  const page = await mountApp({
+    turns: [], conversations: [{conversation_id: "mention-thread"}],
+    turnsByConversation: {"mention-thread": [
+      {request_id: "m0", role: "user", text: "¿cómo creo un tipo?", addressed_agent: "athena_guide"},
+      {request_id: "m0", role: "assistant", text: "Así se crea.", status: "completed", speaker_id: "athena_guide"},
+    ]},
+    createSubmission: (request, _crypto, conversationId) => {
+      const submission = {request, requestId: `m-${submissions.length + 1}`, conversationId};
+      submissions.push(submission);
+      return submission;
+    },
+    requestProductResult: () => new Promise(() => {}),
+  });
+  await openConversation(page, "mention-thread");
+  // M-P10: the saved turn shows who it was addressed to.
+  const saved = page.elements.conversation.querySelector(".message-mention");
+  assert.equal(saved?.dataset.agent, "athena_guide");
+  const {form, input} = page.elements;
+  form.append(input);
+  input.value = "@He";
+  input.emit("input");
+  const options = form.querySelectorAll(".mention-option").map(option => option.dataset.agent);
+  assert.deepEqual(options, ["odyssey", "hefesto"]);
+  form.querySelectorAll(".mention-option")[1].click();
+  assert.equal(input.value, "@Hefesto ");
+  input.value = "@Hefesto quiero un tipo Receta";
+  input.emit("input");
+  assert.equal(form.querySelector(".mention-chip")?.dataset.agent, "hefesto");
+  // M-P6: two agents at the start send nothing.
+  input.value = "@Atenea @Hefesto ayuda";
+  input.emit("input");
+  form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.equal(submissions.length, 0);
+  assert.ok(form.querySelector(".mention-note"));
+  // A chip with no message yet sends nothing either.
+  input.value = "@Atenea";
+  form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.equal(submissions.length, 0);
+  // M-P8/M-P9: the request is the text without the mention, with the chosen stable ID.
+  input.value = "@Atenea ¿cómo creo un tipo de nota?";
+  form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].request, "¿cómo creo un tipo de nota?");
+  assert.equal(submissions[0].addressedAgent, "athena_guide");
+  // M-P5: an unknown agent is literal text routed automatically.
+  input.value = "@Zeus hola";
+  form.emit("submit", {preventDefault() {}});
+  await flush();
+  assert.equal(submissions[1].request, "@Zeus hola");
+  assert.equal(submissions[1].addressedAgent, undefined);
+});
+
+
+test("a note's + opens a new thread whose origin is that note: text unchanged, the note travels apart", async () => {
+  const submissions = [];
+  const page = await mountApp({
+    turns: [], conversations: [],
+    createSubmission: (request, _crypto, conversationId) => {
+      const submission = {request, requestId: `o-${submissions.length + 1}`, conversationId};
+      submissions.push(submission);
+      return submission;
+    },
+    requestProductResult: () => new Promise(() => {}),
+  });
+  page.document.dispatchEvent({type: "odyssey:add-fact-from-note", detail: {note: {note_id: "viladrau", name: "Viladrau", type: "location"}, text: "  Es un pueblo de Cataluña.  "}});
+  await flush();
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].request, "Es un pueblo de Cataluña.");
+  assert.equal(submissions[0].originNoteId, "viladrau");
+  assert.ok(submissions[0].conversationId, "a new thread");
+  assert.equal(page.document.documentElement.dataset.activeView, "chat");
+  const origin = page.elements.threadOrigin;
+  assert.equal(origin.hidden, false);
+  assert.equal(origin.dataset.noteId, "viladrau");
+  assert.match(origin.textContent, /Viladrau/);
+  // An empty text or a missing note sends nothing.
+  page.document.dispatchEvent({type: "odyssey:add-fact-from-note", detail: {note: {note_id: "x", name: "X"}, text: "  "}});
+  page.document.dispatchEvent({type: "odyssey:add-fact-from-note", detail: {text: "hola"}});
+  await flush();
+  assert.equal(submissions.length, 1);
 });

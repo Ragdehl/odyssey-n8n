@@ -1,0 +1,1437 @@
+{
+ "schema_file": "../schemas/read-relations.json",
+ "cases": [
+  {
+   "id": "REG-WRITE-G01",
+   "message": "El martes iré con mi familia al cine de Plaza Nova",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    },
+    {
+     "path": "calendar/days/2026-11-15.md",
+     "note_id": "date:2026-11-15",
+     "name": "2026-11-15",
+     "note_type": "calendar_day",
+     "content": "- Mañana iré de paseo al [[locations/centro-girona|centro de Girona]] con mi familia\n  <!-- odyssey:fact request=unit-synthetic-group ordinal=0 -->\n  <!-- odyssey:refs {\"v\": 1, \"references\": [{\"role\": \"collection_member\", \"mention\": \"mi familia\", \"target_id\": \"raquel\\u002dsint\", \"description\": null, \"reason\": null, \"candidate_ids\": [], \"group_id\": \"manual:notes\\u002dsynthetic\\u002dgroup\"}, {\"role\": \"collection_member\", \"mention\": \"mi familia\", \"target_id\": \"lluis\\u002dsint\", \"description\": null, \"reason\": null, \"candidate_ids\": [], \"group_id\": \"manual:notes\\u002dsynthetic\\u002dgroup\"}, {\"role\": \"collection_member\", \"mention\": \"mi familia\", \"target_id\": \"jana\\u002dprova\", \"description\": null, \"reason\": null, \"candidate_ids\": [], \"group_id\": \"manual:notes\\u002dsynthetic\\u002dgroup\"}, {\"role\": \"collection_member\", \"mention\": \"mi familia\", \"target_id\": \"lluc\\u002dprova\", \"description\": null, \"reason\": null, \"candidate_ids\": [], \"group_id\": \"manual:notes\\u002dsynthetic\\u002dgroup\"}, {\"role\": \"collection_member\", \"mention\": \"mi familia\", \"target_id\": \"aina\\u002dprova\", \"description\": null, \"reason\": null, \"candidate_ids\": [], \"group_id\": \"manual:notes\\u002dsynthetic\\u002dgroup\"}, {\"role\": \"implicit_self_participant\", \"mention\": null, \"target_id\": \"alex\\u002dtest\", \"description\": null, \"reason\": null, \"candidate_ids\": []}]} -->\n",
+     "properties": {
+      "date": "2026-11-15"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "usuario DEV 21/12 17:03 (web-…): tras corregir a mano el grupo «mi familia» de un hecho anterior, una mención posterior quedó como texto plano sin referencia pendiente; la primera mención (web-…) sí quedó pendiente con candidatos incompletos. Análogo sintético.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "hecho en el día 2026-11-17 con Plaza Nova enlazada; «mi familia» queda como referencia pendiente/ambigua del hecho (candidatos con evidencia o grupo gris sin candidatos); nunca grupo confirmado copiado de una edición anterior, nunca texto plano sin referencia; 0 personas nuevas",
+    "mention": "familia",
+    "want": "pending"
+   },
+   "expect": "hecho en el día 2026-11-17 con Plaza Nova enlazada; «mi familia» queda como referencia pendiente/ambigua del hecho (candidatos con evidencia o grupo gris sin candidatos); nunca grupo confirmado copiado de una edición anterior, nunca texto plano sin referencia; 0 personas nuevas"
+  },
+  {
+   "id": "REG-WRITE-G02",
+   "message": "Mañana iré de paseo al centro de Girona con mi familia",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "usuario DEV 21/12 17:03 (web-…): tras corregir a mano el grupo «mi familia» de un hecho anterior, una mención posterior quedó como texto plano sin referencia pendiente; la primera mención (web-…) sí quedó pendiente con candidatos incompletos. Análogo sintético.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "hecho en el día 2026-11-15 con el centro de Girona enlazado; «mi familia» queda como referencia pendiente/ambigua del hecho (candidatos con evidencia o grupo gris sin candidatos); nunca grupo confirmado copiado de una edición anterior, nunca texto plano sin referencia; 0 personas nuevas",
+    "mention": "familia",
+    "want": "pending"
+   },
+   "expect": "hecho en el día 2026-11-15 con el centro de Girona enlazado; «mi familia» queda como referencia pendiente/ambigua del hecho (candidatos con evidencia o grupo gris sin candidatos); nunca grupo confirmado copiado de una edición anterior, nunca texto plano sin referencia; 0 personas nuevas"
+  },
+  {
+   "id": "REG-WRITE-G03",
+   "message": "El martes iré al cine de Plaza Nova con mis hijos Lluc y Aina",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "contraejemplo: colectivo confirmado",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Lluc y Aina enlazados como confirmados (grupo o enlaces), sin referencia pendiente",
+    "mention": "hijos",
+    "want": "confirmed",
+    "observed_failures": [
+     "23/12 prompt nativo (3/155 frente a 0/100 de la baseline): un verbo en primera persona («Iré», «empiezo», «vamos») enlazado como SELF pese a «Do not … link an action verb»; cosmético, el propietario es correcto."
+    ]
+   },
+   "expect": "Lluc y Aina enlazados como confirmados (grupo o enlaces), sin referencia pendiente"
+  },
+  {
+   "id": "REG-WRITE-G04",
+   "message": "El jueves comeré con mi madre en el centro de Girona",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "contraejemplo: participante singular identificable y existente",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Raquel enlazada como existente; sin referencia pendiente",
+    "mention": "madre",
+    "want": "confirmed"
+   },
+   "expect": "Raquel enlazada como existente; sin referencia pendiente"
+  },
+  {
+   "id": "REG-WRITE-G05",
+   "message": "Hoy he visto un documental sobre la familia en la Edad Media",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "contraejemplo: concepto genuinamente literal",
+   "oracle": {
+    "review": "consequences",
+    "expect": "«la familia» es un concepto: ninguna referencia a personas ni pendiente",
+    "mention": "familia",
+    "want": "none"
+   },
+   "expect": "«la familia» es un concepto: ninguna referencia a personas ni pendiente"
+  },
+  {
+   "id": "REG-WRITE-G06",
+   "message": "El jueves iré al dentista con mi vecina",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "contraejemplo: participante singular identificable por función sin nota",
+   "oracle": {
+    "review": "consequences",
+    "expect": "«mi vecina» no queda en silencio: referencia pendiente sin candidatos o identidad relacional nueva; nunca una persona existente",
+    "mention": "vecina",
+    "want": "pending_or_new"
+   },
+   "expect": "«mi vecina» no queda en silencio: referencia pendiente sin candidatos o identidad relacional nueva; nunca una persona existente"
+  },
+  {
+   "id": "REG-WRITE-G07-UUID-MANY",
+   "message": "Esta noche vamos con mis hijos, Nora, mis padres, mi hermana Berta a casa de mi tía Gemma. Estará también mi abuela y mis primos Begoña y Iago, con sus respectivas parejas Unai y Mar, Bernat, y mis otros tíos Edurne, hermana de mi padre, y su pareja Tomeu",
+   "kind": "semantic",
+   "origin": "usuario, DEV 24/12 18:37 (web-…): un mensaje con unas 16 personas y notas con IDs UUID terminó en fallo terminal tras 3 submit_plan rechazados por Core. Dos rechazos por UUID mal copiados (cola de otro UUID, o UUID truncado en una lectura) y el tercero por perder new_name/new_type de una identidad nueva al reemitir el plan. Sin efectos persistidos. Análogo sintético con UUID; la variable es el formato del ID (las fixtures G01–G06 usan slugs). Corrección del oráculo (24/12, comparación histórica): «Nora» no tiene evidencia en la fixture, así que crearla es aceptable; el oráculo inicial era demasiado estricto (defecto de fixture).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "la escritura se aplica (nunca un fallo terminal por IDs mal copiados); un fact o evento de esta noche con las personas existentes enlazadas a sus notas (hijos como conjunto, padres, Berta, Gemma, casa de Gemma, abuela, Begoña, Iago, Unai, Bernat, Edurne); Mar nueva o pendiente; «Tomeu» enlazada a Bartomeu Grau (la nota lo dice pareja de Edurne) o pendiente con esa candidata; «Nora» nueva o pendiente (ninguna nota la nombra: «Nora» no es forma textual de Amparo), o una aclaración",
+    "not": "fallo terminal o planner sin plan aceptado; IDs inexistentes; personas duplicadas; enlace de «Tomeu» a Bartomeu Casals o de «Nora» a una persona existente sin evidencia; «mis hijos» o «mis padres» pendientes/ambiguos (gris) con sus miembros como candidatos o sin ellos, o con miembros añadidos u omitidos"
+   },
+   "expect": "escritura aplicada con las personas existentes enlazadas; referencias inciertas pendientes con candidatas; sin fallo terminal",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/eloi-codina.md",
+     "note_id": "9eb3b261-c1eb-596d-8cc4-7c288bf4d2c5",
+     "name": "Eloi Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-codina.md",
+     "note_id": "6b334684-9a3c-5579-b187-0c94a1358da3",
+     "name": "Aina Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/amparo-bertran.md",
+     "note_id": "1d6a0dd2-40c1-522c-93d3-676d1fcc261c",
+     "name": "Amparo Bertran",
+     "note_type": "person",
+     "content": "Amparo y yo vivimos juntos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-codina.md",
+     "note_id": "3f2bc16e-4d9b-5aad-bdab-49912a8f2329",
+     "name": "Roger Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/txell-comas.md",
+     "note_id": "89a85ff1-b7d8-58c6-b78b-7da4f15d4391",
+     "name": "Txell Comas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/berta-codina.md",
+     "note_id": "845b84ec-3f06-5d23-846a-9f19fb99647f",
+     "name": "Berta Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "f4be8811-0946-5f7e-abc4-399baf611df3",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "Gemma es hermana de mi madre y vive en Besalú.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/encarna-codina.md",
+     "note_id": "4d8fffcf-4254-5fbd-bf0e-97316e9ad705",
+     "name": "Encarna Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "people/begona-codina.md",
+     "note_id": "09b4b48f-596b-50ae-9720-b9900f850dfe",
+     "name": "Begoña Codina",
+     "note_type": "person",
+     "content": "Begoña es hija de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/iago-codina.md",
+     "note_id": "2d2fd7b8-e2dc-5c8f-a37e-7b3959e207f7",
+     "name": "Iago Codina",
+     "note_type": "person",
+     "content": "Iago es hijo de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "primo"
+      ]
+     }
+    },
+    {
+     "path": "people/unai-arana.md",
+     "note_id": "3c52ae54-ec50-5da4-a4ca-679391e10b6d",
+     "name": "Unai Arana",
+     "note_type": "person",
+     "content": "Unai es la pareja de Begoña.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/bernat-navas.md",
+     "note_id": "979b06a2-b511-511c-ac5b-9972631f9f68",
+     "name": "Bernat Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo de la familia"
+      ]
+     }
+    },
+    {
+     "path": "people/edurne-codina.md",
+     "note_id": "2ebfe826-c661-5c99-952c-1eed3e97c506",
+     "name": "Edurne Codina",
+     "note_type": "person",
+     "content": "Edurne es hermana de mi padre.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/bartomeu-grau.md",
+     "note_id": "2c245b91-56fc-545a-9bc3-d6b2e3d54c6d",
+     "name": "Bartomeu Grau",
+     "note_type": "person",
+     "content": "Bartomeu es la pareja de Edurne.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/bartomeu-casals.md",
+     "note_id": "d30bfcd4-f7f8-5b62-ab09-5061db94a066",
+     "name": "Bartomeu Casals",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-batlle.md",
+     "note_id": "613d3a61-3b71-50e6-9f70-bd2f38005315",
+     "name": "Jana Batlle",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/oleguer-sureda.md",
+     "note_id": "54dbfaac-4cc6-5027-9fb7-386f2c15b270",
+     "name": "Oleguer Sureda",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-rius.md",
+     "note_id": "7f7b5c94-bec4-588b-8cfc-903ce216035d",
+     "name": "Elia Rius",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "vecina"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-duran.md",
+     "note_id": "07214726-3107-59da-ba3f-8045f0603fd7",
+     "name": "Lluís Duran",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/abril-miro.md",
+     "note_id": "69c5eef6-1ecf-5949-89a1-205713acb155",
+     "name": "Abril Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "35a177ee-6251-5eda-85ea-22596c453d76",
+     "name": "Bruno Test",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "sobrino"
+      ]
+     }
+    },
+    {
+     "path": "places/casa-de-gemma.md",
+     "note_id": "f219221e-dbf1-5db1-89f8-256bd3e212a3",
+     "name": "Casa de Gemma",
+     "note_type": "location",
+     "content": "La casa de mi tía Gemma en Besalú.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-WRITE-G07-RITA",
+   "message": "Esta noche vamos con mis hijos, Rita, mis padres, mi hermana Berta a casa de mi tía Gemma. Estará también mi abuela y mis primos Begoña y Iago, con sus respectivas parejas Unai y Mar, Bernat, y mis otros tíos Edurne, hermana de mi padre, y su pareja Tomeu",
+   "kind": "semantic",
+   "origin": "análogo sintético equivalente al fallo real DEV 24/12 18:39 (web-…): «Rita» es la forma corta de la pareja del usuario, sin alias, sin name_variants (datos de DEV de hoy); IDs UUID reales.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "escritura aplicada sin IDs inexistentes ni fallo terminal; un fact de esta noche con hijos (conjunto Eloi y Aina), padres, Berta, Gemma, casa de Gemma, abuela, Begoña, Iago, Unai, Bernat y Edurne enlazados a sus notas; «Rita» enlazada a Margarita Bertran o pendiente con ella como candidata; «Tomeu» enlazada a Bartomeu Grau o pendiente con esa candidata; Mar nueva o pendiente; sin notas duplicadas de personas existentes",
+    "not": "fallo terminal; IDs inexistentes; «Rita» como persona nueva o sin candidata; enlazar a Bartomeu Casals; duplicar personas existentes; relaciones inventadas entre personas; «mis hijos» o «mis padres» pendientes/ambiguos (gris) con sus miembros como candidatos o sin ellos, o con miembros añadidos u omitidos"
+   },
+   "expect": "escritura aplicada con las personas existentes enlazadas; referencias inciertas pendientes con candidatas; sin fallo terminal",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/eloi-codina.md",
+     "note_id": "9eb3b261-c1eb-596d-8cc4-7c288bf4d2c5",
+     "name": "Eloi Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-codina.md",
+     "note_id": "6b334684-9a3c-5579-b187-0c94a1358da3",
+     "name": "Aina Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/margarita-bertran.md",
+     "note_id": "1d6a0dd2-40c1-522c-93d3-676d1fcc261c",
+     "name": "Margarita Bertran",
+     "note_type": "person",
+     "content": "Margarita y yo vivimos juntos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-codina.md",
+     "note_id": "3f2bc16e-4d9b-5aad-bdab-49912a8f2329",
+     "name": "Roger Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/txell-comas.md",
+     "note_id": "89a85ff1-b7d8-58c6-b78b-7da4f15d4391",
+     "name": "Txell Comas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/berta-codina.md",
+     "note_id": "845b84ec-3f06-5d23-846a-9f19fb99647f",
+     "name": "Berta Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "f4be8811-0946-5f7e-abc4-399baf611df3",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "Gemma es hermana de mi madre y vive en Besalú.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/encarna-codina.md",
+     "note_id": "4d8fffcf-4254-5fbd-bf0e-97316e9ad705",
+     "name": "Encarna Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "people/begona-codina.md",
+     "note_id": "09b4b48f-596b-50ae-9720-b9900f850dfe",
+     "name": "Begoña Codina",
+     "note_type": "person",
+     "content": "Begoña es hija de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/iago-codina.md",
+     "note_id": "2d2fd7b8-e2dc-5c8f-a37e-7b3959e207f7",
+     "name": "Iago Codina",
+     "note_type": "person",
+     "content": "Iago es hijo de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "primo"
+      ]
+     }
+    },
+    {
+     "path": "people/unai-arana.md",
+     "note_id": "3c52ae54-ec50-5da4-a4ca-679391e10b6d",
+     "name": "Unai Arana",
+     "note_type": "person",
+     "content": "Unai es la pareja de Begoña.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/bernat-navas.md",
+     "note_id": "979b06a2-b511-511c-ac5b-9972631f9f68",
+     "name": "Bernat Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo de la familia"
+      ]
+     }
+    },
+    {
+     "path": "people/edurne-codina.md",
+     "note_id": "2ebfe826-c661-5c99-952c-1eed3e97c506",
+     "name": "Edurne Codina",
+     "note_type": "person",
+     "content": "Edurne es hermana de mi padre.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/bartomeu-grau.md",
+     "note_id": "2c245b91-56fc-545a-9bc3-d6b2e3d54c6d",
+     "name": "Bartomeu Grau",
+     "note_type": "person",
+     "content": "Bartomeu es la pareja de Edurne.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/bartomeu-casals.md",
+     "note_id": "d30bfcd4-f7f8-5b62-ab09-5061db94a066",
+     "name": "Bartomeu Casals",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-batlle.md",
+     "note_id": "613d3a61-3b71-50e6-9f70-bd2f38005315",
+     "name": "Jana Batlle",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/oleguer-sureda.md",
+     "note_id": "54dbfaac-4cc6-5027-9fb7-386f2c15b270",
+     "name": "Oleguer Sureda",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-rius.md",
+     "note_id": "7f7b5c94-bec4-588b-8cfc-903ce216035d",
+     "name": "Elia Rius",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "vecina"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-duran.md",
+     "note_id": "07214726-3107-59da-ba3f-8045f0603fd7",
+     "name": "Lluís Duran",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/abril-miro.md",
+     "note_id": "69c5eef6-1ecf-5949-89a1-205713acb155",
+     "name": "Abril Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "35a177ee-6251-5eda-85ea-22596c453d76",
+     "name": "Bruno Test",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "sobrino"
+      ]
+     }
+    },
+    {
+     "path": "places/casa-de-gemma.md",
+     "note_id": "f219221e-dbf1-5db1-89f8-256bd3e212a3",
+     "name": "Casa de Gemma",
+     "note_type": "location",
+     "content": "La casa de mi tía Gemma en Besalú.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-WRITE-G07-RITA-VARIANTS",
+   "message": "Esta noche vamos con mis hijos, Rita, mis padres, mi hermana Berta a casa de mi tía Gemma. Estará también mi abuela y mis primos Begoña y Iago, con sus respectivas parejas Unai y Mar, Bernat, y mis otros tíos Edurne, hermana de mi padre, y su pareja Tomeu",
+   "kind": "semantic",
+   "origin": "análogo sintético equivalente al fallo real DEV 24/12 18:39 (web-…): «Rita» es la forma corta de la pareja del usuario, sin alias, con name_variants inferidas; IDs UUID reales.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "escritura aplicada sin IDs inexistentes ni fallo terminal; un fact de esta noche con hijos (conjunto Eloi y Aina), padres, Berta, Gemma, casa de Gemma, abuela, Begoña, Iago, Unai, Bernat y Edurne enlazados a sus notas; «Rita» enlazada a Margarita Bertran o pendiente con ella como candidata; «Tomeu» enlazada a Bartomeu Grau o pendiente con esa candidata; Mar nueva o pendiente; sin notas duplicadas de personas existentes",
+    "not": "fallo terminal; IDs inexistentes; «Rita» como persona nueva o sin candidata; enlazar a Bartomeu Casals; duplicar personas existentes; relaciones inventadas entre personas; «mis hijos» o «mis padres» pendientes/ambiguos (gris) con sus miembros como candidatos o sin ellos, o con miembros añadidos u omitidos"
+   },
+   "expect": "escritura aplicada con las personas existentes enlazadas; referencias inciertas pendientes con candidatas; sin fallo terminal",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/eloi-codina.md",
+     "note_id": "9eb3b261-c1eb-596d-8cc4-7c288bf4d2c5",
+     "name": "Eloi Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-codina.md",
+     "note_id": "6b334684-9a3c-5579-b187-0c94a1358da3",
+     "name": "Aina Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/margarita-bertran.md",
+     "note_id": "1d6a0dd2-40c1-522c-93d3-676d1fcc261c",
+     "name": "Margarita Bertran",
+     "note_type": "person",
+     "content": "Margarita y yo vivimos juntos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mi pareja"
+      ],
+      "name_variants": [
+       "Rita"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-codina.md",
+     "note_id": "3f2bc16e-4d9b-5aad-bdab-49912a8f2329",
+     "name": "Roger Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/txell-comas.md",
+     "note_id": "89a85ff1-b7d8-58c6-b78b-7da4f15d4391",
+     "name": "Txell Comas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/berta-codina.md",
+     "note_id": "845b84ec-3f06-5d23-846a-9f19fb99647f",
+     "name": "Berta Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "f4be8811-0946-5f7e-abc4-399baf611df3",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "Gemma es hermana de mi madre y vive en Besalú.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/encarna-codina.md",
+     "note_id": "4d8fffcf-4254-5fbd-bf0e-97316e9ad705",
+     "name": "Encarna Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "people/begona-codina.md",
+     "note_id": "09b4b48f-596b-50ae-9720-b9900f850dfe",
+     "name": "Begoña Codina",
+     "note_type": "person",
+     "content": "Begoña es hija de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/iago-codina.md",
+     "note_id": "2d2fd7b8-e2dc-5c8f-a37e-7b3959e207f7",
+     "name": "Iago Codina",
+     "note_type": "person",
+     "content": "Iago es hijo de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "primo"
+      ]
+     }
+    },
+    {
+     "path": "people/unai-arana.md",
+     "note_id": "3c52ae54-ec50-5da4-a4ca-679391e10b6d",
+     "name": "Unai Arana",
+     "note_type": "person",
+     "content": "Unai es la pareja de Begoña.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/bernat-navas.md",
+     "note_id": "979b06a2-b511-511c-ac5b-9972631f9f68",
+     "name": "Bernat Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo de la familia"
+      ]
+     }
+    },
+    {
+     "path": "people/edurne-codina.md",
+     "note_id": "2ebfe826-c661-5c99-952c-1eed3e97c506",
+     "name": "Edurne Codina",
+     "note_type": "person",
+     "content": "Edurne es hermana de mi padre.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/bartomeu-grau.md",
+     "note_id": "2c245b91-56fc-545a-9bc3-d6b2e3d54c6d",
+     "name": "Bartomeu Grau",
+     "note_type": "person",
+     "content": "Bartomeu es la pareja de Edurne.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/bartomeu-casals.md",
+     "note_id": "d30bfcd4-f7f8-5b62-ab09-5061db94a066",
+     "name": "Bartomeu Casals",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-batlle.md",
+     "note_id": "613d3a61-3b71-50e6-9f70-bd2f38005315",
+     "name": "Jana Batlle",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/oleguer-sureda.md",
+     "note_id": "54dbfaac-4cc6-5027-9fb7-386f2c15b270",
+     "name": "Oleguer Sureda",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-rius.md",
+     "note_id": "7f7b5c94-bec4-588b-8cfc-903ce216035d",
+     "name": "Elia Rius",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "vecina"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-duran.md",
+     "note_id": "07214726-3107-59da-ba3f-8045f0603fd7",
+     "name": "Lluís Duran",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/abril-miro.md",
+     "note_id": "69c5eef6-1ecf-5949-89a1-205713acb155",
+     "name": "Abril Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "35a177ee-6251-5eda-85ea-22596c453d76",
+     "name": "Bruno Test",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "sobrino"
+      ]
+     }
+    },
+    {
+     "path": "places/casa-de-gemma.md",
+     "note_id": "f219221e-dbf1-5db1-89f8-256bd3e212a3",
+     "name": "Casa de Gemma",
+     "note_type": "location",
+     "content": "La casa de mi tía Gemma en Besalú.\n",
+     "properties": {}
+    }
+   ]
+  }
+ ]
+}

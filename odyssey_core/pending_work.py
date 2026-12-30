@@ -21,6 +21,7 @@ from .request_planning import (
     KnowledgeUnit,
     LinkScope,
     NoteSelector,
+    ReminderAction,
     RequestPlan,
     RetrieveAction,
     SelectionCriteria,
@@ -176,7 +177,9 @@ def project_pending_work(
         raise PendingWorkError("pending record action evidence does not match plan")
     incomplete = []
     for action, evidence in zip(plan.actions, result.action_results, strict=True):
-        if evidence.status.value != "completed" and not isinstance(action, GuideAction):
+        if evidence.status.value != "completed" and not isinstance(
+            action, (GuideAction, ReminderAction)
+        ):
             incomplete.append(
                 {
                     "action_index": evidence.action_index,
@@ -306,6 +309,13 @@ def _action(value: Any) -> dict[str, Any]:
             "request": value.request,
             "selection": _selection(value.selection),
         }
+    if isinstance(value, ReminderAction):
+        return {
+            "kind": value.kind,
+            "operation": value.operation,
+            "reminder_id": value.reminder_id,
+            "reminder": _json_value(dict(value.reminder)),
+        }
     raise PendingWorkError("unsupported planned action")
 
 
@@ -326,6 +336,10 @@ def _unit(value: KnowledgeUnit) -> dict[str, Any]:
         ],
         "cardinality": value.cardinality,
         "destination_type": value.destination_type,
+        "property_targets": [
+            {"field": item.field, "op": item.op, "target_index": item.target_index}
+            for item in value.property_targets
+        ],
     }
 
 

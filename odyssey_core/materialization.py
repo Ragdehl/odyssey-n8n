@@ -39,6 +39,7 @@ from odyssey_core.reference_binding import (
 )
 from odyssey_core.reference_preflight import UnitTargetPreflight
 from odyssey_core.request_planning import KnowledgeUnit, PropertyChange, TagChange
+from odyssey_core.schema_types import activate_written_facets
 from odyssey_core.storage import VaultRepository
 from odyssey_core.temporal import (
     CalendarDayCollisionError,
@@ -198,6 +199,11 @@ def materialize_create(
     if any("{{ref:" in fact for fact in prepared_facts):
         raise MaterializationError("Raw reference markers cannot reach CREATE persistence")
     metadata = _stage_create_metadata(unit, preflight)
+    facets = activate_written_facets(
+        _type_definition(schema, unit.target.type), metadata.get("facets"), metadata
+    )
+    if facets is not None:
+        metadata["facets"] = facets
     managed_definition = next(
         (
             item
@@ -1053,9 +1059,25 @@ def _stage_structured_mutations(
             set_metadata["tags"] = tags
         else:
             remove_metadata.append("tags")
+    note_type = _type_definition(schema, existing.metadata["type"])
+    facets = activate_written_facets(
+        note_type,
+        set_metadata.get(
+            "facets", [] if "facets" in remove_metadata else existing.metadata.get("facets")
+        ),
+        set_metadata,
+    )
+    if facets is not None:
+        set_metadata["facets"] = facets
+        remove_metadata = [field for field in remove_metadata if field != "facets"]
     if set(set_metadata) & set(remove_metadata):
         raise MaterializationError("Structured mutations both set and remove one field")
     return set_metadata, tuple(remove_metadata)
+
+
+def _type_definition(schema: Mapping[str, Any], type_id: Any) -> Mapping[str, Any]:
+    """Return one canonical type definition, or an empty one when the type is unknown."""
+    return next((row for row in schema.get("types", ()) if row.get("id") == type_id), {})
 
 
 def _validate_staged_note(

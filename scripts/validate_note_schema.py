@@ -10,6 +10,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+if __package__ in {None, ""}:  # run as a script: make the repository importable
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from odyssey_core import property_progress  # noqa: E402
+
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 TOP_LEVEL_KEYS = {"schema_version", "metadata_fields", "types"}
 REQUIRED_TYPE_FIELDS = {"id", "name", "description", "examples", "properties"}
@@ -20,6 +25,77 @@ def _validate_optional_filterable(definition: dict[str, Any], location: str) -> 
     """Validate the optional schema flag that exposes a field to deterministic retrieval."""
     if "filterable" in definition and not isinstance(definition["filterable"], bool):
         raise SchemaValidationError(f"{location} filterable must be boolean")
+
+
+# Calendar projection roles: which property gives a note's place in the Calendar agenda. They are
+# declarative schema metadata read by the deterministic Calendar projection, never by AI stages.
+CALENDAR_DATE_ROLES = {"occurrence_start_date", "occurrence_end_date", "target"}
+CALENDAR_INSTANT_ROLES = {
+    "occurrence_start_time",
+    "occurrence_end_time",
+    "planned_start",
+    "planned_end",
+}
+# Recurrence roles (decoded by odyssey_core.temporal_engine) and their stored value type.
+CALENDAR_RECURRENCE_ROLES = {
+    "recurrence_frequency": "string",
+    "recurrence_interval": "integer",
+    "recurrence_weekdays": "array[string]",
+    "recurrence_ordinal": "integer",
+    "recurrence_month_day": "integer",
+    "recurrence_month": "integer",
+    "recurrence_until": "date",
+    "recurrence_count": "integer",
+    "recurrence_exceptions": "array[string]",
+    "completed_occurrences": "array[string]",
+    "time_zone": "string",
+}
+CALENDAR_ROLES = (
+    CALENDAR_DATE_ROLES
+    | CALENDAR_INSTANT_ROLES
+    | set(CALENDAR_RECURRENCE_ROLES)
+    | {"deadline", "status"}
+)
+
+
+def _validate_calendar_role(definition: dict[str, Any], location: str, roles: set[str]) -> None:
+    """Validate an optional Calendar role against the property's stored value format."""
+    for key in ("calendar_hidden_values", "calendar_open_values"):
+        if key in definition and definition.get("calendar_role") != "status":
+            raise SchemaValidationError(f"{location} {key} needs calendar_role status")
+    if "calendar_role" not in definition:
+        return
+    role = definition["calendar_role"]
+    if role not in CALENDAR_ROLES:
+        raise SchemaValidationError(f"{location} has unknown calendar_role {role!r}")
+    if role in roles:
+        raise SchemaValidationError(f"{location} repeats calendar_role {role!r} in its type")
+    roles.add(role)
+    value_type = definition.get("value_type")
+    value_format = (definition.get("constraints") or {}).get("format")
+    instant = value_type == "string" and value_format == "date-time"
+    expected = CALENDAR_RECURRENCE_ROLES.get(role)
+    if expected is not None and value_type != expected:
+        raise SchemaValidationError(f"{location} calendar_role {role!r} requires {expected}")
+    if role in CALENDAR_DATE_ROLES and value_type != "date":
+        raise SchemaValidationError(f"{location} calendar_role {role!r} requires value_type date")
+    if role in CALENDAR_INSTANT_ROLES and not instant:
+        raise SchemaValidationError(f"{location} calendar_role {role!r} requires a date-time")
+    if role == "deadline" and not (instant or value_type == "date"):
+        raise SchemaValidationError(
+            f"{location} calendar_role deadline requires a date or date-time"
+        )
+    if role == "status":
+        if value_type != "string":
+            raise SchemaValidationError(f"{location} calendar_role status requires a string")
+        for key in ("calendar_hidden_values", "calendar_open_values"):
+            values = definition.get(key, [])
+            if not isinstance(values, list) or any(
+                not isinstance(item, str) or not item for item in values
+            ):
+                raise SchemaValidationError(
+                    f"{location} {key} must be an array of non-empty strings"
+                )
 
 
 def _validate_constraints(definition: dict[str, Any], location: str) -> None:
@@ -72,6 +148,23 @@ def _validate_constraints(definition: dict[str, Any], location: str) -> None:
             and constraints["minimum"] > constraints["maximum"]
         ):
             raise SchemaValidationError(f"{location} numeric bounds are reversed")
+    if "from_hierarchy" in constraints:
+        derived = constraints["from_hierarchy"]
+        if value_type != "string":
+            raise SchemaValidationError(f"{location} from_hierarchy requires value_type string")
+        if (
+            not isinstance(derived, dict)
+            or set(derived) != {"field", "ancestor_property", "ancestor_value"}
+            or any(not isinstance(item, str) or not item.strip() for item in derived.values())
+        ):
+            raise SchemaValidationError(
+                f"{location} from_hierarchy needs field, ancestor_property and ancestor_value"
+            )
+    if "progress" in constraints:
+        try:
+            property_progress.check_shape(value_type, constraints["progress"])
+        except property_progress.ProgressDefinitionError as error:
+            raise SchemaValidationError(f"{location} {error}") from error
     if "hierarchy" in constraints:
         if value_type not in {"note", "array[note]"} or not isinstance(
             constraints["hierarchy"], bool
@@ -111,11 +204,14 @@ def _validate_subtypes(subtypes: Any, type_id: str) -> None:
         _require_non_empty_string(subtype["description"], f"{location} description")
 
 
-def _validate_properties(properties: Any, type_id: str) -> None:
+def _validate_properties(
+    properties: Any, type_id: str, facet_ids: frozenset[str] = frozenset()
+) -> None:
     """Validate deterministic domain properties declared for a note type."""
     if not isinstance(properties, list):
         raise SchemaValidationError(f"type {type_id!r} properties must be an array")
     seen: set[str] = set()
+    calendar_roles: set[str] = set()
     for index, property_definition in enumerate(properties):
         location = f"type {type_id!r} property at index {index}"
         if not isinstance(property_definition, dict):
@@ -141,6 +237,38 @@ def _validate_properties(properties: Any, type_id: str) -> None:
         )
         _validate_optional_filterable(property_definition, location)
         _validate_constraints(property_definition, location)
+        _validate_calendar_role(property_definition, location, calendar_roles)
+        if "facet" in property_definition:
+            facet = property_definition["facet"]
+            if not isinstance(facet, str) or facet not in facet_ids:
+                raise SchemaValidationError(
+                    f"property {property_id!r} of type {type_id!r} names an undeclared facet {facet!r}"
+                )
+            if property_definition["required"] is not False:
+                raise SchemaValidationError(f"facet property {property_id!r} must be optional")
+
+
+def _validate_facets(facets: Any, type_id: str) -> frozenset[str]:
+    """Validate the optional facets (roles) a type declares; their properties name them."""
+    if not isinstance(facets, list):
+        raise SchemaValidationError(f"type {type_id!r} facets must be an array")
+    seen: set[str] = set()
+    for index, facet in enumerate(facets):
+        location = f"type {type_id!r} facet at index {index}"
+        if not isinstance(facet, dict):
+            raise SchemaValidationError(f"{location} must be an object")
+        missing = {"id", "name", "description"} - facet.keys()
+        if missing:
+            raise SchemaValidationError(f"{location} missing required fields: {sorted(missing)}")
+        facet_id = facet["id"]
+        if not isinstance(facet_id, str) or not ID_PATTERN.fullmatch(facet_id):
+            raise SchemaValidationError(f"{location} has invalid id {facet_id!r}")
+        if facet_id in seen:
+            raise SchemaValidationError(f"duplicate facet id {facet_id!r} in type {type_id!r}")
+        seen.add(facet_id)
+        _require_non_empty_string(facet["name"], f"facet {facet_id!r} name")
+        _require_non_empty_string(facet["description"], f"facet {facet_id!r} description")
+    return frozenset(seen)
 
 
 def _validate_types(types: Any) -> None:
@@ -172,7 +300,10 @@ def _validate_types(types: Any) -> None:
                 raise SchemaValidationError(
                     f"type {type_id!r} managed_by must be a canonical identifier"
                 )
-        _validate_properties(note_type["properties"], type_id)
+        facet_ids = _validate_facets(note_type.get("facets", []), type_id)
+        if facet_ids and "managed_by" in note_type:
+            raise SchemaValidationError(f"application-managed type {type_id!r} cannot have facets")
+        _validate_properties(note_type["properties"], type_id, facet_ids)
 
 
 def _validate_metadata_fields(metadata_fields: Any) -> None:
@@ -243,6 +374,13 @@ def _validate_architectural_metadata_invariants(
         or "registry" in tags.get("constraints", {})
     ):
         raise SchemaValidationError("tags must be the generic free-form contains-filterable field")
+    facets = definitions.get("facets")
+    if facets is not None and (
+        facets["required"] is not False
+        or facets["value_type"] != "array[string]"
+        or facets.get("constraints", {}).get("unique_items") is not True
+    ):
+        raise SchemaValidationError("facets must be an optional unique array[string] field")
 
 
 def validate_schema(schema: Any) -> None:
@@ -261,6 +399,13 @@ def validate_schema(schema: Any) -> None:
     _validate_metadata_fields(schema["metadata_fields"])
     _validate_types(schema["types"])
     type_ids = {row["id"] for row in schema["types"]}
+    metadata_ids = {row["id"] for row in schema["metadata_fields"]}
+    for type_row in schema["types"]:
+        collisions = sorted(metadata_ids & {field["id"] for field in type_row["properties"]})
+        if collisions:
+            raise SchemaValidationError(
+                f"type {type_row['id']!r} properties reuse metadata field ids: {collisions}"
+            )
     for type_row in schema["types"]:
         for field in type_row["properties"]:
             targets = field.get("constraints", {}).get("target_types", ())
@@ -269,6 +414,30 @@ def validate_schema(schema: Any) -> None:
                 raise SchemaValidationError(
                     f"property {field['id']!r} declares unknown target types: {sorted(unknown_targets)}"
                 )
+            derived = field.get("constraints", {}).get("from_hierarchy")
+            if derived is None:
+                continue
+            source = next(
+                (row for row in type_row["properties"] if row["id"] == derived["field"]), None
+            )
+            if source is None or source.get("constraints", {}).get("hierarchy") is not True:
+                raise SchemaValidationError(
+                    f"property {field['id']!r} from_hierarchy must name a hierarchy field of its type"
+                )
+            reachable = set(source.get("constraints", {}).get("target_types") or type_ids)
+            if not any(
+                row["id"] == derived["ancestor_property"]
+                for type_row_2 in schema["types"]
+                if type_row_2["id"] in reachable
+                for row in type_row_2["properties"]
+            ):
+                raise SchemaValidationError(
+                    f"property {field['id']!r} from_hierarchy names an unknown ancestor property"
+                )
+    try:
+        property_progress.check_schema(schema)
+    except property_progress.ProgressDefinitionError as error:
+        raise SchemaValidationError(str(error)) from error
 
 
 def load_schema(path: Path) -> Any:

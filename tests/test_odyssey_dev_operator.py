@@ -285,6 +285,8 @@ def publication_result(rows: list[dict[str, object]]) -> subprocess.CompletedPro
     command = (
         f"source {SCRIPT}; PYTHON={shlex.quote(sys.executable)}; "
         f"DEV_ROUTE_INVENTORY={shlex.quote(str(ROUTE_INVENTORY))}; "
+        # The generic portrait route expands against this checkout's own web root.
+        f"DEV_SOURCE={shlex.quote(str(SCRIPT.resolve().parents[1]))}; "
         "workflow_publication_is_valid"
     )
     return subprocess.run(
@@ -322,6 +324,7 @@ def valid_publication_rows() -> list[dict[str, object]]:
                 ("POST", "conversation"),
                 ("POST", "notes"),
                 ("POST", "calendar"),
+                ("POST", "reminders"),
                 ("POST", "insights"),
             ),
         },
@@ -343,14 +346,26 @@ def valid_publication_rows() -> list[dict[str, object]]:
                 ("GET", "notes-client.js"),
                 ("GET", "calendar.js"),
                 ("GET", "calendar-client.js"),
+                ("GET", "reminders.js"),
+                ("GET", "mnemosyne.js"),
+                ("GET", "rich-content.js"),
+                ("GET", "visual.js"),
                 ("GET", "preferences.js"),
                 ("GET", "ui-text.js"),
                 ("GET", "insights.js"),
                 ("GET", "insights-chart.js"),
                 ("GET", "manifest.webmanifest"),
+                ("GET", "push-sw.js"),
                 ("GET", "icons/odyssey-192.png"),
                 ("GET", "icons/odyssey-512.png"),
                 ("GET", "icons/odyssey-maskable-512.png"),
+                # Every approved portrait file, as the generic route expands it from the web root.
+                *(
+                    ("GET", f"portraits/{path.name}")
+                    for path in sorted(
+                        (SCRIPT.resolve().parents[1] / "odyssey_web/portraits").glob("*.webp")
+                    )
+                ),
             ),
         },
     ]
@@ -422,6 +437,7 @@ def test_dev_route_inventory_lists_every_browser_and_workflow_product_path() -> 
         "/api/insights.js",
         "/api/insights-chart.js",
         "/api/manifest.webmanifest",
+        "/api/push-sw.js",
         "/api/icons/odyssey-192.png",
         "/api/icons/odyssey-512.png",
         "/api/icons/odyssey-maskable-512.png",
@@ -479,3 +495,105 @@ def test_publish_uses_n8n_current_imported_version_not_a_stale_history_pointer()
     assert "n8n import:workflow" in publish
     assert "n8n publish:workflow --id=$workflow_id >/dev/null" in publish
     assert "n8n publish:workflow --id=$workflow_id --versionId=" not in publish
+
+
+def test_synthetic_vault_runtime_uses_its_own_derived_indexes() -> None:
+    """The synthetic vault must never share DEV's context/semantic index files."""
+    source = SCRIPT.read_text(encoding="utf-8")
+    runtime = source[source.index("runtime() {") : source.index("start() {")]
+    assert 'index_root="$DEV_STATE/runtime-index"' in runtime
+    assert 'export ODYSSEY_RUNTIME_ROOT="$index_root"' in runtime
+    assert 'export ODYSSEY_RUNTIME_ROOT="$DEV_RUNTIME"' not in runtime
+
+
+def test_dev_public_edge_settings_are_allowlisted_data_and_require_access(tmp_path: Path) -> None:
+    actor = tmp_path / "dev-actor.json"
+    actor.write_text('{"stable_user_id": "synthetic-actor"}', encoding="utf-8")
+    settings = tmp_path / "public-edge.env"
+
+    def load(text: str) -> subprocess.CompletedProcess[str]:
+        settings.write_text(text, encoding="utf-8")
+        command = (
+            f"source {SCRIPT}; DEV_PUBLIC_EDGE_ENV={settings}; DEV_ACTOR_FILE={actor}; "
+            "load_public_edge_settings && env | grep -E '^ODYSSEY_(PUBLIC|ACCESS|DEV_STABLE)' | sort"
+        )
+        return subprocess.run(["bash", "-c", command], check=False, capture_output=True, text=True)
+
+    ok = load(
+        "ODYSSEY_ACCESS_TEAM_DOMAIN=https://t.cloudflareaccess.com\nODYSSEY_ACCESS_AUD=aud\nODYSSEY_PUBLIC_PORT=28784\n"
+    )
+    assert ok.returncode == 0 and "ODYSSEY_DEV_STABLE_USER_ID=synthetic-actor" in ok.stdout
+    assert "ODYSSEY_PUBLIC_ENVIRONMENT=DEV" in ok.stdout
+    assert load("ODYSSEY_PUBLIC_PORT=28784\n").returncode != 0
+    injected = load(
+        "ODYSSEY_ACCESS_AUD=a\nODYSSEY_ACCESS_TEAM_DOMAIN=https://t\nODYSSEY_VAULT_ROOT=/elsewhere\n"
+    )
+    assert injected.returncode != 0 and "unexpected public edge setting" in injected.stderr
+    assert (
+        load(
+            "ODYSSEY_ACCESS_AUD=$(touch "
+            + str(tmp_path / "pwned")
+            + ")\nODYSSEY_ACCESS_TEAM_DOMAIN=https://t\n"
+        ).returncode
+        == 0
+    )
+    assert not (tmp_path / "pwned").exists()
+
+
+def health_wait_result(
+    tmp_path: Path,
+    healthy_after: int,
+    states: str = "active",
+    restarts: str = "0 0",
+    timeout: str = "",
+) -> tuple[subprocess.CompletedProcess[str], int]:
+    """Run wait_health with a fake clock: health answers after ``healthy_after`` probes."""
+    probes = tmp_path / "probes"
+    probes.write_text("0")
+    command = f"""
+source {shlex.quote(str(SCRIPT))}
+PROBES={shlex.quote(str(probes))}
+{"ODYSSEY_DEV_HEALTH_TIMEOUT=" + shlex.quote(timeout) if timeout else "unset ODYSSEY_DEV_HEALTH_TIMEOUT"}
+RESTARTS=({restarts})
+health_once() {{ local n=$(( $(cat "$PROBES") + 1 )); echo "$n" > "$PROBES"; (( n > {healthy_after} )); }}
+systemctl() {{
+  case "$*" in
+    *is-active*) echo {shlex.quote(states)} ;;
+    *NRestarts*) local n=$(cat "$PROBES"); (( n >= ${{#RESTARTS[@]}} )) && n=$(( ${{#RESTARTS[@]}} - 1 )); echo "${{RESTARTS[$n]}}" ;;
+  esac
+}}
+sleep() {{ :; }}
+wait_health
+"""
+    result = subprocess.run(["bash", "-c", command], check=False, capture_output=True, text=True)
+    return result, int(probes.read_text())
+
+
+def test_health_wait_tolerates_a_startup_longer_than_a_minute_while_the_unit_runs(
+    tmp_path: Path,
+) -> None:
+    """29/12: an index rebuild after a schema change took ~2 min; the old fixed 60 s wait failed."""
+    result, probes = health_wait_result(tmp_path, healthy_after=150)
+    assert result.returncode == 0, result.stderr
+    assert probes == 151
+    assert "still starting after 30s" in result.stderr
+
+
+def test_health_wait_is_bounded_and_configurable(tmp_path: Path) -> None:
+    result, probes = health_wait_result(tmp_path, healthy_after=10_000, timeout="90")
+    assert result.returncode == 1 and probes == 90
+    assert "not healthy after 90s" in result.stderr
+    result, _ = health_wait_result(tmp_path, healthy_after=10_000)
+    assert result.returncode == 1 and "after 600s" in result.stderr  # default
+    for invalid in ("0", "abc", "3601"):
+        result, probes = health_wait_result(tmp_path, healthy_after=0, timeout=invalid)
+        assert result.returncode == 1 and probes == 0 and "1-3600" in result.stderr
+
+
+def test_health_wait_stops_at_once_on_a_real_failure(tmp_path: Path) -> None:
+    result, probes = health_wait_result(tmp_path, healthy_after=10_000, states="failed")
+    assert result.returncode == 1 and probes == 1
+    assert "unit is failed" in result.stderr
+    result, probes = health_wait_result(tmp_path, healthy_after=10_000, restarts="0 0 0 1")
+    assert result.returncode == 1 and probes == 3
+    assert "restarted while waiting" in result.stderr

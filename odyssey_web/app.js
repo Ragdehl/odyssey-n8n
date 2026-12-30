@@ -8,22 +8,28 @@ import {
   requestProductResult,
   requestConversation,
 } from "./client.js";
-import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} from "./notes.js";
+import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, createHefestoThread, isHefestoThread, mountNotes, typeIcon} from "./notes.js";
 import {requestNotes} from "./notes-client.js";
 import {mountCalendar} from "./calendar.js";
+import {createPushControl, createReminderPanel, mountReminderNotifier, reminderPropertyValue, requestReminders} from "./reminders.js";
 import {mountInsights} from "./insights.js";
 import {renderInsightsChart} from "./insights-chart.js";
+import {renderRichBlock, renderThreadText, saveToNoteButton} from "./rich-content.js";
 import {renderAthenaDemos} from "./insights-chart.js";
 import {createIcon} from "./icons.js";
-import {createSpeakerAvatarFor, speakerIdentity} from "./speaker-identities.js";
-import {createProcessingIndicator, renderJourneyFlow, startProgressPolling} from "./progress.js";
+import {createReviewCard, isReviewThread, reviewTitle} from "./notes.js";
+import {createFollowUpBadge, createFollowUpControl} from "./notes.js";
+import {createSpeakerAvatarFor, medalUrl, parseAgentMention, speakerIdentity, suggestAgents} from "./speaker-identities.js";
+import {closeOlimpoSheet, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, openGaiaDraft, openPersonalChat, personalAgentMention, renderOlimpo, suggestPersonalAgents} from "./notes.js";
+import {createProcessingIndicator, renderCostBreakdown, renderCostSummary, renderJourneyFlow, startProgressPolling} from "./progress.js";
 import {mountPreferences} from "./preferences.js";
-import {uiText as t} from "./ui-text.js";
+import {uiPropertyLabel, uiText as t} from "./ui-text.js";
 
 const form = document.querySelector("#odyssey-form");
 const input = document.querySelector("#request-input");
 const sendButton = document.querySelector("#send-button");
 const conversation = document.querySelector("#interaction");
+let hefestoThread = null;
 const feed = document.querySelector("#odyssey-feed");
 const threadView = document.querySelector("#thread-view");
 const feedStatusElement = document.querySelector("#feed-status");
@@ -40,6 +46,7 @@ const archiveDialogMessage = document.querySelector("#conversation-archive-messa
 const archiveDialogCancel = document.querySelector("#conversation-archive-cancel");
 const archiveDialogConfirm = document.querySelector("#conversation-archive-confirm");
 const conversationEndpoint = document.querySelector('meta[name="odyssey-conversation-endpoint"]')?.content ?? "/api/conversation";
+const notesEndpoint = document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes";
 
 const ATHENA_WELCOME_CONVERSATION_ID = "athena-welcome-v1";
 const chatSurface = document.querySelector("#chat-surface");
@@ -49,8 +56,14 @@ const insightsSurface = document.querySelector("#insights-surface");
 const notesTab = document.querySelector("#notes-tab");
 const calendarTab = document.querySelector("#calendar-tab");
 const insightsTab = document.querySelector("#insights-tab");
+const forgeTab = document.querySelector("#forge-tab");
+const forgeSurface = document.querySelector("#forge-surface");
+const olimpoTab = document.querySelector("#olimpo-tab");
+const olimpoSurface = document.querySelector("#olimpo-surface");
 const activeRealmIcon = document.querySelector("#active-realm-icon");
 const activeRealmTitle = document.querySelector("#chat-title");
+const threadFollowUp = document.querySelector("#thread-follow-up");
+const threadOrigin = document.querySelector("#thread-origin");
 const activeRealmSubtitle = document.querySelector("#realm-subtitle");
 const conversationSearch = document.querySelector("#conversation-search");
 const conversationFilter = document.querySelector("#conversation-filter");
@@ -66,6 +79,8 @@ for (const [button, icon, label] of [
   [notesTab, "notes", t("journey.ai.hades.name")],
   [calendarTab, "calendar", t("journey.ai.kronos.name")],
   [insightsTab, "insights", t("journey.ai.iris.name")],
+  [forgeTab, "forge", t("forge.title")],
+  [olimpoTab, "olimpo", t("olimpo.title")],
 ]) {
   if (!button) continue;
   button.replaceChildren(createIcon(icon));
@@ -114,6 +129,9 @@ let loadingOlder = false;
 let feedRefreshVersion = 0;
 let conversationLoadVersion = 0;
 let feedConversations = [];
+// The agent each conversation talks with (explicit state from the runtime; Odyssey by default).
+const conversationAgents = new Map();
+let agentBar = null;
 let chatView = "feed";
 let threadNoteLabelsStale = false;
 const localConversations = new Map();
@@ -133,7 +151,9 @@ let feedLongPressTimer = null;
 
 function showFeed() {
   conversationLoadVersion += 1;
+  hefestoThread?.detach();
   conversationId = null;
+  threadFollowUp?.replaceChildren?.();
   chatView = "feed";
   if (threadView) threadView.hidden = true;
   if (chatSurface) chatSurface.dataset.chatView = "feed";
@@ -150,19 +170,174 @@ function showThread() {
   updateThreadComposer();
 }
 
+// Agents whose answer leaves the conversation open for the person's reply (Atenea's guide and,
+// since 27/12/2026, Mnemósine: her messages are written to be answered).
+const CONVERSATIONAL_SPEAKERS = new Set(["athena_guide", "mnemosyne"]);
 function isGuideResponse(value) {
-  return value?.speaker_id === "athena_guide" ||
-    value?.presentations?.some(item => item.speaker_id === "athena_guide") === true;
+  return CONVERSATIONAL_SPEAKERS.has(value?.speaker_id) ||
+    value?.presentations?.some(item => CONVERSATIONAL_SPEAKERS.has(item.speaker_id)) === true;
 }
+
+function activeAgent(id) {
+  return isHefestoThread(id) ? "hefesto" : conversationAgents.get(id)?.agent ?? "odyssey";
+}
+
+function talksToHefesto(id) {
+  return chatView === "thread" && activeAgent(id) === "hefesto";
+}
+
+/** «Talking with Hefesto · Back to Odyssey» above the composer of an ordinary conversation. */
+function paintAgentBar() {
+  if (!form) return;
+  const show = chatView === "thread" && !isHefestoThread(conversationId) && activeAgent(conversationId) === "hefesto";
+  if (!show) { agentBar?.remove(); return; }
+  if (!agentBar) {
+    agentBar = document.createElement("div");
+    agentBar.className = "agent-bar";
+    agentBar.setAttribute("role", "status");
+    const label = document.createElement("span");
+    label.className = "agent-bar-label";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "agent-bar-back";
+    back.addEventListener("click", () => { void setConversationAgent(conversationId, "odyssey"); });
+    agentBar.append(label, back);
+  }
+  agentBar.querySelector(".agent-bar-label").textContent = t("agent.talkingWith", {name: speakerIdentity("hefesto", document.documentElement.lang || "es").name});
+  agentBar.querySelector(".agent-bar-back").textContent = t("agent.backToOdyssey");
+  if (agentBar.parentNode !== form) form.prepend(agentBar);
+}
+
+async function setConversationAgent(id, agent) {
+  try {
+    const state = await requestNotes({endpoint: notesEndpoint, operation: "conversation_agent", payload: {conversation_id: id, agent}});
+    if (typeof state?.agent !== "string") return;
+    conversationAgents.set(id, state);
+  } catch {
+    return;
+  }
+  if (id !== conversationId) return;
+  if (agent !== "hefesto") hefestoThread?.detach();
+  updateThreadComposer();
+  input?.focus?.();
+}
+
+/** Read the conversation's agent; with Hefesto, follow its bound draft in this thread. */
+async function syncConversationAgent(id, version) {
+  if (!id || isHefestoThread(id)) return;
+  let state;
+  try {
+    state = await requestNotes({endpoint: notesEndpoint, operation: "conversation_agent", payload: {conversation_id: id}});
+  } catch {
+    return;
+  }
+  if (typeof state?.agent !== "string" || version !== conversationLoadVersion || id !== conversationId) return;
+  conversationAgents.set(id, state);
+  if (state.agent === "hefesto" && state.draft_id) {
+    if (hefestoThread?.attachedTo?.() !== id) await hefestoThread?.open(id, state.draft_id);
+    else await hefestoThread?.follow?.();
+  } else if (hefestoThread?.attachedTo?.() === id) {
+    hefestoThread.detach();
+  }
+  updateThreadComposer();
+}
+
+// «@Name» explicit agent selection (Edgar, 22/12/2026; docs/architecture/agent-mentions.md):
+// suggestions while typing a leading «@», then a recipient chip; unknown or misplaced @ is text.
+let mentionHint = null;
+
+function mentionsApply() {
+  return !isHefestoThread(conversationId); // a Forge thread already talks to Hefesto only
+}
+
+function paintMentionHint() {
+  if (!form || !input) return;
+  const language = document.documentElement.lang || "es";
+  // Odyssey's own agents first, then the person's own agents (Olimpo phase 3).
+  const suggestions = mentionsApply() ? [
+    ...suggestAgents(input.value, language).map(identity => ({id: identity.id, name: identity.name, handle: identity.name, avatar: () => createSpeakerAvatarFor(identity.id)})),
+    ...suggestPersonalAgents(input.value).map(agent => ({id: agent.agent_id, name: agent.name, handle: agent.name.replace(/\s+/g, ""), personal: true, avatar: () => createPersonalAvatar(agent, document)})),
+  ] : [];
+  const parsed = mentionsApply() ? parseAgentMention(input.value) : {kind: "none"};
+  if (!suggestions.length && parsed.kind === "none") { mentionHint?.remove(); return; }
+  if (!mentionHint) {
+    mentionHint = document.createElement("div");
+    mentionHint.className = "mention-hint";
+    mentionHint.setAttribute("aria-live", "polite");
+  }
+  mentionHint.replaceChildren();
+  mentionHint.dataset.kind = suggestions.length ? "suggestions" : parsed.kind;
+  if (suggestions.length) {
+    mentionHint.setAttribute("aria-label", t("mention.suggestions"));
+    for (const identity of suggestions) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "mention-option";
+      option.dataset.agent = identity.id;
+      if (identity.personal) option.dataset.personal = "true";
+      const name = document.createElement("span");
+      name.textContent = identity.name;
+      option.append(identity.avatar(), name);
+      option.addEventListener("click", () => {
+        input.value = `@${identity.handle} `;
+        input.focus?.();
+        paintMentionHint();
+      });
+      mentionHint.append(option);
+    }
+  } else if (parsed.kind === "agent") {
+    const name = speakerIdentity(parsed.agent, language).name;
+    const chip = document.createElement("span");
+    chip.className = "mention-chip";
+    chip.dataset.agent = parsed.agent;
+    const label = document.createElement("span");
+    label.textContent = parsed.request ? t("mention.to", {name}) : t("mention.empty", {name});
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mention-remove";
+    remove.setAttribute("aria-label", t("mention.remove"));
+    remove.title = t("mention.remove");
+    remove.append(createIcon("close"));
+    remove.addEventListener("click", () => {
+      input.value = parsed.request;
+      input.focus?.();
+      paintMentionHint();
+    });
+    chip.append(createSpeakerAvatarFor(parsed.agent), label, remove);
+    mentionHint.append(chip);
+  } else if (parsed.kind === "unknown" && personalAgentMention(input.value)) {
+    const chip = document.createElement("span");
+    chip.className = "mention-chip mention-personal";
+    chip.textContent = t("mention.toPersonal", {name: personalAgentMention(input.value).agent.name});
+    mentionHint.append(chip);
+  } else {
+    const note = document.createElement("span");
+    note.className = "mention-note";
+    note.textContent = parsed.kind === "multiple" ? t("mention.multiple") : t("mention.unknown", {handle: parsed.handle});
+    mentionHint.append(note);
+  }
+  if (mentionHint.parentNode !== form) input.before(mentionHint);
+}
+
+input?.addEventListener("input", paintMentionHint);
 
 function updateThreadComposer() {
   if (!form) return;
+  paintAgentBar();
+  if (talksToHefesto(conversationId)) {
+    // A Hefesto conversation always continues; its turn state lives in createHefestoThread (notes.js).
+    form.hidden = false;
+    if (cancelRequestButton) cancelRequestButton.hidden = true;
+    if (newRequestButton) newRequestButton.hidden = false;
+    return;
+  }
   const active = conversationId ? activeSubmissionsByConversation.get(conversationId) : null;
   const state = conversationId ? threadStates.get(conversationId) : null;
   const activeSubmission = active ? [...active.values()].at(-1) : null;
   const currentRequestId = activeSubmission?.requestId ?? (state?.active ? state.requestId : null);
   const editingCancelled = resendDraft?.sourceConversationId === conversationId;
-  const mayContinue = state?.draft === true || state?.terminal === "clarification" ||
+  // A review thread is a conversation about one result: it always continues.
+  const mayContinue = isReviewThread(conversationId) || state?.draft === true || state?.terminal === "clarification" ||
     (state?.terminal === "completed" && (state?.mode === "READ" ||
       (state?.mode === "unknown" && state?.conversationalSupport === true)));
   const inThread = chatView === "thread";
@@ -184,16 +359,25 @@ function setRealmHeading(surface, speakerId = null) {
     notes: ["notes", "journey.ai.hades.name", "realm.hades.subtitle"],
     calendar: ["calendar", "journey.ai.kronos.name", "realm.kronos.subtitle"],
     insights: ["insights", "journey.ai.iris.name", "realm.iris.subtitle"],
+    forge: ["forge", "forge.title", "realm.forge.subtitle"],
+    olimpo: ["olimpo", "olimpo.title", "realm.olimpo.subtitle"],
   };
   if (surface === "chat") {
     const speaker = speakerIdentity(speakerId ?? "odyssey");
-    activeRealmIcon.replaceChildren(createIcon("chat"));
+    activeRealmIcon.replaceChildren(createSpeakerAvatarFor(speaker.id));
     activeRealmTitle.textContent = t("chat.conversation");
     activeRealmSubtitle.textContent = t("chat.with", {name: speaker.name});
     return;
   }
   const [icon, title, subtitle] = headings[surface] ?? headings.notes;
-  activeRealmIcon.replaceChildren(createIcon(icon));
+  // Each realm heading shows its approved medal (Hades, Cronos, Iris; Forja and Olimpo since 25/12/2026).
+  const realm = {notes: "hades", calendar: "cronos", insights: "iris", forge: "forge", olimpo: "olimpo"}[surface] ?? null;
+  const medal = realm ? medalUrl(realm) : null;
+  if (medal) {
+    const image = document.createElement("img");
+    image.className = "realm-medal"; image.src = medal; image.alt = ""; image.width = 32; image.height = 32; image.decoding = "async";
+    activeRealmIcon.replaceChildren(image);
+  } else activeRealmIcon.replaceChildren(createIcon(icon));
   activeRealmTitle.textContent = t(title);
   activeRealmSubtitle.textContent = t(subtitle);
 }
@@ -242,8 +426,22 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     }).filter((item) => {
       const archived = item.archived === true;
       if (feedFilter === "archived" ? !archived : archived) return false;
-      const active = ["pending", "queued", "preparing", "prepared", "executing", "running", "in_progress", "needs_attention", "failed", "partial"].includes(item.status) || item.has_conversational_support === true || item.last_speaker_id === "athena_guide";
-      const completed = ["completed", "cancelled"].includes(item.status);
+      // A Hefesto conversation has its own state: open until validated or closed by the person.
+      // A review has its own state too: open until the person closes it.
+      const hefestoOpen = ["pending_validation", "example_pending"].includes(item.conversation_state) || item.review?.state === "open";
+      const hefestoDone = ["validated", "closed"].includes(item.conversation_state) || item.review?.state === "closed";
+      const active = hefestoOpen || (!hefestoDone && (["pending", "queued", "preparing", "prepared", "executing", "running", "in_progress", "needs_attention", "failed", "partial"].includes(item.status) || item.has_conversational_support === true || item.last_speaker_id === "athena_guide"));
+      // The follow-up state (pending references, an explicit close) refines the technical one.
+      const followUp = ["pending", "resolved", "closed"].includes(item.follow_up?.state) ? item.follow_up.state : null;
+      const running = ["pending", "queued", "preparing", "prepared", "executing", "running", "in_progress"].includes(item.status);
+      if (followUp && !running) {
+        if (feedFilter === "active" && followUp !== "pending") return false;
+        if (feedFilter === "completed" && followUp === "pending") return false;
+        const locale = document.documentElement.lang || "es";
+        const needle = feedSearch.trim().toLocaleLowerCase(locale);
+        return !needle || `${item.initial_message ?? ""} ${item.latest_message ?? ""}`.toLocaleLowerCase(locale).includes(needle);
+      }
+      const completed = hefestoDone || (!hefestoOpen && ["completed", "cancelled"].includes(item.status));
       if (feedFilter === "active" && !active) return false;
       if (feedFilter === "completed" && !completed) return false;
       const locale = document.documentElement.lang || "es";
@@ -261,8 +459,17 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     if (!item || typeof item.conversation_id !== "string") continue;
     const card = document.createElement("article");
     card.dataset.conversationId = item.conversation_id;
-    const state = feedStatus(item.status);
-    const stateClass = item.status === "completed" ? "completed"
+    const conversationState = ["pending_validation", "example_pending", "validated", "closed"].includes(item.conversation_state) ? item.conversation_state : null;
+    const review = ["open", "closed"].includes(item.review?.state) ? item.review : null;
+    // An agent's own messages (Mnemósine) are read or unread, never a technical «completed».
+    const agentMessages = item.agent_messages && typeof item.agent_messages.agent_id === "string" ? item.agent_messages : null;
+    const agentName = agentMessages ? speakerIdentity(agentMessages.agent_id, document.documentElement.lang || "es").name : "";
+    const state = conversationState ? t(`hefesto.state.${conversationState}`) : review ? t(`review.state.${review.state}`)
+      : agentMessages ? t(agentMessages.unread > 0 ? "feed.agentUnread" : "feed.agentRead", {agent: agentName})
+      : feedStatus(item.status);
+    const stateClass = agentMessages ? (agentMessages.unread > 0 ? "attention" : "completed") : conversationState ? (["validated", "closed"].includes(conversationState) ? "completed" : "attention")
+      : review ? (review.state === "closed" ? "completed" : "attention")
+      : item.status === "completed" ? "completed"
       : item.status === "failed" || item.status === "cancelled" ? "error"
         : item.status === "needs_attention" || item.status === "partial" ? "attention"
           : ["pending", "queued", "preparing", "prepared", "executing", "in_progress"].includes(item.status) ? "pending"
@@ -273,13 +480,12 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     const open = document.createElement("button");
     open.type = "button";
     open.className = "feed-open";
-    open.textContent = item.initial_message || item.latest_message || t("feed.new");
+    open.textContent = review ? reviewTitle(review, t) : item.initial_message || item.latest_message || t("feed.new");
     open.addEventListener("click", () => { void displayConversation(item.conversation_id); });
-    const donut = document.createElement("span");
     const active = ["pending", "queued", "preparing", "prepared", "executing", "running", "in_progress"].includes(item.status);
-    donut.className = `feed-donut ${item.status === "completed" ? "is-complete" : active ? "is-indeterminate" : stateClass === "error" ? "is-error" : stateClass === "attention" ? "is-attention" : ""}`;
-    donut.setAttribute("role", "img");
-    donut.setAttribute("aria-label", t("feed.status", {status: state}));
+    // The technical state stays as text (and in the request journey); only the follow-up is drawn.
+    card.dataset.technicalState = stateClass;
+    if (active) card.setAttribute("aria-busy", "true");
     const meta = document.createElement("p");
     meta.className = "feed-meta";
     const updatedAt = item.updated_at ?? item.created_at;
@@ -287,7 +493,10 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     const dateText = date && !Number.isNaN(date.valueOf()) ? date.toLocaleString(document.documentElement.lang || "es") : t("feed.dateUnavailable");
     const responseCount = Number.isInteger(item.response_count) ? item.response_count : 0;
     meta.textContent = `${dateText} · ${state} · ${responseCount} ${t(responseCount === 1 ? "feed.reply" : "feed.replies")}`;
-    heading.append(open, donut);
+    const followUpBadge = createFollowUpBadge(document, item.follow_up, t, () => { void displayConversation(item.conversation_id); });
+    heading.append(open, ...(followUpBadge ? [followUpBadge] : []));
+    if (followUpBadge) meta.textContent += ` · ${followUpBadge.getAttribute("aria-label")}`;
+    if (conversationId === item.conversation_id && chatView === "thread") renderThreadFollowUp(item.conversation_id, item.follow_up);
     const archive = document.createElement("button");
     archive.type = "button";
     archive.className = "feed-archive";
@@ -437,46 +646,102 @@ async function refreshFeed() {
   }
 }
 
+// Reminders are managed in Hades, as Reminder notes with their own panel, and by the agent (Cronos no
+// longer has a separate Tasks view, 25/12/2026); other notes never show a reminder panel.
+const remindersEndpoint = document.querySelector('meta[name="odyssey-reminders-endpoint"]')?.content ?? "/api/reminders";
+// The same device control, shown where an agent's notices are switched on (Mnemósine, 27/12/2026):
+// her switch decides whether she notifies; only this control subscribes this device.
+const olimpoDevicePush = () => createPushControl({call: (operation, payload) => requestReminders({endpoint: remindersEndpoint, operation, payload})});
+const reminderPanel = (context) => createReminderPanel({endpoint: remindersEndpoint, context});
+mountReminderNotifier(document.querySelector("#reminder-alerts"), {endpoint: remindersEndpoint});
+// App-closed alerts live in Preferences > Notifications: the one switch for this device. It reads the
+// browser's state again whenever Preferences opens.
+const pushPreferences = document.querySelector("#push-preferences");
+if (pushPreferences) {
+  const pushControl = createPushControl({call: (operation, payload) => requestReminders({endpoint: remindersEndpoint, operation, payload})});
+  pushPreferences.replaceChildren(pushControl);
+  document.querySelector("#preferences-open")?.addEventListener("click", () => void pushControl.refresh?.());
+}
+
 // Application controllers remain mounted for the page lifetime so each surface keeps its local state.
 let notesController = null;
 let calendarController = null;
 if (notesSurface) {
-  notesController = mountNotes(notesSurface, {endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes"});
+  notesController = mountNotes(notesSurface, {endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes", reminderPanel, reminderPropertyValue, forgeSurface});
 }
+if (conversation && form && input) hefestoThread = createHefestoThread({
+  document, conversation, form, input, requestNotes,
+  endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes",
+  display: (id) => displayConversation(id),
+  // Saving an example is the ordinary chat circuit, in a new conversation, never Hefesto's.
+  saveExample: (text) => { startNewChat(); input.value = text; form.requestSubmit(); },
+  text: (values) => values[String(document.documentElement.lang || "en").split("-")[0]] ?? values.en,
+  // The same note component as Odyssey's threads, marked as a simulation.
+  renderNoteEffects: (container, notes, options) => appendNoteEffectGroups(container, notes, options),
+  stateLabel: (value) => t(`hefesto.state.${value}`),
+});
 if (calendarSurface) {
-  calendarController = mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar", notesEndpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes"});
+  calendarController = mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar", notesEndpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes", deferInitialLoad: true});
 }
+// Hades P4: the Calendar is loaded the first time it is shown; until then a mutation needs no refresh.
+let calendarShown = false;
 const insightsController = insightsSurface ? mountInsights(insightsSurface, {
   endpoint: document.querySelector('meta[name="odyssey-insights-endpoint"]')?.content ?? "/api/insights",
 }) : null;
-function selectSurface(surface, {refreshCalendar = true} = {}) {
+function selectSurface(surface, {refreshCalendar = true, renderForge = true} = {}) {
   const previous = document.documentElement.dataset.activeView;
-  const active = ["chat", "notes", "calendar", "insights"].includes(surface) ? surface : "notes";
+  const active = ["chat", "notes", "calendar", "insights", "forge", "olimpo"].includes(surface) ? surface : "notes";
   if (chatSurface) chatSurface.hidden = active !== "chat";
   if (notesSurface) notesSurface.hidden = active !== "notes";
   if (calendarSurface) calendarSurface.hidden = active !== "calendar";
   if (insightsSurface) insightsSurface.hidden = active !== "insights";
+  if (forgeSurface) forgeSurface.hidden = active !== "forge";
+  if (olimpoSurface) olimpoSurface.hidden = active !== "olimpo";
   document.documentElement.dataset.activeView = active;
   setRealmHeading(active);
   if (active !== "chat") preferenceController.close?.();
   notesTab?.setAttribute("aria-current", active === "notes" ? "page" : "false");
   calendarTab?.setAttribute("aria-current", active === "calendar" ? "page" : "false");
   insightsTab?.setAttribute("aria-current", active === "insights" ? "page" : "false");
+  forgeTab?.setAttribute("aria-current", active === "forge" ? "page" : "false");
+  olimpoTab?.setAttribute("aria-current", active === "olimpo" ? "page" : "false");
+  if (active === "forge" && renderForge) void notesController?.showForge?.();
   if (active === "notes") notesController?.refreshIfStale?.();
   if (active === "chat" && previous !== "chat" && threadNoteLabelsStale && chatView === "thread" && conversationId && !activeSubmissionsByConversation.has(conversationId)) {
     threadNoteLabelsStale = false;
     void displayConversation(conversationId);
   }
   if (active === "calendar" && previous !== "calendar" && refreshCalendar) void calendarController?.refresh?.();
+  if (active === "calendar") calendarShown = true;
   if (active === "insights") void insightsController?.refresh();
+  if (active === "olimpo") renderOlimpo(olimpoSurface, document, {request: olimpoRequest, devicePush: olimpoDevicePush});
 }
 notesTab?.addEventListener("click", () => selectSurface("notes"));
 calendarTab?.addEventListener("click", () => selectSurface("calendar"));
 insightsTab?.addEventListener("click", () => selectSurface("insights"));
+forgeTab?.addEventListener("click", () => selectSurface("forge"));
+// The type catalog draws itself in the Forge section (also when the editor closes): show it.
+document.addEventListener("odyssey:forge-surface", () => {
+  if (document.documentElement.dataset.activeView !== "forge") selectSurface("forge", {renderForge: false});
+});
+olimpoTab?.addEventListener("click", () => { closeOlimpoSheet(); selectSurface("olimpo"); });
+// An agent sheet's action reuses what exists: a realm opens its section; a conversational god starts a
+// draft thread whose composer already addresses it with the @mention, so nothing persists until sending.
+document.addEventListener("odyssey:olimpo-action", event => {
+  const action = event.detail ?? {};
+  if (action.kind === "realm") { selectSurface(action.surface); return; }
+  if (action.kind === "create") { void openGaiaDraft(olimpoSurface, document, {request: olimpoRequest}); return; }
+  if (action.kind === "activate") { void openGaiaDraft(olimpoSurface, document, {request: olimpoRequest, templateId: action.template}); return; }
+  if (action.kind !== "talk") return;
+  startNewChat();
+  input.value = `@${speakerIdentity(action.speaker).name} `;
+  paintMentionHint();
+  input.focus?.();
+});
 document.addEventListener("odyssey:interface-language-change", () => {
   for (const [button, label] of [[backToFeedButton, t("ui.backFeed")], [newRequestButton, t("ui.newMessage")],
     [notesTab, t("journey.ai.hades.name")], [calendarTab, t("journey.ai.kronos.name")],
-    [insightsTab, t("journey.ai.iris.name")],
+    [insightsTab, t("journey.ai.iris.name")], [forgeTab, t("forge.title")], [olimpoTab, t("olimpo.title")],
     [sendButton, activeRequestCount ? t("feed.sendBusy", {count: activeRequestCount}) : t("feed.send")],
     [document.querySelector("#notes-filter-clear"), t("ui.clear")],
     [document.querySelector("#notes-filter-form button[type=submit]"), t("ui.apply")],
@@ -486,6 +751,8 @@ document.addEventListener("odyssey:interface-language-change", () => {
     if (button) { button.setAttribute("aria-label", label); button.title = label; }
   }
   renderFeed(feedConversations);
+  if (document.documentElement.dataset.activeView === "olimpo") { renderOlimpo(olimpoSurface, document, {request: olimpoRequest, devicePush: olimpoDevicePush}); setRealmHeading("olimpo"); }
+  if (document.documentElement.dataset.activeView === "forge") { void notesController?.showForge?.(); setRealmHeading("forge"); }
   for (const message of document.querySelectorAll(".message")) setMessageSpeaker(message, message.dataset.speakerId);
   for (const notice of document.querySelectorAll(".partial-notice")) notice.textContent = t("feed.partial");
   for (const notice of document.querySelectorAll(".continuity-warning")) notice.textContent = t("feed.continuity");
@@ -496,25 +763,185 @@ document.addEventListener("odyssey:interface-language-change", () => {
 });
 document.addEventListener("odyssey:open-note", () => selectSurface("notes"));
 document.addEventListener("odyssey:open-forge", async (event) => {
-  selectSurface("notes");
+  selectSurface("forge", {renderForge: false});
   await notesController?.openForgeFromGuide?.(event.detail?.scope ?? null);
 });
 document.addEventListener("odyssey:forge-return-to-chat", () => selectSurface("chat"));
+document.addEventListener("odyssey:improve-with-hefesto", async (event) => {
+  try {
+    await hefestoThread?.openCase(event.detail ?? {});
+  } catch {
+    renderFeedStatus(t("feed.openThreadError"));
+  }
+});
+// The Forge's «improve with Hefesto»: the open schema conversation, in the chat view.
+document.addEventListener("odyssey:new-hefesto", async () => {
+  try {
+    await hefestoThread?.openNew();
+  } catch {
+    renderFeedStatus(t("feed.openThreadError"));
+  }
+});
+// An explicit «save this example» from the Forge: the ordinary chat circuit, with current state.
+document.addEventListener("odyssey:send-message", (event) => {
+  const text = typeof event.detail?.text === "string" ? event.detail.text.trim() : "";
+  if (!text) return;
+  selectSurface("chat");
+  input.value = text;
+  form.requestSubmit();
+});
 document.addEventListener("odyssey:open-calendar-day", () => selectSurface("calendar", {refreshCalendar: false}));
 document.addEventListener("odyssey:notes-mutated", (event) => {
   if (event.detail?.operation === "rename") threadNoteLabelsStale = true;
   if (["calendar", "thread"].includes(event.detail?.source)) notesController?.markStale?.();
-  if (event.detail?.source !== "calendar") void calendarController?.refresh?.();
+  if (event.detail?.source !== "calendar" && calendarShown) void calendarController?.refresh?.();
+  void refreshThreadFollowUp();
 });
 document.addEventListener("odyssey:navigate", (event) => selectSurface(event.detail?.view));
 selectSurface("notes");
+
+/** Show the open thread's follow-up at its top right; nothing when it cannot be derived. */
+/** The note a thread was opened from, in its header: it opens that note. */
+function renderThreadOrigin(origin) {
+  if (!threadOrigin) return;
+  const valid = origin && typeof origin.note_id === "string" && typeof origin.name === "string";
+  threadOrigin.hidden = !valid;
+  threadOrigin.replaceChildren();
+  threadOrigin.onclick = null;
+  if (!valid) return;
+  const label = document.createElement("span");
+  label.textContent = t("thread.origin", {name: origin.name});
+  threadOrigin.append(createIcon("notes"), label);
+  threadOrigin.title = t("notes.openOrigin", {name: origin.name});
+  threadOrigin.dataset.noteId = origin.note_id;
+  threadOrigin.onclick = () => document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: origin.note_id}}));
+}
+
+function renderThreadFollowUp(threadId, followUp) {
+  if (!threadFollowUp || threadId !== conversationId) return;
+  const control = createFollowUpControl({
+    document, followUp, t,
+    onShowPending: () => {
+      const chip = conversation.querySelector?.(".reference-chip.is-pending");
+      chip?.scrollIntoView?.({block: "center", behavior: "smooth"});
+      chip?.focus?.();
+    },
+    onState: async (state) => {
+      let result;
+      try {
+        result = await requestNotes({endpoint: notesEndpoint, operation: "follow_up", payload: {conversation_id: threadId, state}});
+      } catch {
+        renderFeedStatus(t("followUp.error"));
+        return;
+      }
+      renderThreadFollowUp(threadId, result.follow_up);
+      void refreshFeed().catch(() => {});
+    },
+  });
+  threadFollowUp.replaceChildren(...(control ? [control] : []));
+}
+
+/** Read the open thread's follow-up again: its facts may have been edited elsewhere. */
+async function refreshThreadFollowUp() {
+  const threadId = conversationId;
+  if (!threadId || threadId === "main" || chatView !== "thread") return;
+  try {
+    const data = await requestConversation({endpoint: conversationEndpoint, operation: "load", payload: {conversation_id: threadId, limit: 1}});
+    if (data.conversation_id === threadId) renderThreadFollowUp(threadId, data.follow_up);
+  } catch {
+    // The mark keeps its last known state; the next reload derives it again.
+  }
+}
 
 function conversationPayload() {
   return conversationId ? {conversation_id: conversationId} : {};
 }
 
-async function displayConversation(requestedId) {
+/** Open a thread; in a review, show its case; optionally bring one message of it into view. */
+// Olimpo phase 2: personal agents and Gaia's drafts go through the notes endpoint.
+function olimpoRequest(operation, payload) {
+  return requestNotes({endpoint: notesEndpoint, operation, payload});
+}
+
+// «@Name» for the person's own agents needs their names; loaded once, read-only.
+if (notesEndpoint) void ensurePersonalAgents(olimpoRequest);
+
+async function displayConversation(requestedId, {focusRequestId = null} = {}) {
+  // Opening Mnemósine's thread means her messages are read (not answered).
+  if (requestedId === "mnemosyne") {
+    void requestNotes({endpoint: notesEndpoint, operation: "mnemosyne_read", payload: {}})
+      .then((value) => (value?.read ? refreshFeed() : undefined)).catch(() => {});
+  }
+  // Gaia's threads open her panel in Olimpo, never Hermes' composer.
+  if (typeof requestedId === "string" && /^gaia-[a-z0-9][a-z0-9-]{2,63}$/.test(requestedId)) {
+    selectSurface("olimpo");
+    await openGaiaDraft(olimpoSurface, document, {draftId: requestedId.slice(5), request: olimpoRequest});
+    return;
+  }
+  // A personal agent's thread opens its chat in Olimpo (phase 3), never Hermes' composer.
+  if (typeof requestedId === "string" && /^agent-pa-[a-z0-9][a-z0-9-]{1,60}$/.test(requestedId)) {
+    selectSurface("olimpo");
+    await openPersonalChat(olimpoSurface, document, {agentId: requestedId.slice(6), request: olimpoRequest});
+    return;
+  }
+  const before = conversationLoadVersion;
+  await renderConversation(requestedId);
+  const version = before + 1;
+  if (version !== conversationLoadVersion || conversationId !== requestedId) return;
+  if (isReviewThread(requestedId)) await showReviewCase(requestedId, version);
+  await syncConversationAgent(requestedId, version);
+  if (focusRequestId) await focusMessage(requestedId, focusRequestId, version);
+}
+
+async function showReviewCase(reviewId, version) {
+  let review;
+  try {
+    review = (await requestNotes({endpoint: notesEndpoint, operation: "review_load", payload: {conversation_id: reviewId}})).review;
+  } catch {
+    return;
+  }
+  if (version !== conversationLoadVersion || conversationId !== reviewId) return;
+  conversation.querySelector?.(".review-case")?.remove();
+  const card = createReviewCard({
+    document, review, t, locale: document.documentElement.lang || "es",
+    onOpenSource: () => displayConversation(review.source_conversation_id, {focusRequestId: review.request_id}),
+    onOpenNote: (noteId) => document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: noteId}})),
+    onState: async (state) => {
+      try {
+        await requestNotes({endpoint: notesEndpoint, operation: "review_state", payload: {conversation_id: reviewId, state}});
+      } catch {
+        return;
+      }
+      void refreshFeed().catch(() => {});
+      await showReviewCase(reviewId, conversationLoadVersion);
+    },
+  });
+  conversation.prepend(card);
+  if (activeRealmTitle) activeRealmTitle.textContent = reviewTitle(review, t);
+}
+
+async function focusMessage(threadId, requestId, version) {
+  const find = () => {
+    const nodes = [...conversation.children].filter((node) => node.dataset?.requestId === requestId);
+    return nodes.find((node) => node.className?.includes?.("message-odyssey")) ?? nodes[0];
+  };
+  let target = find();
+  for (let page = 0; !target && hasOlder && page < 10; page += 1) {
+    await loadOlderConversation();
+    if (version !== conversationLoadVersion || conversationId !== threadId) return;
+    target = find();
+  }
+  if (!target) return;
+  target.scrollIntoView?.({block: "center"});
+  target.classList?.add("message-focus");
+  target.setAttribute?.("tabindex", "-1");
+  target.focus?.({preventScroll: true});
+  setTimeout(() => target.classList?.remove("message-focus"), 2600);
+}
+
+async function renderConversation(requestedId) {
   const version = ++conversationLoadVersion;
+  hefestoThread?.detach();
   showThread();
   let data;
   try {
@@ -534,6 +961,23 @@ async function displayConversation(requestedId) {
   preferenceController.close?.();
   selectSurface("chat");
   conversationId = requestedId;
+  renderThreadOrigin(data.origin_note);
+  renderThreadFollowUp(requestedId, data.follow_up);
+  if (isHefestoThread(requestedId)) {
+    // Hefesto's schema conversation: ordinary bubbles, plus its draft's cards and live turn.
+    setRealmHeading("chat", "hefesto");
+    olderCursor = null;
+    hasOlder = false;
+    conversation.replaceChildren();
+    for (const turn of data.turns ?? []) {
+      appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status === "failed" ? "" : turn.status, {
+        conversationId: requestedId, requestId: turn.request_id, speakerId: turn.speaker_id, scroll: false,
+      });
+    }
+    updateThreadComposer();
+    if (version === conversationLoadVersion) await hefestoThread?.open(requestedId);
+    return;
+  }
   const lastAssistant = [...(data.turns ?? [])].reverse().find(turn => turn.role === "assistant");
   const speakerId = lastAssistant?.presentations?.at(-1)?.speaker_id ?? lastAssistant?.speaker_id;
   const hasUserTurn = (data.turns ?? []).some(turn => turn.role === "user");
@@ -554,8 +998,8 @@ async function displayConversation(requestedId) {
   for (const turn of data.turns ?? []) {
     const message = turn.role === "assistant" && Array.isArray(turn.presentations)
       ? appendPresentationMessages(turn.presentations, requestedId, turn.request_id, turn.status)
-      : appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {
-        conversationId: requestedId, requestId: turn.request_id, speakerId: turn.speaker_id,
+      : appendMessage(turn.role === "assistant" ? "odyssey" : "user", historicalTurnText(turn), turn.status, {
+        conversationId: requestedId, requestId: turn.request_id, speakerId: turn.speaker_id, addressedAgent: turn.addressed_agent,
       });
     if (turn.role === "user" && typeof turn.request_id === "string") {
       userMessages.set(turn.request_id, message);
@@ -569,11 +1013,12 @@ async function displayConversation(requestedId) {
       const refreshedWelcome = (data.turns ?? []).some(item => item.request_id?.startsWith(`${ATHENA_WELCOME_CONVERSATION_ID}-redesign-`));
       if (automaticWelcome && turn.request_id === `${ATHENA_WELCOME_CONVERSATION_ID}${refreshedWelcome ? "-redesign" : ""}-03`) appendWelcomeExample(message);
       if (automaticWelcome && turn.request_id === `${ATHENA_WELCOME_CONVERSATION_ID}${refreshedWelcome ? "-redesign" : ""}-02`) appendWelcomeSurfaceGuide(message);
+      if (automaticWelcome && turn.request_id === `${ATHENA_WELCOME_CONVERSATION_ID}${refreshedWelcome ? "-redesign" : ""}-01` && !conversation.querySelector(".odyssey-journey-hero")) message.before(createJourneyHero());
       if (!turn.presentations?.some(item => typeof item.feedback_report === "string")) {
         appendFeedbackReport(message, turn.feedback_report, turn.feedback_report_original);
       }
       appendDetailButton(message, turn.request_detail);
-      if (!automaticWelcome) attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
+      if (!automaticWelcome) attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status, isFailureCode(turn.text) ? turn.text.trim() : null)});
       appendNoteSetAffordance(message, turn.note_result_snapshot);
       const sourceTurn = (data.turns ?? []).find(item => item.role === "user" && item.request_id === turn.request_id);
       if (sourceTurn?.saved_result?.product_reason === "CANCELLED_NO_EFFECTS") {
@@ -679,15 +1124,20 @@ function renderSavedDelivery(turn, threadId, prepend = false) {
 async function loadMainConversation() {
   const languageSelectionAtStart = preferenceController.languageSelectionVersion();
   const saved = await requestConversation({endpoint: conversationEndpoint, operation: "preferences"});
-  const index = await requestConversation({
-    endpoint: conversationEndpoint,
-    operation: "list",
-    payload: {include_archived: true},
-  });
-  let conversations = Array.isArray(index.conversations) ? index.conversations : [];
   const supported = new Set(["es", "ca", "fr", "en"]);
   const browserLanguage = String(globalThis.navigator?.language ?? "").toLowerCase().split("-")[0];
   let language = saved.language;
+  // Hades P4: the account history (archived included) only decides a missing language, so it is
+  // requested only then; the welcome-language list below is the feed in every case.
+  let conversations = [];
+  if (!supported.has(language) && preferenceController.languageSelectionVersion() === languageSelectionAtStart) {
+    const index = await requestConversation({
+      endpoint: conversationEndpoint,
+      operation: "list",
+      payload: {include_archived: true},
+    });
+    conversations = Array.isArray(index.conversations) ? index.conversations : [];
+  }
   const hadAccountHistory = conversations.some(item => item.conversation_id !== "main" || item.turn_count !== 0 || item.archived === true);
   if (preferenceController.languageSelectionVersion() !== languageSelectionAtStart) {
     language = await preferenceController.settleLanguageSelection();
@@ -724,7 +1174,10 @@ void (async () => {
 backToFeedButton?.addEventListener("click", () => preferenceController.open?.());
 function startNewChat() {
   conversationLoadVersion += 1;
+  hefestoThread?.detach();
   conversationId = createConversationId(globalThis.crypto);
+  threadFollowUp?.replaceChildren?.();
+  renderThreadOrigin(null);
   threadStates.set(conversationId, {mode: "unknown", draft: true, active: false});
   chatView = "thread";
   conversation?.replaceChildren();
@@ -742,6 +1195,45 @@ function startNewChat() {
   input.focus();
 }
 newRequestButton?.addEventListener("click", startNewChat);
+// A note's «+» (Edgar, 22/12/2026): a normal, persistent thread whose origin is that note. The text
+// is sent as written; the note's stable ID travels apart, as explicit and authorized context.
+document.addEventListener("odyssey:add-fact-from-note", (event) => {
+  const note = event.detail?.note;
+  const text = typeof event.detail?.text === "string" ? event.detail.text.trim() : "";
+  if (!note || typeof note.note_id !== "string" || !text) return;
+  startNewChat();
+  renderThreadOrigin(note);
+  let submission;
+  try {
+    submission = createSubmission(text, globalThis.crypto, conversationId);
+  } catch {
+    input.value = text;
+    return;
+  }
+  submission.originNoteId = note.note_id;
+  void sendSubmission(submission);
+});
+// A personal agent's request that the person confirmed (Olimpo, 24/12/2026): a normal thread
+// with Odyssey/Hermes, whose IDs Core allocated, so a repeated confirmation is delivered once.
+document.addEventListener("odyssey:delegate-to-odyssey", (event) => {
+  const detail = event.detail ?? {};
+  const text = typeof detail.message === "string" ? detail.message.trim() : "";
+  if (!text || !isSafeIdentifier(detail.conversation_id) || !isSafeIdentifier(detail.request_id)) return;
+  startNewChat();
+  conversationId = detail.conversation_id;
+  threadStates.set(conversationId, {mode: "unknown", draft: true, active: false});
+  const submission = {request: text, requestId: detail.request_id, conversationId};
+  // Atenea or Hefesto: the same explicit «@» selection the person can make by hand.
+  if (["athena_guide", "hefesto"].includes(detail.addressed_agent)) submission.addressedAgent = detail.addressed_agent;
+  void sendSubmission(submission);
+});
+document.addEventListener("odyssey:open-conversation", (event) => {
+  const id = event.detail?.conversation_id;
+  if (isSafeIdentifier(id)) void renderConversation(id);
+});
+function isSafeIdentifier(value) {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
+}
 newChatButton?.replaceChildren(createIcon("plus"));
 newChatButton?.addEventListener("click", startNewChat);
 conversationSearch?.addEventListener("input", () => { feedSearch = conversationSearch.value; renderFeed(feedConversations); });
@@ -806,7 +1298,7 @@ function setMessageSpeaker(message, speakerId = null) {
   if (name) name.textContent = identity.name;
 }
 
-function appendMessage(role, message, status = "", {prepend = false, scroll = true, conversationId: threadId = null, requestId = null, speakerId = null} = {}) {
+function appendMessage(role, message, status = "", {prepend = false, scroll = true, conversationId: threadId = null, requestId = null, speakerId = null, addressedAgent = null} = {}) {
   const article = document.createElement("article");
   article.className = "message message-" + role;
   if (threadId) article.dataset.conversationId = threadId;
@@ -820,12 +1312,24 @@ function appendMessage(role, message, status = "", {prepend = false, scroll = tr
   const identity = document.createElement("div");
   identity.className = "message-identity";
   identity.append(avatar, label);
-  const body = document.createElement("p");
+  const fenced = typeof message === "string" && /^ {0,3}(`{3,}|~{3,})/m.test(message);
+  const body = document.createElement(fenced ? "div" : "p");
   body.className = "message-text";
-  body.textContent = message;
+  if (fenced) renderThreadText(body, message, {translate: t, save: role === "user" ? null : {documentImpl: document,
+    request: (operation, payload) => requestNotes({endpoint: notesEndpoint, operation, payload})}}); else body.textContent = message;
   const header = document.createElement("div");
   header.className = "message-header";
   header.append(identity, resultStatus);
+  if (role === "user" && typeof addressedAgent === "string" && addressedAgent) {
+    // The agent the person chose with «@Name», kept with the turn (shown again after reload).
+    const chip = document.createElement("span");
+    chip.className = "mention-chip message-mention";
+    chip.dataset.agent = addressedAgent;
+    const label = document.createElement("span");
+    label.textContent = t("mention.to", {name: speakerIdentity(addressedAgent, document.documentElement.lang || "es").name});
+    chip.append(createSpeakerAvatarFor(addressedAgent), label);
+    header.append(chip);
+  }
   article.append(header, body);
   if (status === "partial") {
     const notice = document.createElement("p");
@@ -914,6 +1418,7 @@ function appendPresentationMessages(presentations, threadId, requestId, status, 
       ? visualizationUnavailableText()
       : item.text;
     if (item.visualization?.state === "ready") appendThreadVisualization(message, item.visualization);
+    if (item.visual && typeof item.visual === "object") appendThreadIllustration(message, item.visual);
     if (Array.isArray(item.visualization_demos) && item.visualization_demos.length) appendAthenaDemos(message, item.visualization_demos);
     if (typeof item.feedback_report === "string") appendFeedbackReport(message, item.feedback_report, item.feedback_report_original);
     appendForgeAction(message, item.forge_proposal, threadId);
@@ -970,10 +1475,10 @@ function appendWelcomeSurfaceGuide(parent) {
   if (parent.querySelector(".welcome-surface-guide")) return;
   const language = String(document.documentElement.lang || "en").toLowerCase().split("-")[0];
   const rows = ({
-    es: [["notes","Hades","el reino de la memoria donde tus notas se conservan y conectan."],["calendar","Cronos","el curso del tiempo y el calendario de lo que sucede."],["insights","Iris","los colores del conocimiento para visualizar y descubrir relaciones."]],
-    ca: [["notes","Hades","el regne de la memòria on les notes es conserven i es connecten."],["calendar","Cronos","el curs del temps i el calendari del que passa."],["insights","Iris","els colors del coneixement per visualitzar i descobrir relacions."]],
-    fr: [["notes","Hadès","le royaume de la mémoire où les notes sont conservées et reliées."],["calendar","Cronos","le cours du temps et le calendrier des événements."],["insights","Iris","les couleurs du savoir pour visualiser et découvrir des liens."]],
-    en: [["notes","Hades","the realm of memory where your notes are kept and connected."],["calendar","Cronos","the course of time and the calendar of what happens."],["insights","Iris","the colors of knowledge that help reveal connections."]],
+    es: [["notes","Hades","el reino de la memoria donde tus notas se conservan y conectan."],["calendar","Cronos","el curso del tiempo y el calendario de lo que sucede."],["insights","Iris","los colores del conocimiento para visualizar y descubrir relaciones."],["olimpo","Olimpo","los agentes que te acompañan: Hermes, Atenea, Hefesto, Gaia y, pronto, los tuyos."]],
+    ca: [["notes","Hades","el regne de la memòria on les notes es conserven i es connecten."],["calendar","Cronos","el curs del temps i el calendari del que passa."],["insights","Iris","els colors del coneixement per visualitzar i descobrir relacions."],["olimpo","Olimp","els agents que t’acompanyen: Hermes, Atena, Hefest, Gaia i, aviat, els teus."]],
+    fr: [["notes","Hadès","le royaume de la mémoire où les notes sont conservées et reliées."],["calendar","Cronos","le cours du temps et le calendrier des événements."],["insights","Iris","les couleurs du savoir pour visualiser et découvrir des liens."],["olimpo","Olympe","les agents qui vous accompagnent : Hermès, Athéna, Héphaïstos, Gaïa et bientôt les vôtres."]],
+    en: [["notes","Hades","the realm of memory where your notes are kept and connected."],["calendar","Cronos","the course of time and the calendar of what happens."],["insights","Iris","the colors of knowledge that help reveal connections."],["olimpo","Olympus","the agents who travel with you: Hermes, Athena, Hephaestus, Gaia and, soon, your own."]],
   })[language] ?? [];
   const section = document.createElement("section"); section.className = "welcome-surface-guide";
   for (const [iconName, name, description] of rows) {
@@ -983,7 +1488,7 @@ function appendWelcomeSurfaceGuide(parent) {
     card.append(heading, text); section.append(card);
   }
   const forge = document.createElement("p"); forge.className = "welcome-forge-copy";
-  forge.textContent = ({es:"Forja es el taller de Hefesto para dar forma a tipos y propiedades; entra desde Hades al crear un tipo con + o editar uno existente.",ca:"La Forja és el taller d’Hefest per donar forma a tipus i propietats; entra-hi des d’Hades en crear un tipus amb + o editar-ne un.",fr:"La Forge est l’atelier d’Héphaïstos pour façonner types et propriétés ; ouvrez-la depuis Hadès avec + ou en modifiant un type.",en:"Forge is Hephaestus’s workshop for shaping types and properties; open it from Hades with + to create a type or by editing one."})[language] || "Forge is Hephaestus’s workshop for shaping types and properties.";
+  forge.textContent = ({es:"La Forja es el taller de Hefesto para dar forma a tipos y propiedades; tiene su propia sección, con el yunque, en la barra superior.",ca:"La Forja és el taller d’Hefest per donar forma a tipus i propietats; té la seva pròpia secció, amb l’enclusa, a la barra superior.",fr:"La Forge est l’atelier d’Héphaïstos pour façonner types et propriétés ; elle a sa propre section, avec l’enclume, dans la barre du haut.",en:"Forge is Hephaestus’s workshop for shaping types and properties; it has its own section, the anvil, in the top bar."})[language] || "Forge is Hephaestus’s workshop for shaping types and properties.";
   section.append(forge);
   const openNotes = document.createElement("button"); openNotes.type = "button"; openNotes.className = "welcome-surface-action";
   openNotes.textContent = ({es:"Abrir Hades",ca:"Obre Hades",fr:"Ouvrir Hadès",en:"Open Hades"})[language] || "Open Hades";
@@ -1008,6 +1513,24 @@ function appendThreadVisualization(message, visualization) {
   provenance.className = "thread-visualization-provenance";
   provenance.textContent = `${visualization.origin} · ${visualization.scope} · ${visualization.observed_at}`;
   figure.append(provenance);
+  // Quirón v1 (28/12/2026): the person may keep this chart in one of their notes, as it is now.
+  figure.append(saveToNoteButton({kind: "iris_snapshot", data: {
+    chart: visualization.chart, columns: visualization.columns, rows: visualization.rows,
+    title: visualization.chart?.title || "", captured_at: visualization.observed_at || "",
+  }}, {translate: t, documentImpl: document,
+    request: (operation, payload) => requestNotes({endpoint: notesEndpoint, operation, payload})}));
+  message.append(figure);
+}
+
+// «@Iris» in visual mode (Quirón v1, 28/12/2026): her illustration, interactive, which the person
+// may keep in a note as an odyssey-visual block (reopened there with the same controls).
+function appendThreadIllustration(message, spec) {
+  if (message.querySelector(".thread-illustration")) return;
+  const figure = renderRichBlock({kind: "visual", data: {spec}}, {translate: t});
+  if (!figure) return;
+  figure.classList.add("thread-illustration");
+  figure.append(saveToNoteButton({kind: "visual", data: {spec}}, {translate: t, documentImpl: document,
+    request: (operation, payload) => requestNotes({endpoint: notesEndpoint, operation, payload})}));
   message.append(figure);
 }
 
@@ -1048,18 +1571,21 @@ async function loadOlderConversation() {
       if (turn.role === "user" && !answeredIds.has(turn.request_id)) renderSavedDelivery(turn, threadId, true);
       const message = turn.role === "assistant" && Array.isArray(turn.presentations)
         ? appendPresentationMessages(turn.presentations, threadId, turn.request_id, turn.status, null, {prepend: true})
-        : appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status, {
-          prepend: true, scroll: false, speakerId: turn.speaker_id,
+        : appendMessage(turn.role === "assistant" ? "odyssey" : "user", historicalTurnText(turn), turn.status, {
+          prepend: true, scroll: false, speakerId: turn.speaker_id, conversationId: threadId, requestId: turn.request_id, addressedAgent: turn.addressed_agent,
         });
       if (turn.role === "assistant") {
         if (!turn.presentations?.some(item => typeof item.feedback_report === "string")) {
           appendFeedbackReport(message, turn.feedback_report, turn.feedback_report_original);
         }
         appendDetailButton(message, turn.request_detail);
-        attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status)});
+        attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status, isFailureCode(turn.text) ? turn.text.trim() : null)});
         appendNoteSetAffordance(message, turn.note_result_snapshot);
       }
     }
+    // A review's case card stays at the start of its thread.
+    const reviewCard = conversation.querySelector?.(".review-case");
+    if (reviewCard) conversation.prepend(reviewCard);
     olderCursor = data.before ?? null;
     hasOlder = data.has_older === true;
     conversation.scrollTop = previousTop + conversation.scrollHeight - previousHeight;
@@ -1086,10 +1612,29 @@ function appendDetailButton(article, detail) {
   appendObservedMilestone(article, detail);
 }
 
-function journeyTerminalForStatus(status) {
+// A technical rejection named by the runtime gets its own visible reason; other failures
+// keep the generic text. The raw code is never shown to the user.
+const TECHNICAL_REASONS = new Set(["PROVIDER_QUOTA_EXHAUSTED", "PROVIDER_RATE_LIMITED", "PROVIDER_UNAVAILABLE"]);
+// A READ that ended without an answer text is not an error of the request: say plainly that the
+// notes did not answer it (REG-READ-R15, 23/12/2026), never the raw code or a resolved look.
+const NO_ANSWER_REASONS = new Set(["INCOMPLETE_EVIDENCE", "NO_RELEVANT_EVIDENCE"]);
+function failureText(reason) {
+  if (NO_ANSWER_REASONS.has(reason)) return t("feed.reason.noAnswer");
+  return TECHNICAL_REASONS.has(reason) ? t(`feed.reason.${reason}`) : t("journey.terminal.error");
+}
+// A failed turn saved before visible reasons existed stores the bare code as its text.
+function historicalTurnText(turn) {
+  if (turn.role !== "assistant" || !["failed", "error"].includes(turn.status)) return turn.text;
+  return isFailureCode(turn.text) || !turn.text?.trim() ? failureText(turn.text?.trim()) : turn.text;
+}
+function isFailureCode(text) {
+  return typeof text === "string" && /^[A-Z][A-Z0-9_]{3,}$/.test(text.trim());
+}
+
+function journeyTerminalForStatus(status, reason = null) {
   if (status === "cancelled") return {kind: "cancelled", message: t("journey.terminal.cancelled")};
   if (["clarification", "needs_attention"].includes(status)) return {kind: "clarification", message: t("journey.terminal.clarification")};
-  if (["failed", "error", "cannot_answer"].includes(status)) return {kind: "error", message: t("journey.terminal.error")};
+  if (["failed", "error", "cannot_answer"].includes(status)) return {kind: "error", message: failureText(reason)};
   if (status === "partial") return {kind: "partial", message: t("journey.terminal.partial")};
   if (["completed", "complete", "success"].includes(status)) return {kind: "completed", message: t("journey.terminal.completed")};
   return null;
@@ -1105,8 +1650,54 @@ function appendObservedMilestone(parent, detail) {
   parent.append(line);
 }
 
+// «Review result» (design approved 21/12/2026): one visible action at the end of each finished
+// answer. It opens (or reopens) an independent review thread about this request; the original
+// conversation is not changed and no AI runs until the person explains what they expected.
+function reviewOf(sourceConversationId, requestId) {
+  return feedConversations.find((item) => item?.review?.request_id === requestId &&
+    item.review.source_conversation_id === sourceConversationId) ?? null;
+}
+
+function appendReviewAction(message, requestId) {
+  if (!message?.className?.split?.(" ").includes("message-odyssey") || message.querySelector?.(".message-review")) return;
+  const source = message.dataset?.conversationId || conversationId || "main";
+  if (isReviewThread(source) || isHefestoThread(source)) return;
+  const action = document.createElement("button");
+  action.type = "button";
+  action.className = "message-review";
+  const existing = reviewOf(source, requestId);
+  const label = document.createElement("span");
+  // A flag and «Notify a problem» (or «Open the review» once one exists): never confused with the
+  // request journey, which only shows how the message was handled.
+  label.textContent = t(existing ? "review.openExisting" : "review.action");
+  const hint = t(existing ? "review.existingHint" : "review.actionHint");
+  if (existing) action.classList?.add?.("is-existing");
+  action.title = hint;
+  action.setAttribute("aria-label", `${label.textContent}. ${hint}`);
+  action.append(createIcon("flag"), label);
+  action.addEventListener("click", async () => {
+    action.disabled = true;
+    message.querySelector?.(".message-review-error")?.remove();
+    try {
+      const result = await requestNotes({endpoint: notesEndpoint, operation: "review_open", payload: {request_id: requestId, conversation_id: source}});
+      void refreshFeed().catch(() => {});
+      await displayConversation(result.review.conversation_id);
+    } catch {
+      const error = document.createElement("p");
+      error.className = "message-review-error";
+      error.setAttribute("role", "status");
+      error.textContent = t("review.openError");
+      action.after?.(error);
+    } finally {
+      action.disabled = false;
+    }
+  });
+  message.append(action);
+}
+
 function attachJourney(message, requestId, detail, {view = null, progress = null, snapshot = null, live = false, indicator = null, terminal = undefined} = {}) {
   if (!message || typeof requestId !== "string" || !requestId) return null;
+  if (!live) appendReviewAction(message, requestId);
   let record = view ?? journeyViewsByRequest.get(requestId);
   if (!record) {
     const details = document.createElement("details");
@@ -1140,14 +1731,24 @@ function attachJourney(message, requestId, detail, {view = null, progress = null
   if (terminal !== undefined) record.terminal = terminal;
   record.live = live;
   record.message = message;
-  record.title.textContent = t("journey.title");
+  renderJourneyTitle(record);
   if (record.indicator?.element && record.indicator.element.parentNode !== record.progressSlot) {
     record.progressSlot.replaceChildren(record.indicator.element);
   }
   if (record.details.parentNode !== message) message.append(record.details);
+  // The review action stays the last thing of the answer.
+  const reviewAction = message.querySelector?.(".message-review");
+  if (reviewAction) message.append(reviewAction);
   renderJourneyRecord(record);
   if (live && !record.userToggled) record.details.open = true;
   return record;
+}
+
+function renderJourneyTitle(record) {
+  // The estimated cost stays visible beside the title without opening the journey.
+  record.title.textContent = t("journey.title");
+  const costSummary = renderCostSummary(document, record.detail?.estimated_cost);
+  if (costSummary) record.title.append(costSummary);
 }
 
 function renderJourneyRecord(record) {
@@ -1165,13 +1766,15 @@ function renderJourneyRecord(record) {
   }
   if (record.terminal) record.indicator?.complete();
   else record.indicator?.update(record.progress ?? {available: false});
-  record.flow.replaceChildren(renderJourneyFlow(document, {stages, activity, live: record.live}));
+  record.flow.replaceChildren(renderJourneyFlow(document, {stages, activity, live: record.live, terminal: record.terminal}));
   if (record.terminal) {
     const terminal = document.createElement("p");
     terminal.className = `journey-terminal journey-terminal-${record.terminal.kind}`;
     terminal.textContent = record.terminal.message;
     record.flow.append(terminal);
   }
+  const costs = renderCostBreakdown(document, record.detail?.estimated_cost);
+  if (costs) record.flow.append(costs);
   if (record.snapshot?.kind === "affected_notes" && record.snapshot.total > 0) {
     const memory = document.createElement("p");
     memory.className = "journey-memory";
@@ -1196,7 +1799,7 @@ async function loadJourneyRecord(record) {
 
 document.addEventListener("odyssey:interface-language-change", () => {
   for (const record of journeyViewsByRequest.values()) {
-    record.title.textContent = t("journey.title");
+    renderJourneyTitle(record);
     renderJourneyRecord(record);
   }
 });
@@ -1220,10 +1823,183 @@ function appendVisibleFact(parent, value) {
   if (cursor < text.length) appendTextSpan(parent, text.slice(cursor));
 }
 
+// Core-confirmed property changes of this historical turn: value read before and after.
+function appendPropertyChanges(bubble, changes) {
+  if (!Array.isArray(changes) || !changes.length) return;
+  const list = document.createElement("ul");
+  list.className = "message-note-effect-properties";
+  for (const change of changes) {
+    if (!change || typeof change.property !== "string" || !["added", "modified", "removed"].includes(change.change)) continue;
+    const item = document.createElement("li");
+    item.dataset.change = change.change;
+    const label = document.createElement("span");
+    label.className = "property-change-label";
+    label.textContent = `${uiPropertyLabel(change.property)}: `;
+    const previous = document.createElement("span");
+    previous.className = "property-change-previous";
+    appendPropertyValue(previous, change.previous, change.previous_refs);
+    const arrow = document.createElement("span");
+    arrow.className = "property-change-arrow";
+    arrow.textContent = " → ";
+    arrow.setAttribute("aria-label", t("feed.propertyChangedTo"));
+    const current = document.createElement("span");
+    current.className = "property-change-current";
+    appendPropertyValue(current, change.current, change.current_refs);
+    item.append(label, previous, arrow, current);
+    list.append(item);
+  }
+  if (list.children.length) bubble.append(list);
+}
+
+// A note-valued property stores stable IDs. Core names them when the change is confirmed
+// (`*_refs`); older turns without names get a neutral chip that is named from Notes when
+// the note still exists. An identifier is never shown as text.
+const STABLE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function propertyReferenceChip(ref) {
+  const chip = createReferenceChip({id: ref.id, name: ref.name ?? t("feed.linkedNote"), type: ref.type ?? null}, () => {
+    selectSurface("notes");
+    document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: ref.id}}));
+  }, {tagName: "button", className: "property-change-reference reference-chip", ariaLabel: t("feed.openNote", {name: ref.name ?? t("feed.linkedNote")})});
+  chip.dataset.noteId = ref.id;
+  if (!ref.name) void nameReferenceChip(chip, ref.id);
+  return chip;
+}
+
+async function nameReferenceChip(chip, noteId) {
+  try {
+    const detail = await requestNotes({
+      endpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes",
+      operation: "detail",
+      payload: {note_id: noteId},
+    });
+    const label = chip.querySelector?.(".reference-chip-label");
+    if (detail?.kind !== "detail" || detail.note?.id !== noteId || typeof detail.note.name !== "string") return;
+    if (label) label.textContent = detail.note.name;
+    chip.setAttribute("aria-label", t("feed.openNote", {name: detail.note.name}));
+  } catch {
+    // The neutral "linked note" chip stays: it still opens the note if it exists.
+  }
+}
+
+function appendPropertyValue(parent, value, refs) {
+  if (value === null || value === undefined || (Array.isArray(value) && !value.length)) {
+    appendTextSpan(parent, t("feed.propertyEmpty"));
+    parent.classList?.add?.("is-empty");
+    return;
+  }
+  if (typeof value === "boolean") {
+    appendTextSpan(parent, t(value ? "feed.propertyTrue" : "feed.propertyFalse"));
+    return;
+  }
+  const named = new Map((Array.isArray(refs) ? refs : [])
+    .filter(ref => ref && typeof ref.id === "string" && typeof ref.name === "string")
+    .map(ref => [ref.id, ref]));
+  const values = Array.isArray(value) ? value : [value];
+  values.forEach((item, index) => {
+    if (index) appendTextSpan(parent, ", ");
+    if (typeof item === "string" && (named.has(item) || STABLE_ID.test(item))) {
+      parent.append(propertyReferenceChip(named.get(item) ?? {id: item}));
+    } else {
+      appendVisibleFact(parent, item);
+    }
+  });
+}
+
 function appendTextSpan(parent, text) {
   const span = document.createElement("span");
   span.textContent = text;
   parent.append(span);
+}
+
+// One note touched by an intervention, shared by every thread (Odyssey's and Hefesto's
+// simulations): name, facts and property changes, with small status labels in the top-right
+// corner (created or updated by that intervention; "simulation" for a preview that was never
+// saved). Labels sit in reserved space and never push the name or the text aside.
+function noteStatusLabels(note, simulated) {
+  const change = {created: t("feed.noteCreated"), updated: t("feed.noteUpdated"), deleted: t("feed.noteDeleted")}[note.change] ?? null;
+  // One compact label: "Simulation · new" for a preview, "New" / "Updated" for a saved effect.
+  const text = simulated
+    ? [t("feed.noteSimulated"), change?.toLocaleLowerCase(document.documentElement.lang || undefined)].filter(Boolean).join(" · ")
+    : change;
+  if (!text) return null;
+  const box = document.createElement("span");
+  box.className = "message-note-status";
+  const badge = document.createElement("span");
+  badge.className = `note-status-badge note-status-${simulated ? "simulated" : note.change}`;
+  badge.textContent = text;
+  box.append(badge);
+  return box;
+}
+
+function noteEffectBubble(note, {simulated = false, onOpen = null} = {}) {
+  const bubble = document.createElement("section");
+  bubble.className = `message-note-effect${simulated ? " is-simulated" : ""}`;
+  bubble.dataset.noteId = note.note_id;
+  const labels = noteStatusLabels(note, simulated);
+  if (labels) {
+    bubble.dataset.noteStatus = note.change ?? "simulated";
+    bubble.append(labels);
+  }
+  const open = createReferenceChip(note, onOpen ?? (() => {
+    if (note.type === "calendar_day" && /^date:\d{4}-\d{2}-\d{2}$/.test(note.note_id)) {
+      document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: note.note_id.slice(5)}}));
+    } else {
+      selectSurface("notes");
+      document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: note.note_id}}));
+    }
+  }), {
+    tagName: "button",
+    className: "message-note-effect-name reference-chip",
+    ariaLabel: t("feed.openNote", {name: note.name}),
+  });
+  open.title = t("feed.openNote", {name: note.name});
+  bubble.append(open);
+  const factRows = note.fact_occurrences?.length
+    ? note.fact_occurrences
+    : (note.facts ?? []).map((text) => ({text}));
+  let facts = null;
+  if (factRows.length) {
+    facts = document.createElement("ul");
+    facts.className = "message-note-effect-facts";
+    for (const fact of factRows) {
+      const item = document.createElement("li");
+      if (typeof fact.locator === "string") item.dataset.factLocator = fact.locator;
+      appendVisibleFact(item, fact.text);
+      facts.append(item);
+    }
+    bubble.append(facts);
+  }
+  appendPropertyChanges(bubble, note.property_changes);
+  // A simulated note lives only in a discarded copy: never hydrate it from the real notes.
+  if (!simulated) void hydrateNoteEffectFacts(note, facts, factRows, bubble);
+  return bubble;
+}
+
+function appendNoteEffectGroups(article, notes, options = {}) {
+  const groups = new Map();
+  const seen = new Set();
+  for (const note of notes) {
+    if (!note || typeof note.note_id !== "string" || seen.has(note.note_id)) continue;
+    seen.add(note.note_id);
+    const type = typeof note.type === "string" && note.type ? note.type : "unknown";
+    const group = groups.get(type) ?? [];
+    groups.set(type, group);
+    group.push(noteEffectBubble(note, {simulated: options.simulated === true, onOpen: options.onOpen ? () => options.onOpen(note) : null}));
+  }
+  for (const [type, bubbles] of groups) {
+    const group = document.createElement("section");
+    group.className = "message-note-effect-group";
+    group.dataset.noteType = type;
+    if (type !== "unknown") {
+      const heading = document.createElement("h3");
+      heading.className = "message-note-effect-group-title";
+      heading.textContent = t(`type.${type}`) === `type.${type}` ? type : t(`type.${type}`);
+      group.append(heading);
+    }
+    for (const bubble of bubbles) group.append(bubble);
+    article.append(group);
+  }
 }
 
 function appendNoteSetAffordance(article, snapshot) {
@@ -1234,62 +2010,7 @@ function appendNoteSetAffordance(article, snapshot) {
       (snapshot.version === 1 && typeof snapshot.query !== "string") ||
       ((snapshot.version === 2 || snapshot.version === 3) && (snapshot.kind !== "affected_notes" || snapshot.total < 1))) return;
   if (snapshot.version === 3 && Array.isArray(snapshot.notes)) {
-    const groups = new Map();
-    const seen = new Set();
-    for (const note of snapshot.notes) {
-      if (!note || typeof note.note_id !== "string" || seen.has(note.note_id)) continue;
-      seen.add(note.note_id);
-      const type = typeof note.type === "string" && note.type ? note.type : "unknown";
-      const group = groups.get(type) ?? [];
-      groups.set(type, group);
-      const bubble = document.createElement("section");
-      bubble.className = "message-note-effect";
-      bubble.dataset.noteId = note.note_id;
-      const open = createReferenceChip(note, () => {
-        if (note.type === "calendar_day" && /^date:\d{4}-\d{2}-\d{2}$/.test(note.note_id)) {
-          document.dispatchEvent(new CustomEvent("odyssey:open-calendar-day", {detail: {date: note.note_id.slice(5)}}));
-        } else {
-          selectSurface("notes");
-          document.dispatchEvent(new CustomEvent("odyssey:open-note", {detail: {note_id: note.note_id}}));
-        }
-      }, {
-        tagName: "button",
-        className: "message-note-effect-name reference-chip",
-        ariaLabel: t("feed.openNote", {name: note.name}),
-      });
-      open.title = t("feed.openNote", {name: note.name});
-      bubble.append(open);
-      const factRows = note.fact_occurrences?.length
-        ? note.fact_occurrences
-        : note.facts.map((text) => ({text}));
-      let facts = null;
-      if (factRows.length) {
-        facts = document.createElement("ul");
-        facts.className = "message-note-effect-facts";
-        for (const fact of factRows) {
-          const item = document.createElement("li");
-          if (typeof fact.locator === "string") item.dataset.factLocator = fact.locator;
-          appendVisibleFact(item, fact.text);
-          facts.append(item);
-        }
-        bubble.append(facts);
-      }
-      void hydrateNoteEffectFacts(note, facts, factRows, bubble);
-      group.push(bubble);
-    }
-    for (const [type, bubbles] of groups) {
-      const group = document.createElement("section");
-      group.className = "message-note-effect-group";
-      group.dataset.noteType = type;
-      if (type !== "unknown") {
-        const heading = document.createElement("h3");
-        heading.className = "message-note-effect-group-title";
-        heading.textContent = t(`type.${type}`) === `type.${type}` ? type : t(`type.${type}`);
-        group.append(heading);
-      }
-      for (const bubble of bubbles) group.append(bubble);
-      article.append(group);
-    }
+    appendNoteEffectGroups(article, snapshot.notes);
     return;
   }
   const button = document.createElement("button");
@@ -1303,6 +2024,9 @@ function appendNoteSetAffordance(article, snapshot) {
     document.dispatchEvent(new CustomEvent("odyssey:open-note-snapshot", {detail: snapshot}));
   });
   article.append(button);
+  // The review action stays the last thing of the answer.
+  const reviewAction = article.querySelector?.(".message-review");
+  if (reviewAction) article.append(reviewAction);
 }
 
 async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((text) => ({text})), bubble = list?.parentNode) {
@@ -1356,7 +2080,7 @@ async function hydrateNoteEffectFacts(note, list, factRows = note.facts.map((tex
         });
       } : null;
       // Preserve the saved result and allow only current, locator-bound group membership changes.
-      if (block.reference_chips?.length) appendFactPresentation(item, block, {open, editReference, editing: Boolean(editReference)});
+      if (block.reference_chips?.length || editReference) appendFactPresentation(item, block, {open, editReference, editing: Boolean(editReference)});
       else appendBodySegments(item, block.segments, open);
     }
   } catch {
@@ -1454,8 +2178,8 @@ function formatDuration(value) {
 }
 
 function formatEstimatedCost(value) {
-  return value?.status === "estimated" && typeof value.amount_usd === "number"
-    ? `~$${value.amount_usd.toFixed(6)}`
+  return typeof value?.amount_usd === "number"
+    ? `${value.status === "partial" ? "≥" : "~"}$${value.amount_usd.toFixed(6)}`
     : t("detail.unavailable");
 }
 
@@ -1585,8 +2309,11 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
   if (!Array.isArray(result.presentations)) setMessageSpeaker(message, result.speaker_id);
   message.classList.remove("message-loading", "message-error");
   const body = message.querySelector(".message-text");
+  const failed = result.status === "failed";
   const displayMessage = result.product_reason === "READ_THREAD_WRITE_REQUIRES_NEW_THREAD"
-    ? t("thread.newThreadRequired") : result.message;
+    ? t("thread.newThreadRequired")
+    : failed && (TECHNICAL_REASONS.has(result.product_reason) || !result.message?.trim() || isFailureCode(result.message))
+      ? failureText(result.product_reason ?? (isFailureCode(result.message) ? result.message.trim() : null)) : result.message;
   if (body && !Array.isArray(result.presentations)) body.textContent = displayMessage;
   const resultStatus = message.querySelector(".message-result-label");
   if (resultStatus) {
@@ -1603,7 +2330,7 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
   const resultTerminal = result.kind === "cancelled" ? {kind: "cancelled", message: t("journey.terminal.cancelled")}
     : result.kind === "clarification" ? {kind: "clarification", message: t("journey.terminal.clarification")}
     : result.status === "partial" ? {kind: "partial", message: t("journey.terminal.partial")}
-      : result.status !== "completed" ? {kind: "error", message: t("journey.terminal.error")} : null;
+      : result.status !== "completed" ? {kind: "error", message: failureText(result.product_reason)} : null;
   const journeyRecord = attachJourney(message, result.request_id, result.request_detail, {
     view: journey, progress: result.status === "completed" ? {...progress, progress: 100, successful: true, complete: true, stage: "complete"} : null, snapshot: result.note_result_snapshot,
     terminal: resultTerminal,
@@ -1782,7 +2509,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     });
   }
   renderFeed(feedConversations);
-  if (!isRetry && isVisibleThread()) appendMessage("user", submission.request, "", {conversationId: targetConversationId, requestId: submission.requestId});
+  if (!isRetry && isVisibleThread()) appendMessage("user", submission.request, "", {conversationId: targetConversationId, requestId: submission.requestId, addressedAgent: submission.addressedAgent});
   const loading = isVisibleThread() ? appendLoading(targetConversationId, submission.requestId) : null;
   setBusy(true);
   try {
@@ -1910,6 +2637,9 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
       warnContinuity: () => { if (isVisibleThread()) appendContinuityWarning(targetConversationId); },
     });
     void refreshFeed().catch(() => {});
+    // The plan may have handed this conversation to another agent, kept it there or brought it
+    // back to Odyssey: read the agent again (a local read, no provider) and follow it here.
+    if (isVisibleThread()) void syncConversationAgent(targetConversationId, conversationLoadVersion);
   } catch (error) {
     const retryable = error instanceof ProductRequestError && error.retryable;
     const finalProgress = activeProgressByConversation.get(targetConversationId)?.get(submission.requestId) ?? null;
@@ -1969,12 +2699,36 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
+  // A Forge thread talks to Hefesto directly; any other conversation reaches Odyssey first,
+  // whose plan keeps the turn with Hefesto, hands it over or brings it back.
+  if (isHefestoThread(conversationId)) {
+    void hefestoThread?.send(input.value);
+    return;
+  }
+  const mention = mentionsApply() ? parseAgentMention(input.value) : {kind: "none"};
+  if (mention.kind === "multiple" || (mention.kind === "agent" && !mention.request)) {
+    paintMentionHint();
+    input.focus();
+    return;
+  }
+  // «@Name» of one of the person's own agents: the message goes to that agent's own thread
+  // (Olimpo phase 3). Hermes' routing and prompt do not change.
+  const personal = mention.kind === "unknown" && mentionsApply() ? personalAgentMention(input.value) : null;
+  if (personal) {
+    if (!personal.request) { input.focus(); return; }
+    input.value = "";
+    mentionHint?.remove();
+    selectSurface("olimpo");
+    void openPersonalChat(olimpoSurface, document, {agentId: personal.agent.agent_id, request: olimpoRequest, message: personal.request});
+    return;
+  }
   let submission;
   try {
     const editing = resendDraft?.sourceConversationId === conversationId ? resendDraft : null;
     const targetConversationId = editing?.targetConversationId ??
       (chatView === "thread" && conversationId ? conversationId : createConversationId(globalThis.crypto));
-    submission = createSubmission(input.value, globalThis.crypto, targetConversationId);
+    submission = createSubmission(mention.kind === "agent" ? mention.request : input.value, globalThis.crypto, targetConversationId);
+    if (mention.kind === "agent") submission.addressedAgent = mention.agent;
     if (editing) {
       resendDraft = null;
       conversationId = targetConversationId;
@@ -1989,6 +2743,7 @@ form.addEventListener("submit", (event) => {
     return;
   }
   input.value = "";
+  mentionHint?.remove();
   void sendSubmission(submission);
 });
 

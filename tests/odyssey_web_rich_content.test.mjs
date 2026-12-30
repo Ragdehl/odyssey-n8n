@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {renderRichBlock, renderThreadText, richComposer, saveToNotePanel, uploadPayload} from "../odyssey_web/rich-content.js";
+import {computeValues, evaluate, parseExpression, renderVisual} from "../odyssey_web/visual.js";
+import {uiText} from "../odyssey_web/ui-text.js";
+
+class NodeStub {
+  constructor(tag = "div") {
+    this.tagName = tag; this.children = []; this.listeners = new Map(); this.attributes = {};
+    this.className = ""; this.textContent = ""; this.style = {};
+    this.classList = {add: (name) => { this.className += ` ${name}`; }};
+  }
+  append(...items) { this.children.push(...items); }
+  prepend(...items) { this.children.unshift(...items); }
+  replaceChildren(...items) { this.children = [...items]; }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  addEventListener(name, callback) { this.listeners.set(name, callback); }
+}
+const visit = (node) => [node, ...(node.children || []).flatMap(visit)];
+function dom() {
+  const document = new NodeStub("document");
+  document.documentElement = {lang: "es"};
+  document.createElement = (tag) => new NodeStub(tag);
+  document.createElementNS = (_ns, tag) => new NodeStub(tag);
+  globalThis.document = document;
+  globalThis.getComputedStyle = () => ({getPropertyValue: () => "#8866cc"});
+}
+const t = (key, values) => uiText(key, values);
+
+test("code, tables and cards are placed as text, never as markup", () => {
+  dom();
+  const code = renderRichBlock({kind: "code", data: {language: "python", text: "<script>alert(1)</script>"}}, {translate: t});
+  const codeNode = visit(code).find((node) => node.tagName === "code");
+  assert.equal(codeNode.textContent, "<script>alert(1)</script>");
+  assert.equal(visit(code).some((node) => node.tagName === "script"), false);
+  const table = renderRichBlock({kind: "table", data: {header: ["A", "B"], rows: [["<b>1</b>", "2"]]}}, {translate: t});
+  assert.deepEqual(visit(table).filter((node) => node.tagName === "td").map((node) => node.textContent), ["<b>1</b>", "2"]);
+  const card = renderRichBlock({kind: "link_card", data: {url: "https://example.org/a", title: "Artículo", tags: ["rag"], thumbnail_src: "https://evil.example/x.png"}}, {translate: t});
+  const anchor = visit(card).find((node) => node.tagName === "a");
+  assert.equal(anchor.href, "https://example.org/a");
+  assert.equal(anchor.rel, "noopener noreferrer");
+  assert.equal(visit(card).some((node) => node.tagName === "img"), false, "only data: thumbnails Core attached are shown");
+  const bad = renderRichBlock({kind: "link_card", data: {url: "javascript:alert(1)", title: "x"}}, {translate: t});
+  assert.equal(visit(bad).some((node) => node.tagName === "a"), false);
+  const image = renderRichBlock({kind: "image", data: {alt: "Esquema", asset: "a.webp"}}, {translate: t});
+  assert.equal(visit(image).some((node) => node.tagName === "img"), false);
+  assert.match(visit(image).map((node) => node.textContent).join(" "), /Imagen no disponible/);
+  const shown = renderRichBlock({kind: "image", data: {alt: "Esquema", src: "data:image/webp;base64,AAAA"}}, {translate: t});
+  assert.equal(visit(shown).find((node) => node.tagName === "img").alt, "Esquema");
+  assert.equal(renderRichBlock({kind: "paragraph", segments: []}), null);
+});
+
+const NEURON = {
+  title: "Neurona", description: "Peso y salida", viewBox: [0, 0, 300, 120],
+  params: [{id: "w", kind: "slider", label: "Peso", min: -2, max: 2, step: 0.1, value: 1}],
+  derived: [{id: "z", expr: "w * 0.8"}, {id: "y", expr: "tanh(z)"}],
+  elements: [
+    {type: "circle", cx: 40, cy: 60, r: 16, fill: "accent"},
+    {type: "line", x1: 56, y1: 60, x2: 200, y2: 60, stroke_width: {expr: "1 + 3 * abs(w)"}, stroke: {when: "w < 0", then: "#b03030", else: "accent"}},
+    {type: "text", x: 210, y: 64, text: "y = {y:.2f}"},
+  ],
+};
+
+test("the neuron's slider recomputes the output and redraws from data only", () => {
+  dom();
+  const figure = renderVisual(NEURON, {translate: t});
+  const text = () => visit(figure).find((node) => node.tagName === "text").textContent;
+  const line = () => visit(figure).find((node) => node.tagName === "line");
+  assert.equal(text(), `y = ${Math.tanh(0.8).toFixed(2)}`);
+  assert.equal(line().attributes["stroke-width"], "4");
+  const slider = visit(figure).find((node) => node.tagName === "input");
+  slider.value = "-1.5";
+  slider.listeners.get("input")();
+  assert.equal(text(), `y = ${Math.tanh(-1.2).toFixed(2)}`);
+  assert.equal(line().attributes["stroke-width"], "5.5");
+  assert.equal(line().attributes.stroke, "#b03030");
+  assert.equal(visit(figure).some((node) => node.tagName === "script" || node.tagName === "foreignObject"), false);
+});
+
+test("the expression grammar is closed and matches the Core reference", () => {
+  assert.equal(evaluate(parseExpression("if(2 > 1, max(3, 4), 0) + 2 ^ 3"), {}), 12);
+  assert.equal(evaluate(parseExpression("-x + !0"), {x: 2}), -1);
+  assert.equal(evaluate(parseExpression("1 / 0"), {}), 0);
+  for (const bad of ["alert(1)", "x.y", "constructor", "a[0]", "`x`", "1 +", "max(1)"]) {
+    if (bad === "constructor") { assert.equal(evaluate(parseExpression(bad), {}), 0); continue; }
+    assert.throws(() => parseExpression(bad), /expression/, bad);
+  }
+  assert.deepEqual(computeValues(NEURON, {w: 2}).y, Math.tanh(1.6));
+});
+
+test("thread text keeps prose as text and shows fenced code as code", async () => {
+  dom();
+  const {threadTextParts, renderThreadText} = await import("../odyssey_web/rich-content.js");
+  assert.deepEqual(threadTextParts("Mira:\n```python\nx = [[a]]\n```\nListo."), [
+    {kind: "text", text: "Mira:"}, {kind: "code", language: "python", text: "x = [[a]]"}, {kind: "text", text: "Listo."},
+  ]);
+  const plain = renderThreadText(new NodeStub("p"), "Sin código <b>", {translate: t});
+  assert.equal(plain.textContent, "Sin código <b>");
+  const body = renderThreadText(new NodeStub("div"), "a\n~~~\n<i>\n~~~", {translate: t});
+  assert.deepEqual(body.children.map((node) => node.tagName), ["p", "figure"]);
+});
+
+test("the add panel sends exactly what the person wrote; a preview only fills empty fields", async () => {
+  dom();
+  const sent = [];
+  const form = richComposer({translate: t, documentImpl: globalThis.document,
+    onPreview: async () => ({available: true, title: "Título de YouTube", source: "YouTube", thumbnail: "assets/0123456789abcdef01234567.webp"}),
+    onSubmit: (block) => sent.push(block)});
+  const named = (name) => visit(form).find((node) => node.name === name);
+  assert.match(visit(form).map((node) => node.textContent).join(" "), /no busca ni recomienda/);
+  named("url").value = "https://youtu.be/dQw4w9WgXcQ";
+  named("title").value = "Mi título";
+  named("summary").value = "Lo que aprendí: X.";
+  named("tags").value = "rag, embeddings";
+  await visit(form).find((node) => node.textContent === uiText("richAdd.preview")).listeners.get("click")();
+  form.listeners.get("submit")({preventDefault() {}});
+  assert.deepEqual(sent, [{kind: "link_card", data: {url: "https://youtu.be/dQw4w9WgXcQ", title: "Mi título", source: "YouTube",
+    summary: "Lo que aprendí: X.", tags: ["rag", "embeddings"], thumbnail: "assets/0123456789abcdef01234567.webp"}}]);
+  const kind = named("kind");
+  kind.value = "code"; kind.listeners.get("change")();
+  named("language").value = "python"; named("code").value = "print(1)";
+  form.listeners.get("submit")({preventDefault() {}});
+  assert.deepEqual(sent.at(-1), {kind: "code", data: {language: "python", text: "print(1)"}});
+});
+
+test("small images and SVG upload as they are; other files are refused before any request", async () => {
+  const file = (type, bytes) => ({type, size: bytes.length, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
+  assert.deepEqual(await uploadPayload(file("image/svg+xml", [60, 115])), {media_type: "image/svg+xml", data_base64: "PHM="});
+  assert.equal((await uploadPayload(file("image/png", [1, 2, 3]))).media_type, "image/png");
+  await assert.rejects(uploadPayload(file("text/html", [60]), {createBitmap: null}), /ASSET_UNSUPPORTED/);
+});
+
+test("regression REG-RICH-CLIENT: a note detail with rich blocks passes the client contract", async () => {
+  const {validateNotesResponse} = await import("../odyssey_web/notes-client.js");
+  const detail = validateNotesResponse({kind: "detail", note: {id: "n1", name: "Embeddings", type: "knowledge", tags: [], created_at: "2026-12-28T10:00:00Z", updated_at: "2026-12-28T10:00:00Z", properties: {}},
+    body: "", links: [], body_blocks: [
+      {kind: "paragraph", segments: [{text: "Mi definición."}]},
+      {kind: "link_card", segments: [], data: {url: "https://youtu.be/dQw4w9WgXcQ", title: "Charla", block_id: "b0123456789abcde"}},
+      {kind: "code", segments: [], data: {language: "python", text: "print(1)"}},
+    ]});
+  assert.deepEqual(detail.body_blocks.map((block) => block.kind), ["paragraph", "link_card", "code"]);
+  assert.equal(detail.body_blocks[1].data.block_id, "b0123456789abcde");
+  assert.throws(() => validateNotesResponse({kind: "detail", note: detail.note, body: "", links: [], body_blocks: [{kind: "image", segments: []}]}));
+});
+
+test("an Iris chart or visual is saved only into the note the person picks, with fresh tokens", async () => {
+  dom();
+  const calls = [];
+  const request = async (operation, payload) => {
+    calls.push([operation, payload]);
+    if (operation === "query") return {items: [{id: "k1", name: "Embeddings"}]};
+    if (operation === "detail") return {mutation: {revision: 3, source_hash: "a".repeat(64)}};
+    return {details: {block_id: "b0123456789abcde"}};
+  };
+  const done = [];
+  const block = {kind: "iris_snapshot", data: {chart: {type: "bar"}, columns: ["a", "b"], rows: [["x", 1]], title: "T", captured_at: "2026-12-28"}};
+  const panel = saveToNotePanel(block, {request, translate: t, documentImpl: globalThis.document, onDone: (value) => done.push(value)});
+  const search = visit(panel).find((node) => node.name === "note-search");
+  search.value = "embed";
+  await search.listeners.get("input")();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls.map(([operation]) => operation), ["query"]);
+  await visit(panel).find((node) => node.textContent === "Embeddings").listeners.get("click")();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls.map(([operation]) => operation), ["query", "detail", "insert_rich_block"]);
+  const insert = calls.at(-1)[1];
+  assert.deepEqual([insert.note_id, insert.block, insert.expected_revision], ["k1", block, 3]);
+  assert.match(insert.request_id, /^rich-/);
+  assert.deepEqual(done, [{note_id: "k1", block_id: "b0123456789abcde"}]);
+});
+
+test("a visual in a thread is drawn without creating unsafe elements and can be saved", () => {
+  dom();
+  const body = new NodeStub("div");
+  const spec = {viewBox: [0, 0, 100, 50], params: [{id: "w", kind: "slider", min: 0, max: 1, value: 0.5}],
+    elements: [{type: "script", text: "alert(1)"}, {type: "foreignObject"}, {type: "circle", cx: 10, cy: 10, r: {expr: "5 + 10 * w"}}]};
+  renderThreadText(body, "Aquí tienes el esquema:\n```odyssey-visual\n" + JSON.stringify(spec) + "\n```", {translate: t, save: {request: async () => ({})}});
+  const tags = visit(body).map((node) => node.tagName);
+  assert.ok(tags.includes("svg") && tags.includes("circle"));
+  assert.equal(tags.includes("script") || tags.includes("foreignObject"), false);
+  assert.ok(visit(body).some((node) => node.textContent === uiText("richSave.open")));
+  const plain = new NodeStub("div");
+  renderThreadText(plain, "```odyssey-visual\nno es json\n```", {translate: t});
+  assert.ok(visit(plain).some((node) => node.tagName === "code"));
+});

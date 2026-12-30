@@ -454,3 +454,66 @@ Until the dedicated multi-user phase:
 The collaboration layer may eventually become its own service or deployable component. That packaging
 decision is secondary: the important boundary is that collaboration is shared Odyssey infrastructure,
 not domain logic owned independently by each application.
+
+## 11. Shared engine B: state on 27/12/2026 (DEV loopback service, synthetic accounts only)
+
+Edgar chose B (one process, one composition per account) as the target on 26/12, with a hybrid
+transition: the personal account keeps its isolated runtime; B is validated only with synthetic
+demo/guest accounts. Not routed by the edge; no third-party access.
+
+- Implemented on `feat/shared-engine-b-20261227`: `build_runtime(AccountSettings, SharedEngine)`
+  (no environment read or change; the personal `build_runtime_from_environment` is a wrapper),
+  one embedding model behind a semaphore, per-composition planner sessions and reminder reader,
+  `odyssey_runtime/accounts.py` (fail-closed registry of demo/guest accounts, lazy compositions,
+  max accounts, request slots). Defect found and fixed: the reminder reader was a class
+  attribute, so one account's agent listed another's reminders in a shared process.
+- Tests: `tests/runtime/test_shared_engine.py` (offline, stubbed agent turns).
+- WRITE latency (live, `experiments/multiuser_poc/write_latency.py`, three synthetic accounts):
+  p50 11.9 s alone before (n=6), 13.2 s with three at once (n=18), 11.6 s alone after (n=6).
+  Model time dominates in every block (p50 10.4 / 10.7 / 10.5 s); tools, Core write, git and
+  index refresh stay in the 0.05–0.4 s range; thread CPU is the same (~0.4 s). The ~1.3 s added
+  under concurrency is mostly queue wait and an occasional gap outside the recorded spans (one
+  request had 4.7 s). The PoC's 19 s vs 12 s (26/12, n small) did not reproduce. No
+  optimization was made.
+- Edge mapping (Edgar approved B as the base, 27/12): `odyssey_runtime/account_routes.py` and
+  `public_edge.route_for`. The Python edge (it verifies the Access JWT signature; n8n does not)
+  reads an explicit route list: a listed personal principal reaches the personal runtime as
+  today; a listed synthetic principal reaches the shared engine listener (loopback only,
+  `python -m odyssey_runtime.accounts`) as that account's stable actor; any other principal is
+  refused (401); an invalid list stops the edge. Without a list nothing changes. The shared
+  engine's `AccountDispatcher` accepts only authenticated actors its registry lists (external
+  principals and anonymous calls get 400). Tests: `tests/runtime/test_edge_account_routes.py`
+  (real HTTP edge, real runtime server, recording stand-in for the personal runtime): body
+  spoofing, unrouted/forged principals, an edge-routed actor the engine does not register,
+  concurrency, Mnemósine per account, invalid lists. Live 27/12 through the edge (real model,
+  two synthetic accounts at once, 4 WRITEs): 4/4 completed, each in its own vault.
+- Per-account Web Push (27/12): each composition keeps its own subscriptions, deliveries/dedup
+  and recipients in its own `push.sqlite3`; a dedicated composition refuses another account's
+  push operations and Mnemósine notices; the same device in two accounts is two independent
+  subscriptions. The B server offers only `--push off|record` (recorder: metadata only, never a
+  connection). Tests: `tests/runtime/test_shared_engine_push.py`.
+- DEV service (Edgar authorized 27/12; `docs/infrastructure/dev-shared-engine-b.md`):
+  `odyssey-dev-shared-engine.service` (127.0.0.1:28790) and `odyssey-dev-edge-b.service`
+  (127.0.0.1:28791), worktree `odyssey-dev-b` on `deploy/b-dev-20261227`, data
+  `/data/odyssey-dev/shared-engine-b`, three synthetic accounts, a local synthetic token issuer
+  instead of Cloudflare Access, no personal route, not enabled at boot. The personal DEV runtime,
+  Cloudflare, the tunnel and n8n are unchanged. E2E (`experiments/multiuser_poc/b_dev_e2e.py`,
+  28 checks, real model): unauthorized identities (no token, garbage, forged subject, foreign
+  key, expired, unrouted, personal-like subject; engine refusals of external, anonymous and
+  unregistered actors; actor in the body), searches and detail per account, conversations per
+  account, six concurrent WRITEs in three accounts, a cross-account mention that stays in the
+  writer's own vault, push devices and reminder deliveries per account. 28/28 (runs 1 and 3; run
+  2 found two oracle defects of the script, fixed). systemd confirms the engine cannot see the
+  personal vault, state, runtime, PROD or secrets, and the edge cannot read the issuer key.
+- Synthetic Mnemósine push pilot (`experiments/multiuser_poc/mnemosyne_push_pilot.py`, real
+  model, in process, recorder): one notice to the own device with fixed text per message, none
+  for an account that did not opt in, none across accounts. It found two defects, fixed: dated
+  facts in Calendar days never reached Mnemósine (REG-MNEMO-CALENDAR-FACTS), and message ids
+  were equal between accounts on the same schedule.
+- Edgar 27/12: the definitive target is one shared engine B for every account, the personal one
+  included, with no special treatment; the personal runtime is only a transition safeguard.
+  Minimal reversible plan and inventory: `docs/architecture/personal-account-to-b-migration-plan.md`
+  (the personal layout opens in place in B; a lazy-start gap that left due reminders unsent after
+  a restart was found and fixed with `--eager`).
+- Pending: review; activations stay off in B; real push, exposure and any real account need
+  decisions (`docs/architecture/personal-activation-proposal-20261227.md`).

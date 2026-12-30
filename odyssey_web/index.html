@@ -8,6 +8,7 @@
   <meta name="odyssey-conversation-endpoint" content="/api/conversation">
   <meta name="odyssey-notes-endpoint" content="/api/notes">
   <meta name="odyssey-calendar-endpoint" content="/api/calendar">
+  <meta name="odyssey-reminders-endpoint" content="/api/reminders">
   <meta name="odyssey-insights-endpoint" content="/api/insights">
   <title>Odyssey</title>
   <meta name="theme-color" content="#15121c">
@@ -26,6 +27,8 @@
         <button id="notes-tab" class="app-nav-button" type="button" aria-label="Notes" title="Notes"></button>
         <button id="calendar-tab" class="app-nav-button" type="button" aria-label="Calendar" title="Calendar"></button>
         <button id="insights-tab" class="app-nav-button" type="button" aria-label="Insights" title="Insights"></button>
+        <button id="forge-tab" class="app-nav-button" type="button" aria-label="Forja" title="Forja"></button>
+        <button id="olimpo-tab" class="app-nav-button" type="button" aria-label="Olimpo" title="Olimpo"></button>
       </nav>
     </header>
     <svg class="constellation-symbol-library" aria-hidden="true" focusable="false">
@@ -33,7 +36,7 @@
     </svg>
     <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
     <aside id="navigation-drawer" class="navigation-drawer" aria-label="Menú de Odyssey" aria-hidden="true" inert>
-      <div class="drawer-heading"><svg class="brand-mark drawer-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path class="constellation-arcs" d="M50 14 A36 36 0 1 1 18 67 M14 50 A36 36 0 0 1 36 17"></path><path class="constellation-star" d="M50 26 Q53 46 74 50 Q53 54 50 74 Q46 54 26 50 Q46 46 50 26" transform="rotate(-30 50 50)"></path><circle class="constellation-point" cx="77" cy="24" r="4"></circle></svg><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
+      <div class="drawer-heading"><img class="brand-mark drawer-mark brand-emblem" src="./portraits/odyssey-compass-96.webp" alt="" width="32" height="32" decoding="async"><strong>Odyssey</strong><button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar menú">×</button></div>
       <section class="thread-sidebar" aria-labelledby="thread-sidebar-title">
         <div class="thread-sidebar-heading"><h2 id="thread-sidebar-title" data-i18n="chat.conversations">Conversaciones</h2>
           <button id="new-chat" class="new-chat-button" type="button" aria-label="Nuevo chat" title="Nuevo chat"></button></div>
@@ -70,6 +73,8 @@
             <button id="back-to-feed" class="thread-nav-button" type="button" aria-label="Volver al feed" title="Volver al feed"></button>
             <button id="new-request" class="thread-nav-button" type="button" aria-label="Nuevo mensaje" title="Nuevo mensaje"></button>
             <button id="cancel-request" class="thread-nav-button" type="button" aria-label="Cancelar solicitud" title="Cancelar solicitud" hidden></button>
+            <button id="thread-origin" class="thread-origin" type="button" hidden></button>
+            <div id="thread-follow-up" class="thread-follow-up"></div>
           </nav>
           <section id="interaction" class="conversation" aria-label="Mensajes del hilo" aria-live="polite" aria-atomic="false"></section>
         </section>
@@ -108,8 +113,6 @@
                 <option value="created_asc" data-i18n="created-first">Creadas primero</option>
               </select>
             </label>
-            <button id="notes-create-type" class="notes-schema-future" type="button" aria-label="Crear tipo próximamente" title="Crear tipo próximamente" disabled aria-disabled="true"></button>
-            <button id="notes-schema-info" class="notes-schema-future" type="button" aria-label="Información del esquema próximamente" title="Información del esquema próximamente" disabled aria-disabled="true"></button>
           </div>
         </div>
         <div id="notes-filter-chips" class="notes-filter-chips" aria-label="Filtros activos"></div>
@@ -161,6 +164,8 @@
       </section>
       <article id="calendar-day-view" class="calendar-day-view" hidden></article>
     </section>
+    <section id="forge-surface" class="app-view forge-surface" aria-labelledby="chat-title" hidden></section>
+    <section id="olimpo-surface" class="app-view olimpo-surface" aria-labelledby="chat-title" hidden></section>
     <section id="insights-surface" class="app-view insights-workspace" aria-labelledby="chat-title" hidden>
       <div class="insights-tools"><button id="insights-layout-toggle" type="button" aria-label="Editar distribución" title="Editar distribución"><span class="sr-only">Editar distribución</span></button></div>
       <p id="insights-status" class="insights-status" role="status" aria-live="polite"></p>
@@ -186,6 +191,11 @@
   <dialog id="preferences-dialog" class="preferences-dialog" aria-labelledby="preferences-title">
     <form method="dialog"><h2 id="preferences-title" data-i18n="preferences">Preferencias</h2>
       <label class="appearance-choice"><span data-i18n="appearance">Apariencia</span><button id="appearance-toggle" class="appearance-toggle" type="button" aria-pressed="false" aria-label="Cambiar apariencia"><svg class="odyssey-icon icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42m0-12.72-1.42 1.42m-9.88 9.88-1.42 1.42"/><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg><svg class="odyssey-icon icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path d="M20.5 15.4A8.5 8.5 0 0 1 8.6 3.5 8.5 8.5 0 1 0 20.5 15.4Z"/></svg></button></label>
+      <section id="preferences-notifications" class="preferences-section" aria-labelledby="preferences-notifications-title">
+        <h3 id="preferences-notifications-title" data-i18n="preferences.notifications">Notificaciones</h3>
+        <p class="preferences-hint" data-i18n="preferences.notificationsHint">Recibe los recordatorios aunque Odyssey esté cerrada. Se activa por separado en cada dispositivo.</p>
+        <div id="push-preferences"></div>
+      </section>
       <button id="preferences-close" class="preferences-close" type="submit" data-i18n="ui.close">Cerrar</button>
     </form>
   </dialog>
@@ -231,6 +241,7 @@
     </form>
   </dialog>
 
+  <div id="reminder-alerts" class="reminder-alerts" aria-live="assertive" hidden></div>
   <script src="./environment.js"></script>
   <script type="module" src="./app.js"></script>
 </body>

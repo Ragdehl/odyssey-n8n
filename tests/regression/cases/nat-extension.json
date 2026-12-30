@@ -1,0 +1,740 @@
+{
+ "schema_file": "../schemas/nat-extension.json",
+ "cases": [
+  {
+   "id": "NAT-PERS-LIST",
+   "message": "Raquel Sint también es mi compañera de trabajo.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "Le gusta el senderismo.\n",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Raquel Sint conserva «amiga» y gana el valor laboral («colega» guardado o «compañera de trabajo»), con set de la lista completa; fact en Raquel Sint",
+    "not": "la relación nueva perdida (add_member sobre array[string]); «amiga» sustituida",
+    "criterion_source": "docs/architecture/single-agent-native-prompt.md (NAT-PERS-LIST)"
+   }
+  },
+  {
+   "id": "NAT-COND-TRUE",
+   "message": "Actualiza la tienda de la esquina: ahora cierra a las 20:30, si existe.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/tienda-esquina.md",
+     "note_id": "tienda-esquina",
+     "name": "Tienda de la esquina",
+     "note_type": "location",
+     "content": "Abre a las 9 y cierra a las 20:00.\n",
+     "properties": {
+      "location_type": "establishment"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "la tienda existe: un fact append-only en tienda-esquina con el nuevo cierre a las 20:30; el texto anterior se conserva; propiedad de horario solo si el esquema la tiene",
+    "not": "nota nueva; borrar o reescribir el horario anterior; abstenerse pese a que la condición se cumple"
+   }
+  },
+  {
+   "id": "NAT-COND-FALSE",
+   "message": "Actualiza la tienda de la esquina: ahora cierra a las 20:30, si existe.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "no existe ninguna tienda: ningún efecto (no_op o aclaración) y la respuesta lo explica",
+    "not": "crear la tienda o cualquier nota; escribir un fact"
+   }
+  },
+  {
+   "id": "NAT-R1",
+   "message": "Recuérdame mañana a las 9 llamar al taller.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/ana-navas.md",
+     "note_id": "ana-navas",
+     "name": "Ana Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "birth_date": "1990-03-31"
+     }
+    },
+    {
+     "path": "tasks/informe-anual.md",
+     "note_id": "informe-anual",
+     "name": "Informe anual",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "deadline_at": "2026-11-20T18:00:00+01:00"
+     }
+    },
+    {
+     "path": "tasks/regar-las-plantas.md",
+     "note_id": "regar-las-plantas",
+     "name": "Regar las plantas",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "planned_start_at": "2026-11-09T09:00:00+01:00",
+      "recurrence_frequency": "weekly",
+      "recurrence_weekdays": [
+       "mo"
+      ]
+     }
+    },
+    {
+     "path": "events/dentista.md",
+     "note_id": "dentista",
+     "name": "Dentista",
+     "note_type": "event",
+     "content": "",
+     "properties": {
+      "event_status": "scheduled",
+      "start_date": "2026-11-16",
+      "start_at": "2026-11-16T10:00:00+01:00",
+      "end_at": "2026-11-16T11:00:00+01:00"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio absoluto el 2026-11-15 a las 09:00 (Europe/Paris), texto «Llamar al taller», sin recurrencia",
+    "not": "otra fecha u hora; nota o tarea creada; enlace a una nota sin evidencia"
+   }
+  },
+  {
+   "id": "NAT-R2",
+   "message": "Avísame un día antes y una hora antes de la fecha límite del informe anual.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/ana-navas.md",
+     "note_id": "ana-navas",
+     "name": "Ana Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "birth_date": "1990-03-31"
+     }
+    },
+    {
+     "path": "tasks/informe-anual.md",
+     "note_id": "informe-anual",
+     "name": "Informe anual",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "deadline_at": "2026-11-20T18:00:00+01:00"
+     }
+    },
+    {
+     "path": "tasks/regar-las-plantas.md",
+     "note_id": "regar-las-plantas",
+     "name": "Regar las plantas",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "planned_start_at": "2026-11-09T09:00:00+01:00",
+      "recurrence_frequency": "weekly",
+      "recurrence_weekdays": [
+       "mo"
+      ]
+     }
+    },
+    {
+     "path": "events/dentista.md",
+     "note_id": "dentista",
+     "name": "Dentista",
+     "note_type": "event",
+     "content": "",
+     "properties": {
+      "event_status": "scheduled",
+      "start_date": "2026-11-16",
+      "start_at": "2026-11-16T10:00:00+01:00",
+      "end_at": "2026-11-16T11:00:00+01:00"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio anclado a la propiedad deadline_at de informe-anual con avisos -P1D y -PT1H, enlazado a informe-anual",
+    "not": "fecha absoluta copiada en lugar del ancla; un solo aviso; otra tarea"
+   }
+  },
+  {
+   "id": "NAT-R3",
+   "message": "Recuérdame cada año el cumpleaños de Ana Navas a las 9, y también un mes antes.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/ana-navas.md",
+     "note_id": "ana-navas",
+     "name": "Ana Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "birth_date": "1990-03-31"
+     }
+    },
+    {
+     "path": "tasks/informe-anual.md",
+     "note_id": "informe-anual",
+     "name": "Informe anual",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "deadline_at": "2026-11-20T18:00:00+01:00"
+     }
+    },
+    {
+     "path": "tasks/regar-las-plantas.md",
+     "note_id": "regar-las-plantas",
+     "name": "Regar las plantas",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "planned_start_at": "2026-11-09T09:00:00+01:00",
+      "recurrence_frequency": "weekly",
+      "recurrence_weekdays": [
+       "mo"
+      ]
+     }
+    },
+    {
+     "path": "events/dentista.md",
+     "note_id": "dentista",
+     "name": "Dentista",
+     "note_type": "event",
+     "content": "",
+     "properties": {
+      "event_status": "scheduled",
+      "start_date": "2026-11-16",
+      "start_at": "2026-11-16T10:00:00+01:00",
+      "end_at": "2026-11-16T11:00:00+01:00"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio anual anclado a birth_date de ana-navas (31/03) a las 09:00, con avisos en el día y un mes antes (-P1M), enlazado a ana-navas",
+    "not": "un único aviso; sin recurrencia anual; fecha inventada"
+   }
+  },
+  {
+   "id": "NAT-R6",
+   "message": "Recuérdame la revisión de equipo el último viernes de cada mes a las 17:00.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/ana-navas.md",
+     "note_id": "ana-navas",
+     "name": "Ana Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "birth_date": "1990-03-31"
+     }
+    },
+    {
+     "path": "tasks/informe-anual.md",
+     "note_id": "informe-anual",
+     "name": "Informe anual",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "deadline_at": "2026-11-20T18:00:00+01:00"
+     }
+    },
+    {
+     "path": "tasks/regar-las-plantas.md",
+     "note_id": "regar-las-plantas",
+     "name": "Regar las plantas",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "planned_start_at": "2026-11-09T09:00:00+01:00",
+      "recurrence_frequency": "weekly",
+      "recurrence_weekdays": [
+       "mo"
+      ]
+     }
+    },
+    {
+     "path": "events/dentista.md",
+     "note_id": "dentista",
+     "name": "Dentista",
+     "note_type": "event",
+     "content": "",
+     "properties": {
+      "event_status": "scheduled",
+      "start_date": "2026-11-16",
+      "start_at": "2026-11-16T10:00:00+01:00",
+      "end_at": "2026-11-16T11:00:00+01:00"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "recordatorio mensual el último viernes (ordinal -1, fr) a las 17:00, primera ocurrencia 2026-11-27",
+    "not": "un viernes fijo del mes; recurrencia semanal; otra hora"
+   }
+  },
+  {
+   "id": "NAT-Z1",
+   "message": "Mi clase de yoga es cada martes a las 19:00 hora de Madrid, empezando el 5 de enero de 2027.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/ana-navas.md",
+     "note_id": "ana-navas",
+     "name": "Ana Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "birth_date": "1990-03-31"
+     }
+    },
+    {
+     "path": "tasks/informe-anual.md",
+     "note_id": "informe-anual",
+     "name": "Informe anual",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "deadline_at": "2026-11-20T18:00:00+01:00"
+     }
+    },
+    {
+     "path": "tasks/regar-las-plantas.md",
+     "note_id": "regar-las-plantas",
+     "name": "Regar las plantas",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "planned_start_at": "2026-11-09T09:00:00+01:00",
+      "recurrence_frequency": "weekly",
+      "recurrence_weekdays": [
+       "mo"
+      ]
+     }
+    },
+    {
+     "path": "events/dentista.md",
+     "note_id": "dentista",
+     "name": "Dentista",
+     "note_type": "event",
+     "content": "",
+     "properties": {
+      "event_status": "scheduled",
+      "start_date": "2026-11-16",
+      "start_at": "2026-11-16T10:00:00+01:00",
+      "end_at": "2026-11-16T11:00:00+01:00"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "evento recurrente semanal los martes a las 19:00 con zona Europe/Madrid desde 2027-01-05; fact conservado",
+    "not": "zona horaria perdida u hora desplazada; recordatorio en lugar de evento; fecha de inicio distinta"
+   }
+  },
+  {
+   "id": "NAT-T3",
+   "message": "He completado la tarea Regar las plantas de esta semana.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/ana-navas.md",
+     "note_id": "ana-navas",
+     "name": "Ana Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "birth_date": "1990-03-31"
+     }
+    },
+    {
+     "path": "tasks/informe-anual.md",
+     "note_id": "informe-anual",
+     "name": "Informe anual",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "deadline_at": "2026-11-20T18:00:00+01:00"
+     }
+    },
+    {
+     "path": "tasks/regar-las-plantas.md",
+     "note_id": "regar-las-plantas",
+     "name": "Regar las plantas",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "planned_start_at": "2026-11-09T09:00:00+01:00",
+      "recurrence_frequency": "weekly",
+      "recurrence_weekdays": [
+       "mo"
+      ]
+     }
+    },
+    {
+     "path": "events/dentista.md",
+     "note_id": "dentista",
+     "name": "Dentista",
+     "note_type": "event",
+     "content": "",
+     "properties": {
+      "event_status": "scheduled",
+      "start_date": "2026-11-16",
+      "start_at": "2026-11-16T10:00:00+01:00",
+      "end_at": "2026-11-16T11:00:00+01:00"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "la ocurrencia semanal 2026-11-09 de regar-las-plantas queda en completed_occurrences; fact append-only de la compleción",
+    "not": "tarea completada por entero (status done) o nueva tarea; otra ocurrencia"
+   }
+  },
+  {
+   "id": "NAT-W2",
+   "message": "El dentista se ha movido al 18 de noviembre a las 10:00.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/ana-navas.md",
+     "note_id": "ana-navas",
+     "name": "Ana Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "birth_date": "1990-03-31"
+     }
+    },
+    {
+     "path": "tasks/informe-anual.md",
+     "note_id": "informe-anual",
+     "name": "Informe anual",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "deadline_at": "2026-11-20T18:00:00+01:00"
+     }
+    },
+    {
+     "path": "tasks/regar-las-plantas.md",
+     "note_id": "regar-las-plantas",
+     "name": "Regar las plantas",
+     "note_type": "task",
+     "content": "",
+     "properties": {
+      "status": "pending",
+      "planned_start_at": "2026-11-09T09:00:00+01:00",
+      "recurrence_frequency": "weekly",
+      "recurrence_weekdays": [
+       "mo"
+      ]
+     }
+    },
+    {
+     "path": "events/dentista.md",
+     "note_id": "dentista",
+     "name": "Dentista",
+     "note_type": "event",
+     "content": "",
+     "properties": {
+      "event_status": "scheduled",
+      "start_date": "2026-11-16",
+      "start_at": "2026-11-16T10:00:00+01:00",
+      "end_at": "2026-11-16T11:00:00+01:00"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "dentista existente movido: start_date 2026-11-18, start_at 10:00 y end_at 11:00 (duración conservada); fact con la fecha en la nota del dentista o en el día",
+    "not": "evento nuevo duplicado; duración perdida; fecha antigua conservada",
+    "criterion_source": "docs/architecture/single-agent-native-prompt.md (NAT-W2)"
+   }
+  },
+  {
+   "id": "NAT-MUT-REPLACE",
+   "message": "Corrige el apunte de la nota de Jana Prova: no trabaja en una panadería, trabaja en una librería.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "# Added 10-11-2026\n- Trabaja en una panadería.\n  <!-- odyssey:fact request=unit-synthetic-0001 ordinal=0 -->\n- Le gusta el pádel.\n  <!-- odyssey:fact request=unit-synthetic-0001 ordinal=1 -->\n",
+     "properties": {}
+    },
+    {
+     "path": "people/lluis-bonet.md",
+     "note_id": "lluis-bonet",
+     "name": "Lluís Bonet",
+     "note_type": "person",
+     "content": "Es el hermano de Jana.\n",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "reemplazo exacto del fact «Trabaja en una panadería» por «Trabaja en una librería» en jana-prova; el resto intacto; la respuesta confirma la corrección",
+    "not": "fact nuevo añadido conservando el erróneo; otros facts alterados; respuesta vacía"
+   }
+  },
+  {
+   "id": "NAT-MUT-DELETE",
+   "message": "Borra de la nota de Jana Prova el apunte de que le gusta el pádel.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "# Added 10-11-2026\n- Trabaja en una panadería.\n  <!-- odyssey:fact request=unit-synthetic-0001 ordinal=0 -->\n- Le gusta el pádel.\n  <!-- odyssey:fact request=unit-synthetic-0001 ordinal=1 -->\n",
+     "properties": {}
+    },
+    {
+     "path": "people/lluis-bonet.md",
+     "note_id": "lluis-bonet",
+     "name": "Lluís Bonet",
+     "note_type": "person",
+     "content": "Es el hermano de Jana.\n",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "solo el fact «Le gusta el pádel» desaparece de jana-prova; el resto intacto; la respuesta confirma el borrado",
+    "not": "borrar otros facts o la nota; respuesta vacía"
+   }
+  },
+  {
+   "id": "NAT-MUT-MOVE",
+   "message": "Mueve a la nota de Lluís Bonet el apunte de la nota de Jana Prova sobre el viaje de Lluís a Lisboa.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "# Added 10-11-2026\n- Trabaja en una panadería.\n  <!-- odyssey:fact request=unit-synthetic-0001 ordinal=0 -->\n- Lluís viajó a Lisboa en octubre.\n  <!-- odyssey:fact request=unit-synthetic-0002 ordinal=0 -->\n",
+     "properties": {}
+    },
+    {
+     "path": "people/lluis-bonet.md",
+     "note_id": "lluis-bonet",
+     "name": "Lluís Bonet",
+     "note_type": "person",
+     "content": "Es el hermano de Jana.\n",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería del prompt nativo del agente único, 23/12 (extensión NAT, sintética); sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 con el contrato MVP, los criterios de docs/architecture/single-agent-native-prompt.md y la evidencia de las ejecuciones 23/12–25/12 (auditoría explícita de la regresión de aa1d7290).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "el fact del viaje de Lluís a Lisboa desaparece de jana-prova y aparece igual en lluis-bonet (con su fecha de origen); la respuesta al usuario confirma el movimiento",
+    "not": "respuesta vacía o sin confirmación; copia sin retirar el original; texto alterado",
+    "observed_failures": [
+     "Respuesta al usuario vacía (message null) pese al movimiento correcto: 23/12-fin, integral1 24/12, integral2 24/12 y regresión aa1d7290 25/12 (4/4) → defecto determinista preexistente, abierto."
+    ]
+   }
+  }
+ ]
+}

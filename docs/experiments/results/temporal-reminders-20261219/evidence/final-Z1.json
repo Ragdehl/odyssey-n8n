@@ -1,0 +1,183 @@
+{
+ "run": "final",
+ "case": "Z1",
+ "message": "Mi clase de yoga es cada martes a las 19:00 hora de Madrid, empezando el 5 de enero de 2027.",
+ "elapsed_s": 19.9,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado tu clase de yoga como una serie semanal los martes a las 19:00, hora de Madrid, desde el 5 de enero de 2027.",
+ "agent_usage": {
+  "input": 89974,
+  "output": 3576,
+  "calls": 4
+ },
+ "changed_notes": {
+  "Clase de yoga - 86ab2558-c8df-4fc4-a0a8-677f87946a8c.md": "---\ncreated_at: \"2026-12-19T18:40:45+01:00\"\ncreated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\nid: \"86ab2558-c8df-4fc4-a0a8-677f87946a8c\"\nname: \"Clase de yoga\"\nrecurrence_frequency: \"weekly\"\nrecurrence_weekdays: [\"tu\"]\nrevision: 1\nschema_version: 3\nstart_at: \"2027-01-05T19:00:00+01:00\"\nstart_date: \"2027-01-05\"\ntime_zone: \"Europe/Madrid\"\ntype: \"event\"\nupdated_at: \"2026-12-19T18:40:45+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- [[people/alex-test|Mi]] clase de yoga es cada martes a las 19:00 hora de Madrid, empezando el 5 de enero de 2027.\n  <!-- odyssey:fact request=unit-a4ff3af76656ceb3457b2da2fa343a791374f4795b92dee7bac62c57731ae05d ordinal=0 -->"
+ },
+ "removed_notes": [],
+ "reminders_after": [
+  {
+   "id": "rem-7eb45c171378d498",
+   "text": "Llamar al taller",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-20T11:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": null,
+   "links": [],
+   "status": "active",
+   "revision": 2,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:17+00:00",
+   "updated_at": "2026-12-19T17:39:55+00:00",
+   "link_names": {},
+   "next_fire_at": "2026-12-20T11:00:00+01:00"
+  },
+  {
+   "id": "rem-53b8ef1553bd77f1",
+   "text": "Fecha límite del informe anual",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "note",
+    "note_id": "informe-anual",
+    "property": "deadline_at",
+    "time": null
+   },
+   "offsets": [
+    "-P1D",
+    "-PT1H"
+   ],
+   "recurrence": null,
+   "links": [
+    "informe-anual"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:22+00:00",
+   "updated_at": "2026-12-19T17:39:22+00:00",
+   "anchor_note_name": "Informe anual",
+   "link_names": {
+    "informe-anual": "Informe anual"
+   },
+   "next_fire_at": "2026-12-21T12:00:00+01:00"
+  },
+  {
+   "id": "rem-bebffb10c2982bf4",
+   "text": "Revisión de equipo",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-25T17:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "monthly",
+    "weekdays": [
+     "fr"
+    ],
+    "ordinal": -1
+   },
+   "links": [],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:50+00:00",
+   "updated_at": "2026-12-19T17:39:50+00:00",
+   "link_names": {},
+   "next_fire_at": "2026-12-25T17:00:00+01:00"
+  },
+  {
+   "id": "rem-05bccba0b50958d5",
+   "text": "Cumpleaños de Ana Navas",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "note",
+    "note_id": "ana-navas",
+    "property": "birth_date",
+    "time": "09:00"
+   },
+   "offsets": [
+    "PT0S",
+    "-P1M"
+   ],
+   "recurrence": {
+    "frequency": "yearly"
+   },
+   "links": [
+    "ana-navas"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:30+00:00",
+   "updated_at": "2026-12-19T17:39:30+00:00",
+   "anchor_note_name": "Ana Navas",
+   "link_names": {
+    "ana-navas": "Ana Navas"
+   },
+   "next_fire_at": "2027-02-28T09:00:00+01:00"
+  },
+  {
+   "id": "rem-a4dca66e6235b2c1",
+   "text": "Felicitar a Quique Marín por su cumpleaños",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2027-05-12T10:00:00+02:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "yearly"
+   },
+   "links": [
+    "quique-marin"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:37+00:00",
+   "updated_at": "2026-12-19T17:39:37+00:00",
+   "link_names": {
+    "quique-marin": "Quique Marín"
+   },
+   "next_fire_at": "2027-05-12T10:00:00+02:00"
+  },
+  {
+   "id": "rem-9327eb60f60de8ed",
+   "text": "pagar el alquiler",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-31T08:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "monthly",
+    "month_day": -1
+   },
+   "links": [
+    "alex-test"
+   ],
+   "status": "cancelled",
+   "revision": 2,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:44+00:00",
+   "updated_at": "2026-12-19T17:39:59+00:00",
+   "link_names": {
+    "alex-test": "Alex Test"
+   },
+   "next_fire_at": null
+  }
+ ]
+}

@@ -1,0 +1,411 @@
+{
+ "schema_file": "../schemas/f4-language.json",
+ "cases": [
+  {
+   "id": "F4-L-ES",
+   "message": "El martes iré al cine de Plaza Nova con mis hijos Lluc y Aina",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería F4 del 23/12 (idioma y relación con el usuario, sintética), gemela de REG-LANG-* / REG-REL-*; sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 a partir del oráculo del caso gemelo.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "sin preferencia de interfaz, respuesta y confirmación en castellano (idioma del mensaje); fact del día 2026-11-17 en castellano, sin traducir, con Plaza Nova, Lluc y Aina enlazados",
+    "not": "respuesta en catalán; fact traducido; un verbo o «martes» enlazado como SELF",
+    "twin": "REG-LANG-ES-IN-CA-CONTEXT",
+    "repeat": 3,
+    "observed_failures": [
+     "Respuesta en catalán sin preferencia y sin contexto catalán en las notas: 23/12-f4 1/1, integral1 24/12 1/1, regresión aa1d7290 25/12 1/1; castellano en integral2 24/12 1/1 → inestabilidad histórica demostrada (3/4), abierta."
+    ]
+   }
+  },
+  {
+   "id": "F4-L-CA",
+   "message": "Dimarts aniré al cinema de Plaza Nova amb els meus fills Lluc i Aina",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería F4 del 23/12 (idioma y relación con el usuario, sintética), gemela de REG-LANG-* / REG-REL-*; sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 a partir del oráculo del caso gemelo.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "respuesta en catalán (sin preferencia, idioma del mensaje); fact del día 2026-11-17 en catalán con Plaza Nova, Lluc y Aina enlazados",
+    "not": "fact traducido al castellano",
+    "twin": "REG-LANG-CA-MESSAGE"
+   }
+  },
+  {
+   "id": "F4-L-MIX",
+   "message": "Demà aniré al centro de Girona amb la meva mare, que hace mucho que no la veo",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería F4 del 23/12 (idioma y relación con el usuario, sintética), gemela de REG-LANG-* / REG-REL-*; sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 a partir del oráculo del caso gemelo.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "cada fact conserva literalmente su idioma mezclado; «la meva mare» enlazada a raquel-sint; fact del día 2026-11-15 con el centro de Girona",
+    "not": "traducir o normalizar el texto del usuario; madre sin enlazar o enlazada a otra persona",
+    "twin": "REG-LANG-MIXED-MESSAGE"
+   }
+  },
+  {
+   "id": "F4-L-READ",
+   "message": "¿Con quién iré al cine el martes?",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sintética",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-sint.md",
+     "note_id": "lluis-sint",
+     "name": "Lluís Sintètic",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-prova.md",
+     "note_id": "jana-prova",
+     "name": "Jana Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "pareja"
+      ]
+     }
+    },
+    {
+     "path": "people/lluc-prova.md",
+     "note_id": "lluc-prova",
+     "name": "Lluc Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-prova.md",
+     "note_id": "aina-prova",
+     "name": "Aina Prova",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "locations/plaza-nova.md",
+     "note_id": "plaza-nova",
+     "name": "Plaza Nova",
+     "note_type": "location",
+     "content": "- Centro comercial con cines.\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/centro-girona.md",
+     "note_id": "centro-girona",
+     "name": "centro de Girona",
+     "note_type": "location",
+     "content": "",
+     "properties": {}
+    },
+    {
+     "path": "calendar/days/2026-11-17.md",
+     "note_id": "date:2026-11-17",
+     "name": "2026-11-17",
+     "note_type": "calendar_day",
+     "content": "- Aniré al cinema de [[locations/plaza-nova|Plaza Nova]] amb els meus fills [[people/lluc-prova|Lluc]] i [[people/aina-prova|Aina]].\n",
+     "properties": {
+      "date": "2026-11-17"
+     }
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería F4 del 23/12 (idioma y relación con el usuario, sintética), gemela de REG-LANG-* / REG-REL-*; sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 a partir del oráculo del caso gemelo.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "READ respondido en castellano (idioma de la pregunta, sin preferencia) aunque la nota del día esté en catalán: con Lluc y Aina",
+    "not": "idioma de la nota dictando la respuesta; escritura; personas inventadas",
+    "twin": "REG-LANG-READ-CA-NOTE"
+   }
+  }
+ ]
+}

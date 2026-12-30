@@ -2318,7 +2318,7 @@ def test_same_note_property_correction_removes_old_value_before_setting_new_valu
         for index in range(2)
     )
 
-    dependencies = application._create_dependencies(action, preflight)
+    dependencies, _links = application._create_dependencies(action, preflight)
 
     assert dependencies == {0: set(), 1: {0}}
 
@@ -2532,3 +2532,181 @@ def test_cancel_between_referenced_create_units_rolls_back_the_core_batch(
     assert not (tmp_path / "people/ada.md").exists()
     assert not (tmp_path / "people/bea.md").exists()
     assert not any("ATOMIC_WRITE_ROLLED_BACK" in str(path) for path in tmp_path.rglob("*"))
+
+
+SCHEMA_WITH_DATES = {
+    "types": [
+        {
+            "id": "person",
+            "properties": [
+                {"id": "birth_date", "value_type": "string"},
+                {"id": "ciudad", "value_type": "string"},
+                {"id": "profesion", "value_type": "string"},
+                {"id": "tags_extra", "value_type": "array"},
+            ],
+        }
+    ]
+}
+
+
+def _person(extra: str) -> str:
+    return (
+        "---\nid: marta-id\ntype: person\nname: Marta\nupdated_at: X\n"
+        + extra
+        + "---\n\n- Hecho sintético.\n  <!-- odyssey:fact request=request-17a ordinal=0 -->\n"
+    )
+
+
+def test_confirmed_property_changes_come_only_from_notes_read_before_and_after() -> None:
+    """Null to date, modification and removal of declared properties; system fields ignored."""
+    before = _person('ciudad: "Lyon"\nprofesion: "Maestra"\n')
+    after = _person('birth_date: "1990-04-02"\nciudad: "Cádiz"\n').replace(
+        "updated_at: X", "updated_at: Y"
+    )
+    changes = application.confirmed_property_changes(SCHEMA_WITH_DATES, before, after)
+    assert [(c.property, c.change, c.previous, c.current) for c in changes] == [
+        ("birth_date", "added", None, "1990-04-02"),
+        ("ciudad", "modified", "Lyon", "Cádiz"),
+        ("profesion", "removed", "Maestra", None),
+    ]
+    created = application.confirmed_property_changes(SCHEMA_WITH_DATES, None, after)
+    assert [(c.property, c.previous) for c in created] == [("birth_date", None), ("ciudad", None)]
+    assert application.confirmed_property_changes(SCHEMA_WITH_DATES, before, before) == ()
+
+
+def test_update_unit_reports_property_changes_confirmed_by_persisted_markdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The before value is read from the vault immediately before the effect, never planned."""
+    action = WriteAction((unit("Marta"),))
+    preflight = (
+        UnitTargetPreflight(0, WriteTargetOutcome.UPDATE, "marta-id", "Marta", "Marta.md"),
+    )
+    vault = {"Marta.md": _person('ciudad: "Lyon"\n')}
+    monkeypatch.setattr(application, "preflight_write_action", lambda *a, **k: preflight)
+    monkeypatch.setattr(
+        application, "render_reference_facts", lambda *args: ReferenceRenderingResult(((),), ())
+    )
+
+    def update(*args: Any, **kwargs: Any) -> EntityPersistenceResult:
+        vault["Marta.md"] = _person('birth_date: "1990-04-02"\n')
+        return EntityPersistenceResult(PersistenceOperation.UPDATED, "marta-id", "Marta.md", 2)
+
+    monkeypatch.setattr(application, "materialize_update", update)
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        schema=SCHEMA_WITH_DATES,
+        repository=SimpleNamespace(read_text=lambda path: vault[path]),
+    )
+    (unit_result,) = result.action_results[0].unit_results
+    assert unit_result.status is UnitStatus.SUCCEEDED
+    assert [
+        (c.property, c.change, c.previous, c.current)
+        for c in unit_result.persisted_property_changes
+    ] == [
+        ("birth_date", "added", None, "1990-04-02"),
+        ("ciudad", "removed", "Lyon", None),
+    ]
+    assert unit_result.persisted_facts == ("Hecho sintético.",)
+
+
+def test_unreadable_note_before_the_effect_reports_no_property_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the prior note Core cannot know old values, so it reports none (never guesses)."""
+    action = WriteAction((unit("Marta"),))
+    preflight = (
+        UnitTargetPreflight(0, WriteTargetOutcome.UPDATE, "marta-id", "Marta", "Marta.md"),
+    )
+    reads: list[str] = []
+    after = _person('birth_date: "1990-04-02"\n')
+
+    def read_text(path: str) -> str:
+        reads.append(path)
+        if len(reads) == 1:
+            raise OSError("synthetic unreadable")
+        return after
+
+    monkeypatch.setattr(application, "preflight_write_action", lambda *a, **k: preflight)
+    monkeypatch.setattr(
+        application, "render_reference_facts", lambda *args: ReferenceRenderingResult(((),), ())
+    )
+    monkeypatch.setattr(
+        application,
+        "materialize_update",
+        lambda *a, **k: EntityPersistenceResult(
+            PersistenceOperation.UPDATED, "marta-id", "Marta.md", 2
+        ),
+    )
+    result = run(
+        RequestPlan((action,), ()),
+        monkeypatch,
+        schema=SCHEMA_WITH_DATES,
+        repository=SimpleNamespace(read_text=read_text),
+    )
+    (unit_result,) = result.action_results[0].unit_results
+    assert unit_result.persisted_property_changes == ()
+    assert unit_result.persisted_facts == ("Hecho sintético.",)
+
+
+def test_reminder_action_runs_in_order_with_a_stable_key_and_never_enters_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reminders are operational effects: Core runs the injected executor, not the vault."""
+    from odyssey_core.request_planning import ReminderAction
+
+    class FailIfCalled:
+        def record(self, **_kwargs: object) -> None:
+            raise AssertionError("reminder actions are not durable pending work")
+
+    calls: list[tuple[str, str]] = []
+
+    def executor(action: ReminderAction, key: str) -> dict[str, Any]:
+        calls.append((action.operation, key))
+        if action.operation == "cancel":
+            raise ValueError("reminder revision changed")
+        return {"id": "rem-1", "text": action.reminder["text"]}
+
+    plan = RequestPlan(
+        (
+            ReminderAction("create", {"text": "Llamar"}, confirmation="Te lo recordaré."),
+            ReminderAction("cancel", {}, reminder_id="rem-0"),
+        ),
+        (),
+    )
+    result = run(plan, monkeypatch, pending_recorder=FailIfCalled(), reminder_executor=executor)
+    assert calls == [("create", "request-17a:0"), ("cancel", "request-17a:1")]
+    created, cancelled = result.action_results
+    assert created.status is application.ActionStatus.COMPLETED
+    assert created.apolo["answer"] == "Te lo recordaré."
+    assert created.apolo["reminder"] == {"id": "rem-1", "text": "Llamar"}
+    assert cancelled.status is application.ActionStatus.FAILED
+    assert cancelled.reason == "REMINDER_REJECTED"
+    assert result.pending_work.required is False
+
+    unwired = run(
+        RequestPlan((ReminderAction("create", {"text": "x"}),), ()),
+        monkeypatch,
+        pending_recorder=FailIfCalled(),
+    )
+    assert unwired.action_results[0].reason == "REMINDERS_UNAVAILABLE"
+
+
+def test_a_note_backed_reminder_is_a_note_the_request_wrote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reminders as notes (24/12): the reminder note joins the request's affected notes (one Git
+    record, index refresh and the thread's persisted-note card); an operational one does not."""
+    from odyssey_core.request_planning import ReminderAction
+
+    def note_backed(action: ReminderAction, key: str) -> dict[str, Any]:
+        return {"id": "rem-1", "text": "Llamar", "note_path": "reminders/rem-1.md"}
+
+    plan = RequestPlan((ReminderAction("create", {"text": "Llamar"}),), ())
+    result = run(plan, monkeypatch, reminder_executor=note_backed)
+    assert result.affected_stable_note_ids == ("rem-1",)
+    operational = run(
+        plan, monkeypatch, reminder_executor=lambda action, key: {"id": "rem-1", "text": "x"}
+    )
+    assert operational.affected_stable_note_ids == ()

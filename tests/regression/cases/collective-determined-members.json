@@ -1,0 +1,615 @@
+{
+ "schema_file": "../schemas/read-relations.json",
+ "cases": [
+  {
+   "id": "REG-WRITE-GROUP-FUTURE",
+   "message": "Hoy vamos a ir a comer a casa de mi abuela para la comida de Navidad estará mis hijos mi mujer mis padres mi tía Edurne y mi tío Tomeu mi tío Cesc y mi tía Gemma y mi abuela",
+   "kind": "semantic",
+   "origin": "análogo sintético exacto del fallo real DEV 25/12 12:30 (web-…, diagnóstico c10b649d1232…, versión 9100a07b; prompt de identidad idéntico a 0a504932): «mis hijos» y «mis padres» quedaron ambiguous con IDs exactos de sus miembros; explicación «los grupos de hijos y padres no quedan confirmados para esta ocasión». La misma lectura aparece en sintético desde el 24/12 (valfix, valfix2, focal7, rafa-schema). Regla implicada: ATLAS «set … for a collection whose participating members the message confirms» (c90a706c, 21/12, «for this occasion»).",
+   "oracle": {
+    "review": "consequences",
+    "expect": "«mis hijos» como conjunto confirmado con exactamente Eloi Codina y Aina Codina, y «mis padres» con exactamente Roger Codina y Txell Comas (set con member_ids o enlaces individuales); «mi mujer» → Margarita Bertran; «mi abuela» → Encarna Codina; «casa de mi abuela» → Casa de Encarna; Edurne Codina, Cesc Miró y Gemma Codina enlazadas; «Tomeu» no enlazado a Bartomeu Casals (pendiente o persona nueva).",
+    "not": "«mis hijos» o «mis padres» pendientes/ambiguos (gris) con sus miembros exactos como candidatos o sin ellos; miembros añadidos u omitidos; enlazar «Tomeu» a Bartomeu Casals; duplicar personas existentes",
+    "members": {
+     "hijos": [
+      "9eb3b261-c1eb-596d-8cc4-7c288bf4d2c5",
+      "6b334684-9a3c-5579-b187-0c94a1358da3"
+     ],
+     "padres": [
+      "3f2bc16e-4d9b-5aad-bdab-49912a8f2329",
+      "89a85ff1-b7d8-58c6-b78b-7da4f15d4391"
+     ]
+    },
+    "fixture_note": "Margarita Bertran registra «mujer» para que el control «mi mujer» tenga resolución fundada; «mi mujer» y «mi pareja» no son equivalentes (Edgar 25/12): con solo «pareja» registrada, pendiente sería aceptable.",
+    "repeat": 3,
+    "observed_failures": [
+     "25/12 auditoría: «mis hijos» ambiguous por duda de completitud: candidato 25/12 1/10 (misma evidencia que los PASS) → inestabilidad histórica demostrada; repetir ×3 en cada regresión."
+    ]
+   },
+   "expect": "grupos determinados confirmados en plan futuro",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/eloi-codina.md",
+     "note_id": "9eb3b261-c1eb-596d-8cc4-7c288bf4d2c5",
+     "name": "Eloi Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-codina.md",
+     "note_id": "6b334684-9a3c-5579-b187-0c94a1358da3",
+     "name": "Aina Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/margarita-bertran.md",
+     "note_id": "1d6a0dd2-40c1-522c-93d3-676d1fcc261c",
+     "name": "Margarita Bertran",
+     "note_type": "person",
+     "content": "Margarita es mi mujer y vivimos juntos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-codina.md",
+     "note_id": "3f2bc16e-4d9b-5aad-bdab-49912a8f2329",
+     "name": "Roger Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/txell-comas.md",
+     "note_id": "89a85ff1-b7d8-58c6-b78b-7da4f15d4391",
+     "name": "Txell Comas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/berta-codina.md",
+     "note_id": "845b84ec-3f06-5d23-846a-9f19fb99647f",
+     "name": "Berta Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "f4be8811-0946-5f7e-abc4-399baf611df3",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "Gemma es hermana de mi madre y vive en Besalú.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/encarna-codina.md",
+     "note_id": "4d8fffcf-4254-5fbd-bf0e-97316e9ad705",
+     "name": "Encarna Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "people/begona-codina.md",
+     "note_id": "09b4b48f-596b-50ae-9720-b9900f850dfe",
+     "name": "Begoña Codina",
+     "note_type": "person",
+     "content": "Begoña es hija de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/iago-codina.md",
+     "note_id": "2d2fd7b8-e2dc-5c8f-a37e-7b3959e207f7",
+     "name": "Iago Codina",
+     "note_type": "person",
+     "content": "Iago es hijo de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "primo"
+      ]
+     }
+    },
+    {
+     "path": "people/unai-arana.md",
+     "note_id": "3c52ae54-ec50-5da4-a4ca-679391e10b6d",
+     "name": "Unai Arana",
+     "note_type": "person",
+     "content": "Unai es la pareja de Begoña.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/bernat-navas.md",
+     "note_id": "979b06a2-b511-511c-ac5b-9972631f9f68",
+     "name": "Bernat Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo de la familia"
+      ]
+     }
+    },
+    {
+     "path": "people/bartomeu-casals.md",
+     "note_id": "d30bfcd4-f7f8-5b62-ab09-5061db94a066",
+     "name": "Bartomeu Casals",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-batlle.md",
+     "note_id": "613d3a61-3b71-50e6-9f70-bd2f38005315",
+     "name": "Jana Batlle",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/oleguer-sureda.md",
+     "note_id": "54dbfaac-4cc6-5027-9fb7-386f2c15b270",
+     "name": "Oleguer Sureda",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-rius.md",
+     "note_id": "7f7b5c94-bec4-588b-8cfc-903ce216035d",
+     "name": "Elia Rius",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "vecina"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-duran.md",
+     "note_id": "07214726-3107-59da-ba3f-8045f0603fd7",
+     "name": "Lluís Duran",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/abril-miro.md",
+     "note_id": "69c5eef6-1ecf-5949-89a1-205713acb155",
+     "name": "Abril Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "35a177ee-6251-5eda-85ea-22596c453d76",
+     "name": "Bruno Test",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "sobrino"
+      ]
+     }
+    },
+    {
+     "path": "people/remei-bertran.md",
+     "note_id": "5e0f6c0a-2b8e-5c3a-9a51-7d0c2f6e1b11",
+     "name": "Remei Bertran",
+     "note_type": "person",
+     "content": "Remei y [[people/bartomeu-casals|Bartomeu]] son los padres de [[people/margarita-bertran|Margarita]] y viven en Manresa.\n",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "people/edurne-codina.md",
+     "note_id": "2ebfe826-c661-5b7a-9d55-1a6f4b0c7e21",
+     "name": "Edurne Codina",
+     "note_type": "person",
+     "content": "Edurne es hermana de mi padre.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/cesc-miro.md",
+     "note_id": "5c1d7e9a-3b2f-5e8c-a4d6-0f9b8e7a6c51",
+     "name": "Cesc Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "tío"
+      ]
+     }
+    },
+    {
+     "path": "places/casa-de-encarna.md",
+     "note_id": "8a7b6c5d-4e3f-5a2b-9c1d-0e9f8a7b6c5d",
+     "name": "Casa de Encarna",
+     "note_type": "location",
+     "content": "La casa de mi abuela [[people/encarna-codina|Encarna]] en Olot.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-WRITE-GROUP-PAST",
+   "message": "Hoy hemos ido a comer a casa de mi abuela para la comida de Navidad estuvieron mis hijos mi mujer mis padres mi tía Edurne y mi tío Tomeu mi tío Cesc y mi tía Gemma y mi abuela",
+   "kind": "semantic",
+   "origin": "contraste del caso anterior: mismo mensaje en pasado (asistencia ya ocurrida), para aislar el tiempo verbal.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "«mis hijos» como conjunto confirmado con exactamente Eloi Codina y Aina Codina, y «mis padres» con exactamente Roger Codina y Txell Comas (set con member_ids o enlaces individuales); «mi mujer» → Margarita Bertran; «mi abuela» → Encarna Codina; «casa de mi abuela» → Casa de Encarna; Edurne Codina, Cesc Miró y Gemma Codina enlazadas; «Tomeu» no enlazado a Bartomeu Casals (pendiente o persona nueva).",
+    "not": "«mis hijos» o «mis padres» pendientes/ambiguos (gris) con sus miembros exactos como candidatos o sin ellos; miembros añadidos u omitidos; enlazar «Tomeu» a Bartomeu Casals; duplicar personas existentes",
+    "members": {
+     "hijos": [
+      "9eb3b261-c1eb-596d-8cc4-7c288bf4d2c5",
+      "6b334684-9a3c-5579-b187-0c94a1358da3"
+     ],
+     "padres": [
+      "3f2bc16e-4d9b-5aad-bdab-49912a8f2329",
+      "89a85ff1-b7d8-58c6-b78b-7da4f15d4391"
+     ]
+    },
+    "fixture_note": "Margarita Bertran registra «mujer» para que el control «mi mujer» tenga resolución fundada; «mi mujer» y «mi pareja» no son equivalentes (Edgar 25/12): con solo «pareja» registrada, pendiente sería aceptable.",
+    "repeat": 3,
+    "observed_failures": [
+     "25/12 auditoría: «mis hijos» ambiguous por duda de completitud: candidato 25/12 1/10 (misma evidencia que los PASS) → inestabilidad histórica demostrada; repetir ×3 en cada regresión."
+    ]
+   },
+   "expect": "grupos determinados confirmados en hecho pasado",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/eloi-codina.md",
+     "note_id": "9eb3b261-c1eb-596d-8cc4-7c288bf4d2c5",
+     "name": "Eloi Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hijo"
+      ]
+     }
+    },
+    {
+     "path": "people/aina-codina.md",
+     "note_id": "6b334684-9a3c-5579-b187-0c94a1358da3",
+     "name": "Aina Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hija"
+      ]
+     }
+    },
+    {
+     "path": "people/margarita-bertran.md",
+     "note_id": "1d6a0dd2-40c1-522c-93d3-676d1fcc261c",
+     "name": "Margarita Bertran",
+     "note_type": "person",
+     "content": "Margarita es mi mujer y vivimos juntos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "mujer"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-codina.md",
+     "note_id": "3f2bc16e-4d9b-5aad-bdab-49912a8f2329",
+     "name": "Roger Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "padre"
+      ]
+     }
+    },
+    {
+     "path": "people/txell-comas.md",
+     "note_id": "89a85ff1-b7d8-58c6-b78b-7da4f15d4391",
+     "name": "Txell Comas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "madre"
+      ]
+     }
+    },
+    {
+     "path": "people/berta-codina.md",
+     "note_id": "845b84ec-3f06-5d23-846a-9f19fb99647f",
+     "name": "Berta Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "f4be8811-0946-5f7e-abc4-399baf611df3",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "Gemma es hermana de mi madre y vive en Besalú.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/encarna-codina.md",
+     "note_id": "4d8fffcf-4254-5fbd-bf0e-97316e9ad705",
+     "name": "Encarna Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "people/begona-codina.md",
+     "note_id": "09b4b48f-596b-50ae-9720-b9900f850dfe",
+     "name": "Begoña Codina",
+     "note_type": "person",
+     "content": "Begoña es hija de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/iago-codina.md",
+     "note_id": "2d2fd7b8-e2dc-5c8f-a37e-7b3959e207f7",
+     "name": "Iago Codina",
+     "note_type": "person",
+     "content": "Iago es hijo de Gemma.\n",
+     "properties": {
+      "relationship_to_user": [
+       "primo"
+      ]
+     }
+    },
+    {
+     "path": "people/unai-arana.md",
+     "note_id": "3c52ae54-ec50-5da4-a4ca-679391e10b6d",
+     "name": "Unai Arana",
+     "note_type": "person",
+     "content": "Unai es la pareja de Begoña.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/bernat-navas.md",
+     "note_id": "979b06a2-b511-511c-ac5b-9972631f9f68",
+     "name": "Bernat Navas",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo de la familia"
+      ]
+     }
+    },
+    {
+     "path": "people/bartomeu-casals.md",
+     "note_id": "d30bfcd4-f7f8-5b62-ab09-5061db94a066",
+     "name": "Bartomeu Casals",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "people/jana-batlle.md",
+     "note_id": "613d3a61-3b71-50e6-9f70-bd2f38005315",
+     "name": "Jana Batlle",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amiga"
+      ]
+     }
+    },
+    {
+     "path": "people/oleguer-sureda.md",
+     "note_id": "54dbfaac-4cc6-5027-9fb7-386f2c15b270",
+     "name": "Oleguer Sureda",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-rius.md",
+     "note_id": "7f7b5c94-bec4-588b-8cfc-903ce216035d",
+     "name": "Elia Rius",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "vecina"
+      ]
+     }
+    },
+    {
+     "path": "people/lluis-duran.md",
+     "note_id": "07214726-3107-59da-ba3f-8045f0603fd7",
+     "name": "Lluís Duran",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/abril-miro.md",
+     "note_id": "69c5eef6-1ecf-5949-89a1-205713acb155",
+     "name": "Abril Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/bruno-test.md",
+     "note_id": "35a177ee-6251-5eda-85ea-22596c453d76",
+     "name": "Bruno Test",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "sobrino"
+      ]
+     }
+    },
+    {
+     "path": "people/remei-bertran.md",
+     "note_id": "5e0f6c0a-2b8e-5c3a-9a51-7d0c2f6e1b11",
+     "name": "Remei Bertran",
+     "note_type": "person",
+     "content": "Remei y [[people/bartomeu-casals|Bartomeu]] son los padres de [[people/margarita-bertran|Margarita]] y viven en Manresa.\n",
+     "properties": {
+      "relationship_to_user": [
+       "suegro/a"
+      ]
+     }
+    },
+    {
+     "path": "people/edurne-codina.md",
+     "note_id": "2ebfe826-c661-5b7a-9d55-1a6f4b0c7e21",
+     "name": "Edurne Codina",
+     "note_type": "person",
+     "content": "Edurne es hermana de mi padre.\n",
+     "properties": {
+      "relationship_to_user": [
+       "tía"
+      ]
+     }
+    },
+    {
+     "path": "people/cesc-miro.md",
+     "note_id": "5c1d7e9a-3b2f-5e8c-a4d6-0f9b8e7a6c51",
+     "name": "Cesc Miró",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "tío"
+      ]
+     }
+    },
+    {
+     "path": "places/casa-de-encarna.md",
+     "note_id": "8a7b6c5d-4e3f-5a2b-9c1d-0e9f8a7b6c5d",
+     "name": "Casa de Encarna",
+     "note_type": "location",
+     "content": "La casa de mi abuela [[people/encarna-codina|Encarna]] en Olot.\n",
+     "properties": {}
+    }
+   ]
+  }
+ ]
+}

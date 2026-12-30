@@ -1,426 +1,138 @@
-# Functional Roadmap
-
-**Actualización vigente — 08/12/2026.** Consultar [roadmap operativo](../roadmap/odyssey-next-steps-20261208.md) para el estado DEV y el orden aprobado por el usuario. Las secciones siguientes son históricas, no una cola vigente. Los ADR y contratos siguen siendo autoridad técnica.
-
-## Histórico: dirección del 29/11/2026 y fases anteriores
-
-**Dirección vigente — 29/11/2026.** La autoridad es [ADR 0011 — responsabilidades y metodología](../decisions/0011-stage-responsibilities-and-methodology.md), junto con los contratos de dominio por alcance. ADR 0010 continúa vigente contra Router/E3 y para descomponer solo mensajes complejos en peticiones simples; su gate único de holdout previo y orden fijo de Apps fueron sustituidos.
-
-| Etapa | Estado que puede afirmarse | Siguiente criterio |
-| --- | --- | --- |
-| Responsabilidades actuales: Luna, Atenea, Atlas, Gaia, Nova, Vesta, Core/Writer y READ | Mixto: algunas etapas existen en artefactos experimentales/ruta WRITE; véase estado detallado en ADR 0011. Gaia E congelada pero no integrada. READ E2E pendiente. | Auditar productor/consumidor y estabilizar una responsabilidad cada vez; no atribuir adopción a pruebas de etapa aislada. |
-| Kronos | Diseño de separación propuesto; ronda compacta aislada de 18 casos ejecutada con proveedor y documentada en `docs/experiments/results/kronos-compact-20261129/`. Sin caller de producto, runtime o integración. | Revisar y aprobar contrato/prompt/schemas propuestos; cualquier siguiente llamada requiere autorización aplicable y guard vigente. |
-| Recuperación por etapas | Dirección aprobada; integración de Atenea/Top100/Gaia E/Kronos no afirmada. | Aislar, medir, repetir misma configuración y estabilizar interfaces antes de integrar por autorización. |
-| Descomposición de mensajes complejos y Apps futuras | Dirección aprobada solo en términos de etapas/alcance; no implementada como flujo integrado. | Hacer E2E de regresión conocida, luego holdout ciego y rendimiento al final; Apps por capacidad aprobada, sin orden fijo heredado. |
-| Integración semántica MVP — WRITE conocido | E2E de 41 WRITE en curso en CLEANROOM; N01–N04 PASS físicos, N05 en primera ejecución terminó en aclaración semántica y no escribió. Los cuatro READ ya ejecutados siguen fallidos y aplazados. | Completar y documentar los 41 WRITE conocidos antes de retomar READ. READ no bloquea WRITE. |
-| Nova — destino y redacción separados | Dirección futura aprobada; no implementar todavía. | Después de completar los 41 WRITE E2E, decidir la separación de responsabilidades y validar sus contratos antes de cualquier cambio. |
-| READ fundamentado | Dirección futura: búsqueda compartida de notas candidatas y respuesta IA fundamentada en evidencia identificable. Diseño detallado y aprobación pendientes; no hay answerer/selector nuevo ni cambio de workflow autorizado ahora. | Retomar tras completar WRITE y acordar el diseño/contrato de evidencia y presentación. |
-
-**Regla de arquitectura:** responsabilidades separadas, sin llamadas duplicadas que no aporten valor; una petición simple no paga una etapa adicional sin justificación aprobada. Si se adopta la descomposición compleja, pasos simples se ejecutan secuencialmente y dependen de persistencia/índice confirmados. No bus Router/E3, IDs ficticios entre IAs, otra lógica de propietario ni writer. Ver [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md) y [ADR 0010](../decisions/0010-post-mvp-sequential-decomposition.md).
-
-**Histórico de roadmap de fases anteriores — preservado como evidencia, no como orden vigente:**
-
-Status: ✅ **IMPLEMENTED** · ➡️ **NEXT** · ⬜ **PLANNED** · 💡 **LATER / CONDITIONAL**
-
-## Completed foundation
-
-| Phase | Result |
-| --- | --- |
-| 9 | Deterministic exact entity resolution by canonical name/alias. |
-| 10 | Local semantic entity candidate retrieval; similarity is evidence only. |
-| 11 | Contextual/hybrid existing-entity resolution with deterministic Core validation. |
-| 12 | Explicit deterministic entity persistence primitives. |
-| 13 | General knowledge context retrieval (`get_context`) over rebuildable local indexes. |
-| 14 | Validated top-level `RequestPlan` interpretation. |
-| 15–15.3 | Semantic write planning, schema-aware selection/mutations, explicit links/tags, generic delegation preservation. |
-| 16–16.7C | Safe create/update targeting, bounded UPDATE writing, deterministic CREATE, reference binding, bulk UPDATE, soft DELETE, and type migration. |
-| 17A–17C | Executable Core application flow, durable pending work, and request-correlated local Git history. |
-| 17D | Append-first atomic facts with request-derived fact locators and targeted correction/removal. |
-| 17E | Pre-E2E schema/retrieval validation; unevidenced Combined Top-500 adoption withdrawn after identity-aware correction. |
-| 18 | First real n8n -> runtime -> Core WRITE/READ end-to-end path. |
-| 19 | Retry/failure hardening plus bounded timing/provider-usage evidence. |
-
-Canonical/historical detail remains in the phase documents under this directory and in [Architecture Decisions](../decisions/README.md). The [Architecture Overview](overview.md) describes the current composed system without replaying this history.
-
-## Historical snapshot — functional work recorded before this stage methodology
-
-[Performance / Latency / Cost P1](performance-cost-p1.md) is complete. Its baseline found that the
-universal Luna → Sol route was a local Luna planner-result validation mismatch after successful
-provider completion, not a provider failure. The envelope repair restored direct valid Luna planning.
-The one measured avoidable contributor was duplicated Structured Outputs schema material: PR #129
-reused local `$defs` / `$ref` definitions without changing the planner language or semantic validators.
-The Luna schema fell from 35,662 to 9,694 serialized bytes (72.8%), planner input from roughly 11.87k
-to 7.15k tokens, and the representative Luna-only READ / WRITE / CLARIFY gates took 2.963 s / 2.143 s
-/ 1.934 s with no Sol fallback. Small later prompt/capability probes did not establish a reliable
-input-size/latency relationship; provider/model base latency and variance now dominate the remaining
-roughly 2–3 seconds. P1 therefore stops here: no request-type-specific schema or fast path is planned.
-PR #129 merged at `1c2f0c45672e8d1d917cf6abd271a85123100b8e` and was explicitly deployed to isolated
-DEV, where runtime and DEV n8n health and provenance were `MATCH`; PROD was untouched.
-
-The provider-free [Reference & Relationship Resolution v1 Slices 1–2](post-ui2-note-creation-and-schema-evolution.md#proposed-implementation-slices)
-are implemented. Slice 3 now has a Draft implementation of the relational planner contract and
-minimal Core read/write bridge on a feature branch; its frozen ten-case production model gate is
-**pending review** after three bounded attempts. Attempt 1 at
-`2405b136fc9abe686efb49599ba6368e479fe71a` stopped before provider construction because its shell
-had not exported the protected `OPENAI_API_KEY`; its retained evidence has zero rows. Attempt 2 at
-`e17b5f750573e39aebf8477e933902e083ad7f9f` used the verified same-shell export procedure and
-reached three Luna-only cases within the $0.455998 ceiling: R01/W01 passed, then W02 safely clarified
-instead of producing the required complete-set shared-fact write (`FAIL_CLOSED`). It stopped with no
-Sol fallback; actual recorded cost was $0.00250944. The follow-up added one non-evaluation Luna
-complete-set source-write teaching example without changing the frozen W02 case/oracle or
-deterministic Core. Attempt 3 at `0c28855f35b39f4429ae2fc60db180a38fe3b9d6` then passed R01,
-W01, W02, C01, P01, S01, and S02 Luna-only; W02 used the required complete-set source-write shape.
-S03 required one Sol fallback after Luna's local `KNOWLEDGE_UNIT` / `INVALID_FIELDS` validation
-failure. The runner retained the passing fallback row and stopped as required: 8 attempted cases,
-8 Luna calls, 1 Sol call, $0.05772924 actual cost, and the expected W02 `source_selector_review`
-flag. Review accepts that W02 selector as natural-language source intent (`ayer`) and accepts S03
-as a passing production fallback: its final Sol plan preserves ordinary Marta/Airbus
-`KnowledgeReference` semantics. S04/S05 were not attempted. A fixed, unexecuted continuation for
-only S04/S05 has a $0.36979880 ceiling for at most three calls and requires separate explicit human
-authorization. That $0.37 authorization was recorded at
-`828672cc4597c1931853cf32d1fa90330eccf25b`; the continuation ran once at the same HEAD and passed
-S04/S05 Luna-only. S04 preserved ordinary `all_matching` tag-add semantics and S05 preserved two
-independent ordinary Marta facts. It made 2 Luna calls, no Sol calls or fallbacks, and cost
-$0.00216274. All ten frozen cases have reviewed evidence, so the focused Slice 3 model gate
-passed within the bounded v1 contract. Slice 3 and v1 merged in PR #133. A subsequent DEV smoke
-exposed the generic read-path gap: one canonical shared fact was visible in UI-2 backlinks but was
-absent from ordinary entity-answer context. The merged Core request-aware, one-hop source-fact
-enrichment keeps direct entity notes primary; current canonical incoming/outgoing snippets are
-locally ranked and serialized with actual source provenance, without graph traversal or copied
-member prose. The existing
-current-Markdown, one-source, one-hop evidence boundary, shared-fact home, inverse/symmetric
-evidence policy, and all-or-clarify rule remain the v1 contract. UI-1 request detail is complete in PROD;
-its production promotion evidence is in [UI-1 production promotion](ui-1-production-promotion.md).
-
-[Semantic set resolution and evidence](semantic-set-resolution-and-evidence.md) is complete and merged in
-PR #142. The approved simplification keeps ordinary single-topic answers, matching Notes as objects via
-`presentation_intent=note_set`, and canonical-fact collections via `RetrieveAction.result_shape=collection`
-distinct. The planner preserves a lossless query while Core owns bounded evidence, collection discovery,
-grounding, completeness, ambiguity, stale checks, and fail-closed behavior; no generic Note/type,
-automatic entity promotion, recursive graph inference, or keyword/domain router is introduced. The narrow
-clarification-continuation slice (#137) is included; broader staged/multi-action continuation remains deferred.
-
-The focused Luna/low live-regression gate for PR #142 is **closed**. Collection-shape, Note-set/singular,
-linked-selection, write, clarification, escalation, and mixed-action sentinels now have passing evidence on
-the final behavior-bearing HEAD `8f99a1197cfaaf7c5a640f1749926fa8a2155a96`; the remaining five closeout
-sentinels passed 5/5, and a one-call SM01 diagnostic reproduced the previously reviewed valid plan. Two earlier
-DNS-resolution failures were pre-provider infrastructure evidence only. A real Structured Outputs/Core mismatch
-was also closed by requiring non-empty `WriteAction.units`, and bounded write diagnostics were refined without
-relaxing validation. No additional Luna calls are required. Detailed retry/evidence history is retained in the PR
-and benchmark artifacts rather than duplicated here.
-
-Real DEV smoke after #142 exposed #140/#137 behavior: duplicate self facts could falsely appear
-ambiguous, singular multi-member facts did not yield safe identity choices, and collection
-planning dropped authenticated-self scope. The observed 22-source/55-fact/13,162-byte DEV scan
-stayed within its former bounds; those limits were a separate vault-size cliff.
-The [corrective architecture challenge](semantic-set-resolution-and-evidence.md#corrective-architecture-challenge-after-real-dev-evidence-140137)
-revised the contract and is implemented on `fix/semantic-self-clarification`: minimal
-`self | query` collection subject, Core-bound self evidence, exact relational target
-deduplication, reuse of existing pending identity clarification, bounded progressive canonical
-scanning, and distinct user-safe failure reasons. Deterministic Core/runtime coverage is complete.
-The frozen v8 Luna/low gate ran once at `32585c47bab0a90159ce2fc05339aa1c1c22ce5b` and stopped
-fail-fast after two calls: SSET01 passed; SSET02 failed because it emitted
-`collection_subject=self` instead of the unchanged required `query`. The two-row immutable artifact
-has SHA-256 `cf4b5b9295f35149840105cca8fc02a2fae6abc066bdfb3307a83123bc7fe35e`. The frozen v9 gate
-then ran once at `e86de53dabdd8b628d7918fdda647f629d4862a1`: SSET01 through REG02 passed, including
-SSET02 as `collection_subject=query`, then NOTE01 failed closed at `RETRIEVE_ACTION` /
-`SELECTION_MODE_CONFLICT`. Its seven-row immutable artifact has SHA-256
-`edaeaa65885d7340efb821a9013aaac367031fa60ad4066d9b31ebe453762bcf`; neither run reached selector
-rows, retried, or used Sol. Core validation remains fail closed. The current structural correction
-partitions `collection_subject` by retrieval shape in the provider schema and prepares frozen v10,
-which reuses all 21 planner and 4 selector rows with a 25-call maximum and `$0.41144` conservative
-no-cache ceiling. V10 requires separate Luna/low authorization before production model-facing
-adoption.
-
-[UI polish + Notes editing lite](ui-polish-notes-editing-lite.md) merged in PR #144, the
-Luna-only Semantic WRITE compiler simplification merged in PR #147, and Explainable Clarification UX
-merged in PR #148. The clarification phase is complete: the user validated the candidate/evidence UI
-and natural-language continuation in isolated DEV, deterministic validation remained green, and the
-final reviewed Luna/low planner evidence fixed the blocking ownership regression while retaining the
-approved fail-closed degradations. PROD has not been promoted to #148.
-
-The next approved functional phase is now [Temporal Foundation + Calendar v0](temporal-foundation-calendar-v0.md).
-Product review determined that shared Day/date identity and navigation are lower-level dependencies for
-Tasks and Events, so the earlier Tasks-first order has been revised before Tasks implementation began.
-
-```text
-20.0  consumer contract + architecture challenge             ✅ complete
-20.1A offline grounded-answerer benchmark preparation        ✅ complete
-20.1B focused live answerer model evidence                    ✅ complete
-20.2A mobile web source + offline deterministic checks        ✅ complete
-20.2B real n8n serving + Chrome Android validation            ✅ complete
-20.2C planner incident hardening + focused live gate          ✅ complete
-20.2D Luna-first planner experiment preparation               ✅ complete
-20.2E Luna prompt-parity + atomicity validation               ✅ complete
-20.2F Luna-first production planning + bounded Sol fallback   ✅ complete
-20.2G contextual reasoner Luna replacement                    ✅ complete
-20.3  protected Raspberry/Cloudflare deployment + E2E        ✅ complete
-21A   isolation architecture challenge                       ✅ complete
-21B   isolated DEV checkout/data + transient runtime proof   ✅ complete
-21C   persistent DEV runtime/operations + DEV n8n decision   ✅ complete
-21D   synchronized DEV n8n/routing pilot                     ✅ complete
-Phase 21 production/development isolation                    ✅ complete
-22A  self-identity architecture contract                    ✅ complete
-22B  typed actor boundary + principal mapping foundation     ✅ complete
-22C  explicit self-person binding                             ✅ complete
-22D  authenticated human provenance propagation                ✅ complete
-22E  deterministic self resolution                              ✅ complete
-22F  focused isolated-DEV adoption gate                         ✅ complete
-23A  production repository + live boundary inventory             ✅ complete
-23B  trusted principal projection                                ✅ complete
-23C  explicit production self binding                             ✅ complete
-23D  reboot-safe production operator + provenance                ✅ complete
-23E  read-only human-authenticated production SELF E2E            ✅ complete
-UI-1 request detail / advanced inspector                         ✅ complete in PROD
-UI-0 durable main conversation/continuity                        ✅ complete in PROD
-UI-0 explicit production promotion                              ✅ complete
-UI-2 read-only Notes                                              ✅ merged in PR #124
-Performance / Latency / Cost P1                                  ✅ complete
-Reference & Relationship Resolution v1 Slice 1                    ✅ complete
-Reference & Relationship Resolution v1 Slice 2                    ✅ complete
-Reference & Relationship Resolution v1 Slice 3                    ✅ merged in PR #133
-Semantic WRITE intent/Core compiler simplification                ✅ complete — v8 accepted at 12/13; GPT-5.6 Luna retained
-Semantic set resolution and evidence                             ✅ merged in PR #142
-Semantic self scope and clarification correction                   ✅ complete
-UI polish + Notes editing lite                                     ✅ merged in PR #144
-Explainable Clarification UX                                       ✅ merged in PR #148; DEV validated
-Temporal Foundation + Calendar v0                                  🚧 in progress; Slices 1-4 complete, DEV visual validation pending
-Tasks — first lifecycle-heavy domain application                  ⬜ after Calendar v0
-Events — timed occurrence semantics on Calendar                   ⬜ after Tasks
-Reminders — lower-level delivery for Tasks / Events               ⬜ planned as needed
-Maintainability checkpoint — bounded cleanup after calendar path  ⬜ planned
-Projects — compose over Tasks                                     ⬜ planned after checkpoint
-```
-
-Merged PR #147 contains the first reversible offline Luna-only semantic WRITE frontend.
-Provider-free assertions keep Sol's 25,474-byte prompt and 47,418-byte provider schema identical to
-baseline while Luna compiles each ordered semantic write action immediately into the existing
-`WriteAction` / `RequestPlan` boundary. After the v6 regression review, the teaching data is restored
-semantically to the last stable checkpoint that passed SWR01-SWR07. The current Luna prompt is 32,281
-bytes (from 32,076), the whole schema is 18,539 bytes (from 22,521), and the WRITE branch is 3,378
-bytes (from 7,343); these are size measurements only, not latency evidence. Historical v8 assets remain
-immutable and old-contract v9 is retired unexecuted. The authorized v6 gate passed SWR01-SWR03 but
-regressed on SWR04 after example retuning. Rather than continue that non-monotonic tuning, frontend-v7
-is retired unexecuted. Offline frontend-v8 restores the known-best teaching semantics and changes only
-the semantic source vocabulary: provider-facing `EXISTING_DESCRIPTION` becomes `SOURCE_DESCRIPTION`.
-This no longer asks Luna to assert source existence; it describes the user-supplied source and Core
-must ground it as existing canonical evidence or clarify. The same 13-case gate collected the complete matrix in one authorized run: **12/13 passed**. SWR08 and SWR10 passed; only SWR07 failed because Luna kept the full qualified participant description but omitted its source-bounded candidate scope. This makes the remaining weakness explicit rather than hiding later results behind fail-fast. The v8 lineage is now permanently consumed at `MAX_COST_USD=$0.00`. The project accepts that bounded degradation rather than adding case-specific prompt complexity. A frozen model-only comparison then ran the identical matrix on `gpt-6-luna` / low: **11/13 passed**. GPT-6 Luna fixed SWR07 but regressed SWR08 and SWR10 by dropping event-source bounds on fact references. Its estimated cost was `$0.00419596` versus `$0.00912232` for GPT-5.6 Luna, but the planner retains **GPT-5.6 Luna** because it is more accurate on the frozen regression matrix.
-
-Earlier latency observations motivate P1 but do not predetermine its bottleneck or authorize a fast path.
-
-### 20.1B — answerer adoption gate
-
-Complete. Frozen live evidence selected the inexpensive grounded answerer without weakening the bounded evidence contract. See [Phase 20.1 grounded-answerer benchmark](phase-20-1-grounded-answerer-benchmark.md).
-
-### 20.2B — real browser integration
-
-Complete. The checked-in `odyssey_web/` surface is served through the private n8n-facing product boundary. Raspberry-backed integration evidence covers the narrow request/response routes, and the physical Chrome/Android checkpoint covers the mobile UI, bounded delivery failure, restored controls, and explicit same-`request_id` Retry behavior.
-
-### 20.2C — planner incident hardening
-
-Complete. The production planner has explicit clarification, a bounded output envelope, zero automatic retries, and bounded post-parse validation diagnostics. See [Planner incident hardening](planner-incident-hardening.md).
-
-### 20.2D–20.2F — Luna-first planner adoption
-
-Complete. Luna/low inherited the strongest established RequestPlan semantics, passed the focused prompt-parity/atomicity gates, and is now the production first pass. Safe PLAN/CLARIFY returns directly; structured fail-closed may invoke one bounded Sol/low fallback. Separate provider-call evidence preserves the real Luna/Sol usage split. See [Phase 20.2F — Luna-first production planning](phase-20-2f-luna-first-production.md).
-
-### 20.2G — contextual reasoner Luna replacement
-
-Complete. The full frozen 90-case Luna/medium benchmark produced 88/90 frozen-label accuracy, 35/35 correct `RESOLVED` decisions, zero clear false `RESOLVED`, and zero invalid outputs. Production now uses Luna/medium with the same canonical ten-example calibration prefix. See [Phase 20.2G — contextual reasoner Luna replacement gate](phase-20-2g-contextual-luna-gate.md).
-
-### 20.3 — protected deployment
-
-Complete and merged in PR #103. The protected Cloudflare boundary, disposable mobile E2E, production-vault Git bootstrap/index rebuild, and bounded real-runtime activation were all verified before merge.
-
-```text
-20.3A deployment/security inventory                          ✅ complete
-20.3B protected hostname + Access + tunnel JWT enforcement   ✅ complete
-      exact Odyssey-path bypass closure on n8n hostname      ✅ complete
-20.3C disposable protected mobile E2E                        ✅ complete
-      protected login / UI / CSS / JS                        ✅
-      disposable WRITE                                       ✅
-      disposable READ                                        ✅
-      fail-closed clarification                              ✅
-      inspect disposable Markdown/Git evidence               ✅
-      reconcile deployed n8n workflow drift                  ✅
-      final protected browser clarification                  ✅
-      stop disposable runtime / close test state             ✅
-20.3D real-vault activation                                  ✅ complete
-      exact /data/odyssey/vault Git root + baseline          ✅
-      rebuildable production indexes reset/rebuilt           ✅
-      private production runtime health/listening verified   ✅
-```
-
-20.3B originally established the dedicated `odyssey.ragdehl.com` Access application with the approved user identity, tunnel-side Access JWT validation, and a separate deny-by-default Access application covering the then-current five Odyssey paths on `n8n.ragdehl.com`; unrelated n8n root/admin behavior remained unchanged. UI-0 later expanded that alternate-host Access set to seven by adding `/api/environment.js` and `/api/conversation`, with unauthenticated redirect evidence for both. The Cloudflare/certificate/Docker-DNS recovery details belong to the Phase 20.3 deployment document rather than this roadmap.
-
-20.3C used an isolated disposable vault/runtime/pending root before any real-vault product test. The protected mobile E2E has successful WRITE, READ, and explicit clarification evidence, plus request-correlated Markdown/Git evidence. During clarification testing, a deployment-drift bug was found: the active n8n Odyssey product workflow had fallen behind the checked-in `workflows/odyssey-online.ts` contract. The existing active workflow was reconciled and republished without creating a second active endpoint, and the final protected browser clarification passed. At the 20.3C close the disposable runtime and test state were stopped/removed and port `8765` was free; 20.3D subsequently activated the separate real production runtime after the authorized vault bootstrap.
-
-20.3D initialized `/data/odyssey/vault` as the exact production Git repository root with empty baseline commit `465773757427597b1f6036e94e670c8dd360d882`, reset only the guarded rebuildable `context.sqlite3` and `semantic.sqlite3` indexes, rebuilt them from the empty canonical vault, and started the private production runtime. Post-start evidence showed HTTP 200 on `172.18.0.1:8765/healthz`, with no listener on `127.0.0.1:8765`. No synthetic personal WRITE was used for activation.
-
-The first mobile E2E exposed the need for bounded immediate conversation continuity: a follow-up such
-as `¿Dónde vive?` safely abstained after discussing one person. UI-0 later implemented that need with
-one bounded recent-turn window while keeping canonical notes/facts authoritative. The durable
-conversation/context contract is owned by [Future Odyssey help and conversation context](future-help-and-conversation-context.md) and [UI-0 durable main conversation](ui-0-durable-conversations.md).
-
-## Phase 21 status — production and development isolation
-
-Phase 21A–21D are complete. Odyssey now has a persistent isolated DEV source/data/runtime boundary, an on-demand separate DEV n8n stack, a fixed Access-protected DEV browser endpoint, deployment provenance/drift checks, and verified production non-interference.
-
-The first real personal production cycle is complete. On 2026-09-11 the mobile UI wrote `Me llamo Edgar, soy data engineer y trabajo en Alten para Airbus`, producing one canonical `person` note for Edgar with two atomic facts and a request-correlated Git commit/index refresh; the subsequent mobile READ `¿Dónde trabaja Edgar?` returned `Edgar trabaja en Alten para Airbus.` No synthetic benchmark request was used for this milestone.
-
-```text
-first real personal use                               ✅ complete
-        |
-        v
-production / development isolation                    ✅ complete
-        |
-        v
-user self-identity binding to ordinary person note    ✅ complete
-        |
-        v
-UI-1 request feedback / advanced inspector            ✅ complete in PROD
-        |
-        v
-UI-0 durable main conversation / continuity           ✅ complete in PROD
-        |
-        v
-UI-2 read-only Notes                                   ✅ merged
-        |
-        v
-Performance / Latency / Cost P1                       ✅ complete
-        |
-        v
-Reference & Relationship Resolution v1 Slice 1        ✅ complete
-Reference & Relationship Resolution v1 Slice 2        ✅ complete
-Reference & Relationship Resolution v1 Slice 3        ✅ merged in PR #133
-Semantic set resolution and evidence                  ✅ merged in PR #142
-Explainable Clarification UX                           ✅ merged in PR #148
-        |
-        v
-Temporal Foundation + Calendar v0                     ➡️ next
-        |
-        v
-Tasks — first lifecycle-heavy domain application
-        |
-        v
-Events — timed occurrence semantics on Calendar
-        |
-        v
-Reminders as needed by Tasks / Events
-        |
-        v
-bounded maintainability checkpoint
-        |
-        v
-Projects / Activity / editing / analytics by real use
-```
-
-The production/development split now precedes substantial new feature development so future disposable tests cannot affect real personal knowledge. See the [Phase 21 evidence](phase-21-development-isolation.md).
-
-The self-identity implementation is complete and Phase 23 production adoption is closed. The person note stays in the normal vault/search/statistics surface; only the account/actor binding is separate identity state. The tracked reboot-safe `odyssey-prod` operator is human-gated, and cloudflared lifecycle remains outside it. See [Phase 22 contract](phase-22-self-identity.md), [Phase 23 production adoption](phase-23-production-self-identity-adoption.md), and [Future user self-identity binding](future-user-self-identity.md).
-
-## Committed post-MVP directions
-
-These are real product directions; exact implementation should remain incremental.
-
-### Production and development isolation
-
-Once real use depends on Odyssey, maintain a stable production deployment and a separate development/staging deployment so feature work and disposable tests cannot affect users or personal knowledge. `main` remains the production-ready source by default; feature branches feed development/staging before promotion. A permanent `develop` branch is optional and should be introduced only if repeated parallel integration work justifies it. See [Development Pipeline](development-pipeline.md#production-and-development-isolation).
-
-```text
-21A architecture/isolation decision                         ✅ complete
-21B transient isolated runtime proof                        ✅ complete
-21C persistent isolated DEV runtime/operator workflow       ✅ complete
-21D on-demand DEV n8n + fixed protected browser endpoint    ✅ complete
-Phase 21 production/development isolation                   ✅ complete
-```
-
-The DEV environment has fixed source/data/runtime identities and an on-demand separate n8n
-database/container. It is not a permanent Git branch. The fixed protected endpoint and human
-browser checkpoint are complete; ordinary feature work should continue through isolated DEV before
-explicit human-gated production promotion.
-
-### Natural conversation and history
-
-Conversation continuity is a concrete post-MVP requirement, delivered first as one persistent main
-chat rather than chat management. A deterministic bounded recent-turn window accompanies the current
-request in the existing Luna-first planner call. It may resolve conversational wording but never
-becomes a current-fact source or retrieval expansion; the validated plan continues to route to
-canonical Markdown only. Historical knowledge questions belong to canonical notes, fact-capture
-chronology, and canonical Git/request history. Transcript search, summaries, topic splitting, and
-multiple-chat UX are not UI-0 follow-on roadmap work; any such product would require separate
-justification. See [Future Odyssey help and conversation context](future-help-and-conversation-context.md).
-
-### Composable applications and capabilities
-
-Applications should reuse shared Odyssey knowledge and lower-level capabilities rather than creating isolated stores or duplicate semantics. A useful target is composition such as:
-
-```text
-Projects -> Tasks
-             |
-             v
-         Reminders
-
-Events ------+
-```
-
-The approved user interaction model is **automatic routing by default, explicit routing when useful**. Ordinary users should speak naturally in the main conversation; the relevant capability is selected internally and only that selected capability should execute/respond. Optional syntax such as `@Tasks` may direct or disambiguate a request but must never be required. A capability-specific surface may exist only when a concrete need justifies it, while reusing the same knowledge, identity, and application state rather than becoming a silo. Applications may show a small capability identity in the UI, but should not become independent personalities that all listen to every message. Nested threads and branching chat management are not committed directions.
-
-The approved order now starts with **Temporal Foundation + Calendar v0**: shared date/Day identity,
-navigation, and Calendar-managed daily capture are lower-level behavior that Tasks and Events reuse.
-**Tasks** remains the first lifecycle-heavy domain application. **Events** follows Tasks and projects
-timed occurrences onto the same Calendar surface. **Reminders** should provide only the lower-level
-notification/delivery semantics Tasks and Events actually need; it must not collapse tasks and events
-into one model. **Projects** remains a committed consumer of Tasks but can follow the calendar path and
-the bounded maintainability checkpoint rather than blocking Events. See
-[Temporal Foundation + Calendar v0](temporal-foundation-calendar-v0.md) and
-[Future Events / Calendar capability](future-events-calendar.md).
-
-Do not build a generic plugin platform before Tasks proves what the common application contract actually needs.
-
-Planner/model extensibility must stay configuration-driven where semantics are already supported. The current planner derives note-type/property capabilities from `config/note-schema.json`; downstream model boundaries are generic with respect to concrete note types. The remaining application gap is executable manifest/registry routing for `DelegateAction`, not hard-coded app selection in the base planner. See [Architecture Overview](overview.md#configuration-driven-model-boundaries), [Future Odyssey product interface](future-product-interface.md#application-interaction--automatic-by-default-explicit-when-useful), [Future Extension Points](future-extension-points.md), [Future Events / Calendar capability](future-events-calendar.md), and [Odyssey Platform Direction](odyssey-platform-direction.md).
-
-Once application work becomes repetitive, evaluate a bounded **agent-assisted delivery loop**: human + assistant approve a feature contract and validation criteria, an implementation agent works only in isolated DEV, deterministic checks run first, an independent validation agent reviews from fresh context, and only a final evidence-backed PR returns to the human for acceptance. This automation should not be introduced during Core architecture work and must never autonomously merge/promote production. Detailed guardrails and scheduling direction live in [Future Extension Points](future-extension-points.md#agent-assisted-application-delivery).
-
-### Maintainability checkpoint after the calendar/application foundation
-
-Maintainability is a continuous acceptance concern during every phase, but Odyssey should not pause
-useful product work now for speculative restructuring. The near-term priority is the approved Temporal Foundation + Calendar v0, then Tasks and Events
-with the minimum Reminder semantics those capabilities need.
-
-After that path has exercised the application boundary in real code, schedule a **bounded
-maintainability checkpoint** before substantial secondary-app expansion. The checkpoint should use
-actual change pain and duplication as evidence: retire proven legacy, consolidate genuinely repeated
-contracts, split modules that have accumulated unrelated responsibilities, and strengthen fragile
-contract tests. It is explicitly **not** a rewrite, architecture reset, or demand to DRY across
-intentional trust-boundary validation.
-
-Current watchpoints and the per-phase reuse/refactor discipline are owned by the
-[Development Pipeline](development-pipeline.md#maintainability-guard-during-feature-work).
-
-### Multi-user shared knowledge
-
-Support private and selectively shared knowledge only after authentication, authorization-before-retrieval, synchronization, conflict, and storage boundaries are explicit. A shared household list is an early concrete validation scenario. Each authenticated actor should be able to bind to its own ordinary canonical `person` note without creating a special `user` knowledge type or per-application profile copy.
-
-See [Multi-user Collaboration Direction](multi-user-collaboration-direction.md) and [Future user self-identity binding](future-user-self-identity.md).
-
-## Later / conditional directions
-
-The detailed index is [Future Extension Points](future-extension-points.md). Important preserved directions include:
-
-- 💡 **Retrieval refinement from real misses:** first test query-decomposed multi-fact/entity-coverage retrieval; only then add candidate reduction or compact evidence if measured cost/volume justifies it. See [Future retrieval refinements](future-query-decomposed-retrieval.md).
-- 💡 **Pending-reference evolution / schema coaching:** safely relink exact attributable occurrences and use repeated unresolved patterns only as advisory evidence for future schema proposals. See [Future pending-reference evolution](future-pending-reference-evolution.md).
-- 💡 **Historical canonical-knowledge retrieval:** extend note/fact chronology and canonical Git/request-history access only when a concrete historical knowledge question requires it; do not substitute chat-history search. See [Future Odyssey help and conversation context](future-help-and-conversation-context.md).
-- 💡 **Usage/cost observability:** project already-collected safe operational/provider evidence into simple and advanced product views without creating a second tracing authority. This now explicitly includes integration/deployment provenance and a `MATCH | DRIFT | UNKNOWN` view of checked-in workflow source versus the active deployed workflow. See [Future product usage observability](future-product-usage-observability.md).
-- 💡 **Capture-context provenance:** optional location/context belongs to fact/request provenance, not entity properties. See [Future capture-context provenance](future-capture-context-provenance.md).
-- 💡 **Platform/local-first portability:** keep Core/data contracts usable by self-hosted, future local/mobile, app, and agent clients without making a central Odyssey server semantically mandatory. See [Odyssey Platform Direction](odyssey-platform-direction.md).
-- 💡 **Direct Markdown/Obsidian edit ingestion:** eventually recognize authorized external edits, avoid self-trigger loops, validate only required normalization, refresh derived state, and audit accepted changes.
-- 💡 **Structured analytics:** deterministic counts/sums/grouping over rebuildable structured/index data; do not load the whole vault into an LLM for arithmetic.
-- 💡 **Agent-assisted app delivery:** after application work becomes routine, queue only human-approved feature contracts and let bounded implementation/validation agents work in isolated DEV with deterministic gates, explicit budgets, no autonomous merge/promotion, and final human acceptance. See [Future Extension Points](future-extension-points.md#agent-assisted-application-delivery).
-- 🔄 **Cost-aware model routing:** Luna-first production planning and Luna/medium contextual reasoning are active; retain bounded Sol fallback only where the validated production contract requires it and continue optimizing from measured telemetry rather than assumption.
-- 💡 **Proactive resurfacing:** non-disruptive reminders/context suggestions only after direct usage demonstrates value.
-- 💡 **Performance/index optimization:** optimize from measurements, not anticipated scale.
-
-## Roadmap rule
-
-This file records **current status and intended sequencing**, not every implementation detail. When a phase completes, update the status here and leave its detailed contract/evidence in the phase document, ADR, tests, and benchmark records. Do not duplicate those historical narratives back into the roadmap.
+# Odyssey — estado actual y siguiente paso
+
+**Fuente única** del estado operativo y del orden de trabajo. Actualizar este archivo (y solo este) al cerrar un hito; la arquitectura y los contratos viven en [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md) y el [contrato MVP](odyssey-core-note-mvp-contract.md). Histórico: [roadmap funcional hasta 17/12](../archive/functional-roadmap-history-20261217.md) y [roadmap operativo 08–10/12](../roadmap/odyssey-next-steps-20261208.md).
+
+Última actualización: 25/12/2026.
+
+## Estado
+
+| Ámbito | Estado comprobado |
+|---|---|
+| DEV desplegado (25/12) | **Commit `b753d22a` (25/12 ~15:40, rama local `deploy/groups-20261225-dev`; rollback: `9100a07b` en `deploy/queue2-20261225` y copia previa en `runtime/rollback-groups-20261225`, 59 MB, SQLite por backup online íntegras, `SHA256SUMS`, tar en el WD), corrección de grupos (autorización de Edgar 25/12):** la línea `set` de ATLAS resuelve un conjunto cuyos miembros establece la evidencia («mis hijos», «mis padres»), sin exigir que el mensaje los liste. Es la causa del fallo real de DEV de las 12:30 (`web-…`), introducida por `c90a706c`. Sintético 18/20 frente a 13/20. La regresión de 109 casos se auditó caso por caso contra su oráculo, sin ninguna regresión atribuible. Los defectos abiertos y priorizados están en el [registro](../../tests/regression/KNOWN-DEFECTS.md); el residual «mis hijos» 2/20 es D11. Verificado sin escrituras: salud, procedencia y rutas MATCH. Antes, `9100a07b` (25/12 ~11:00; rollback `8c09bb41`): Iris, backlinks y «Crear nueva nota» en el modal de referencia pendiente. Antes, `8c09bb41`: lote UX (rama `deploy/ux-queue-20261225`; rollback `77516da6`). Antes, **commit `77516da6` (25/12 ~01:27, rama local `deploy/web-push-20261225`; rollback: `0a504932` en `deploy/identity-refs-20261225` y reconciliar el túnel desde ese checkout; copia previa en `runtime/rollback-web-push-20261225`, 59 MB, SQLite por backup online íntegras, `SHA256SUMS`, copia en el WD), Web Push activado:** `ODYSSEY_WEB_PUSH=1`, con la clave VAPID en `~/.config/odyssey/secrets/odyssey-dev-vapid.pem` (0600, sin mostrar) y el contacto `https://odyssey-dev.ragdehl.com`. `cryptography` 51.0.1 está en el venv de DEV. El túnel DEV pasa a la versión 29, con solo `GET /api/push-sw.js` añadido; PROD y Access no cambian. Verificado sin escrituras: salud, procedencia y rutas MATCH, clave pública servida, 0 dispositivos y 0 envíos; el worker y los demás assets siguen detrás de Access. Ningún dispositivo suscrito. La recepción real está pendiente de la prueba de Edgar. Antes, **commit `0a504932` (25/12 ~00:55, rama local `deploy/identity-refs-20261225`; rollback: `d4c73dd9` en `deploy/reminders-notes-20261224` y restaurar `state/` desde `runtime/rollback-identity-refs-20261225`, que incluye el esquema activo previo; 58 MB, SQLite por backup online íntegras, `SHA256SUMS`, copia en el WD), identificación: IDs cortos por petición, referencias pendientes con candidatas en recordatorios y su confirmación, criterio genérico de identidad de ATLAS para toda operación (forma reconocible del nombre; descripción identificativa respaldada; recuperación por propiedades del NoteSchema), estado de viaje «Interrumpida», Hades con notas Reminder y Forja como sección propia ([auditoría y regresiones §1–§11](../audits/identity-id-regression-history-20261224.md)).** `name_variants` de Persona publicado en el esquema activo con La Forja (`create_property` y `edit_type`, revisión 2 cada uno): solo cambian la propiedad nueva y la frase de la descripción del tipo, comprobado campo a campo; idénticos al canónico. Sin rellenar variantes en personas existentes (0 valores) ni migrar datos; la bóveda no cambió. Verificado sin escrituras: salud, procedencia MATCH, capacidades vivas con `name_variants` e índice reconstruido (89 notas). Antes, **commit `d4c73dd9` (24/12 ~17:12, rama local `deploy/reminders-notes-20261224`; rollback: `undo --journal runtime/rollback-reminders-notes-20261224/journal.json` y después `98d8e507` en `deploy/reminders-20261224`; copia previa en esa misma carpeta, 57 MB, `SHA256SUMS`), fase 2 de Recordatorios:** `ODYSSEY_REMINDER_NOTES=1`. El único recordatorio de DEV se migró con diario a `reminders/rem-62ac7d95fe71f455.md`, con commit en la bóveda y su enlace `about` a la persona. Verificado sin escrituras: el servicio lista 1 recordatorio desde la nota, con 1 disparo y sin duplicados; el detalle es `managed_by: reminders`; el backlink de la persona viene de una fuente `reminder` por `about`; el índice tiene 1 nota `reminder` (88 en total). La fila antigua de la tabla se conserva para `undo`. Web Push sigue inactivo. Antes, **commit `98d8e507` (24/12 17:02, rama local `deploy/reminders-20261224`; rollback `9f0176b5` en `deploy/olimpo-delegation-20261224`; copia previa `runtime/rollback-reminders-20261224`, 60 MB, SQLite por backup online íntegras, `SHA256SUMS`), fase 1 de [Recordatorios como notas](calendar-agenda.md):** candidatos semánticos con sus propiedades filtrables (926bd435, decisión de Edgar; vista `property_values` descartada), código de notas Reminder con `ODYSSEY_REMINDER_NOTES` **apagado** (los recordatorios siguen en la tabla), panel de Recordatorios en Hades y Web Push **inactivo** (sin `ODYSSEY_WEB_PUSH`, sin `cryptography`, sin ruta del service worker). El arranque añadió el tipo gestionado `reminder` al esquema publicado de DEV y reconstruyó los índices (87 notas); para el rollback, restaurar `state/` de la copia. Migración del único recordatorio real: plan revisado y ensayado en copias, **sin aplicar**. Sin cambios en Cloudflare ni en Hermes. Antes, commit `5d0aaebb` (24/12, rama local `deploy/olimpo-phase3-20261224`; rollback `0c7b836a` en `deploy/olimpo-phase2-20261224`; copia local previa en `runtime/rollback-olimpo3-20261224`, 56 MB, 8 SQLite íntegras, `SHA256SUMS`): [Olimpo fase 3, primer incremento](agent-capabilities.md#13-fase-3-primer-incremento-hablar-con-un-agente-personal-y-su-primera-acción-2412-rama-featolimpo-phase3-20261224-sin-merge-ni-despliegue) — hablar con un agente personal desde su ficha o con `@Nombre`, y recordatorios según sus permisos — más las monedas doradas aprobadas en las cabeceras de Hades, Cronos e Iris. Sin cambios en Cloudflare (MATCH, rutas públicas idénticas) ni en Hermes. Antes, commit `0c7b836a` (24/12 madrugada, rama local `deploy/olimpo-phase2-20261224`; rollback `d61a38ea` en `deploy/native-prompt-20261223`; copia local previa de bóveda, state y runtime en `runtime/rollback-olimpo2-20261224`, 59 MB, SQLite por backup online, `SHA256SUMS`): [Olimpo fase 2](agent-capabilities.md) — Gaia (iteración 2), registro de agentes personales con permisos por capacidad, consentimiento y memoria propia (definir y simular; nada se ejecuta) — más los ajustes visuales (un único indicador de seguimiento por hilo, acción de revisión con bandera, medallones solo junto al título) y el emblema de la brújula. Sin cambios en Cloudflare (MATCH, rutas públicas idénticas) ni en Hermes. Antes, commit `d61a38ea` (23/12 noche, rama local `deploy/native-prompt-20261223`; rollback `81e003cd` en `deploy/hades-origin-20261223`): [prompt nativo del agente único](single-agent-native-prompt.md) por secciones. Incluye:<br>• READ que sigue y explica cadenas de relaciones y siempre devuelve respuesta y estado; un READ sin texto se muestra «No he encontrado en tus notas información suficiente…»;<br>• fechas-atributo en su entidad;<br>• línea genérica de la nota de origen de Hades;<br>• preferencia de idioma de la interfaz para el texto al usuario;<br>• `relationship_to_user` aclarado en el NoteSchema canónico. En DEV se publicó con La Forja (`edit_property`, revisión 2, autorización de Edgar 23/12): solo cambiaron `description` y `presentation.short_description`, comprobado campo a campo y en el esquema vivo. La copia previa está en `runtime/rollback-reltouser-20261223` y en el WD (`dev-note-schema-pre-reltouser-20261223.json`).<br>Batería final con el mismo coste que `81e003cd` (+0,6 s de mediana). Pendientes menores documentados (§11): J01 irregular y su enlace al proyecto, provincia de Viladrau, verbos enlazados a SELF, aclaración Laia, idioma sin preferencia. Antes, commit `81e003cd` (23/12 madrugada, rama local `deploy/hades-origin-20261223`; rollback `4d222b34` en `deploy/olimpo-identity-20261223`): [Hades «+»](hades-note-origin-fact.md), que abre un hilo con la nota de origen como contexto factual autorizado (ID, nombre y tipo), **sin** la propuesta A de Vesta ([medición ambigua](../audits/enrichment-new-existing-20261222.md#medición-de-la-propuesta-a-23122026-ambigua-no-integrada)). Antes, `4d222b34` (23/12; rollback `d053f4b6` sin cambios en Cloudflare): [medallones de cabecera, medalla del Olimpo y fichas de dioses](olimpo-agents.md#medallones-medalla-del-olimpo-y-fichas-23122026) con «Hablar con…» por la mención `@` existente. Antes, commit `d053f4b6` (22/12 noche, rama local `deploy/olimpo-mentions-20261222`; rollback `5b4a58e0` en `deploy/fact-span-20261222`, con la regla DEV de Cloudflare reconciliada desde ese checkout): [Olimpo fase 1](olimpo-agents.md) con los retratos aprobados, Hermes como «intermediario entre el mundo de los vivos y el reino de Hades», [@menciones](agent-mentions.md) para elegir agente de forma explícita y la ruta pública genérica de retratos `portraits/[a-z0-9-]{1,64}\.webp` en el túnel DEV (versión 28; PROD y Access sin cambios). Un primer intento (`46f64e7a`) se revirtió porque al túnel le faltaban las rutas de retratos. Antes, `5b4a58e0` (22/12 21:13, rama local `deploy/fact-span-20261222`; rollback `20267721` en `deploy/thread-follow-up-20261222`): [anclar un fragmento de un fact](fact-span-reference.md) a una nota, un grupo o una referencia pendiente, con deshacer (fase 1, autorizada por Edgar). Antes, `20267721` (22/12 18:13): [seguimiento de conversaciones](thread-follow-up.md) pendiente/resuelto/cerrado aparte del estado técnico. Antes, `ea700b20` (22/12 16:15; rollback `850f2c34` en `deploy/index-wal-20261222`): coste estimado por mensaje y por agente en el viaje, Atenea y Hefesto incluidos ([auditoría, resultados y límites](../audits/dev-agent-perf-cost-20261222.md)). Antes, `850f2c34` (22/12 ~14:07): índices derivados en WAL+NORMAL con reconstrucción que nunca renombra sobre un índice vivo ([resultados, rollout y rollback](../audits/dev-index-wal-20261222.md); rollback `9f25a793` en `deploy/agent-selection-20261222` tras convertir los índices a DELETE o borrarlos). Antes, `9f25a793` (rollback `83b145ca` en `deploy/temporal-reminders-20261219`), que incluye:<br>• hilo de revisión;<br>• relevo a Hefesto en la misma conversación, con selección directa desde el agente único, entrada única y retorno semántico ([diseño y pruebas](conversation-agents.md));<br>• correcciones F1–F3 (listas con miembros creados en la misma escritura, borradores de Hefesto editables antes de publicar, ciclos de creación dentro de la transacción atómica).<br>Antes, `83b145ca` (fases SQLite y aclaración colectiva) y `1c00f57d` (Hefesto con previsualizaciones, veredictos y estado de conversación, y etiquetas nueva/modificada; rollback `889410f9`). Agente único sin Apolo WRITE (rollback histórico `21ee8d1a`): planificador WRITE de agente único, runtime edge sin n8n (contenedor parado), Hades, agenda/Tasks/recordatorios, geografía con `contained_in`, facetas y Hefesto guiado; `explore_relations` para READ multisalto, la [navegación jerárquica derivada, las referencias con nombre y el motivo técnico visible](derived-hierarchy-navigation.md), [texto de niveles derivado de la cadena](derived-hierarchy-navigation.md) (`from_hierarchy`, publicado en el esquema activo DEV) y la [batería de regresión mantenida](../../tests/regression/README.md). Migración de textos antiguos ([plan](hierarchy-text-migration.md)) aplicada en DEV el 20/12: 15 textos en 5 notas, niveles propios y discrepancias conservados, diario y copia en `runtime/rollback-hierarchy-text-20261220`. |
+| DEV hasta 17/12 | Commit `14827319` (árbol reconciliado en `dev` como `e5866841`): Hermes con referencias anidadas, Gaia tipada con identidades relacionales, Polaris/Nova multifactual y distribución, revisión Apolo WRITE antes del commit. Backend: 353 tests + casos físicos focales; UI→n8n E2E no certificado (CLEANROOM no operativo), autorizado por el usuario. |
+| `dev` (GitHub) | Contiene además UX redesign, Insights/Iris, Location, Atenea guía y Forge/Hefesto (15/12). Verificar antes de afirmar que están en DEV. |
+| PROD | Sin cambios por este trabajo; no acceder sin autorización explícita. |
+| Instrucciones | Simplificadas el 17/12 y auditadas: [auditoría de decisiones](../audits/instruction-recovery-20261217.md). Skills en `.agents/skills/`. |
+| Backups | restic diario de DEV/PROD a disco externo: [procedimiento](../infrastructure/backup.md). **Fallido desde el 21/12**: el disco Samsung (NTFS) no monta por estar marcado «dirty»; no reparado, pendiente de decisión del usuario. No hay backup reciente. Copia externa fuera de la Raspberry pendiente de decisión. |
+
+## Objetivo y orden vigente (Edgar, 26/12/2026)
+
+**Objetivo:** cerrar un MVP web multiusuario en la Raspberry como portfolio técnico. No se busca consumo masivo ni añadir funcionalidades de forma indefinida. Lo que no sirva a ese cierre queda aparcado.
+
+**Aparcado** (sin trabajo nuevo hasta nueva decisión): Android descargable/APK, notas compartidas, Quirón y demás agentes nuevos, autonomía de agentes personales más allá de lo desplegado, memoria universal MCP. La prueba real de Web Push en Android/PWA sigue pendiente de Edgar, pero no bloquea nada.
+
+**Excepción autorizada el 28/12 (Edgar): Quirón v1 y el contenido enriquecido.** E0–E7 están desarrolladas en `feat/quiron-v1-20261228` (`450d1369`), listas para revisión, sin merge ni despliegue ([estado, decisiones, pruebas y bloqueos](quiron-v1-20261228.md)). Cubren plantilla nativa de guía, espacio declarativo, bloques enriquecidos en notas, guardar gráficos y esquemas de los hilos, y seguimiento periódico genérico con permiso consentido y ejecutor apagado. **Actualización 28/12:** validación live hecha (0,038 USD) y **desplegado en DEV `682c1f1c`** (rollback `2c817f70`). Las correcciones de la auditoría (paridad de `round`, transporte y coste de Iris, ejecutor periódico único, tipos de plantilla con Hefesto y Objetivo genérico, filtros del espacio por relaciones) están en `feat/quiron-corrections-20261228`, sin integrar ni desplegar ([detalle](quiron-v1-20261228.md#correcciones-tras-la-auditoría-2812-autorizadas-por-edgar-rama-featquiron-corrections-20261228-sin-integrar-ni-desplegar)).
+
+**Se conserva:** la [batería de regresión](../../tests/regression/README.md) y los defectos abiertos de su [registro](../../tests/regression/KNOWN-DEFECTS.md) (D01–D18), sin maquillar. No se inicia otra auditoría general.
+
+1. **Crear nota desde una referencia gris, con Hermes** (caso Rafa). La persona confirma el nombre y el tipo. Hermes recibe:
+   - el fact y el mensaje original;
+   - el contexto anterior pertinente;
+   - el NoteSchema efectivo.
+
+   El flujo WRITE habitual escribe las propiedades, los facts y los enlaces que la evidencia respalde. La creación y el enlace de la referencia original son atómicos, con deshacer e idempotencia. Sin duplicar la nota, sin reescribir datos reales sin autorización, sin lógica por familia o tipo y sin un segundo mecanismo de escritura. Se parte de la fase A integrada ([diseño](pending-reference-create-note.md)). El candidato va en una rama y se presentan resultados antes de desplegar.
+2. **Mnemósine, agente nativo** (no Quirón ni un agente personal por usuario). Diseño revisable sobre la rama de autonomía `4846a7f1` y el Web Push instalado:
+   - conocer y acompañar a la persona con preguntas naturales sobre huecos útiles de sus notas reales, sin interrogatorios ni repeticiones, respetando los temas omitidos y con ignorar/rechazar/pausar;
+   - nada inferido ni guardado sin confirmar; las respuestas pasan por Hermes con el consentimiento normal;
+   - memoria propia para preguntas y decisiones;
+   - opt-in, frecuencia configurable, silencio si no hay nada relevante y coste acotado.
+   - Diseño para revisión (26/12): [mnemosyne-design.md](mnemosyne-design.md), en la rama `docs/mnemosyne-design-20261226`, que incluye 4846a7f1. Sin código ni activación; piloto P0–P4 y decisiones M1–M6 pendientes de Edgar.
+
+   Diseño y piloto antes de activar ejecución real o desplegar.
+3. **Multiusuario web.** A partir de la auditoría `docs/audits/multi-user-beta-readiness-20261218.md` de la rama `docs/multi-user-beta-audit-20261218` (`2641fb84`, sin integrar):
+   - inventario de autenticación, workspaces y separación de datos;
+   - amenazas y concurrencia;
+   - pruebas adversariales entre cuentas, carga medida y observabilidad;
+   - cuenta demo sintética aislada, cuotas y acceso por invitación.
+
+   Plan mínimo sobre la arquitectura real, sin migrar a Postgres sin necesidad demostrada. Sin usuarios reales, ni acceso público, ni cambios en Cloudflare o PROD sin revisión.
+
+Nada se despliega sin confirmación de Edgar. La evidencia se archiva en el WD.
+
+## Orden anterior (Edgar, 25/12/2026; sustituido el 26/12 por el objetivo MVP)
+
+1. **Avisos de recordatorios con la app cerrada (Web Push en DEV).** Activado en DEV el 25/12 con autorización de Edgar ([estado, pruebas y rollback](calendar-agenda.md)). **Pendiente:** la prueba real de Edgar en Android/PWA; hasta entonces la recepción no está comprobada.
+   - **Cola añadida por Edgar (25/12), tras Web Push.** Hefesto y Olimpo se mantienen en la cola. Nada de esto se despliega sin revisión de Edgar.
+     1. **Caso real «Rafa»** (petición `web-…`).
+        - Lo observado: ATLAS vio a Rafael con `relationship_to_user` = suegro/a y la evidencia de Nieves, pero dejó la candidata ambigua. Gaia no crea la nota porque existe una candidata.
+        - Investigar la distinción genérica entre una candidata incompatible (descartada) y una evidencia insuficiente.
+        - Probarlo con un caso sintético equivalente: el tío de la pareja de Noelia frente a un suegro con pareja Nieves. Añadir una contraparte compatible, homónimos y los casos Rita/Laia.
+        - Proponer un ajuste mínimo: sin reglas específicas ni cambios en datos reales.
+        - **Resultado (25/12):** causa en ATLAS: la frase «or when the evidence conflicts, keep the reference ambiguous with that candidate» trata una contradicción igual que la falta de evidencia. Se probaron el prompt actual y dos variantes genéricas con el runner real (0,16 USD). Ninguna cumple el caso de forma estable: el enlace falso baja de 2/3 a 1/3 con la mejor variante, pero Tomeu sigue como candidato. Por eso **no se cambia el prompt**. Regresión `REG-ID-INCOMPAT-*` en `fix/identity-incompatible-20261225` (`819d8356`), abierta.
+     2. **Modal de referencia pendiente** (Hades e hilo): opción «Crear nueva nota», con el nombre y el tipo propuestos y confirmación.
+        - Hermes usa el fact y la mención contextual y crea una nota distinta.
+        - La relaciona y vincula el fragmento original de forma atómica y deshacible, sin reescribir todo ni duplicar facts.
+        - Diseñar antes de implementar.
+        - **Implementado en rama, sin desplegar (25/12):** `feat/pending-create-note-20261225`, fase A del [diseño](pending-reference-create-note.md) confirmada por Edgar (nombre y tipo propuestos, confirmación, creación y referencia atómicas, homónimos permitidos). Pendiente: revisión y autorización de despliegue; alcance de recordatorios y grupos sin decidir.
+     3. **Catálogo de tipos de la Forja:**
+        - tarjetas compactas con icono, color y descripción localizada;
+        - cada tarjeta abre una ficha con tarjetas de propiedades (nombre, tipo, descripción breve, editar mediante Hefesto, añadir propiedad);
+        - una columna en móvil si no caben dos, y cuadrícula responsive en escritorio;
+        - se conservan las acciones y la navegación, sin cambios de esquema por estética.
+
+        Mockup y rama aislada.
+
+        **Hecho en `feat/ux-queue-20261225` (25/12), sin desplegar:** tarjetas de tipos y propiedades, y un único «Hablar con Hefesto», que siempre abre una conversación nueva (decisión de Edgar). Se quitan Tipo nuevo, Describe lo que necesitas, Probar y mejorar y Continuar borrador; los borradores y conversaciones anteriores siguen en el historial.
+     4. **Medallones de la Forja y del Olimpo:** sustituir solo la medalla junto al título.
+        - Misma familia de oro en relieve que Hades, Cronos e Iris: yunque y martillo (Forja) y templo griego (Olimpo).
+        - Se conservan los retratos y los botones de cabecera.
+        - **Hecho en `feat/ux-queue-20261225` (25/12), sin desplegar:** assets aprobados copiados byte a byte.
+     5. **Tanda UX añadida el 25/12 (`feat/ux-queue-20261225`, sin desplegar):**
+        - Web Push en Preferencias › Notificaciones.
+        - Cronos sin la vista «Tasques»: la preferencia guardada `tasks` pasa a mes. Completar una sola ocurrencia de una tarea recurrente ya solo es posible por Hermes.
+        - Catálogo agrupado de Hades estable al hacer scroll.
+        - Día de Cronos con una tarjeta por nota capturada.
+        - **Desplegado en DEV el 25/12 (`8c09bb41`, rollback `77516da6`; copia `runtime/rollback-ux-queue-20261225` y en el WD).**
+        - Bug de Iris (barra guardada sin `value_column`): corregido en `fix/iris-chart-roles-20261225` (`fca804aa`), sin desplegar ([auditoría](../audits/iris-chart-roles-20261225.md)).
+        - «Referenciada por» agrupada por el tipo de la nota origen, en el orden del NoteSchema: grupos cerrados con icono, color y contador, cada uno se abre con su flecha y la relación común se dice una vez. Está en `feat/hades-backlink-groups-20261225`, sin desplegar.
+        - La referencia visual la prepara GPT; no improvisar.
+2. **Relevo a Hefesto:** investigar y corregir ([investigación del 24/12](../audits/hefesto-review-relay-20261224.md)).
+3. **Olimpo:** autonomía y activación periódica (diseño en `feat/olimpo-autonomy-design-20261224`, decisiones D1–D8 pendientes).
+4. **Caso genérico Mnemósine/Quirón.**
+5. **Rendimiento y Android.**
+
+La lista siguiente (20/12) queda como contexto histórico de cada línea.
+
+## Siguiente (orden del usuario, 20/12/2026; confirmar alcance antes de implementar)
+
+1. **Cierre de memoria e integración:** jerarquías y textos derivados (migración DEV de 20/12 aplicada con diario de deshacer), `explore_relations`, batería de regresión y fusión de las ramas validadas en `dev` sin publicar.
+   - **Hefesto evolución con simulación** (21/12): `3f89d040` integrado en `dev` local y desplegado en DEV con autorización ([diseño y límites](forge-schema-evolution.md); rollback `b65dfa1a`).
+   - **Hefesto: comunicación, previsualizaciones y estado de conversación; etiquetas nueva/modificada en todos los hilos** (21/12): integrado y desplegado en DEV como `1c00f57d` (21/12, 14:45; rama cerrada) ([alcance y límites](forge-schema-evolution.md#comunicación-previsualizaciones-y-estado-de-la-conversación-rama-feathefesto-ux-20261221-2112-no-integrada-ni-desplegada)).
+   - **Hefesto como conversación real** (21/12, desplegado en DEV como `889410f9`): [alcance, límites y diagnóstico del fallo de las 10:44](forge-schema-evolution.md#hefesto-como-conversación-real-rama-feathefesto-thread-20261221-2112-no-integrada-ni-desplegada).
+   - **Hefesto con casos reales, casillas de tareas y jerarquía** (21/12, desplegado en DEV como `ee4a3dca`): [alcance y límites](forge-schema-evolution.md#casos-reales-rama-feathefesto-cases-20261221-2112-no-integrada-ni-desplegada).
+   - **Fragmento de un fact como referencia** (22/12, fase 1 integrada en `dev` y desplegada en DEV como `5b4a58e0` con autorización; rollback `20267721`): anclar a nota, grupo o pendiente, con deshacer; la creación de una nota desde el fragmento queda en fase 2 ([diseño, verificación y límites](fact-span-reference.md)).
+   - **Seguimiento de conversaciones** (22/12, integrado en `dev` y desplegado en DEV como `20267721`; límites aceptados por el usuario: Atenea sin cambio de prompt, hilos antiguos sin migración, cerrar el hilo no cierra el borrador vinculado): pendiente/resuelto/cerrado derivado del fact vigente, aparte del estado técnico ([alcance, límites y alternativas](thread-follow-up.md)).
+2. **Rendimiento real:** [medición del 21/12](../audits/dev-refresh-diagnostics-20261221.md): la preparación del agente es el 96 % de una escritura (p50 35 s); el refresco DEV (p50 7,7 s) no se reproduce con una bóveda sintética equivalente (0,15 s). Rama `perf/refresh-diagnostics-20261221` (solo métricas de CPU del hilo, fallos de página, hilos y memoria; no integrada ni desplegada) para localizar la causa; snapshot/digest solo con evidencia de necesidad.
+3. **Revisión de tareas, eventos y recordatorios** (caso Nochebuena): coordinar antes con la investigación del otro chat; no tocar hasta entonces.
+4. **Olimpo, Gaia y Quirón** (prioridad del usuario, 22/12; «Quirón» sustituye a «Sócrates»): diseño validado y decisiones cerradas el 22/12 ([diseño, nombres, memoria y fases](olimpo-agents.md)). La **fase 1** (cabecera y catálogo de solo lectura, «+» deshabilitado como «Próximamente», «Hermes» y «Hermes · identidades» como nombres visibles, imagen del viaje en la bienvenida) está implementada en `feat/olimpo-phase1-20261222`, sin integrar, y usa los ocho retratos escultóricos que Edgar aprobó el 22/12 (en tarjetas, hilos y cabecera; Quirón queda como recurso de una fase posterior). Siguientes: revisar el diseño de [@menciones](agent-mentions.md) (`@Hermes`, `@Atenea` o `@Hefesto` como selección explícita; sin `@`, enrutado automático), y después la fase 2 (Gaia, registro de agentes y memoria de agente). **Fase 2 implementada el 23/12 en `feat/olimpo-phase2-20261223`, sin integrar** ([contrato de capacidades, Gaia, memoria, pruebas y decisiones abiertas](agent-capabilities.md)), y ajustes de interfaz en `feat/olimpo-ui-polish-20261223`. Piloto live de Gaia hecho (23/12, 0,0044 USD, 4 divergencias menores) y pruebas de revisión con relevo ([resultados](agent-capabilities.md#9-piloto-live-de-gaia-2312-autorizado-por-edgar)). **En cola (diseño, sin implementar):** [ajustes de comportamiento por agente](agent-capabilities.md#11-ajustes-de-comportamiento-por-agente-diseño-en-cola-idea-de-edgar-del-2312), operativos solo con la capacidad que los consume y por opt-in; [personalidad sutil de cada dios, relevos visibles reales y catálogo de expresiones SVG estáticas](olimpo-agents.md#personalidad-relevos-visibles-y-expresiones-preferencia-de-edgar-2312-diseño-en-cola-nada-implementado); la voz de Hermes requiere aprobación específica. **Fase 2 desplegada en DEV el 24/12 (`0c7b836a`).** **Fase 3, primer incremento, desplegado en DEV el 24/12 (`5d0aaebb`)** ([conversación con un agente personal y recordatorios con permisos, piloto y pendientes](agent-capabilities.md#13-fase-3-primer-incremento-hablar-con-un-agente-personal-y-su-primera-acción-2412-rama-featolimpo-phase3-20261224-sin-merge-ni-despliegue)). Las monedas aprobadas de las cabeceras de Hades, Cronos e Iris están en un commit aparte (`feat/realm-medals-20261224`). **Incrementos siguientes de la fase 3 desplegados en DEV el 24/12 (`d412de41`, rollback `5d0aaebb`; copia previa `runtime/rollback-olimpo3b-20261224`)** ([estado, pilotos y decisiones](agent-capabilities.md#14-fase-3-incrementos-siguientes-2412-rama-featolimpo-phase3b-20261224-sin-merge-ni-despliegue)): Gaia con las capacidades reales, `@` con agentes personales, lectura de notas acotada y cambio de los propios recordatorios. Edgar eligió el 24/12 crear tareas por Hermes. **Desplegado en DEV el 24/12 (`9f0176b5`, rollback `d412de41`; copia previa `runtime/rollback-olimpo-delegation-20261224`):** `tasks.create` y `delegate.hermes.memory` como delegación en Hermes, nunca autónoma: la persona confirma la petición exacta y esta llega como su propio mensaje a una conversación nueva. Iris se consulta en el momento, solo lectura (gráfica real en el hilo del agente, sin guardar en su panel); Atenea y Hefesto reciben la petición confirmada con la selección `@` explícita ([detalle y pilotos](agent-capabilities.md)). **Siguiente:** diseño de la autonomía y de la activación periódica, sin activar ninguna ejecución real. En paralelo, la [auditoría del agente único Hermes](../audits/hermes-single-agent-audit-20261222.md), solo con propuestas.
+5. **Android estable** (misma base de código; APK solo a petición), detrás de Olimpo, Gaia y Quirón.
+6. **Memoria universal MCP.**
+
+Orden anterior (17/12), conservado como referencia; sus puntos siguen vigentes donde no estén cubiertos arriba:
+
+1. Uso real de DEV: corregir primero fallos materiales de escritura, recuperación, hilos o aclaraciones.
+2. Recibo Core de mutación before/after por nota tras commit (base para mostrar «nueva/actualizada» y para un futuro deshacer); diseño en [revisión UX 15/12](../roadmap/odyssey-ux-polish-20261215/evidence/review-evidence.md).
+3. Reutilizar identidades entre unidades de Orfeo y Circe/Atlas (diseño acordado 08/12, implementación pendiente).
+4. Optimización Atlas: tipos/valores de propiedades y consultas selectivas, sin reglas por caso.
+5. Inferencia semántica y geográfica, variantes de nombres (diseño pendiente de aprobación).
+6. Tasks y Events: tipos y propiedades primero; ciclo de vida vía Circe después.
+7. Campaña física aislada UI→n8n→runtime→Markdown/Git→reload/replay antes de promover a PROD.
+
+Decisiones abiertas y direcciones futuras: ver ADR 0011, apartado «Direcciones futuras y decisiones abiertas».
+
+## En cola (sin implementar; diseño antes de construir)
+- **Retirada gradual de n8n en DEV (decisión anterior del proyecto, reafirmada por Edgar el 28/12/2026).** No se añaden workflows ni dependencias nuevas en n8n ni se reconstruyen funciones allí. En esta etapa no se desinstala ni se rompe nada. Inventario del 28/12:
+  - **Tráfico público:** la regla DEV del túnel ya apunta al edge Python del runtime (`dev_origin=runtime-edge`). n8n no está en el camino de las peticiones.
+  - **`scripts/odyssey-dev` sigue dependiendo de n8n:** `deploy` renderiza y publica los workflows y exige n8n sano y workflows listos; `start` falla si n8n no arranca; `status` deriva `workflow_source_provenance` de los metadatos de n8n (DRIFT si está parado).
+  - **Workflows publicados en DEV:** `odyssey-online` (frontera de producto, con la lista de operaciones permitidas duplicada de `public_edge.py`) y `odyssey-online-static`. En el repositorio quedan también `odyssey-runtime.ts` y `storage-{read,write,list}.ts`, que solo usan los tests de procedencia. PROD no gestiona n8n desde `scripts/odyssey-prod`; su contenedor `n8n` está parado desde hace semanas.
+  - **Contenedor `odyssey-dev-n8n`:** desde el 28/12, política de reinicio `unless-stopped` aplicada con `docker update`, como solución transitoria autorizada tras el apagón de las 18:40. La definición `deploy/odyssey-dev-n8n.compose.yaml` sigue con `restart: "no"`, así que una recreación del contenedor la revierte.
+  - **Pasos propuestos, cada uno con su autorización:** (1) quitar n8n de `start`, `status` y `deploy`, dejando la procedencia en el edge y la comprobación de rutas; (2) la lista de operaciones permitidas, solo en `public_edge.py`; (3) parar el contenedor, conservando el volumen; (4) archivar los workflows y retirar los tests que dependan de ellos; (5) borrar el volumen, solo con autorización expresa.
+- **Quirón como guía multiobjetivo sobre piezas existentes y progreso genérico de propiedades (decisión de producto de Edgar, 28/12/2026; continuación independiente de las correcciones de Quirón, sin mezclarla con ellas). Implementado el 28–29/12 en `feat/property-progress-20261228` (también avance de objetivos por tareas y subobjetivos, contador «Contiene» en Core y progreso para Iris), validado en live el 29/12 (0,035 USD; Iris 3/3 tras aclarar la descripción de `odyssey_progress`), integrado en `dev` `b5aa5a01` y **desplegado en DEV el 29/12 (`afa5e788`, rama `deploy/dev-progress-20261229`; rollback `8b9084be` con `deploy/dev-quiron-fix-20261228`, copia previa con el runtime parado en `runtime/rollback-dev-8b9084be-20261229`)**; rama cerrada ([estado y validación](property-progress.md#8-validación-live-y-despliegue-2912-autorización-de-edgar-tope-005-usd)).** Quirón es guía, no profesor ni gestor paralelo. Reutiliza las notas normales de Hades, backlinks, relaciones, editores, listados, filtros, Cronos, Iris, Hefesto y las herramientas existentes. El espacio nativo del Olimpo queda solo para conversación, revisiones y propuestas, sin duplicar interfaces. Los objetivos se muestran en el listado y la ficha estándar de Hades, y Quirón reutiliza esos componentes.
+  - **Progreso como capacidad genérica de propiedades**, disponible para cualquier tipo desde Hefesto/NoteSchema (no exclusiva de Objetivo ni de Quirón). Un único componente visual reutilizable en fichas, listados, backlinks, búsqueda e Iris cuando corresponda.
+  - **Tres modos iniciales:** manual; ratio cantidad actual/total; agregación por relaciones expresamente seleccionadas (tareas completadas o progreso de notas relacionadas, sin contar todos los backlinks). Sin duplicados, sin ciclos y sin porcentajes inventados: sin base, «no calculable».
+  - Determinista, se actualiza conforme cambian los datos y no llama a ninguna IA. Sin motor general de fórmulas por ahora.
+  - **Orden:** primero auditar las capacidades existentes y diseñar el diff mínimo reutilizable. Después implementar en una rama separada, con decisiones documentadas y regresiones sintéticas. Empieza cuando terminen las etapas ya autorizadas.
+  - Sin ampliar presupuesto ni desplegar sin autorización expresa. Esta decisión no resuelve los permisos pendientes de las correcciones de Quirón (repetir las pruebas live y la política de reinicio de n8n en DEV).
+- **Identidad homónima en enumeraciones: corrección parcial y conservadora (29/12, decisión de Edgar). Integrada en `dev` `d6fb5dc6` y desplegada en DEV `5a21f1c3` (rama `deploy/dev-identity-20261229`; rollback `afa5e788` con `deploy/dev-progress-20261229`, copia previa con el runtime parado en `runtime/rollback-dev-afa5e788-20261229`).** ATLAS contrasta también la descripción colectiva que introduce a un nombre (E1: enlaces falsos de 2/4 a 0/3). **Incidencia S1 ABIERTA:** un homónimo cuya relación inferida del grafo es «sobrino» queda pendiente en lugar de crear la persona nueva «primo», que es el objetivo de Edgar. Limitaciones registradas: C6 menos autónomo (pendiente en 0/3), una ejecución de E1 sin plan por el límite de salida y un grupo pendiente. La siguiente ronda está planificada (≈ 0,05 USD, sin aprobar) ([§11–§14](identity-homonym-introduction-20261229.md#14-integración-de-la-corrección-parcial-2912-noche)). La reparación de los datos de Edgar la hace él con las herramientas existentes (§7).
+- **Objetivo y Conocimiento como tipos nativos del NoteSchema (decisión de producto de Edgar, 29/12/2026). Integrado en `dev` y **desplegado en DEV el 29/12 (`9d19d8ed`, rama `deploy/dev-native-types-20261229`; rollback `5a21f1c3` con `deploy/dev-identity-20261229`, copia previa con el runtime parado en `runtime/rollback-dev-5a21f1c3-20261229`)**. Live sintético: 0,0230 USD (N6 crea la tarea 1/2, ver §8).** Ambos están en el esquema canónico para cualquier cuenta, sin activar Quirón. Quirón lee su definición de ahí (fuente única). Las cuentas existentes los reciben por la actualización aditiva del esquema: nunca sobre un tipo propio con el mismo id ni si invalida el esquema. Hades los muestra aunque estén vacíos. Además corrige un defecto: el navegador rechazaba el espacio de Quirón y su seguimiento periódico. Offline y Chromium en verde; el esquema de DEV recibió exactamente `goal` y `knowledge` sin tocar notas. El operador DEV ya tolera la reconstrucción de índices al arrancar (`ODYSSEY_DEV_HEALTH_TIMEOUT`) ([auditoría, migración, rollback, pruebas y reflexión futura](native-goal-knowledge-20261229.md)).
+- **Alias inferidos declarativamente para `person` (idea de Edgar, 24/12/2026).** Al crear o enriquecer una persona, la IA propondría variantes conocidas plausibles del nombre a partir de una instrucción del tipo en NoteSchema (análogo al enriquecimiento geográfico), sin listas ni reglas en el prompt general. Por revisar: soporte actual de `aliases`, inferencia declarativa, impacto en índice y búsqueda, y la distinción entre alias inferido (evidencia candidata, no identidad) y alias confirmado por el usuario; evitar sobreinferencias y duplicados. Presentar diseño mínimo y alternativas antes de implementar. Prioridad posterior a la validación focalizada y a la regresión histórica de las correcciones del 24/12.

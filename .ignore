@@ -1,0 +1,8 @@
+# Excluye de búsquedas por defecto (rg, Grep) la evidencia voluminosa.
+# Sigue versionada; consultarla con ruta explícita o `rg --no-ignore`.
+docs/experiments/results/
+docs/**/evidence/
+docs/**/*-evidence-*/
+benchmarks/*/results/
+docs/roadmap/**/portrait-originals/
+*.jsonl

@@ -46,7 +46,7 @@ See [Odyssey Knowledge Model](docs/architecture/knowledge-model-direction.md) an
 
 ## Current product stage
 
-Odyssey has completed the first real n8n/Core end-to-end path and its reliability hardening. Current work is **Phase 20 — Odyssey Online MVP**, aimed at making the smallest standalone mobile experience usable before real-user feedback drives further product work.
+Current state (deployed DEV, branch status, next steps) lives only in the Functional Roadmap below; this README does not track phases.
 
 The [Functional Roadmap](docs/architecture/functional-roadmap.md) is the single canonical source for the exact current subphase, completed checkpoints, and next gate.
 

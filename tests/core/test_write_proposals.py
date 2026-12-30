@@ -108,6 +108,96 @@ def test_note_property_references_lower_local_refs_to_confirmed_stable_ids() -> 
     assert plan.actions[0].units[0].properties[0].op == "add_member"
 
 
+_CHAIN_SCHEMA = {
+    "types": [
+        {
+            "id": "place",
+            "properties": [
+                {
+                    "id": "inside",
+                    "value_type": "note",
+                    "required": False,
+                    "constraints": {"target_types": ["place"], "hierarchy": True},
+                },
+                {
+                    "id": "near",
+                    "value_type": "array[note]",
+                    "required": False,
+                    "constraints": {"target_types": ["place"], "unique_items": True},
+                },
+            ],
+        },
+        {"id": "thing", "properties": []},
+    ]
+}
+
+
+def _new(ref: str, name: str, note_type: str = "place") -> dict:
+    return {"ref": ref, "state": "new", "type": note_type, "mention": name, "name": name}
+
+
+def test_note_properties_pointing_to_notes_created_by_the_same_write_become_targets() -> None:
+    plan = lower_write_proposal(
+        bindings=(
+            _new("r0", "Town"),
+            _new("r1", "County"),
+            _new("r2", "Region"),
+            {
+                "ref": "r3",
+                "state": "existing",
+                "type": "place",
+                "mention": "Lake",
+                "name": "Lake",
+                "stable_id": "lake",
+            },
+        ),
+        fact_result={"fact": {"destination": "r0", "text": "I visited Town."}},
+        property_result={
+            "properties": [
+                {"target_ref": "r0", "field": "inside", "op": "set", "value": "r1"},
+                {"target_ref": "r1", "field": "inside", "op": "set", "value": "r2"},
+                {"target_ref": "r0", "field": "near", "op": "set", "value": ["r3", "r2"]},
+            ]
+        },
+        schema=_CHAIN_SCHEMA,
+        occurrence_date=None,
+    )
+    town, county, region = plan.actions[0].units[:3]
+    assert [(item.field, item.op, item.target_index) for item in town.property_targets] == [
+        ("inside", "set", 1),
+        ("near", "add_member", 2),
+    ]
+    assert [(item.field, item.op, item.value) for item in town.properties] == [
+        ("near", "set", ["lake"])
+    ]
+    assert [(item.field, item.op, item.target_index) for item in county.property_targets] == [
+        ("inside", "set", 2)
+    ]
+    assert region.property_targets == () and not region.reference_lookup_only
+    assert plan.limitations == ()
+
+
+@pytest.mark.parametrize(
+    ("value", "binding"),
+    [("r0", None), ("r1", _new("r1", "Hammer", "thing"))],
+    ids=["self-reference", "type-not-allowed"],
+)
+def test_new_note_property_targets_keep_type_and_self_reference_limits(
+    value: str, binding: dict | None
+) -> None:
+    plan = lower_write_proposal(
+        bindings=(_new("r0", "Town"), *((binding,) if binding else ())),
+        fact_result={"fact": {"destination": "r0", "text": "I visited Town."}},
+        property_result={
+            "properties": [{"target_ref": "r0", "field": "inside", "op": "set", "value": value}]
+        },
+        schema=_CHAIN_SCHEMA,
+        occurrence_date=None,
+    )
+    assert plan.actions[0].units[0].property_targets == ()
+    assert plan.limitations == ("optional_property_not_applied",)
+
+
 def test_lowering_preserves_each_visible_alias_for_repeated_identity_reference() -> None:
     plan = lower_write_proposal(
         bindings=(
@@ -1208,3 +1298,28 @@ def test_unassigned_additional_fact_defers_the_whole_proposal() -> None:
     assert isinstance(result, PlannerClarification)
     assert result.code == "WRITE_DESTINATION_UNRESOLVED"
     assert result.resume_plan is None
+
+
+def test_aliases_are_written_like_a_declared_property_on_any_type() -> None:
+    schema = {
+        "metadata_fields": [
+            {"id": "aliases", "value_type": "array[string]", "constraints": {"unique_items": True}},
+            {"id": "created_at", "value_type": "string"},
+        ],
+        "types": [{"id": "thing", "properties": []}],
+    }
+    plan = lower_write_proposal(
+        bindings=(_new("r0", "Catalunya", "thing"),),
+        fact_result={"fact": None},
+        property_result={
+            "properties": [
+                {"target_ref": "r0", "field": "aliases", "op": "set", "value": ["Cataluña"]},
+                {"target_ref": "r0", "field": "created_at", "op": "set", "value": "2020"},
+            ]
+        },
+        schema=schema,
+        occurrence_date=None,
+    )
+    unit = plan.actions[0].units[0]
+    assert [(item.field, item.value) for item in unit.properties] == [("aliases", ["Cataluña"])]
+    assert plan.limitations == ("optional_property_not_applied",)

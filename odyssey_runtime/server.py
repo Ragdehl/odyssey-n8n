@@ -21,10 +21,14 @@ from odyssey_core.identity_boundary import (
 )
 from odyssey_core.local_conversations import ConversationActiveError
 from odyssey_core.note_queries import NotesQueryError, StaleCursorError
+from odyssey_core.reminders import ReminderError
 
 from .composition import NotesTelemetryError, RuntimeComposition
+from .conversation_agents import AddressedAgentError
 from .delivery_results import DeliveryResultError
 from .insights import InsightsError, InsightsProviderUnavailable
+from .note_origins import NoteOriginError
+from .reminders import OPERATIONS as REMINDER_OPERATIONS
 from .serialization import operational_to_response
 
 MAX_REQUEST_BYTES = 1_048_576
@@ -369,7 +373,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                 try:
                     payload = self._read_payload()
                     operation = payload.pop("operation", None)
-                    if operation not in {"month", "day"}:
+                    if operation not in {"month", "day", "schedule", "actionable"}:
                         raise ValueError("Calendar operation is invalid")
                     actor_payload = {
                         key: payload.pop(key)
@@ -380,6 +384,27 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     self._write_json(HTTPStatus.OK, runtime.calendar(operation, payload, *actor))
                 except (CalendarQueryError, IdentityBoundaryError, TypeError, ValueError):
                     self._write_json(HTTPStatus.BAD_REQUEST, {"error": "invalid calendar request"})
+                return
+            if parsed.path == "/reminders":
+                try:
+                    payload = self._read_payload()
+                    operation = payload.pop("operation", None)
+                    if operation not in REMINDER_OPERATIONS:
+                        raise ValueError("Reminder operation is invalid")
+                    actor_payload = {
+                        key: payload.pop(key)
+                        for key in ("authenticated_actor", "external_principal")
+                        if key in payload
+                    }
+                    actor = self._identity_from_payload(actor_payload)
+                    self._write_json(HTTPStatus.OK, runtime.reminders(operation, payload, *actor))
+                except ReminderError as error:
+                    self._write_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "invalid reminder request", "detail": str(error)},
+                    )
+                except (CalendarQueryError, IdentityBoundaryError, TypeError, ValueError):
+                    self._write_json(HTTPStatus.BAD_REQUEST, {"error": "invalid reminder request"})
                 return
             if parsed.path == "/insights":
                 try:
@@ -412,14 +437,20 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     if operation not in {
                         "capabilities",
                         "query",
+                        "query_batch",
                         "intelligent",
                         "reference_atlas_search",
                         "detail",
                         "backlinks",
+                        "hierarchy",
                         "delete_fact",
                         "delete_note",
                         "edit_metadata",
                         "update_fact_reference",
+                        "anchor_fact_span",
+                        "create_note_for_reference",
+                        "undo_create_note_for_reference",
+                        "undo_reference_creation",
                         "forge_begin",
                         "forge_load",
                         "forge_update",
@@ -427,6 +458,39 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "forge_publish",
                         "forge_turn",
                         "forge_translate",
+                        "forge_case",
+                        "forge_decide",
+                        "review_open",
+                        "review_load",
+                        "review_state",
+                        "conversation_agent",
+                        "follow_up",
+                        "olimpo_agents",
+                        "gaia_begin",
+                        "gaia_load",
+                        "gaia_update",
+                        "gaia_turn",
+                        "gaia_simulate",
+                        "gaia_save",
+                        "gaia_close",
+                        "agent_activation",
+                        "link_preview",
+                        "upload_note_asset",
+                        "remove_rich_block",
+                        "insert_rich_block",
+                        "agent_space",
+                        "agent_types",
+                        "personal_agent_permissions",
+                        "personal_agent_delete",
+                        "agent_memory",
+                        "agent_chat_begin",
+                        "agent_chat_turn",
+                        "agent_chat_decide",
+                        "mnemosyne_state",
+                        "mnemosyne_settings",
+                        "mnemosyne_dismiss",
+                        "mnemosyne_answer",
+                        "mnemosyne_read",
                     }:
                         raise ValueError("Notes operation is invalid")
                     actor_payload = {
@@ -480,6 +544,8 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     "request",
                     "request_id",
                     "conversation_id",
+                    "addressed_agent",
+                    "origin_note_id",
                     "authenticated_actor",
                     "external_principal",
                 }
@@ -502,6 +568,20 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     or _REQUEST_ID_PATTERN.fullmatch(conversation_id) is None
                 ):
                     raise ValueError("conversation_id must be a safe non-empty identifier")
+                addressed_agent = payload.get("addressed_agent")
+                if "addressed_agent" in payload and (
+                    not isinstance(addressed_agent, str)
+                    or _REQUEST_ID_PATTERN.fullmatch(addressed_agent) is None
+                    or conversation_id is None
+                ):
+                    raise ValueError("addressed_agent must be a safe identifier in a conversation")
+                origin_note_id = payload.get("origin_note_id")
+                if "origin_note_id" in payload and (
+                    not isinstance(origin_note_id, str)
+                    or _REQUEST_ID_PATTERN.fullmatch(origin_note_id) is None
+                    or conversation_id is None
+                ):
+                    raise ValueError("origin_note_id must be a safe identifier in a conversation")
                 actor_payload = payload.get("authenticated_actor")
                 authenticated_actor = (
                     None
@@ -525,6 +605,10 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     conversation_id,
                     authenticated_actor,
                     external_principal,
+                    # Only an explicit @ selection adds the argument (other runtimes keep theirs).
+                    **({"addressed_agent": addressed_agent} if addressed_agent is not None else {}),
+                    # Only a thread opened from a note's «+» adds its origin note.
+                    **({"origin_note_id": origin_note_id} if origin_note_id is not None else {}),
                 )
                 identity_projector = getattr(runtime, "project_identity_presentation", None)
                 if callable(identity_projector):
@@ -541,7 +625,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         },
                     }
                 self._write_json(HTTPStatus.OK, response)
-            except IdentityBoundaryError:
+            except (IdentityBoundaryError, AddressedAgentError, NoteOriginError):
                 self._write_json(HTTPStatus.BAD_REQUEST, {"error": "invalid request"})
                 return
             except DeliveryResultError:

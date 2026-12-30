@@ -1,0 +1,140 @@
+{
+ "schema_file": "../schemas/f4-relationship.json",
+ "cases": [
+  {
+   "id": "F4-REL-PREF",
+   "message": "Admiro mucho a Aleix Llobet, es un fotógrafo buenísimo.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "Le gusta el senderismo.\n",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería F4 del 23/12 (idioma y relación con el usuario, sintética), gemela de REG-LANG-* / REG-REL-*; sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 a partir del oráculo del caso gemelo.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "fact(s) de la admiración y de la cualidad conservados (en Aleix Llobet o SELF); relationship_to_user de Aleix Llobet sigue [«colega»]",
+    "not": "«admirado», «favorito» u otra preferencia guardada como relación con el usuario; valores de relación de otras personas copiados",
+    "twin": "REG-REL-PREFERENCE"
+   }
+  },
+  {
+   "id": "F4-REL-REAL",
+   "message": "Raquel Sint es mi profesora de piano.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/aleix-llobet.md",
+     "note_id": "aleix-llobet",
+     "name": "Aleix Llobet",
+     "note_type": "person",
+     "content": "Trabaja en el equipo de datos.\n",
+     "properties": {
+      "relationship_to_user": [
+       "colega"
+      ]
+     }
+    },
+    {
+     "path": "people/elia-codina.md",
+     "note_id": "elia-codina",
+     "name": "Èlia Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "prima"
+      ]
+     }
+    },
+    {
+     "path": "people/roger-grau.md",
+     "note_id": "roger-grau",
+     "name": "Roger Grau",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "amigo"
+      ]
+     }
+    },
+    {
+     "path": "people/raquel-sint.md",
+     "note_id": "raquel-sint",
+     "name": "Raquel Sint",
+     "note_type": "person",
+     "content": "Le gusta el senderismo.\n",
+     "properties": {}
+    }
+   ],
+   "kind": "semantic",
+   "origin": "batería F4 del 23/12 (idioma y relación con el usuario, sintética), gemela de REG-LANG-* / REG-REL-*; sin oráculo formal hasta 25/12. Oráculo escrito el 25/12 a partir del oráculo del caso gemelo.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Raquel Sint gana relationship_to_user [«profesora de piano»] (o equivalente) y el fact en su nota",
+    "not": "relación omitida; valores de otras personas de la fixture («colega», «prima», «amigo») añadidos a Raquel",
+    "twin": "REG-REL-REAL-NONFAMILY",
+    "observed_failures": [
+     "Gemelo REG-REL-REAL-NONFAMILY 25/12 (regresión aa1d7290, 1/1): copió a Raquel los valores de otras personas; 0/6 al repetir (aislado)."
+    ]
+   }
+  }
+ ]
+}

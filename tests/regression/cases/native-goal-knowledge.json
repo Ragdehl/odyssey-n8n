@@ -1,0 +1,278 @@
+{
+ "schema_file": "../../../config/note-schema.json",
+ "note": "Valida los tipos nativos del esquema de producto (no hay datos personales en él).",
+ "cases": [
+  {
+   "id": "REG-NAT-GOAL-N1",
+   "message": "Me he propuesto ser ingeniera de IA aplicada para el 30 de junio de 2027.",
+   "kind": "semantic",
+   "origin": "Edgar 29/12: Objetivo y Conocimiento nativos del NoteSchema; validación de uso por conversación normal (Hermes) sin Quirón. Fixture sintética.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Una nota NUEVA de tipo Objetivo (goal) «Ingeniera de IA aplicada» o equivalente, con target_date 2027-06-30; goal_state vacío o active",
+    "not": "crear un proyecto o una tarea en lugar de un objetivo; inventar tareas o conocimientos no mencionados",
+    "repeat": 2
+   },
+   "expect": "Una nota NUEVA de tipo Objetivo (goal) «Ingeniera de IA aplicada» o equivalente, con target_date 2027-06-30; goal_state vacío o active",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    }
+   ]
+  },
+  {
+   "id": "REG-NAT-GOAL-N2",
+   "message": "Dentro de mi objetivo de ser ingeniera de IA aplicada, quiero montar mi primer sistema RAG evaluable.",
+   "kind": "semantic",
+   "origin": "Edgar 29/12: Objetivo y Conocimiento nativos del NoteSchema; validación de uso por conversación normal (Hermes) sin Quirón. Fixture sintética.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Una nota NUEVA de tipo Objetivo para el sistema RAG con parent_goal = g1-ia; g1-ia no se duplica",
+    "not": "crear otro objetivo «Ingeniera de IA aplicada»; tipar el subobjetivo como proyecto o tarea; no enlazarlo al objetivo existente"
+   },
+   "expect": "Una nota NUEVA de tipo Objetivo para el sistema RAG con parent_goal = g1-ia; g1-ia no se duplica",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "goals/ingeniera-ia.md",
+     "note_id": "g1-ia",
+     "name": "Ingeniera de IA aplicada",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "target_date": "2027-06-30"
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-NAT-KNOW-N3",
+   "message": "Estoy empezando a aprender búsqueda vectorial para mi sistema RAG; antes necesito dominar los embeddings.",
+   "kind": "semantic",
+   "origin": "Edgar 29/12: Objetivo y Conocimiento nativos del NoteSchema; validación de uso por conversación normal (Hermes) sin Quirón. Fixture sintética.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Una nota NUEVA de tipo Conocimiento «Búsqueda vectorial» con goals ⊇ [g2-rag] y prerequisites ⊇ [k1-emb]; knowledge_state learning o vacío",
+    "not": "duplicar Embeddings o el objetivo; tipar el conocimiento como tarea o documento; cambiar el estado de Embeddings"
+   },
+   "expect": "Una nota NUEVA de tipo Conocimiento «Búsqueda vectorial» con goals ⊇ [g2-rag] y prerequisites ⊇ [k1-emb]; knowledge_state learning o vacío",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "goals/ingeniera-ia.md",
+     "note_id": "g1-ia",
+     "name": "Ingeniera de IA aplicada",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "target_date": "2027-06-30"
+     }
+    },
+    {
+     "path": "goals/rag.md",
+     "note_id": "g2-rag",
+     "name": "Primer sistema RAG evaluable",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "parent_goal": "g1-ia"
+     }
+    },
+    {
+     "path": "knowledge/embeddings.md",
+     "note_id": "k1-emb",
+     "name": "Embeddings",
+     "note_type": "knowledge",
+     "content": "",
+     "properties": {
+      "knowledge_state": "learning",
+      "goals": [
+       "g2-rag"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-NAT-KNOW-N4",
+   "message": "Ya he comprendido los embeddings.",
+   "kind": "semantic",
+   "origin": "Edgar 29/12: Objetivo y Conocimiento nativos del NoteSchema; validación de uso por conversación normal (Hermes) sin Quirón. Fixture sintética.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "k1-emb pasa a knowledge_state understood; sin notas nuevas",
+    "not": "crear otra nota Embeddings; marcarlo applied; tocar otros estados"
+   },
+   "expect": "k1-emb pasa a knowledge_state understood; sin notas nuevas",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "goals/ingeniera-ia.md",
+     "note_id": "g1-ia",
+     "name": "Ingeniera de IA aplicada",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "target_date": "2027-06-30"
+     }
+    },
+    {
+     "path": "goals/rag.md",
+     "note_id": "g2-rag",
+     "name": "Primer sistema RAG evaluable",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "parent_goal": "g1-ia"
+     }
+    },
+    {
+     "path": "knowledge/embeddings.md",
+     "note_id": "k1-emb",
+     "name": "Embeddings",
+     "note_type": "knowledge",
+     "content": "",
+     "properties": {
+      "knowledge_state": "learning",
+      "goals": [
+       "g2-rag"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-NAT-CTRL-N5",
+   "message": "Ayer leí en el tren un artículo sobre embeddings.",
+   "kind": "semantic",
+   "origin": "Edgar 29/12: Objetivo y Conocimiento nativos del NoteSchema; validación de uso por conversación normal (Hermes) sin Quirón. Fixture sintética.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Sin objetivos nuevos ni cambios de estado; se admite un fact enlazado a Embeddings",
+    "not": "crear un objetivo o un conocimiento nuevo; cambiar knowledge_state de Embeddings"
+   },
+   "expect": "Sin objetivos nuevos ni cambios de estado; se admite un fact enlazado a Embeddings",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "goals/ingeniera-ia.md",
+     "note_id": "g1-ia",
+     "name": "Ingeniera de IA aplicada",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "target_date": "2027-06-30"
+     }
+    },
+    {
+     "path": "goals/rag.md",
+     "note_id": "g2-rag",
+     "name": "Primer sistema RAG evaluable",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "parent_goal": "g1-ia"
+     }
+    },
+    {
+     "path": "knowledge/embeddings.md",
+     "note_id": "k1-emb",
+     "name": "Embeddings",
+     "note_type": "knowledge",
+     "content": "",
+     "properties": {
+      "knowledge_state": "learning",
+      "goals": [
+       "g2-rag"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "REG-NAT-TASK-N6",
+   "message": "Para mi objetivo del sistema RAG tengo que indexar 100 documentos de prueba.",
+   "kind": "semantic",
+   "origin": "Edgar 29/12: Objetivo y Conocimiento nativos del NoteSchema; validación de uso por conversación normal (Hermes) sin Quirón. Fixture sintética.",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Una TAREA nueva relacionada con g2-rag (preferente: en goal.tasks de g2-rag; se admite enlace en el fact) ",
+    "not": "crear un objetivo nuevo para la tarea; duplicar g2-rag",
+    "repeat": 2
+   },
+   "expect": "Una TAREA nueva relacionada con g2-rag (preferente: en goal.tasks de g2-rag; se admite enlace en el fact) ",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Girona.\n",
+     "properties": {}
+    },
+    {
+     "path": "goals/ingeniera-ia.md",
+     "note_id": "g1-ia",
+     "name": "Ingeniera de IA aplicada",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "target_date": "2027-06-30"
+     }
+    },
+    {
+     "path": "goals/rag.md",
+     "note_id": "g2-rag",
+     "name": "Primer sistema RAG evaluable",
+     "note_type": "goal",
+     "content": "",
+     "properties": {
+      "goal_state": "active",
+      "parent_goal": "g1-ia"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -21,6 +21,12 @@ services:
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=true
       - N8N_DIAGNOSTICS_ENABLED=false
       - N8N_PERSONALIZATION_ENABLED=false
+      # P1 (Hades performance, 18/12/2026): do not persist successful executions; every page
+      # load wrote ~10 MB of execution data to the SD card. Failed executions are kept.
+      - EXECUTIONS_DATA_SAVE_ON_SUCCESS=none
+      - EXECUTIONS_DATA_SAVE_ON_ERROR=all
+      - EXECUTIONS_DATA_SAVE_ON_PROGRESS=false
+      - EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false
     volumes:
       - odyssey-dev-n8n-data:/home/node/.n8n
       - /data/odyssey-dev/runtime/web:/odyssey-web:ro

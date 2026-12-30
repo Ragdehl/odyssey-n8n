@@ -1,0 +1,3780 @@
+{
+"contract": "odyssey_core/visual_spec.round_half_away and visual.js roundHalfAway, 28/12/2026",
+"cases": [
+{
+"expr": "round(2.5)",
+"values": {},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "round(-1.5)",
+"values": {},
+"exact": true,
+"expected": -2.0
+},
+{
+"expr": "round(1.25, 1)",
+"values": {},
+"exact": true,
+"expected": 1.3
+},
+{
+"expr": "round(-2.5)",
+"values": {},
+"exact": true,
+"expected": -3.0
+},
+{
+"expr": "round(0.5)",
+"values": {},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(-0.5)",
+"values": {},
+"exact": true,
+"expected": -1.0
+},
+{
+"expr": "round(1.005, 2)",
+"values": {},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(1234.5678, -2)",
+"values": {},
+"exact": true,
+"expected": 1200.0
+},
+{
+"expr": "round(x, d)",
+"values": {
+"x": 2.675,
+"d": 2
+},
+"exact": true,
+"expected": 2.68
+},
+{
+"expr": "round(x, 1.9)",
+"values": {
+"x": 0.25
+},
+"exact": true,
+"expected": 0.3
+},
+{
+"expr": "round(x, 40)",
+"values": {
+"x": 1.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "1e400",
+"values": {},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "1 / 0",
+"values": {},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(0 - 8) ^ (1 / 3)",
+"values": {},
+"exact": false,
+"expected": 0.0
+},
+{
+"expr": "0 ^ (0 - 1)",
+"values": {},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "10 ^ 400",
+"values": {},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "exp(1000)",
+"values": {},
+"exact": false,
+"expected": 1.0142320547350045e+304
+},
+{
+"expr": "log(0)",
+"values": {},
+"exact": false,
+"expected": 0.0
+},
+{
+"expr": "sqrt(0 - 1)",
+"values": {},
+"exact": false,
+"expected": 0.0
+},
+{
+"expr": "x == 0.3",
+"values": {
+"x": 0.30000000000000004
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "!x + (x && 2) + (x || 0)",
+"values": {
+"x": 0
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "clamp(x, 0, 1)",
+"values": {
+"x": 7
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "if(x > 1, 10, 20)",
+"values": {
+"x": 1
+},
+"exact": true,
+"expected": 20.0
+},
+{
+"expr": "-x ^ 2",
+"values": {
+"x": 3
+},
+"exact": true,
+"expected": 9.0
+},
+{
+"expr": "2 ^ 3 ^ 2",
+"values": {},
+"exact": true,
+"expected": 512.0
+},
+{
+"expr": "min(x, 2) * max(x, 2) - abs(0 - x)",
+"values": {
+"x": -3.5
+},
+"exact": true,
+"expected": -10.5
+},
+{
+"expr": "y",
+"values": {
+"x": 25.0,
+"y": 3.25
+},
+"exact": true,
+"expected": 3.25
+},
+{
+"expr": "2.675",
+"values": {
+"x": 12.5,
+"y": -3
+},
+"exact": true,
+"expected": 2.675
+},
+{
+"expr": "x",
+"values": {
+"x": 2.5,
+"y": -4.75
+},
+"exact": true,
+"expected": 2.5
+},
+{
+"expr": "1.5",
+"values": {
+"x": 0.0,
+"y": -3
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "round(1, 1)",
+"values": {
+"x": -5.0,
+"y": -4.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(y < x)",
+"values": {
+"x": -1.25,
+"y": -4
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "x",
+"values": {
+"x": 12.5,
+"y": 2.25
+},
+"exact": true,
+"expected": 12.5
+},
+{
+"expr": "(max(round(1.5, 2), (3 + x)) / (x * max(x, x)))",
+"values": {
+"x": 1.5,
+"y": 4.5
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "x",
+"values": {
+"x": 0.25,
+"y": 5.25
+},
+"exact": true,
+"expected": 0.25
+},
+{
+"expr": "round(x, 2)",
+"values": {
+"x": 0,
+"y": 3
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(round(x, 2), y)",
+"values": {
+"x": 26.75,
+"y": -2.75
+},
+"exact": true,
+"expected": -2.75
+},
+{
+"expr": "x",
+"values": {
+"x": 1.005,
+"y": -5
+},
+"exact": true,
+"expected": 1.005
+},
+{
+"expr": "(x || y)",
+"values": {
+"x": 1.005,
+"y": 2
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "((x || (3 - 0)) / x)",
+"values": {
+"x": -2.5,
+"y": -1.5
+},
+"exact": true,
+"expected": -0.4
+},
+{
+"expr": "1.5",
+"values": {
+"x": 0,
+"y": -3.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "y",
+"values": {
+"x": 0.25,
+"y": 3.5
+},
+"exact": true,
+"expected": 3.5
+},
+{
+"expr": "(max((x * 0.5), x) && ((0.125 / 3) * (x * x)))",
+"values": {
+"x": -2.5,
+"y": -3
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(1.25 * round(round(y, 2), -1))",
+"values": {
+"x": 0.15000000000000002,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "0",
+"values": {
+"x": -25.0,
+"y": 0.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min((min(10, x) - (x == y)), (round(x, -1) < (2 - x)))",
+"values": {
+"x": -0.05,
+"y": 5
+},
+"exact": true,
+"expected": -0.05
+},
+{
+"expr": "(((x + x) >= (y == x)) + min((x * y), (1 / 1.5)))",
+"values": {
+"x": 1.005,
+"y": -2.75
+},
+"exact": true,
+"expected": -1.76375
+},
+{
+"expr": "((y < round(2.675, 2)) * round(x, 2))",
+"values": {
+"x": 5.0,
+"y": 1
+},
+"exact": true,
+"expected": 5.0
+},
+{
+"expr": "1",
+"values": {
+"x": 1.005,
+"y": 0
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "y",
+"values": {
+"x": -1.25,
+"y": 5.25
+},
+"exact": true,
+"expected": 5.25
+},
+{
+"expr": "x",
+"values": {
+"x": 0.25,
+"y": 0.5
+},
+"exact": true,
+"expected": 0.25
+},
+{
+"expr": "((y * x) || (round(x, 1) < round(x, -1)))",
+"values": {
+"x": 0,
+"y": 5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(round(max(x, 10), 0), -1)",
+"values": {
+"x": 0.5,
+"y": 2
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "(round(x, 0) / y)",
+"values": {
+"x": -0.05,
+"y": -0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "max(x, max(round(0.125, 0), min(x, x)))",
+"values": {
+"x": -12.5,
+"y": 5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "3",
+"values": {
+"x": -25.0,
+"y": 5.25
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "(round(max(1.25, 1.25), 1) + max(min(1.5, 2), (0.125 || x)))",
+"values": {
+"x": 15.0,
+"y": 4
+},
+"exact": true,
+"expected": 2.8
+},
+{
+"expr": "min(round(round(x, -1), 0), y)",
+"values": {
+"x": 0.05,
+"y": 2.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": 26.75,
+"y": 4
+},
+"exact": true,
+"expected": 4.0
+},
+{
+"expr": "round(round(x, 0), 2)",
+"values": {
+"x": 0.05,
+"y": 4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0.15000000000000002,
+"y": -4
+},
+"exact": true,
+"expected": -4.0
+},
+{
+"expr": "round(x, -1)",
+"values": {
+"x": -1.5,
+"y": 2.5
+},
+"exact": true,
+"expected": -0.0
+},
+{
+"expr": "round(y, 0)",
+"values": {
+"x": -0.5,
+"y": 2
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "(round(y, -1) - x)",
+"values": {
+"x": 12.5,
+"y": -0.5
+},
+"exact": true,
+"expected": -12.5
+},
+{
+"expr": "round(min(0, 1.5), 0)",
+"values": {
+"x": 2.5,
+"y": 3.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(x / 2.5)",
+"values": {
+"x": -2.5,
+"y": -1
+},
+"exact": true,
+"expected": -1.0
+},
+{
+"expr": "x",
+"values": {
+"x": -0.15000000000000002,
+"y": 2.25
+},
+"exact": true,
+"expected": -0.15000000000000002
+},
+{
+"expr": "round(x, 2)",
+"values": {
+"x": 0.5,
+"y": -5
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "((1.25 < round(0.125, 0)) == (0.5 + (y * 2)))",
+"values": {
+"x": 1.5,
+"y": -4.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(round((1 - x), -1), 2)",
+"values": {
+"x": -12.5,
+"y": 3.25
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "(1.5 == ((1 - x) / (x == 1.5)))",
+"values": {
+"x": -1.5,
+"y": 1.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round(10, 2) + ((x < x) + 3))",
+"values": {
+"x": 5.0,
+"y": -2
+},
+"exact": true,
+"expected": 13.0
+},
+{
+"expr": "x",
+"values": {
+"x": 10.049999999999999,
+"y": 0.25
+},
+"exact": true,
+"expected": 10.049999999999999
+},
+{
+"expr": "1.25",
+"values": {
+"x": 26.75,
+"y": -0.75
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "max(1.5, round(0.5, 0))",
+"values": {
+"x": 0.125,
+"y": 4
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "(((y == 3) >= y) < ((x < x) * 2))",
+"values": {
+"x": 25.0,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0.2675,
+"y": 1
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(((y || x) * min(x, 1.25)) && min((y < x), (y == 2.5)))",
+"values": {
+"x": 0,
+"y": -4.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(max((y == y), (x >= 0.5)) >= round(round(x, 0), -1))",
+"values": {
+"x": 10.049999999999999,
+"y": 1.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(((0 || 2) < y), 2)",
+"values": {
+"x": 2.675,
+"y": 3.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round((min(x, 3) == 1.5), 2)",
+"values": {
+"x": -12.5,
+"y": 1.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(((0 < 0.5) && 3) - ((2.675 >= 1.5) + round(x, 1)))",
+"values": {
+"x": -15.0,
+"y": -1.5
+},
+"exact": true,
+"expected": 15.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0.05,
+"y": 1.25
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "((round(0.125, -1) + min(1.5, y)) || max((x / 2.5), (1 - x)))",
+"values": {
+"x": 0.15000000000000002,
+"y": 5.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(((x || x) || (0.125 * 10)), 1)",
+"values": {
+"x": -0.25,
+"y": -1.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "max(max(round(y, -1), round(0, -1)), (round(y, 1) < min(x, y)))",
+"values": {
+"x": -1.25,
+"y": 4.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": -1.5,
+"y": 0.5
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "((round(0, 0) || (10 + 0.125)) + x)",
+"values": {
+"x": 1.5,
+"y": -2.5
+},
+"exact": true,
+"expected": 2.5
+},
+{
+"expr": "(round(round(x, 0), 2) * y)",
+"values": {
+"x": -0.125,
+"y": 3.5
+},
+"exact": true,
+"expected": -0.0
+},
+{
+"expr": "x",
+"values": {
+"x": 5.0,
+"y": 1.5
+},
+"exact": true,
+"expected": 5.0
+},
+{
+"expr": "(2.5 * round((x >= 1), 0))",
+"values": {
+"x": -0.25,
+"y": -1.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(x - max(3, (y < y)))",
+"values": {
+"x": 10.049999999999999,
+"y": 2
+},
+"exact": true,
+"expected": 7.049999999999999
+},
+{
+"expr": "(x || y)",
+"values": {
+"x": 2.5,
+"y": -3
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "0.5",
+"values": {
+"x": 15.0,
+"y": -2
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "round(x, 0)",
+"values": {
+"x": 1.25,
+"y": -1.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(1, 0)",
+"values": {
+"x": 0,
+"y": -4.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "((y || (2.5 + y)) >= x)",
+"values": {
+"x": 5.0,
+"y": -3
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(max(2.675, min(y, y)), 1)",
+"values": {
+"x": 2.675,
+"y": -0.5
+},
+"exact": true,
+"expected": 2.7
+},
+{
+"expr": "min(y, ((y >= 1.25) || y))",
+"values": {
+"x": -0.05,
+"y": -1.5
+},
+"exact": true,
+"expected": -1.5
+},
+{
+"expr": "round((x < min(0.5, x)), -1)",
+"values": {
+"x": 0.125,
+"y": 2
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": 0.125,
+"y": -3
+},
+"exact": true,
+"expected": 0.125
+},
+{
+"expr": "y",
+"values": {
+"x": 0.125,
+"y": 4.5
+},
+"exact": true,
+"expected": 4.5
+},
+{
+"expr": "round(2.675, 1)",
+"values": {
+"x": -0.15000000000000002,
+"y": 0.25
+},
+"exact": true,
+"expected": 2.7
+},
+{
+"expr": "max(min(round(x, 1), 0.125), (x == x))",
+"values": {
+"x": -12.5,
+"y": 4.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(min(x, x) && (x || (0.125 && y)))",
+"values": {
+"x": -0.125,
+"y": 4.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "min((y || 0), ((y >= 1.5) < (x >= 2.675)))",
+"values": {
+"x": -0.15000000000000002,
+"y": -3.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "((round(y, -1) && min(y, 1.5)) == round((y || 1.5), 2))",
+"values": {
+"x": -25.0,
+"y": -0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(1.5 == y)",
+"values": {
+"x": 0.25,
+"y": -0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(min((x || y), (y * y)) - min(x, (y / 3)))",
+"values": {
+"x": 2.5,
+"y": 5.5
+},
+"exact": true,
+"expected": -0.8333333333333333
+},
+{
+"expr": "(1.5 / ((0 >= x) * 1.5))",
+"values": {
+"x": 0.5,
+"y": -3.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(x, round(x, 0))",
+"values": {
+"x": 0.125,
+"y": 1.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(y, -1)",
+"values": {
+"x": 0.15000000000000002,
+"y": -0.75
+},
+"exact": true,
+"expected": -0.0
+},
+{
+"expr": "round(round(10, 1), 1)",
+"values": {
+"x": 26.75,
+"y": -1.75
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "y",
+"values": {
+"x": -12.5,
+"y": 0.5
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "round(round(round(y, 2), 2), 1)",
+"values": {
+"x": -0.25,
+"y": 2.5
+},
+"exact": true,
+"expected": 2.5
+},
+{
+"expr": "max(round(y, 2), round(max(y, 1), 2))",
+"values": {
+"x": 2.675,
+"y": -1.75
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "max(max((x * y), (y && 1)), 0.5)",
+"values": {
+"x": 25.0,
+"y": 3
+},
+"exact": true,
+"expected": 75.0
+},
+{
+"expr": "10",
+"values": {
+"x": 0.5,
+"y": -2.5
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "(x < min((x - 0), (x * y)))",
+"values": {
+"x": -12.5,
+"y": -1
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "0.125",
+"values": {
+"x": -25.0,
+"y": -0.75
+},
+"exact": true,
+"expected": 0.125
+},
+{
+"expr": "y",
+"values": {
+"x": 0.125,
+"y": 1.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "(round((y == y), -1) == 0)",
+"values": {
+"x": 1.005,
+"y": 2.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(y, 1)",
+"values": {
+"x": 0,
+"y": -3.5
+},
+"exact": true,
+"expected": -3.5
+},
+{
+"expr": "(((0 || y) - min(0.125, 0.125)) < round((1.25 - 1.5), -1))",
+"values": {
+"x": 0.25,
+"y": -3.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(1.5 < round(round(y, -1), 1))",
+"values": {
+"x": -5.0,
+"y": -1.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": -0.05,
+"y": 2.25
+},
+"exact": true,
+"expected": -0.05
+},
+{
+"expr": "min(round((x && 1.5), 0), max(2.5, round(x, 1)))",
+"values": {
+"x": -1.25,
+"y": -0.75
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(y && (min(x, y) || round(x, 0)))",
+"values": {
+"x": -0.25,
+"y": 1.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "x",
+"values": {
+"x": -0.25,
+"y": -4
+},
+"exact": true,
+"expected": -0.25
+},
+{
+"expr": "0",
+"values": {
+"x": 2.675,
+"y": 1.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(((0.5 * x) - 2.675), -1)",
+"values": {
+"x": 0.0,
+"y": 3.25
+},
+"exact": true,
+"expected": -0.0
+},
+{
+"expr": "(round(x, 0) || round(round(1, 2), 2))",
+"values": {
+"x": 2.675,
+"y": 2
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "((round(y, 2) - (2.675 / y)) || ((0 * 0.5) / min(1.5, x)))",
+"values": {
+"x": -0.5,
+"y": -1
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "((x - round(x, -1)) + round((y == 10), 1))",
+"values": {
+"x": -25.0,
+"y": 1
+},
+"exact": true,
+"expected": 5.0
+},
+{
+"expr": "round(round((x * x), -1), 1)",
+"values": {
+"x": -1.25,
+"y": -1.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(x, 0)",
+"values": {
+"x": 0.10049999999999999,
+"y": 0.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": 0.0,
+"y": -0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(y < (round(2.675, 2) && round(x, 1)))",
+"values": {
+"x": 0.15000000000000002,
+"y": 1.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round((round(y, 1) * round(x, 0)), -1)",
+"values": {
+"x": 1.005,
+"y": 3.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(x, round(y, 0))",
+"values": {
+"x": 12.5,
+"y": 3
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "round((min(x, x) && (y >= 2.5)), 0)",
+"values": {
+"x": 2.5,
+"y": -4.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(((0 && 1.25) >= y) + ((2.675 == 1) || (y || y)))",
+"values": {
+"x": 5.0,
+"y": 0.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(x, -1)",
+"values": {
+"x": 0,
+"y": -1.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round(round(y, -1), 2) + ((1.25 >= 1.25) + x))",
+"values": {
+"x": 0.2675,
+"y": -1.5
+},
+"exact": true,
+"expected": 1.2675
+},
+{
+"expr": "round(max((2.675 || 2), (y / x)), 0)",
+"values": {
+"x": 0.10049999999999999,
+"y": 3.25
+},
+"exact": true,
+"expected": 32.0
+},
+{
+"expr": "round(x, 2)",
+"values": {
+"x": 2.675,
+"y": -4.75
+},
+"exact": true,
+"expected": 2.68
+},
+{
+"expr": "y",
+"values": {
+"x": -0.5,
+"y": 3
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "(x == y)",
+"values": {
+"x": 25.0,
+"y": -2.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "((x / (x * y)) / max((x + y), (3 < 2.5)))",
+"values": {
+"x": 12.5,
+"y": -5
+},
+"exact": true,
+"expected": -0.02666666666666667
+},
+{
+"expr": "x",
+"values": {
+"x": 1.25,
+"y": 4
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "((y - (x + y)) < round((x + 10), 2))",
+"values": {
+"x": 0,
+"y": 3.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(min(min(y, x), round(1, -1)) + (x == y))",
+"values": {
+"x": 5.0,
+"y": 5.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "max((y + max(x, 0.5)), (max(x, 3) >= max(y, 10)))",
+"values": {
+"x": -25.0,
+"y": 1.5
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "(round(round(x, 2), -1) / 2.5)",
+"values": {
+"x": 2.5,
+"y": 2.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(max(min(0.125, x), (3 >= 3)) < round(round(x, 0), -1))",
+"values": {
+"x": 0,
+"y": 3.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(max(y, x), ((x && 10) >= min(y, y)))",
+"values": {
+"x": 10.049999999999999,
+"y": -4.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "0.5",
+"values": {
+"x": 0.125,
+"y": -4.5
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "x",
+"values": {
+"x": 1.005,
+"y": 0.5
+},
+"exact": true,
+"expected": 1.005
+},
+{
+"expr": "x",
+"values": {
+"x": 0,
+"y": -3.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(0 / round(2.675, -1))",
+"values": {
+"x": 2.675,
+"y": -0.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": 25.0,
+"y": 4
+},
+"exact": true,
+"expected": 25.0
+},
+{
+"expr": "round(((x - x) || max(x, 0)), -1)",
+"values": {
+"x": 0.0,
+"y": 0.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(round(y, 0), -1)",
+"values": {
+"x": -12.5,
+"y": 1.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": 15.0,
+"y": 5.5
+},
+"exact": true,
+"expected": 15.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0.0,
+"y": -4.75
+},
+"exact": true,
+"expected": -4.75
+},
+{
+"expr": "1.25",
+"values": {
+"x": -1.25,
+"y": -4
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "x",
+"values": {
+"x": -25.0,
+"y": 5.5
+},
+"exact": true,
+"expected": -25.0
+},
+{
+"expr": "y",
+"values": {
+"x": -2.5,
+"y": 1.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "round(round((3 == 0.5), -1), -1)",
+"values": {
+"x": -5.0,
+"y": 4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(min((1.25 + x), max(x, x)) && ((10 == x) < (0.125 + 1.25)))",
+"values": {
+"x": 15.0,
+"y": 2
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(((y < y) + x), 2)",
+"values": {
+"x": 0.10049999999999999,
+"y": -3.75
+},
+"exact": true,
+"expected": 0.1
+},
+{
+"expr": "((max(0.125, x) * round(2.5, 0)) || min(y, (y >= 2.5)))",
+"values": {
+"x": 0.5,
+"y": -5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "x",
+"values": {
+"x": 0.0,
+"y": 0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(((0.125 && 0.5) + y), 0)",
+"values": {
+"x": -12.5,
+"y": 5
+},
+"exact": true,
+"expected": 6.0
+},
+{
+"expr": "x",
+"values": {
+"x": 12.5,
+"y": -0.75
+},
+"exact": true,
+"expected": 12.5
+},
+{
+"expr": "min((round(y, 0) || (1.25 < 0.5)), ((y + x) < min(y, y)))",
+"values": {
+"x": 0,
+"y": 4.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": -5.0,
+"y": -1.75
+},
+"exact": true,
+"expected": -1.75
+},
+{
+"expr": "round(round((3 - 3), 1), 1)",
+"values": {
+"x": -15.0,
+"y": 3.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": -0.5,
+"y": 4
+},
+"exact": true,
+"expected": -0.5
+},
+{
+"expr": "round((round(0.125, -1) >= round(y, 1)), -1)",
+"values": {
+"x": -1.5,
+"y": -1.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(max(round(1.25, -1), x) < 2)",
+"values": {
+"x": 12.5,
+"y": 4.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(y / 1.5)",
+"values": {
+"x": 2.5,
+"y": -0.5
+},
+"exact": true,
+"expected": -0.3333333333333333
+},
+{
+"expr": "1.25",
+"values": {
+"x": 0.125,
+"y": 0.5
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "y",
+"values": {
+"x": -0.05,
+"y": -4.75
+},
+"exact": true,
+"expected": -4.75
+},
+{
+"expr": "round(((0.125 == y) / (x == x)), -1)",
+"values": {
+"x": 0.15000000000000002,
+"y": 4.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round((2.675 < y), 1) + round(2, 1))",
+"values": {
+"x": -0.5,
+"y": -0.5
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "((x >= min(x, y)) / (round(x, 0) + x))",
+"values": {
+"x": 0,
+"y": 5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "max(y, x)",
+"values": {
+"x": 1.5,
+"y": 1
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "max((round(3, 2) && y), ((3 + y) == round(0.125, 1)))",
+"values": {
+"x": 25.0,
+"y": -2.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(min(max(y, y), round(2, 0)) < (1.5 / (1 < x)))",
+"values": {
+"x": -0.5,
+"y": 1.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min((max(1.25, 10) * (x + y)), x)",
+"values": {
+"x": 0.125,
+"y": 1.25
+},
+"exact": true,
+"expected": 0.125
+},
+{
+"expr": "2.5",
+"values": {
+"x": 12.5,
+"y": 0.25
+},
+"exact": true,
+"expected": 2.5
+},
+{
+"expr": "((round(y, 1) < (y >= 1)) + (round(y, -1) >= min(y, 1)))",
+"values": {
+"x": 0.2675,
+"y": -1
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "round(y, 1)",
+"values": {
+"x": 12.5,
+"y": 5.5
+},
+"exact": true,
+"expected": 5.5
+},
+{
+"expr": "(y && x)",
+"values": {
+"x": -1.25,
+"y": 4.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "y",
+"values": {
+"x": -15.0,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(3, 0)",
+"values": {
+"x": 1.5,
+"y": 3
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "(1.25 || round((x + 0), -1))",
+"values": {
+"x": -0.15000000000000002,
+"y": -5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "((x && min(y, x)) / (max(x, y) + (1.25 < x)))",
+"values": {
+"x": 2.675,
+"y": -3.75
+},
+"exact": true,
+"expected": 0.272108843537415
+},
+{
+"expr": "y",
+"values": {
+"x": -5.0,
+"y": 1.25
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "round(max(y, (3 == x)), -1)",
+"values": {
+"x": 25.0,
+"y": 0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(x, -1)",
+"values": {
+"x": -15.0,
+"y": 4.5
+},
+"exact": true,
+"expected": -20.0
+},
+{
+"expr": "x",
+"values": {
+"x": 10.049999999999999,
+"y": -2.75
+},
+"exact": true,
+"expected": 10.049999999999999
+},
+{
+"expr": "x",
+"values": {
+"x": -0.05,
+"y": -3.75
+},
+"exact": true,
+"expected": -0.05
+},
+{
+"expr": "((max(x, x) * (y < y)) == ((2.675 * x) >= (y == y)))",
+"values": {
+"x": 2.675,
+"y": 5.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min((round(y, 0) - round(2, 2)), (round(x, 2) * 10))",
+"values": {
+"x": 0.15000000000000002,
+"y": -0.75
+},
+"exact": true,
+"expected": -3.0
+},
+{
+"expr": "round(min(y, max(x, y)), 0)",
+"values": {
+"x": 2.5,
+"y": 3.5
+},
+"exact": true,
+"expected": 4.0
+},
+{
+"expr": "(3 || (10 && round(2.675, -1)))",
+"values": {
+"x": -12.5,
+"y": 2.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "1.5",
+"values": {
+"x": 0.15000000000000002,
+"y": -0.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "round(round((2.5 == 2.5), -1), 0)",
+"values": {
+"x": 0.125,
+"y": 2
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(0.5, 2)",
+"values": {
+"x": 26.75,
+"y": 5.5
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "(((y + y) || round(y, 0)) < (y + y))",
+"values": {
+"x": -0.5,
+"y": 0.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "2.5",
+"values": {
+"x": 0.10049999999999999,
+"y": 2.25
+},
+"exact": true,
+"expected": 2.5
+},
+{
+"expr": "round(((x == y) < (0.125 / 3)), 1)",
+"values": {
+"x": -0.15000000000000002,
+"y": -2.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(round(3, 0), -1)",
+"values": {
+"x": -1.5,
+"y": 3
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "1",
+"values": {
+"x": 5.0,
+"y": -1.75
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(((y < y) || x), -1)",
+"values": {
+"x": 0.5,
+"y": -3
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min((round(0.125, 1) * max(x, x)), (y || y))",
+"values": {
+"x": -2.5,
+"y": 0.5
+},
+"exact": true,
+"expected": -0.25
+},
+{
+"expr": "(1.5 == max(1.5, 10))",
+"values": {
+"x": -15.0,
+"y": -5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(max(min(y, 0), round(1.5, 0)), 0)",
+"values": {
+"x": 0.0,
+"y": -0.75
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "(x / (y || round(y, 1)))",
+"values": {
+"x": -1.5,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round((2.675 == 2), -1) == x)",
+"values": {
+"x": 10.049999999999999,
+"y": 1.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(((0 / x) || 1.5), 1)",
+"values": {
+"x": 0.05,
+"y": -1.75
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "3",
+"values": {
+"x": 0.15000000000000002,
+"y": 5.25
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "((max(3, y) && 10) - min(x, round(y, 1)))",
+"values": {
+"x": -15.0,
+"y": -1.5
+},
+"exact": true,
+"expected": 16.0
+},
+{
+"expr": "round(2.5, 1)",
+"values": {
+"x": 0.05,
+"y": -1.75
+},
+"exact": true,
+"expected": 2.5
+},
+{
+"expr": "((round(y, 0) * (x || x)) * (x && y))",
+"values": {
+"x": 2.675,
+"y": 1
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "min(y, round((x - x), 0))",
+"values": {
+"x": 15.0,
+"y": -4
+},
+"exact": true,
+"expected": -4.0
+},
+{
+"expr": "y",
+"values": {
+"x": -15.0,
+"y": 2
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "max((y || x), round(x, 0))",
+"values": {
+"x": 0.15000000000000002,
+"y": 0.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0.125,
+"y": 1
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "((max(y, y) / (y + x)) < round(y, 2))",
+"values": {
+"x": 0.15000000000000002,
+"y": -4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(0, ((y == y) == max(2, 0.125)))",
+"values": {
+"x": 0.15000000000000002,
+"y": -0.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(((y / x) || (2.675 || x)) - 0)",
+"values": {
+"x": -2.5,
+"y": -1
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "min(((y && x) / (3 || y)), round(round(y, -1), 2))",
+"values": {
+"x": -0.5,
+"y": -0.75
+},
+"exact": true,
+"expected": -0.0
+},
+{
+"expr": "0.125",
+"values": {
+"x": 1.5,
+"y": 5.25
+},
+"exact": true,
+"expected": 0.125
+},
+{
+"expr": "max(round((x || x), 1), round(round(2, -1), -1))",
+"values": {
+"x": 2.675,
+"y": -3.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(0.5, 2)",
+"values": {
+"x": 15.0,
+"y": 2.5
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "x",
+"values": {
+"x": 1.25,
+"y": 4.5
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "max(y, ((x * 1.5) >= (x || x)))",
+"values": {
+"x": -25.0,
+"y": -0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(max(y, x), max(x, round(y, 0)))",
+"values": {
+"x": 0.2675,
+"y": 2.25
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "((round(y, -1) - y) || (x + min(x, y)))",
+"values": {
+"x": 0.10049999999999999,
+"y": 0
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "((round(x, 0) && max(1.5, x)) || (round(y, -1) + (y * 3)))",
+"values": {
+"x": 12.5,
+"y": -1.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "x",
+"values": {
+"x": 0.05,
+"y": 1
+},
+"exact": true,
+"expected": 0.05
+},
+{
+"expr": "y",
+"values": {
+"x": 26.75,
+"y": 5.25
+},
+"exact": true,
+"expected": 5.25
+},
+{
+"expr": "round(max(round(10, -1), (1.5 - y)), -1)",
+"values": {
+"x": -1.5,
+"y": -4.75
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "0",
+"values": {
+"x": 10.049999999999999,
+"y": 2
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(y < min(round(1, 0), x))",
+"values": {
+"x": 0.05,
+"y": 5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "max((max(x, x) * min(y, 0.125)), round((y + x), 1))",
+"values": {
+"x": 0,
+"y": -1
+},
+"exact": true,
+"expected": -0.0
+},
+{
+"expr": "max(y, (max(y, x) || min(x, y)))",
+"values": {
+"x": -0.25,
+"y": 3
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "round(max(y, (x < 1.5)), -1)",
+"values": {
+"x": 0.15000000000000002,
+"y": -5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "((min(0.125, 1.25) == (x >= x)) < y)",
+"values": {
+"x": -0.15000000000000002,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0,
+"y": 5.25
+},
+"exact": true,
+"expected": 5.25
+},
+{
+"expr": "round((min(y, 10) * round(1, 1)), 0)",
+"values": {
+"x": 0.05,
+"y": -2.5
+},
+"exact": true,
+"expected": -3.0
+},
+{
+"expr": "round(round(round(1.25, -1), 0), -1)",
+"values": {
+"x": 5.0,
+"y": 4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(x, -1)",
+"values": {
+"x": 1.005,
+"y": -1.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round((min(x, y) == 3), -1)",
+"values": {
+"x": 0.05,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "max(max(round(y, -1), (x * y)), ((2 >= x) * round(x, -1)))",
+"values": {
+"x": 12.5,
+"y": 3.25
+},
+"exact": true,
+"expected": 40.625
+},
+{
+"expr": "(y - round((2.675 * x), 0))",
+"values": {
+"x": -0.05,
+"y": -2
+},
+"exact": true,
+"expected": -2.0
+},
+{
+"expr": "y",
+"values": {
+"x": -0.125,
+"y": -4.5
+},
+"exact": true,
+"expected": -4.5
+},
+{
+"expr": "(2.675 >= round((x && 0.5), 2))",
+"values": {
+"x": 0.2675,
+"y": 1.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round((min(y, x) && (y < x)), -1)",
+"values": {
+"x": 0.2675,
+"y": -0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(0.125 || round(round(x, 2), 2))",
+"values": {
+"x": -15.0,
+"y": 1
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(round(round(y, 0), 1), 1)",
+"values": {
+"x": 26.75,
+"y": -2.75
+},
+"exact": true,
+"expected": -3.0
+},
+{
+"expr": "min(min(y, y), 1)",
+"values": {
+"x": 2.675,
+"y": -2.5
+},
+"exact": true,
+"expected": -2.5
+},
+{
+"expr": "(2 - ((x / x) * x))",
+"values": {
+"x": 1.25,
+"y": 3.5
+},
+"exact": true,
+"expected": 0.75
+},
+{
+"expr": "(x * x)",
+"values": {
+"x": 0,
+"y": -0.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": -0.5,
+"y": 0.25
+},
+"exact": true,
+"expected": 0.25
+},
+{
+"expr": "round(y, 1)",
+"values": {
+"x": 0.15000000000000002,
+"y": 4.25
+},
+"exact": true,
+"expected": 4.3
+},
+{
+"expr": "y",
+"values": {
+"x": -0.15000000000000002,
+"y": 3
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "x",
+"values": {
+"x": 15.0,
+"y": 4.5
+},
+"exact": true,
+"expected": 15.0
+},
+{
+"expr": "(max(round(y, -1), y) && ((y && x) == min(x, y)))",
+"values": {
+"x": 0.0,
+"y": 4
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "x",
+"values": {
+"x": 1.25,
+"y": -1.5
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "y",
+"values": {
+"x": 26.75,
+"y": -1
+},
+"exact": true,
+"expected": -1.0
+},
+{
+"expr": "(x == max((x < x), round(x, 1)))",
+"values": {
+"x": 0.10049999999999999,
+"y": 5.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round((y - x), 2) < ((x && y) < y))",
+"values": {
+"x": 0.10049999999999999,
+"y": 3.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(round(1.5, 1), 1)",
+"values": {
+"x": -25.0,
+"y": 2
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "(((y && x) / (y - 3)) == x)",
+"values": {
+"x": -25.0,
+"y": 1.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": -0.5,
+"y": -3
+},
+"exact": true,
+"expected": -3.0
+},
+{
+"expr": "y",
+"values": {
+"x": -1.25,
+"y": -2
+},
+"exact": true,
+"expected": -2.0
+},
+{
+"expr": "(y - y)",
+"values": {
+"x": 1.25,
+"y": -4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(x >= 0)",
+"values": {
+"x": -0.5,
+"y": 4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(y, (x / min(y, 0)))",
+"values": {
+"x": 12.5,
+"y": -2
+},
+"exact": true,
+"expected": -6.25
+},
+{
+"expr": "round(y, -1)",
+"values": {
+"x": -0.05,
+"y": 5
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "(max((0.5 - x), (0 || 0.5)) >= (min(x, x) / (2.5 == y)))",
+"values": {
+"x": -0.5,
+"y": 1.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(round(round(x, 0), 2), -1)",
+"values": {
+"x": 0.0,
+"y": -2
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(y + min(max(y, 0.125), y))",
+"values": {
+"x": -0.25,
+"y": 5.25
+},
+"exact": true,
+"expected": 10.5
+},
+{
+"expr": "(((1 || y) >= round(y, 1)) / ((x >= 0.5) || 2))",
+"values": {
+"x": 26.75,
+"y": 3
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": 26.75,
+"y": 5.5
+},
+"exact": true,
+"expected": 5.5
+},
+{
+"expr": "(y == (x >= round(0, 1)))",
+"values": {
+"x": 0.10049999999999999,
+"y": -3.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "1.5",
+"values": {
+"x": -2.5,
+"y": -2.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "x",
+"values": {
+"x": 0.2675,
+"y": 2.25
+},
+"exact": true,
+"expected": 0.2675
+},
+{
+"expr": "y",
+"values": {
+"x": 12.5,
+"y": 3.25
+},
+"exact": true,
+"expected": 3.25
+},
+{
+"expr": "round(y, -1)",
+"values": {
+"x": 12.5,
+"y": -1.5
+},
+"exact": true,
+"expected": -0.0
+},
+{
+"expr": "max((round(x, 2) * round(0, -1)), round((2 && 1.5), 0))",
+"values": {
+"x": 0.25,
+"y": 4.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(round(y, -1), 1)",
+"values": {
+"x": 0,
+"y": 5.25
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "0",
+"values": {
+"x": -5.0,
+"y": -3
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(round((y + 1), 2), 1)",
+"values": {
+"x": 0.25,
+"y": 0.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "(x || min(min(x, y), (x == y)))",
+"values": {
+"x": -25.0,
+"y": -4
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "y",
+"values": {
+"x": -15.0,
+"y": 5
+},
+"exact": true,
+"expected": 5.0
+},
+{
+"expr": "x",
+"values": {
+"x": -1.5,
+"y": 3
+},
+"exact": true,
+"expected": -1.5
+},
+{
+"expr": "(round((y == y), 1) * 1.25)",
+"values": {
+"x": -0.15000000000000002,
+"y": -2.5
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "(round(1, 0) * (max(y, x) - min(y, y)))",
+"values": {
+"x": 25.0,
+"y": -5
+},
+"exact": true,
+"expected": 30.0
+},
+{
+"expr": "max(3, round((10 + y), 2))",
+"values": {
+"x": -5.0,
+"y": -5
+},
+"exact": true,
+"expected": 5.0
+},
+{
+"expr": "(y + x)",
+"values": {
+"x": -5.0,
+"y": 3
+},
+"exact": true,
+"expected": -2.0
+},
+{
+"expr": "x",
+"values": {
+"x": 0.05,
+"y": 1.25
+},
+"exact": true,
+"expected": 0.05
+},
+{
+"expr": "min(min(2, (y == 2)), 0.5)",
+"values": {
+"x": 15.0,
+"y": -1
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round(round(1.5, -1), 1) == (round(y, -1) == (x - 2)))",
+"values": {
+"x": 2.675,
+"y": 0
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "max(min(max(x, x), round(0, 0)), round((y * 3), -1))",
+"values": {
+"x": 0.5,
+"y": -1
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "max(round((2.675 && x), 2), 10)",
+"values": {
+"x": -1.5,
+"y": -0.75
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "x",
+"values": {
+"x": -15.0,
+"y": 4.5
+},
+"exact": true,
+"expected": -15.0
+},
+{
+"expr": "x",
+"values": {
+"x": 15.0,
+"y": 1
+},
+"exact": true,
+"expected": 15.0
+},
+{
+"expr": "min(((2.675 && y) - y), (round(x, 2) && round(0, 1)))",
+"values": {
+"x": 10.049999999999999,
+"y": -4.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(y || max((3 == 3), max(x, 1.25)))",
+"values": {
+"x": -25.0,
+"y": 4
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "min(((x / y) + max(y, y)), (10 && (y / y)))",
+"values": {
+"x": 15.0,
+"y": 5.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "((round(y, -1) && (x - y)) < (min(x, 1) * (x >= x)))",
+"values": {
+"x": 5.0,
+"y": 2
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(min((x && x), round(3, 0)), -1)",
+"values": {
+"x": 0.125,
+"y": 5.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": 10.049999999999999,
+"y": 4.25
+},
+"exact": true,
+"expected": 10.049999999999999
+},
+{
+"expr": "(2.5 < 0.125)",
+"values": {
+"x": -5.0,
+"y": 4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": 15.0,
+"y": 0.5
+},
+"exact": true,
+"expected": 15.0
+},
+{
+"expr": "2",
+"values": {
+"x": 0.0,
+"y": -4.75
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "x",
+"values": {
+"x": 0.05,
+"y": 2.5
+},
+"exact": true,
+"expected": 0.05
+},
+{
+"expr": "x",
+"values": {
+"x": 0.15000000000000002,
+"y": -5
+},
+"exact": true,
+"expected": 0.15000000000000002
+},
+{
+"expr": "(((y - 1.25) || 2.675) && (0.5 + (y || y)))",
+"values": {
+"x": -5.0,
+"y": -5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "1.5",
+"values": {
+"x": -25.0,
+"y": 0.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "(max(1.25, round(y, -1)) >= x)",
+"values": {
+"x": 2.675,
+"y": -4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(max(min(x, 0), round(x, 2)), 2)",
+"values": {
+"x": 1.5,
+"y": 1.25
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "(x * 0.125)",
+"values": {
+"x": 0,
+"y": -4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(((x || y) / max(2.675, 0.125)), 0)",
+"values": {
+"x": -12.5,
+"y": -3.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "((2.5 >= x) / x)",
+"values": {
+"x": 0,
+"y": 1
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0.05,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "max(max(round(y, 0), x), 2.675)",
+"values": {
+"x": 2.675,
+"y": 3.25
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "min(round(round(x, -1), 2), min(y, round(y, 1)))",
+"values": {
+"x": 0.15000000000000002,
+"y": 2.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(round(round(y, -1), -1), round((x || y), 2))",
+"values": {
+"x": -2.5,
+"y": 4.25
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(max((1.5 - y), (0 - x)) / round(1, 2))",
+"values": {
+"x": 12.5,
+"y": -4.5
+},
+"exact": true,
+"expected": 6.0
+},
+{
+"expr": "((round(10, 2) - min(y, y)) && max(y, (0.5 < y)))",
+"values": {
+"x": 1.5,
+"y": 0.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(0.125 == ((2.675 * y) - round(1.25, 1)))",
+"values": {
+"x": 26.75,
+"y": -1.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(round(2.675, 2), -1)",
+"values": {
+"x": 0,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "0",
+"values": {
+"x": 5.0,
+"y": -2.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(round((y + 1.5), 2), 0)",
+"values": {
+"x": -0.5,
+"y": -2.75
+},
+"exact": true,
+"expected": -1.0
+},
+{
+"expr": "y",
+"values": {
+"x": 26.75,
+"y": -5
+},
+"exact": true,
+"expected": -5.0
+},
+{
+"expr": "((x + min(1.25, x)) + round(max(1, x), 1))",
+"values": {
+"x": 0,
+"y": -4
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0,
+"y": 5
+},
+"exact": true,
+"expected": 5.0
+},
+{
+"expr": "(((y / 0) < 1.5) / ((y && x) < (y / y)))",
+"values": {
+"x": 0.0,
+"y": 4.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "y",
+"values": {
+"x": 1.25,
+"y": 3.25
+},
+"exact": true,
+"expected": 3.25
+},
+{
+"expr": "(y + round((y + 2), 0))",
+"values": {
+"x": -12.5,
+"y": 5
+},
+"exact": true,
+"expected": 12.0
+},
+{
+"expr": "round(round(y, 1), 2)",
+"values": {
+"x": 25.0,
+"y": 2.5
+},
+"exact": true,
+"expected": 2.5
+},
+{
+"expr": "1",
+"values": {
+"x": -0.15000000000000002,
+"y": -3.75
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "y",
+"values": {
+"x": -0.25,
+"y": 0.5
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "x",
+"values": {
+"x": 0.2675,
+"y": 4.25
+},
+"exact": true,
+"expected": 0.2675
+},
+{
+"expr": "round((max(x, y) - x), 2)",
+"values": {
+"x": -0.15000000000000002,
+"y": 5
+},
+"exact": true,
+"expected": 5.15
+},
+{
+"expr": "(x >= (2 && x))",
+"values": {
+"x": 2.675,
+"y": -4.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "0.5",
+"values": {
+"x": 0.125,
+"y": -2.75
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "1.5",
+"values": {
+"x": -15.0,
+"y": 5.25
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "(x && round((x && y), 0))",
+"values": {
+"x": 0.0,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round((y + round(y, -1)), 0)",
+"values": {
+"x": 1.25,
+"y": -3.5
+},
+"exact": true,
+"expected": -4.0
+},
+{
+"expr": "((x && (x < x)) < x)",
+"values": {
+"x": 0.15000000000000002,
+"y": 0
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(1.5, 2)",
+"values": {
+"x": 0.05,
+"y": -3.5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "((round(x, -1) >= (x || 2.675)) - round((2 * 2.5), 1))",
+"values": {
+"x": 0.125,
+"y": 4.25
+},
+"exact": true,
+"expected": -5.0
+},
+{
+"expr": "(y + min(round(y, 0), min(10, 1.25)))",
+"values": {
+"x": -0.05,
+"y": -2.5
+},
+"exact": true,
+"expected": -5.5
+},
+{
+"expr": "(round(round(x, 0), -1) < round(max(1, y), 1))",
+"values": {
+"x": 0.25,
+"y": 3
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "0",
+"values": {
+"x": 2.675,
+"y": 0.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "((max(y, 1.5) < (x < x)) && round(0, -1))",
+"values": {
+"x": 25.0,
+"y": -4.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": -1.5,
+"y": 1.25
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "max(round(y, 1), (x * (2.675 / x)))",
+"values": {
+"x": -1.25,
+"y": -2.75
+},
+"exact": true,
+"expected": 2.675
+},
+{
+"expr": "min(((x && 0.5) + min(y, y)), round((y == x), 2))",
+"values": {
+"x": -2.5,
+"y": -3.5
+},
+"exact": true,
+"expected": -2.5
+},
+{
+"expr": "max(((y + x) || (y + y)), x)",
+"values": {
+"x": 10.049999999999999,
+"y": 3
+},
+"exact": true,
+"expected": 10.049999999999999
+},
+{
+"expr": "round(round(min(y, y), 2), 1)",
+"values": {
+"x": -0.05,
+"y": 2.25
+},
+"exact": true,
+"expected": 2.3
+},
+{
+"expr": "y",
+"values": {
+"x": 1.5,
+"y": -5
+},
+"exact": true,
+"expected": -5.0
+},
+{
+"expr": "((max(2.675, 1.25) && (y / x)) * min(x, (3 && y)))",
+"values": {
+"x": 10.049999999999999,
+"y": 3.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "y",
+"values": {
+"x": -2.5,
+"y": -3
+},
+"exact": true,
+"expected": -3.0
+},
+{
+"expr": "y",
+"values": {
+"x": 10.049999999999999,
+"y": -3.75
+},
+"exact": true,
+"expected": -3.75
+},
+{
+"expr": "round(2, 1)",
+"values": {
+"x": 0.125,
+"y": -4
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "10",
+"values": {
+"x": 0.10049999999999999,
+"y": -2.5
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "((max(3, y) == max(y, x)) - round(max(x, x), 0))",
+"values": {
+"x": 25.0,
+"y": 0
+},
+"exact": true,
+"expected": -25.0
+},
+{
+"expr": "round(min(min(y, 1.5), min(y, 1.5)), 1)",
+"values": {
+"x": -0.15000000000000002,
+"y": 5
+},
+"exact": true,
+"expected": 1.5
+},
+{
+"expr": "(round((2.5 / x), -1) == round(min(x, 0.5), 1))",
+"values": {
+"x": 0.25,
+"y": 1
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round((x * x), 2) - 2)",
+"values": {
+"x": 15.0,
+"y": 4
+},
+"exact": true,
+"expected": 223.0
+},
+{
+"expr": "max(x, (max(3, 1.5) < (x / y)))",
+"values": {
+"x": -1.25,
+"y": -4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round((2.5 && y), 1) / ((y * y) - (x || 10)))",
+"values": {
+"x": 0,
+"y": 4
+},
+"exact": true,
+"expected": 0.06666666666666667
+},
+{
+"expr": "((y < (3 == y)) || 1)",
+"values": {
+"x": -2.5,
+"y": -1.75
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "min(1, (3 - round(2.675, 1)))",
+"values": {
+"x": 0.125,
+"y": 1
+},
+"exact": true,
+"expected": 0.2999999999999998
+},
+{
+"expr": "((round(x, 0) >= x) < ((y && y) / 0))",
+"values": {
+"x": -2.5,
+"y": 3
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(round((x + y), 0) / (round(y, 1) * min(x, 10)))",
+"values": {
+"x": -0.25,
+"y": 3
+},
+"exact": true,
+"expected": -4.0
+},
+{
+"expr": "y",
+"values": {
+"x": 26.75,
+"y": -1
+},
+"exact": true,
+"expected": -1.0
+},
+{
+"expr": "round(max(round(y, -1), (x < 3)), 2)",
+"values": {
+"x": 0.25,
+"y": 4.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "10",
+"values": {
+"x": 10.049999999999999,
+"y": 3.25
+},
+"exact": true,
+"expected": 10.0
+},
+{
+"expr": "(max(1, round(1, 2)) * round((x < y), -1))",
+"values": {
+"x": 2.5,
+"y": -2
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "((1.5 || (1 - y)) || ((x >= y) < max(x, y)))",
+"values": {
+"x": 12.5,
+"y": 5.25
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(round(min(x, x), 2), 1)",
+"values": {
+"x": 0.0,
+"y": 5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(min((x / 1), 1), 2)",
+"values": {
+"x": 1.005,
+"y": -4.75
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "max((round(y, 2) && round(y, 1)), round(max(0.125, x), 0))",
+"values": {
+"x": 26.75,
+"y": 5.5
+},
+"exact": true,
+"expected": 27.0
+},
+{
+"expr": "(y * x)",
+"values": {
+"x": 2.5,
+"y": -4.75
+},
+"exact": true,
+"expected": -11.875
+},
+{
+"expr": "round(max((3 * x), round(1, 0)), 0)",
+"values": {
+"x": 0.5,
+"y": 2
+},
+"exact": true,
+"expected": 2.0
+},
+{
+"expr": "y",
+"values": {
+"x": -1.5,
+"y": -2.75
+},
+"exact": true,
+"expected": -2.75
+},
+{
+"expr": "0.5",
+"values": {
+"x": 12.5,
+"y": 3.25
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "min(((x - x) + 1.25), x)",
+"values": {
+"x": -0.15000000000000002,
+"y": -1
+},
+"exact": true,
+"expected": -0.15000000000000002
+},
+{
+"expr": "round((2.5 == round(x, 0)), 1)",
+"values": {
+"x": 10.049999999999999,
+"y": 4.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "min(max((x == y), (10 / y)), y)",
+"values": {
+"x": 1.25,
+"y": 4.5
+},
+"exact": true,
+"expected": 2.2222222222222223
+},
+{
+"expr": "round(x, 2)",
+"values": {
+"x": 0.25,
+"y": -5
+},
+"exact": true,
+"expected": 0.25
+},
+{
+"expr": "x",
+"values": {
+"x": 1.25,
+"y": 4
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "x",
+"values": {
+"x": 0.05,
+"y": 0.5
+},
+"exact": true,
+"expected": 0.05
+},
+{
+"expr": "(x / x)",
+"values": {
+"x": -0.25,
+"y": -1.5
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "(((y || x) >= (x - 1)) == y)",
+"values": {
+"x": 0.25,
+"y": -2.75
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "((max(y, 2.5) >= x) * y)",
+"values": {
+"x": -25.0,
+"y": -4.75
+},
+"exact": true,
+"expected": -4.75
+},
+{
+"expr": "(((0 * y) && y) >= ((y || 10) + round(y, 0)))",
+"values": {
+"x": -1.25,
+"y": -4.75
+},
+"exact": true,
+"expected": 1.0
+},
+{
+"expr": "round(((y + x) >= y), -1)",
+"values": {
+"x": 1.25,
+"y": -2
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "(((1 - x) < round(y, 2)) == 2)",
+"values": {
+"x": 0.5,
+"y": 5.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(x, 2)",
+"values": {
+"x": -0.125,
+"y": -4.5
+},
+"exact": true,
+"expected": -0.13
+},
+{
+"expr": "round((y + (y * 1.5)), 2)",
+"values": {
+"x": -1.5,
+"y": 0.25
+},
+"exact": true,
+"expected": 0.63
+},
+{
+"expr": "(x < x)",
+"values": {
+"x": -2.5,
+"y": 5.5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "round(((1.25 >= y) < y), 1)",
+"values": {
+"x": 2.675,
+"y": -5
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "3",
+"values": {
+"x": 1.5,
+"y": 0
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "max(max((x - x), min(y, x)), ((y == x) + (3 * x)))",
+"values": {
+"x": 26.75,
+"y": 3.5
+},
+"exact": true,
+"expected": 80.25
+},
+{
+"expr": "max((min(x, y) - (x * 3)), (min(x, 2) + round(x, 2)))",
+"values": {
+"x": 5.0,
+"y": -3.75
+},
+"exact": true,
+"expected": 7.0
+},
+{
+"expr": "min((round(0.5, 1) * round(0.125, 1)), (round(y, 2) + round(y, 2)))",
+"values": {
+"x": -5.0,
+"y": -3.5
+},
+"exact": true,
+"expected": -7.0
+},
+{
+"expr": "(y == (min(x, y) >= round(0.5, 1)))",
+"values": {
+"x": -12.5,
+"y": 4
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "y",
+"values": {
+"x": 0,
+"y": -3.5
+},
+"exact": true,
+"expected": -3.5
+},
+{
+"expr": "1.25",
+"values": {
+"x": 0.25,
+"y": -3.5
+},
+"exact": true,
+"expected": 1.25
+},
+{
+"expr": "x",
+"values": {
+"x": 0.2675,
+"y": 2.5
+},
+"exact": true,
+"expected": 0.2675
+},
+{
+"expr": "round(min(y, (2 && x)), 1)",
+"values": {
+"x": 2.675,
+"y": -3.75
+},
+"exact": true,
+"expected": -3.8
+},
+{
+"expr": "(round(y, -1) - (round(x, 0) * (y + 2)))",
+"values": {
+"x": -5.0,
+"y": -1
+},
+"exact": true,
+"expected": 5.0
+},
+{
+"expr": "round((round(y, 2) - (y >= y)), 2)",
+"values": {
+"x": -5.0,
+"y": 1.5
+},
+"exact": true,
+"expected": 0.5
+},
+{
+"expr": "max(y, y)",
+"values": {
+"x": -0.125,
+"y": 3
+},
+"exact": true,
+"expected": 3.0
+},
+{
+"expr": "(((y + y) >= round(1.5, 2)) - round((y * 10), 2))",
+"values": {
+"x": -1.25,
+"y": 0
+},
+"exact": true,
+"expected": 0.0
+},
+{
+"expr": "x",
+"values": {
+"x": -0.15000000000000002,
+"y": 1.5
+},
+"exact": true,
+"expected": -0.15000000000000002
+}
+]
+}

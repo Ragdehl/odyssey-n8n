@@ -68,9 +68,12 @@ class NoteSchemaValidationTests(unittest.TestCase):
                 "document",
                 "person",
                 "task",
+                "goal",  # 29/12: native Goal and Knowledge (Edgar), not only for Quirón
+                "knowledge",
                 "event",
                 "location",
                 "calendar_day",
+                "reminder",  # 24/12: reminders as notes, managed by the Reminders app
             ],
         )
         self.assertNotIn("concept", [item["id"] for item in self.schema["types"]])
@@ -163,7 +166,7 @@ class NoteSchemaValidationTests(unittest.TestCase):
         person = self.type_definition("person")
         self.assertEqual(
             [item["id"] for item in person["properties"]],
-            ["birth_date", "description", "relationship_to_user"],
+            ["birth_date", "description", "relationship_to_user", "name_variants"],
         )
         self.assertTrue(all(item["required"] is False for item in person["properties"]))
 

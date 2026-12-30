@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
+import re
 import subprocess
 from dataclasses import dataclass
 from enum import StrEnum
@@ -11,6 +13,32 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from .notes import NoteFormatError, NoteValidationError, parse_note, validate_note
 from .temporal import calendar_day_link_dates, calendar_day_path
+
+_ASSET_REFERENCE = re.compile(
+    r"\(assets/([0-9a-f]{24}\.(?:webp|svg))\)|\"(?:thumbnail|asset)\": \"(?:assets/)?([0-9a-f]{24}\.(?:webp|svg))\""
+)
+
+
+def _uncommitted_assets(root: Path, notes: list[Any], dirty: set[str] | frozenset[str]) -> set[str]:
+    """Vault asset paths the notes reference that are dirty and whose bytes match their name."""
+    found: set[str] = set()
+    for note in notes:
+        for match in _ASSET_REFERENCE.finditer(note.content):
+            name = match.group(1) or match.group(2)
+            path = f"assets/{name}"
+            if path not in dirty:
+                continue
+            target = root / "assets" / name
+            try:
+                if target.is_symlink() or not target.is_file():
+                    continue
+                digest = hashlib.sha256(target.read_bytes()).hexdigest()[:24]
+            except OSError:
+                continue
+            if digest == name.split(".", 1)[0]:
+                found.add(path)
+    return found
+
 
 if TYPE_CHECKING:
     from .storage import VaultRepository
@@ -191,6 +219,12 @@ class GitHistoryRecorder:
             return GitHistoryResult(
                 HistoryStatus.SKIPPED_UNSAFE, reason="affected path was pre-dirty"
             )
+        # Note assets (Quirón v1, 28/12/2026) are content-addressed and immutable: an image a
+        # committed note references joins the same commit when it is not yet in history, even if
+        # it was uploaded before this request began. Only names whose bytes match are added.
+        paths.extend(
+            sorted(_uncommitted_assets(root, affected_notes, dirty_after | snapshot.dirty_paths))
+        )
         self._run(root, "add", "--", *paths)
         diff = self._run(root, "diff", "--cached", "--quiet", "--", *paths, check=False)
         if diff.returncode == 0:

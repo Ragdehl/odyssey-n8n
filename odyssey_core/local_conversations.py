@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -25,11 +26,13 @@ from .conversations import (
     _safe_request_detail,
     _timestamp,
     _validate_actor,
+    _validate_addressed_agent,
     _validate_id,
     _validate_speaker_id,
     _validate_turn,
 )
 from .note_result_snapshots import NoteResultSnapshotError, validate_note_result_snapshot
+from .thread_follow_up import ConversationFacts
 
 _MAX_RECORD_BYTES = 256 * 1024
 _MAX_TURN_TEXT_BYTES = 64 * 1024
@@ -61,6 +64,11 @@ class ConversationRootResolver:
 
     def __init__(self, state_root: Path) -> None:
         self._root = state_root / "conversations"
+
+    @property
+    def base(self) -> Path:
+        """The state root that holds every account's conversation root."""
+        return self._root.parent
 
     def resolve(self, actor_id: str) -> Path:
         """Return one stable local state root for a validated internal actor."""
@@ -201,13 +209,23 @@ class LocalConversationStore:
             last_user = last_user_turn["text"] if last_user_turn else ""
             response_count = 0
             has_conversational_support = False
+            user_turns = 0
+            facts = ConversationFacts()
             for chunk in manifest["chunks"]:
                 for turn in store._read_chunk(store._chunk_path(chunk["name"]), chunk["count"])[
                     "turns"
                 ]:
+                    if turn["role"] == "user":
+                        user_turns += 1
                     if turn["role"] == "assistant":
                         response_count += 1
-                        has_conversational_support |= turn.get("speaker_id") == "athena_guide"
+                        facts.add_snapshot(turn.get("note_result_snapshot"))
+                        # Conversational agents (Atenea's guide, Hefesto) keep a thread active.
+                        has_conversational_support |= turn.get("speaker_id") in {
+                            "athena_guide",
+                            "hefesto",
+                            "mnemosyne",
+                        }
             summaries.append(
                 {
                     "conversation_id": identifier,
@@ -240,6 +258,13 @@ class LocalConversationStore:
                     "note_result_snapshot": last_assistant.get("note_result_snapshot")
                     if last_assistant
                     else None,
+                    # Inputs of the follow-up state; the runtime derives it and removes this.
+                    "_follow_up": {
+                        "facts": facts,
+                        "user_turns": user_turns,
+                        "closed_at_user_turns": cls._follow_up_closure(root, identifier, workspace),
+                        "offer_pending": _offers_next_step(last_assistant),
+                    },
                     "_pending_request": (
                         {
                             "request_id": last_user_turn["request_id"],
@@ -398,6 +423,126 @@ class LocalConversationStore:
         return {"conversation_id": conversation_id, "archived": False}
 
     @classmethod
+    def set_follow_up(
+        cls,
+        root: Path,
+        conversation_id: str,
+        state: str,
+        *,
+        now: str,
+        workspace: str = "default",
+    ) -> dict[str, Any]:
+        """Record or remove the person's explicit close of a conversation's follow-up.
+
+        Closing records how many of the person's messages it saw: a later message reopens the
+        conversation without rewriting this file. Closing never changes a turn or a fact.
+        """
+        _validate_id(conversation_id, "conversation_id")
+        if state not in {"closed", "open"}:
+            raise ConversationError("follow-up state is invalid")
+        store = cls(root, conversation_id)
+        manifest = store._manifest()
+        marker = cls._follow_up_path(root, conversation_id, workspace)
+        if state == "open":
+            if cls._follow_up_closure(root, conversation_id, workspace) is not None or (
+                marker.exists() and not marker.is_symlink()
+            ):
+                marker.unlink()
+                cls._fsync_parent(marker)
+            return {"conversation_id": conversation_id, "closed": False}
+        user_turns = 0
+        for chunk in manifest["chunks"]:
+            user_turns += sum(
+                turn["role"] == "user"
+                for turn in store._read_chunk(store._chunk_path(chunk["name"]), chunk["count"])[
+                    "turns"
+                ]
+            )
+        current = cls._follow_up_closure(root, conversation_id, workspace)
+        if current != user_turns:
+            cls._write(
+                marker,
+                {
+                    "conversation_id": conversation_id,
+                    "workspace_digest": hashlib.sha256(workspace.encode("utf-8")).hexdigest(),
+                    "closed_at": _timestamp(now),
+                    "user_turns": user_turns,
+                },
+            )
+        return {"conversation_id": conversation_id, "closed": True}
+
+    @staticmethod
+    def _fsync_parent(path: Path) -> None:
+        directory = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+    @classmethod
+    def _follow_up_path(cls, root: Path, conversation_id: str, workspace: str) -> Path:
+        workspace_digest = hashlib.sha256(workspace.encode("utf-8")).hexdigest()
+        conversation_digest = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()
+        return root / "follow-up" / workspace_digest / f"{conversation_digest}.json"
+
+    @classmethod
+    def _follow_up_closure(cls, root: Path, conversation_id: str, workspace: str) -> int | None:
+        """The person's messages an explicit close saw, or ``None`` when not closed."""
+        path = cls._follow_up_path(root, conversation_id, workspace)
+        if not path.exists() and not path.is_symlink():
+            return None
+        if path.is_symlink() or path.parent.resolve() != path.parent.absolute():
+            raise ConversationError("conversation follow-up path is unsafe")
+        record = cls._read_json(path)
+        user_turns = record.get("user_turns")
+        if (
+            set(record) != {"conversation_id", "workspace_digest", "closed_at", "user_turns"}
+            or record.get("conversation_id") != conversation_id
+            or record.get("workspace_digest")
+            != hashlib.sha256(workspace.encode("utf-8")).hexdigest()
+            or not isinstance(user_turns, int)
+            or isinstance(user_turns, bool)
+            or user_turns < 0
+        ):
+            raise ConversationError("conversation follow-up index is invalid")
+        try:
+            _timestamp(record["closed_at"])
+        except (ConversationError, TypeError) as error:
+            raise ConversationError("conversation follow-up index is invalid") from error
+        return user_turns
+
+    def follow_up_inputs(self, *, workspace: str = "default") -> dict[str, Any]:
+        """The same follow-up inputs the list gives, for one conversation."""
+        manifest = self._manifest()
+        facts = ConversationFacts()
+        user_turns = 0
+        last_user: Mapping[str, Any] | None = None
+        last_assistant: Mapping[str, Any] | None = None
+        for chunk in manifest["chunks"]:
+            for turn in self._read_chunk(self._chunk_path(chunk["name"]), chunk["count"])["turns"]:
+                if turn["role"] == "user":
+                    user_turns += 1
+                    last_user = turn
+                elif turn["role"] == "assistant":
+                    facts.add_snapshot(turn.get("note_result_snapshot"))
+                    if last_user is None or turn["request_id"] == last_user["request_id"]:
+                        last_assistant = turn
+        if last_user is not None and (
+            last_assistant is None or last_assistant["request_id"] != last_user["request_id"]
+        ):
+            last_assistant = None
+        return {
+            "facts": facts,
+            "user_turns": user_turns,
+            "closed_at_user_turns": self._follow_up_closure(
+                self._root, self._conversation_id, workspace
+            ),
+            "status": last_assistant.get("status") if last_assistant else None,
+            "speaker_id": last_assistant.get("speaker_id") if last_assistant else None,
+            "offer_pending": _offers_next_step(last_assistant),
+        }
+
+    @classmethod
     def _archive_path(cls, root: Path, conversation_id: str, workspace: str) -> Path:
         workspace_digest = hashlib.sha256(workspace.encode("utf-8")).hexdigest()
         conversation_digest = hashlib.sha256(conversation_id.encode("utf-8")).hexdigest()
@@ -463,6 +608,7 @@ class LocalConversationStore:
         speaker_id: str | None = None,
         feedback_report: str | None = None,
         presentations: list[dict[str, Any]] | None = None,
+        addressed_agent: str | None = None,
     ) -> dict[str, Any]:
         """Append one turn using a constant-time operational request-id lookup."""
         _validate_id(request_id, "request_id")
@@ -476,6 +622,7 @@ class LocalConversationStore:
         if status is not None and (not isinstance(status, str) or len(status) > 80):
             raise ConversationError("turn is invalid")
         _validate_speaker_id(speaker_id, role)
+        _validate_addressed_agent(addressed_agent, role)
         if feedback_report is not None and (
             role != "assistant"
             or not isinstance(feedback_report, str)
@@ -496,6 +643,8 @@ class LocalConversationStore:
             candidate["feedback_report_original"] = feedback_report
         if presentations is not None:
             candidate["presentations"] = presentations
+        if addressed_agent is not None:
+            candidate["addressed_agent"] = addressed_agent
         _validate_turn(candidate)
         # Inspector detail is optional telemetry. Keep its existing safe projection when valid,
         # but never let a bad/mismatched detail object veto the visible product turn.
@@ -513,6 +662,7 @@ class LocalConversationStore:
                 existing["text"] != text
                 or ("status" in existing and existing["status"] != status)
                 or existing.get("speaker_id") != speaker_id
+                or existing.get("addressed_agent") != addressed_agent
                 or existing.get("feedback_report_original", existing.get("feedback_report"))
                 != feedback_report
                 or _original_presentations(existing.get("presentations"))
@@ -536,6 +686,7 @@ class LocalConversationStore:
                     or committed.get("note_result_snapshot")
                     != (snapshot.to_payload() if snapshot else None)
                     or committed.get("speaker_id") != speaker_id
+                    or committed.get("addressed_agent") != addressed_agent
                     or committed.get("feedback_report_original", committed.get("feedback_report"))
                     != feedback_report
                     or _original_presentations(committed.get("presentations"))
@@ -573,6 +724,8 @@ class LocalConversationStore:
             turn["feedback_report_original"] = feedback_report
         if presentations is not None:
             turn["presentations"] = presentations
+        if addressed_agent is not None:
+            turn["addressed_agent"] = addressed_agent
         chunk["turns"].append(turn)
         self._write(target, chunk)
         # The manifest is the visibility/commit point. Chunk and idempotency records
@@ -589,6 +742,7 @@ class LocalConversationStore:
             feedback_report=feedback_report,
             feedback_report_original=feedback_report,
             presentations=presentations,
+            addressed_agent=addressed_agent,
         )
         if chunks and target.name == chunks[-1]["name"]:
             chunks[-1]["count"] += 1
@@ -665,8 +819,13 @@ class LocalConversationStore:
         exclude_request_id: str | None = None,
         max_turns: int = _RECENT_CONTEXT_MAX_TURNS,
         max_bytes: int = _RECENT_CONTEXT_MAX_BYTES,
+        with_speakers: bool = False,
     ) -> list[dict[str, str]]:
-        """Return only complete newest role/text turns within explicit planner bounds."""
+        """Return only complete newest role/text turns within explicit planner bounds.
+
+        ``with_speakers`` adds who said each assistant turn (its ``speaker_id``), for an agent
+        that joins a conversation where others spoke before it.
+        """
         if (
             not isinstance(max_turns, int)
             or not isinstance(max_bytes, int)
@@ -702,6 +861,8 @@ class LocalConversationStore:
                 ):
                     continue
                 item = {"role": turn["role"], "text": turn["text"]}
+                if with_speakers and isinstance(turn.get("speaker_id"), str):
+                    item["speaker"] = turn["speaker_id"]
                 cost = len(
                     json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 )
@@ -714,6 +875,39 @@ class LocalConversationStore:
             if len(selected) >= max_turns:
                 break
         return list(reversed(selected))
+
+    def request_context(
+        self,
+        matches: Any,
+        *,
+        max_turns: int = _RECENT_CONTEXT_MAX_TURNS,
+        max_bytes: int = _RECENT_CONTEXT_MAX_BYTES,
+    ) -> tuple[str, list[dict[str, str]]] | None:
+        """The person's message of the first request ``matches`` accepts, and the turns before it.
+
+        For an action on something a past request wrote (a grey reference of its fact): what the
+        person said then and what the conversation already held, within the planner bounds.
+        """
+        if not self._main_directory().exists():
+            return None
+        earlier: list[dict[str, str]] = []
+        for entry in self._manifest()["chunks"]:
+            for turn in self._read_chunk(self._chunk_path(entry["name"]), entry["count"])["turns"]:
+                if turn["role"] == "user" and matches(turn["request_id"]):
+                    selected: list[dict[str, str]] = []
+                    size = 0
+                    for item in reversed(earlier):
+                        cost = len(json.dumps(item, ensure_ascii=False).encode("utf-8"))
+                        if len(selected) >= max_turns or size + cost > max_bytes:
+                            break
+                        selected.append(item)
+                        size += cost
+                    return turn["text"], list(reversed(selected))
+                item = {"role": turn["role"], "text": turn["text"]}
+                if isinstance(turn.get("speaker_id"), str):
+                    item["speaker"] = turn["speaker_id"]
+                earlier.append(item)
+        return None
 
     def _migrate_legacy_main(self) -> None:
         """Atomically stage legacy `main.json` conversion while preserving the source file."""
@@ -751,6 +945,7 @@ class LocalConversationStore:
                 feedback_report=turn.get("feedback_report"),
                 feedback_report_original=turn.get("feedback_report_original"),
                 presentations=turn.get("presentations"),
+                addressed_agent=turn.get("addressed_agent"),
                 root=staging,
             )
         self._write(
@@ -890,6 +1085,7 @@ class LocalConversationStore:
                 "feedback_report",
                 "feedback_report_original",
                 "presentations",
+                "addressed_agent",
             }
             or entry.get("request_id") != request_id
             or entry.get("role") != role
@@ -913,7 +1109,13 @@ class LocalConversationStore:
             "created_at": "2000-01-01T00:00:00+00:00",
             "status": entry.get("status"),
         }
-        for key in ("speaker_id", "feedback_report", "feedback_report_original", "presentations"):
+        for key in (
+            "speaker_id",
+            "feedback_report",
+            "feedback_report_original",
+            "presentations",
+            "addressed_agent",
+        ):
             if entry.get(key) is not None:
                 candidate[key] = entry[key]
         _validate_turn(candidate)
@@ -939,6 +1141,7 @@ class LocalConversationStore:
         feedback_report: str | None = None,
         feedback_report_original: str | None = None,
         presentations: list[dict[str, Any]] | None = None,
+        addressed_agent: str | None = None,
         root: Path | None = None,
     ) -> None:
         self._write(
@@ -958,6 +1161,7 @@ class LocalConversationStore:
                     else {}
                 ),
                 **({"presentations": presentations} if presentations is not None else {}),
+                **({"addressed_agent": addressed_agent} if addressed_agent is not None else {}),
             },
         )
 
@@ -1039,3 +1243,15 @@ class LocalConversationStore:
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
+
+
+def _offers_next_step(turn: Mapping[str, Any] | None) -> bool:
+    """A last answer that offers the person a next step they have not taken yet.
+
+    Structural only: a guide answer carrying a ``forge_proposal`` (continue with Hefesto).
+    """
+    presentations = turn.get("presentations") if isinstance(turn, Mapping) else None
+    return isinstance(presentations, list) and any(
+        isinstance(item, Mapping) and isinstance(item.get("forge_proposal"), Mapping)
+        for item in presentations
+    )

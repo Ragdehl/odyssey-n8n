@@ -1,0 +1,117 @@
+{
+ "title": "Arquitectura web de tres capas",
+ "description": "Esquema ilustrativo.",
+ "viewBox": [
+  0,
+  0,
+  560,
+  240
+ ],
+ "params": [],
+ "derived": [],
+ "elements": [
+  {
+   "type": "rect",
+   "x": 20,
+   "y": 90,
+   "width": 120,
+   "height": 46,
+   "rx": 8,
+   "fill": "paper",
+   "stroke": "ink"
+  },
+  {
+   "type": "text",
+   "x": 80,
+   "y": 118,
+   "text": "Navegador",
+   "anchor": "middle",
+   "font_size": 13
+  },
+  {
+   "type": "rect",
+   "x": 220,
+   "y": 90,
+   "width": 120,
+   "height": 46,
+   "rx": 8,
+   "fill": "paper",
+   "stroke": "ink"
+  },
+  {
+   "type": "text",
+   "x": 280,
+   "y": 118,
+   "text": "API",
+   "anchor": "middle",
+   "font_size": 13
+  },
+  {
+   "type": "rect",
+   "x": 420,
+   "y": 40,
+   "width": 120,
+   "height": 46,
+   "rx": 8,
+   "fill": "paper",
+   "stroke": "ink"
+  },
+  {
+   "type": "text",
+   "x": 480,
+   "y": 68,
+   "text": "Base de datos",
+   "anchor": "middle",
+   "font_size": 13
+  },
+  {
+   "type": "rect",
+   "x": 420,
+   "y": 140,
+   "width": 120,
+   "height": 46,
+   "rx": 8,
+   "fill": "paper",
+   "stroke": "ink"
+  },
+  {
+   "type": "text",
+   "x": 480,
+   "y": 168,
+   "text": "Cola",
+   "anchor": "middle",
+   "font_size": 13
+  },
+  {
+   "type": "arrow",
+   "x1": 140,
+   "y1": 113,
+   "x2": 218,
+   "y2": 113
+  },
+  {
+   "type": "arrow",
+   "x1": 340,
+   "y1": 105,
+   "x2": 418,
+   "y2": 66
+  },
+  {
+   "type": "arrow",
+   "x1": 340,
+   "y1": 121,
+   "x2": 418,
+   "y2": 160,
+   "dash": true
+  },
+  {
+   "type": "text",
+   "x": 180,
+   "y": 104,
+   "text": "HTTPS",
+   "anchor": "middle",
+   "font_size": 11,
+   "fill": "muted"
+  }
+ ]
+}

@@ -5,7 +5,7 @@ description: Contrato obligatorio de notas, identidad, Calendar, arquitectura, p
 
 # Contrato de dominio Odyssey
 
-El laboratorio aislado autorizado el 26/11/2026 tiene alcance y contrato experimental propios en [su documento central](../../../docs/experiments/semantic-reference-lab-20261126.md); no altera este contrato de producto.
+El [laboratorio aislado del 26/11/2026](../../../docs/experiments/semantic-reference-lab-20261126.md) es evidencia histórica; no altera este contrato de producto.
 
 **Arquitectura oficial de etapas (29/11/2026):** consultar [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md) para responsabilidades, entradas/salidas, estado y método. [ADR 0010](../../../docs/decisions/0010-post-mvp-sequential-decomposition.md) mantiene su rechazo a Router/E3 y su alcance de descomponer solo mensajes complejos; el gate único de 10–15 casos previo a cualquier otra fase y el orden fijo de Apps están sustituidos. Los holdouts nuevos se reservan a la etapa E2E final. Esta skill interpreta el contrato de producto y no certifica implementación de etapas.
 
@@ -15,7 +15,7 @@ El laboratorio aislado autorizado el 26/11/2026 tiene alcance y contrato experim
 
 ## Cola conversacional
 
-En la cadena `execute_product`, usa FIFO durable y preparación previa a Atlas. La impulsan threads de petición, sin worker/broker separado; mutaciones tipadas Notes quedan fuera de FIFO y Calendar inspeccionado es read-only. Contrato y límites por huella: [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md#estado-de-implementacion-en-la-base-indicada).
+En la cadena `execute_product`, usa FIFO durable y preparación previa a Atlas. La impulsan threads de petición, sin worker/broker separado; mutaciones tipadas Notes quedan fuera de FIFO y Calendar inspeccionado es read-only. Contrato y límites por huella: [ADR 0011](../../../docs/decisions/0011-stage-responsibilities-and-methodology.md#estado-de-implementación-en-la-base-indicada).
 
 Atom/Orfeo y cola tienen callers en la base actual; esto no certifica deploy. La división de alcances multifactuales independientes está integrada en DEV; ver límites y evidencia en ADR 0011. No se amplían herramientas, modelos, permisos o arquitectura por inferirlo de una dirección aprobada. No reintroducir Router/E3 ni supervisores.
 

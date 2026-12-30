@@ -1,0 +1,21 @@
+{
+ "run": "run2a",
+ "case": "W4",
+ "message": "He retrasado una hora la cita del dentista.",
+ "elapsed_s": 21.5,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado en tu nota personal que retrasaste una hora la cita del dentista y he actualizado su horario del 24 de diciembre de 10:00–10:45 a 11:00–11:45.",
+ "agent_usage": {
+  "input": 112293,
+  "output": 3529,
+  "calls": 5,
+  "cached": 0
+ },
+ "changed_notes": {
+  "events/dentista.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nend_at: \"2026-12-24T11:45:00+01:00\"\nend_date: \"2026-12-24\"\nid: \"dentista\"\nname: \"Dentista\"\nrevision: 3\nschema_version: 3\nstart_at: \"2026-12-24T11:00:00+01:00\"\nstart_date: \"2026-12-24\"\ntype: \"event\"\nupdated_at: \"2026-12-19T19:55:07+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- El dentista se ha movido al 24 de diciembre a las 10:00.\n  <!-- odyssey:fact request=unit-06f5c31f2aef7eead0fc71c53804942f474b3d2ec8b1281a30742a96ad996742 ordinal=0 -->",
+  "people/alex-test.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"alex-test\"\nname: \"Alex Test\"\nrevision: 5\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-19T19:55:07+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- Ya he [[tasks/regar-plantas|regado las plantas]] esta semana.\n  <!-- odyssey:fact request=unit-4d136c95fe9438dac8668e9d828534cb2fa6f1f3770c18acff14c22a9042d8fe ordinal=0 -->\n- He sacado la basura.\n  <!-- odyssey:fact request=unit-e1d98e0b0d8e5709ebe1c59e445918bca3a9298194ab791cc0c68115c96c3d94 ordinal=0 -->\n- Por fin terminé [[tasks/informe-anual|el informe anual]].\n  <!-- odyssey:fact request=unit-47e72f72767de7d3f89e19921212d4eac37fc5f196e3f9705404fe49c73be398 ordinal=0 -->\n- He retrasado una hora [[events/dentista|la cita del dentista]].\n  <!-- odyssey:fact request=unit-d25334d5a968bfab7a53a52c247cb49794761f88529e0a4fae188bb84261f62f ordinal=0 -->"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

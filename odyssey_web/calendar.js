@@ -3,7 +3,7 @@ import {appendFactPresentation, openFactReferenceEditor, createReferenceChip, ty
 import {createIcon} from "./icons.js";
 import {uiText as t} from "./ui-text.js";
 
-export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint = "/api/notes"} = {}) {
+export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint = "/api/notes", deferInitialLoad = false} = {}) {
   const monthView = root.querySelector("#calendar-month-view");
   const dayView = root.querySelector("#calendar-day-view");
   const title = root.querySelector("#calendar-month-title");
@@ -30,10 +30,13 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
   viewSwitcher?.setAttribute("aria-label", t("calendar.viewSelector"));
   const state = {
     month: localMonth(), monthValue: null, dayValue: null, editingDay: false,
-    monthCache: new Map(), view: readPreference("odyssey.calendar.view", "month", ["month", "7", "3", "1"]),
+    monthCache: new Map(), view: readPreference("odyssey.calendar.view", "month", CALENDAR_VIEWS),
     rangeStart: readPreference("odyssey.calendar.range-start", localDate()), returnView: "month", loading: false,
     zoom: clampZoom(readPreference("odyssey.calendar.zoom", 1)),
   };
+  // The separate Tasks view was removed (Edgar, 25/12/2026): tasks and reminders live in Hades and
+  // Hermes. A device that still remembers it opens the month instead, and forgets it.
+  if (readPreference("odyssey.calendar.view", "month") === "tasks") persistPreference("odyssey.calendar.view", "month");
   applyZoom();
   setIconOnly(zoomOut, "minus", t("calendar.zoomOut"));
   setIconOnly(zoomIn, "plus", t("calendar.zoomIn"));
@@ -226,9 +229,11 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
 
   function captureSection(captures) {
     const section = sectionWithHeading(t("calendar.captured"));
+    // One compact card per source note: its name and type head the card (opening the note) and its
+    // facts captured that day sit underneath, never one card per fact (Edgar, 25/12/2026).
     for (const capture of captures) {
       const group = document.createElement("article");
-      group.className = "calendar-related-group";
+      group.className = "calendar-related-group calendar-capture-card";
       group.append(noteButton(capture.source));
       const facts = document.createElement("div");
       facts.className = "calendar-related-blocks";
@@ -323,7 +328,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
   });
   viewSelect?.addEventListener("change", () => {
     const view = viewSelect.value;
-    if (!["month", "7", "3", "1"].includes(view)) return;
+    if (!CALENDAR_VIEWS.includes(view)) return;
     state.dayValue = null;
     state.editingDay = false;
     state.view = view;
@@ -351,8 +356,11 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
   setIconOnly(rangePrevious, "chevron-left", t("calendar.previousPeriod"));
   setIconOnly(rangeNext, "chevron-right", t("calendar.nextPeriod"));
   updateExpandButton();
-  if (state.view === "month") void loadMonth();
-  else void loadRange();
+  // Hades P4: a hidden Calendar loads on its first refresh instead of during page load.
+  if (!deferInitialLoad) {
+    if (state.view === "month") void loadMonth();
+    else void loadRange();
+  }
   return {state, openDay, loadMonth, loadRange, refresh};
 
   function setZoom(value) {
@@ -392,6 +400,10 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
     try {
       const dates = Array.from({length: count}, (_, index) => shiftDate(state.rangeStart, index));
       const months = [...new Set(dates.map((date) => date.slice(0, 7)))];
+      // The agenda is optional: a failure keeps the Calendar Day range usable.
+      const schedulePromise = requestCalendar({
+        endpoint, operation: "schedule", payload: {start_date: dates[0], day_count: count},
+      }).catch(() => null);
       await Promise.all(months.map(async (month) => {
         if (!state.monthCache.has(month)) {
           const value = await requestMonth(month);
@@ -399,7 +411,9 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
           state.monthCache.set(month, value);
         }
       }));
+      const schedule = await schedulePromise;
       if (generation !== periodRequestGeneration) return;
+      const agenda = new Map((schedule?.days ?? []).map((day) => [day.date, day]));
       state.month = dates[0].slice(0, 7);
       state.monthValue = state.monthCache.get(state.month);
       monthView.hidden = true;
@@ -409,7 +423,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
       updateViewButtons();
       rangeTitle.textContent = rangeLabel(dates[0], dates.at(-1), document.documentElement?.lang);
       rangeGrid.className = `calendar-range-grid calendar-range-${count}`;
-      rangeGrid.replaceChildren(...dates.map((date) => rangeDayButton(date)));
+      rangeGrid.replaceChildren(...dates.map((date) => rangeDayButton(date, agenda.get(date))));
       status.textContent = "";
     } catch (error) {
       if (generation !== periodRequestGeneration) return;
@@ -417,7 +431,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
     }
   }
 
-  function rangeDayButton(date) {
+  function rangeDayButton(date, agendaDay = null) {
     const day = state.monthCache.get(date.slice(0, 7))?.days.find((item) => item.date === date);
     const value = button("", () => void openDay(date));
     value.className = "calendar-range-day";
@@ -447,6 +461,7 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
       if (day.reference_count) indicators.append(indicator("referencia"));
       value.append(indicators);
     }
+    if (agendaDay && (agendaDay.all_day.length || agendaDay.timed.length)) value.append(agendaList(agendaDay));
     value.setAttribute("aria-label", day ? dayAriaLabel(day) : dayLabel(date, document.documentElement?.lang));
     return value;
   }
@@ -509,6 +524,46 @@ export function mountCalendar(root, {endpoint = "/api/calendar", notesEndpoint =
       status.textContent = t("calendar.fullscreenUnavailable");
     }
   }
+}
+
+function agendaList(day) {
+  const list = document.createElement("span");
+  list.className = "calendar-agenda";
+  const entry = (item, time) => {
+    const row = document.createElement("span");
+    row.className = `calendar-agenda-item calendar-agenda-${item.role}`;
+    row.dataset.noteId = item.note_id;
+    const when = document.createElement("span");
+    when.className = "calendar-agenda-time";
+    when.textContent = time;
+    const name = document.createElement("span");
+    name.className = "calendar-agenda-name";
+    name.textContent = item.role === "occurrence" ? item.name : `${t(`calendar.role.${item.role}`)} · ${item.name}`;
+    row.append(when, name);
+    if (item.recurring) {
+      const repeat = document.createElement("span");
+      repeat.className = "calendar-agenda-recurring";
+      repeat.textContent = "↻";
+      repeat.title = t("calendar.recurring");
+      repeat.setAttribute("aria-label", t("calendar.recurring"));
+      row.append(repeat);
+    }
+    if (item.completed) {
+      row.classList.add("calendar-agenda-completed");
+      const done = document.createElement("span");
+      done.className = "calendar-agenda-done";
+      done.textContent = "✓";
+      done.title = t("calendar.occurrenceDone");
+      done.setAttribute("aria-label", t("calendar.occurrenceDone"));
+      row.append(done);
+    }
+    return row;
+  };
+  for (const item of day.all_day) list.append(entry(item, t("calendar.allDay")));
+  for (const item of day.timed) {
+    list.append(entry(item, item.end_time ? `${item.start_time}–${item.end_time}` : item.start_time));
+  }
+  return list;
 }
 
 function sectionWithHeading(label) {
@@ -609,6 +664,8 @@ function localDate() {
   return `${now.getFullYear()}-${part(now.getMonth() + 1)}-${part(now.getDate())}`;
 }
 function localMonth() { return localDate().slice(0, 7); }
+const CALENDAR_VIEWS = Object.freeze(["month", "7", "3", "1"]);
+
 function readPreference(key, fallback, allowed = null) {
   try {
     const raw = globalThis.localStorage?.getItem(key);

@@ -1,0 +1,19 @@
+{
+ "run": "fresh2-t3",
+ "case": "T3",
+ "message": "He completado la tarea Regar las plantas de esta semana.",
+ "elapsed_s": 17.5,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que completaste esta semana la tarea «Regar las plantas» y he marcado su ocurrencia del 14 de diciembre de 2026 como completada.",
+ "agent_usage": {
+  "input": 64752,
+  "output": 2261,
+  "calls": 3
+ },
+ "changed_notes": {
+  "tasks/regar-plantas.md": "---\ncompleted_occurrences: [\"2026-12-14\"]\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"regar-plantas\"\nname: \"Regar las plantas\"\nplanned_start_at: \"2026-12-14T19:00:00+01:00\"\nrecurrence_frequency: \"weekly\"\nrecurrence_weekdays: [\"mo\"]\nrevision: 2\nschema_version: 3\nstatus: \"pending\"\ntype: \"task\"\nupdated_at: \"2026-12-19T18:34:47+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- He completado la tarea Regar las plantas de esta semana.\n  <!-- odyssey:fact request=unit-215241429a46cce1b1a8a7ef0f89e46105f1f48397b0dfad34e26c6d60bf8f89 ordinal=0 -->\n  <!-- odyssey:refs {\"v\":1,\"references\":[{\"role\":\"implicit_self_participant\",\"mention\":null,\"target_id\":\"alex\\u002dtest\",\"description\":null,\"reason\":null,\"candidate_ids\":[]}]} -->"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

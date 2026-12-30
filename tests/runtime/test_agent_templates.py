@@ -1,0 +1,128 @@
+"""Native agent templates on the personal-agent engine (Quirón v1 E2, 28/12/2026)."""
+
+from __future__ import annotations
+
+import pytest
+
+from odyssey_runtime import agent_capabilities as caps
+from odyssey_runtime import agent_templates
+from tests.runtime.test_personal_agents import ALEX, BEA, _op, _runtime, _vault_digest
+
+
+def test_quiron_template_is_a_guide_with_bounded_suggestions() -> None:
+    template = agent_templates.get("quiron")
+    assert agent_templates.template_ids() == ["quiron"]
+    es = template["definitions"]["es"]["instructions"]
+    for line in (
+        "No recomiendas ni buscas cursos",
+        "No enseñas",
+        "No examinas",
+        "Solo lo cambia la persona",
+    ):
+        assert line in es
+    permissions = agent_templates.permissions("quiron")
+    assert caps.autonomous_capabilities(permissions) == ["memory.own", "reminders.create"]
+    assert permissions["tasks.create"]["mode"] == "propose"
+    assert [section["kind"] for section in template["space"]] == [
+        "notes", "notes", "schedule", "reminders", "memory",
+    ]  # fmt: skip
+    knowledge = next(item for item in template["suggested_types"] if item["id"] == "knowledge")
+    assert knowledge["properties"][0]["constraints"]["enum"] == [
+        "to_explore", "learning", "understood", "applied",
+    ]  # fmt: skip
+
+
+def test_activating_a_template_needs_consent_and_grants_nothing_before(tmp_path) -> None:
+    runtime, executed = _runtime(tmp_path)
+    before = _vault_digest(tmp_path)
+    listed = _op(runtime, ALEX, "olimpo_agents")
+    assert [item["template_id"] for item in listed["templates"]] == ["quiron"]
+    assert listed["agents"] == []
+    begun = _op(runtime, ALEX, "gaia_begin", draft_id="gaia-quiron", template_id="quiron")
+    draft = begun["draft"]
+    assert draft["template_id"] == "quiron"
+    assert draft["definition"]["portrait"] == {"kind": "native", "id": "quiron"}
+    assert draft["definition"]["name"] in {"Quirón", "Chiron"}
+    assert _op(runtime, ALEX, "olimpo_agents")["agents"] == []  # a draft is not an agent
+    with pytest.raises(Exception, match="consent"):
+        _op(runtime, ALEX, "gaia_save", draft_id="gaia-quiron", expected_revision=draft["revision"],
+            consent={"accepted": True, "permissions_digest": "x", "autonomous": []})  # fmt: skip
+    # The person may lower a suggested grant before consenting; the portrait stays native.
+    lowered = {**draft["permissions"], "reminders.create": {"mode": "propose"}}
+    updated = _op(runtime, ALEX, "gaia_update", draft_id="gaia-quiron",
+                  expected_revision=draft["revision"], permissions=lowered,
+                  definition={"name": "Quirón", "portrait": {"kind": "native", "id": "quiron"}})["draft"]  # fmt: skip
+    with pytest.raises(Exception, match="portrait"):
+        _op(runtime, ALEX, "gaia_update", draft_id="gaia-quiron",
+            expected_revision=updated["revision"],
+            definition={"portrait": {"kind": "native", "id": "hermes"}})  # fmt: skip
+    saved = _op(runtime, ALEX, "gaia_save", draft_id="gaia-quiron",
+                expected_revision=updated["revision"],
+                consent={"accepted": True, "permissions_digest": updated["permissions_digest"],
+                         "autonomous": updated["autonomous"]})  # fmt: skip
+    agent = saved["agent"]
+    assert agent["template_id"] == "quiron" and agent["portrait"]["kind"] == "native"
+    assert agent["permissions"]["reminders.create"]["mode"] == "propose"
+    assert [s["id"] for s in agent["space"]] == [
+        "goals",
+        "knowledge",
+        "plan",
+        "reviews",
+        "progress",
+    ]
+    assert executed == [] and _vault_digest(tmp_path) == before  # no note, no type published
+    with pytest.raises(Exception, match="already active"):
+        _op(runtime, ALEX, "gaia_begin", draft_id="gaia-quiron-2", template_id="quiron")
+    # Another account activates its own instance; nothing is shared.
+    assert _op(runtime, BEA, "olimpo_agents")["agents"] == []
+    other = _op(runtime, BEA, "gaia_begin", draft_id="gaia-quiron", template_id="quiron")
+    assert other["draft"]["template_id"] == "quiron"
+
+
+def test_unknown_or_malformed_template_and_space_are_refused(tmp_path) -> None:
+    runtime, _ = _runtime(tmp_path)
+    with pytest.raises(Exception, match="template not found"):
+        _op(runtime, ALEX, "gaia_begin", draft_id="gaia-x", template_id="../hermes")
+    with pytest.raises(agent_templates.AgentTemplateError):
+        agent_templates.check_space([{"kind": "html", "id": "x"}])
+    with pytest.raises(agent_templates.AgentTemplateError):
+        agent_templates.check_space([{"kind": "notes", "id": "a", "types": []}])
+
+
+def _activate(runtime, actor=ALEX):
+    draft = _op(runtime, actor, "gaia_begin", draft_id="gaia-quiron", template_id="quiron")["draft"]
+    consent = {
+        "accepted": True,
+        "permissions_digest": draft["permissions_digest"],
+        "autonomous": draft["autonomous"],
+    }
+    return _op(
+        runtime,
+        actor,
+        "gaia_save",
+        draft_id="gaia-quiron",
+        expected_revision=draft["revision"],
+        consent=consent,
+    )["agent"]
+
+
+def test_agent_space_composes_existing_views_and_reports_what_it_cannot_read(tmp_path) -> None:
+    runtime, _ = _runtime(tmp_path)
+    agent = _activate(runtime)
+    _op(runtime, ALEX, "agent_memory", agent_id=agent["agent_id"], action="add", kind="state", expected_revision=0,
+        text="Vamos por el módulo 2.")  # fmt: skip
+    space = _op(runtime, ALEX, "agent_space", agent_id=agent["agent_id"])
+    by_id = {section["id"]: section for section in space["sections"]}
+    assert list(by_id) == ["goals", "knowledge", "plan", "reviews", "progress"]
+    # 28/12: goals is the generic Objetivo role; until the person prepares it with Hefesto or
+    # chooses an existing type for it (test_agent_onboarding), the section names it missing.
+    assert by_id["goals"].get("missing_types") == ["goal"], by_id["goals"].get("reason")
+    # The knowledge type is created by the person with Hefesto; until then the section says so.
+    assert (
+        by_id["knowledge"]["missing_types"] == ["knowledge"] and by_id["knowledge"]["items"] == []
+    )
+    assert by_id["plan"].get("unavailable") is True  # no Calendar service in this runtime
+    assert [item["text"] for item in by_id["progress"]["items"]] == ["Vamos por el módulo 2."]
+    # The space is the person's own view: another account cannot open this agent's space.
+    with pytest.raises(Exception, match="agent not found"):
+        _op(runtime, BEA, "agent_space", agent_id=agent["agent_id"])

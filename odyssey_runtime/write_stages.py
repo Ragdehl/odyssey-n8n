@@ -98,11 +98,20 @@ class PublicAthenaGuide:
         conversation_context: Sequence[Mapping[str, str]],
         authorized_read_context: Sequence[Mapping[str, Any]] = (),
         interface_language: str | None = None,
+        *,
+        calls: list[dict[str, Any]] | None = None,
     ) -> Mapping[str, Any]:
+        """``calls`` receives one entry per provider request actually sent by this answer:
+        its usage (cached input included) once the provider responded, ``None`` otherwise.
+        Evidence only: it changes neither the request nor how the response is read."""
+        self.last_usage = None
         prompt = (_ROOT / "odyssey_runtime/prompts/athena-guide.txt").read_text(encoding="utf-8")
         documentation = (_ROOT / "docs/product/athena-guide-capabilities.md").read_text(
             encoding="utf-8"
         )
+        call: dict[str, Any] = {"usage": None, "responded": False}
+        if calls is not None:
+            calls.append(call)
         response = self.client.responses.create(
             model=self.MODEL,
             reasoning={"effort": "low"},
@@ -192,9 +201,9 @@ class PublicAthenaGuide:
                 }
             },
         )
-        result = _parse_response(response)
+        call.update(usage=normalize_provider_usage(response), responded=True)
         self.last_usage = _usage(response)
-        return result
+        return _parse_response(response)
 
 
 def authenticated_self_reference(

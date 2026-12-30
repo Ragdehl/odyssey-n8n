@@ -19,6 +19,15 @@ export function renderInsightsChart(widget, translate = t) {
   })).filter((item) => Number.isFinite(item.value));
   const figure = document.createElement("figure");
   figure.className = `insight-chart insight-chart-${chart.type}`;
+  // A single-measure chart whose measure column is absent from its rows cannot be drawn: say so
+  // instead of an empty axis or a KPI of 0 (Iris DEV bug, 25/12/2026).
+  if (["bar", "line", "donut", "kpi"].includes(chart.type) && yIndex < 0) {
+    const message = document.createElement("p");
+    message.className = "insight-state-message";
+    message.textContent = translate("insights.chartIncomplete");
+    figure.append(message);
+    return figure;
+  }
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", chart.type === "kpi" ? "0 0 360 160" : "0 0 720 300");
   svg.setAttribute("role", "img");

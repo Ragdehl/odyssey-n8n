@@ -1,0 +1,73 @@
+{
+ "run": "run2a",
+ "case": "T1",
+ "message": "Tengo que sacar la basura cada lunes a las 20:00.",
+ "elapsed_s": 14.0,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que tienes que sacar la basura cada lunes a las 20:00 como una tarea recurrente asignada a ti.",
+ "agent_usage": {
+  "input": 43686,
+  "output": 2582,
+  "calls": 2,
+  "cached": 0
+ },
+ "changed_notes": {
+  "Sacar la basura - 57e90ca6-9992-4477-9843-f21eea694bf2.md": "---\nassignee: \"alex-test\"\ncreated_at: \"2026-12-19T19:55:44+01:00\"\ncreated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\nid: \"57e90ca6-9992-4477-9843-f21eea694bf2\"\nname: \"Sacar la basura\"\nplanned_start_at: \"2026-12-21T20:00:00+01:00\"\nrecurrence_frequency: \"weekly\"\nrecurrence_weekdays: [\"mo\"]\nrevision: 1\nschema_version: 3\ntype: \"task\"\nupdated_at: \"2026-12-19T19:55:44+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- Tengo que sacar la basura cada lunes a las 20:00.\n  <!-- odyssey:fact request=unit-f4b483575f783d5530f5e68ee8dffbc28329b75b1af4eafd6bcf5dcc6198fbcb ordinal=0 -->\n  <!-- odyssey:refs {\"v\":1,\"references\":[{\"role\":\"implicit_self_participant\",\"mention\":null,\"target_id\":\"alex\\u002dtest\",\"description\":null,\"reason\":null,\"candidate_ids\":[]}]} -->"
+ },
+ "removed_notes": [],
+ "reminders_after": [
+  {
+   "id": "rem-da9f1333565e2a92",
+   "text": "Llamar al taller",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-20T09:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": null,
+   "links": [],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T18:55:26+00:00",
+   "updated_at": "2026-12-19T18:55:26+00:00",
+   "link_names": {},
+   "next_fire_at": "2026-12-20T09:00:00+01:00"
+  },
+  {
+   "id": "rem-3e0f821397af31b7",
+   "text": "Recordar el cumpleaños de Ana Navas",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "note",
+    "note_id": "ana-navas",
+    "property": "birth_date",
+    "time": "09:00"
+   },
+   "offsets": [
+    "PT0S",
+    "-P1M"
+   ],
+   "recurrence": {
+    "frequency": "yearly"
+   },
+   "links": [
+    "ana-navas"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T18:55:33+00:00",
+   "updated_at": "2026-12-19T18:55:33+00:00",
+   "anchor_note_name": "Ana Navas",
+   "link_names": {
+    "ana-navas": "Ana Navas"
+   },
+   "next_fire_at": "2027-02-28T09:00:00+01:00"
+  }
+ ]
+}

@@ -1,0 +1,184 @@
+{
+ "title": "Oferta y demanda",
+ "description": "Simulación ilustrativa con valores inventados.",
+ "viewBox": [
+  0,
+  0,
+  480,
+  260
+ ],
+ "params": [
+  {
+   "id": "a",
+   "kind": "slider",
+   "label": "Demanda base",
+   "min": 4,
+   "max": 12,
+   "step": 0.5,
+   "value": 10
+  },
+  {
+   "id": "b",
+   "kind": "slider",
+   "label": "Sensibilidad",
+   "min": 0.2,
+   "max": 1.5,
+   "step": 0.1,
+   "value": 0.8
+  }
+ ],
+ "derived": [
+  {
+   "id": "q",
+   "expr": "clamp(a / (b + 0.5), 0, 10)"
+  },
+  {
+   "id": "p",
+   "expr": "q * 0.5"
+  }
+ ],
+ "elements": [
+  {
+   "type": "line",
+   "x1": 40,
+   "y1": 200,
+   "x2": 460,
+   "y2": 200
+  },
+  {
+   "type": "line",
+   "x1": 40,
+   "y1": 20,
+   "x2": 40,
+   "y2": 200
+  },
+  {
+   "type": "polyline",
+   "points": [
+    [
+     {
+      "expr": "40 + 0*40"
+     },
+     {
+      "expr": "200 - (a - b*0) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 1*40"
+     },
+     {
+      "expr": "200 - (a - b*1) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 2*40"
+     },
+     {
+      "expr": "200 - (a - b*2) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 3*40"
+     },
+     {
+      "expr": "200 - (a - b*3) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 4*40"
+     },
+     {
+      "expr": "200 - (a - b*4) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 5*40"
+     },
+     {
+      "expr": "200 - (a - b*5) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 6*40"
+     },
+     {
+      "expr": "200 - (a - b*6) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 7*40"
+     },
+     {
+      "expr": "200 - (a - b*7) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 8*40"
+     },
+     {
+      "expr": "200 - (a - b*8) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 9*40"
+     },
+     {
+      "expr": "200 - (a - b*9) * 15"
+     }
+    ],
+    [
+     {
+      "expr": "40 + 10*40"
+     },
+     {
+      "expr": "200 - (a - b*10) * 15"
+     }
+    ]
+   ],
+   "stroke": "accent",
+   "stroke_width": 2
+  },
+  {
+   "type": "polyline",
+   "points": [
+    [
+     40,
+     200
+    ],
+    [
+     440,
+     50
+    ]
+   ],
+   "stroke": "#2e8b57",
+   "stroke_width": 2
+  },
+  {
+   "type": "circle",
+   "cx": {
+    "expr": "40 + q*40"
+   },
+   "cy": {
+    "expr": "200 - p*15"
+   },
+   "r": 6,
+   "fill": "#d9534f"
+  },
+  {
+   "type": "text",
+   "x": 300,
+   "y": 40,
+   "text": "Equilibrio: q = {q:.1f}, p = {p:.1f}",
+   "font_size": 12
+  }
+ ]
+}

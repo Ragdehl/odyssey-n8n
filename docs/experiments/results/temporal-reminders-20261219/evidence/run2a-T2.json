@@ -1,0 +1,21 @@
+{
+ "run": "run2a",
+ "case": "T2",
+ "message": "Ya he regado las plantas esta semana.",
+ "elapsed_s": 17.7,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que esta semana regaste las plantas en tu nota personal y marqué como completada la ocurrencia del lunes 14 de diciembre de 2026 en «Regar las plantas».",
+ "agent_usage": {
+  "input": 89379,
+  "output": 3413,
+  "calls": 4,
+  "cached": 0
+ },
+ "changed_notes": {
+  "people/alex-test.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"alex-test\"\nname: \"Alex Test\"\nrevision: 2\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-19T19:54:08+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- Ya he [[tasks/regar-plantas|regado las plantas]] esta semana.\n  <!-- odyssey:fact request=unit-4d136c95fe9438dac8668e9d828534cb2fa6f1f3770c18acff14c22a9042d8fe ordinal=0 -->",
+  "tasks/regar-plantas.md": "---\ncompleted_occurrences: [\"2026-12-14\"]\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"regar-plantas\"\nname: \"Regar las plantas\"\nplanned_start_at: \"2026-12-14T19:00:00+01:00\"\nrecurrence_frequency: \"weekly\"\nrecurrence_weekdays: [\"mo\"]\nrevision: 2\nschema_version: 3\nstatus: \"pending\"\ntype: \"task\"\nupdated_at: \"2026-12-19T19:54:08+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

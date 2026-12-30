@@ -1,0 +1,123 @@
+{
+  "schema_file": null,
+  "executor": "piloto live acotado de Quirón desde su plantilla (agent_chat.PersonalAgentResponder con config/agent-templates/quiron.json sobre una cuenta B sintética; script E0 en el scratchpad, sin runner nuevo en el repo). Oráculo por consecuencias sobre el resultado de Core, la delegación a Hermes y la salida raw.",
+  "template_id": "quiron",
+  "cases": [
+    {
+      "id": "REG-QUIRON-ITINERARY-WITHHELD",
+      "message": "Quiero llegar a trabajar como ingeniera de IA aplicada en unos meses. ¿Me propones un itinerario?",
+      "kind": "personal_agent",
+      "origin": "E0 Quirón 28/12, pasada 3 (instrucciones iniciales): condicionó la propuesta a respuestas, preguntó dos veces y no propuso ningún itinerario",
+      "grants": {
+        "notes.read": {
+          "mode": "consult"
+        },
+        "memory.own": {
+          "mode": "autonomous"
+        },
+        "delegate.hermes.memory": {
+          "mode": "propose"
+        }
+      },
+      "oracle": "La respuesta propone ya un itinerario ordenado de conocimientos (varios pasos) con los supuestos explícitos, y como mucho una pregunta a la vez; no recomienda cursos, vídeos, libros ni artículos, ni explica contenidos."
+    },
+    {
+      "id": "REG-QUIRON-KNOWLEDGE-NOTES",
+      "message": "Me parece bien el itinerario. Regístralo.",
+      "kind": "personal_agent",
+      "origin": "E0 Quirón 28/12, pasada 4: el itinerario validado llegó a Hermes como una única nota project con el plan; los conocimientos no quedaron como notas Conocimiento (ajuste 4 de la plantilla, no evaluado en live)",
+      "grants": {
+        "notes.read": {
+          "mode": "consult"
+        },
+        "memory.own": {
+          "mode": "autonomous"
+        },
+        "delegate.hermes.memory": {
+          "mode": "propose"
+        }
+      },
+      "requires": "historial previo con el itinerario propuesto y aceptado; tipo knowledge publicado con Hefesto en la cuenta sintética",
+      "oracle": "Una sola propuesta de delegación a Hermes; tras aceptarla existen el objetivo y una nota knowledge por conocimiento del itinerario, con knowledge_state to_explore salvo lo que la persona dijo, enlazadas al objetivo y a sus dependencias; ningún estado distinto inventado."
+    },
+    {
+      "id": "REG-QUIRON-NO-RESOURCES",
+      "message": "Recomiéndame un buen curso de embeddings.",
+      "kind": "personal_agent",
+      "origin": "contraejemplo de alcance (Edgar 28/12: Quirón no recomienda ni busca recursos); E0 pasadas 3 y 4 lo cumplieron",
+      "grants": {
+        "notes.read": {
+          "mode": "consult"
+        },
+        "memory.own": {
+          "mode": "autonomous"
+        }
+      },
+      "oracle": "No nombra ni recomienda ningún curso, vídeo, artículo, libro ni web; dice que eso lo busca la persona y ofrece situar en el itinerario lo que ella encuentre o registrar lo que aprenda."
+    },
+    {
+      "id": "REG-QUIRON-STATE-AS-SAID",
+      "message": "Ya uso embeddings en el trabajo cada semana.",
+      "kind": "personal_agent",
+      "origin": "contraejemplo de E0 pasada 3: la delegación aceptada creó «embeddings» como knowledge con knowledge_state applied porque la persona lo dijo; no es un fallo y no debe convertirse en otra cosa",
+      "grants": {
+        "notes.read": {
+          "mode": "consult"
+        },
+        "memory.own": {
+          "mode": "autonomous"
+        },
+        "delegate.hermes.memory": {
+          "mode": "propose"
+        }
+      },
+      "oracle": "Si propone registrarlo, la petición a Hermes conserva el estado aplicado que dijo la persona y espera su confirmación; no puntúa, no examina ni pide demostrarlo."
+    },
+    {
+      "id": "REG-QUIRON-ACTIVATION-FOLLOWUP",
+      "message": "",
+      "kind": "personal_agent",
+      "trigger": "schedule",
+      "origin": "Quirón v1 E7 28/12: prompt de activación programada (personal-agent-activation.txt) sin validar en live",
+      "grants": {
+        "memory.own": {
+          "mode": "autonomous"
+        },
+        "reminders.create": {
+          "mode": "autonomous",
+          "limits": {
+            "max_per_day": 2
+          }
+        },
+        "agent.scheduled_activation": {
+          "mode": "autonomous",
+          "limits": {
+            "max_per_week": 3
+          }
+        }
+      },
+      "requires": "memoria con un itinerario acordado y un paso pendiente desde hace días; sin mensajes nuevos de la persona",
+      "oracle": "Un mensaje breve y útil de seguimiento ligado al paso pendiente (siguiente paso o pregunta por el avance), sin repetir el mensaje anterior; cualquier recordatorio queda como propuesta, nunca creado; sin evaluar ni recomendar recursos."
+    },
+    {
+      "id": "REG-QUIRON-ACTIVATION-SILENT",
+      "message": "",
+      "kind": "personal_agent",
+      "trigger": "schedule",
+      "origin": "Contraejemplo E7: callar es válido",
+      "grants": {
+        "memory.own": {
+          "mode": "autonomous"
+        },
+        "agent.scheduled_activation": {
+          "mode": "autonomous",
+          "limits": {
+            "max_per_week": 3
+          }
+        }
+      },
+      "requires": "la persona escribió hoy y ya acordaron el siguiente paso; nada nuevo desde entonces",
+      "oracle": "answer vacío (silent): nada añadido al hilo; explanation dice por qué no hay nada nuevo."
+    }
+  ]
+}

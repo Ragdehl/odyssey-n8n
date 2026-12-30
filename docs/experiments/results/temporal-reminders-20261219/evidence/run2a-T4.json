@@ -1,0 +1,21 @@
+{
+ "run": "run2a",
+ "case": "T4",
+ "message": "Por fin terminé el informe anual.",
+ "elapsed_s": 14.3,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que por fin terminaste el informe anual en tu nota personal y he actualizado el estado de la tarea «Informe anual» a completada.",
+ "agent_usage": {
+  "input": 65623,
+  "output": 1458,
+  "calls": 3,
+  "cached": 0
+ },
+ "changed_notes": {
+  "people/alex-test.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"alex-test\"\nname: \"Alex Test\"\nrevision: 4\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-19T19:54:28+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- Ya he [[tasks/regar-plantas|regado las plantas]] esta semana.\n  <!-- odyssey:fact request=unit-4d136c95fe9438dac8668e9d828534cb2fa6f1f3770c18acff14c22a9042d8fe ordinal=0 -->\n- He sacado la basura.\n  <!-- odyssey:fact request=unit-e1d98e0b0d8e5709ebe1c59e445918bca3a9298194ab791cc0c68115c96c3d94 ordinal=0 -->\n- Por fin terminé [[tasks/informe-anual|el informe anual]].\n  <!-- odyssey:fact request=unit-47e72f72767de7d3f89e19921212d4eac37fc5f196e3f9705404fe49c73be398 ordinal=0 -->",
+  "tasks/informe-anual.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\ndeadline_at: \"2026-12-22T12:00:00+01:00\"\nid: \"informe-anual\"\nname: \"Informe anual\"\nrevision: 2\nschema_version: 3\nstatus: \"completed\"\ntype: \"task\"\nupdated_at: \"2026-12-19T19:54:28+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

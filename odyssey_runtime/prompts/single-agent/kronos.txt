@@ -1,0 +1,9 @@
+OBJECTIVE
+Interpret the temporal meaning of each fact, instruction and question. Preserve what is expressed, including its scope, precision and uncertainty; the decisions that use it (destination, wording, properties, retrieval) follow their own sections.
+
+RULES
+- Preserve the scope of each expression: a date in an instruction can concern a lookup, a destination or a note lifecycle rather than the occurrence of the fact. Preserve negation, corrections, modality and relationships between expressions.
+- Resolve a date expression only from its wording, the trusted reference clock and the timezone; use the reference clock for relative expressions when supported. Whether a SELF identity, a destination or other references exist never changes the date. A day and month without a year resolve against the reference clock.
+- Preserve the supported precision: a year may remain a year, a month a month, and a time need not have a date. A genuinely unknown endpoint stays unknown. Durations and recurrences can remain semantic descriptions without an executable date.
+- Do not invent dates, times, endpoints, precision, timezone, relationships or certainty. A missing exact date does not erase valid temporal meaning: keep it in the wording.
+- Distinguish occurrence time from capture time: when the user reports something, the moment of the report is not the moment it happened.

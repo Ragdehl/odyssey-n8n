@@ -1,0 +1,436 @@
+// Rich blocks of a note body or a thread (Quirón v1, 28/12/2026): code, tables, images, link
+// cards, Iris visuals and saved Iris charts. Every value is placed with textContent or a safe
+// attribute; images come only as data: URLs Core attached, so the page never loads a third party.
+import {renderInsightsChart} from "./insights-chart.js";
+import {renderVisual} from "./visual.js";
+
+export const RICH_KINDS = new Set(["code", "table", "image", "link_card", "visual", "iris_snapshot"]);
+const SAFE_IMAGE = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+
+function safeUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function code(data, translate) {
+  const figure = document.createElement("figure");
+  figure.className = "note-code";
+  if (data.language) {
+    const label = document.createElement("figcaption");
+    label.textContent = data.language === "mermaid" ? translate("rich.mermaid") : data.language;
+    figure.append(label);
+  }
+  const pre = document.createElement("pre");
+  const element = document.createElement("code");
+  element.textContent = data.text || "";
+  pre.append(element);
+  figure.append(pre);
+  return figure;
+}
+
+function table(data) {
+  const wrap = document.createElement("div");
+  wrap.className = "note-table";
+  const element = document.createElement("table");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const cell of data.header || []) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = cell;
+    headRow.append(th);
+  }
+  head.append(headRow);
+  const body = document.createElement("tbody");
+  for (const row of data.rows || []) {
+    const tr = document.createElement("tr");
+    for (const cell of row) {
+      const td = document.createElement("td");
+      td.textContent = cell;
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  element.append(head, body);
+  wrap.append(element);
+  return wrap;
+}
+
+function image(data, translate) {
+  const figure = document.createElement("figure");
+  figure.className = "note-image";
+  if (typeof data.src === "string" && SAFE_IMAGE.test(data.src)) {
+    const img = document.createElement("img");
+    img.src = data.src;
+    img.alt = data.alt || "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    figure.append(img);
+  } else {
+    const missing = document.createElement("p");
+    missing.className = "note-image-missing";
+    missing.textContent = translate("rich.imageUnavailable");
+    figure.append(missing);
+  }
+  if (data.alt) {
+    const caption = document.createElement("figcaption");
+    caption.textContent = data.alt;
+    figure.append(caption);
+  }
+  return figure;
+}
+
+function linkCard(data, translate) {
+  const card = document.createElement("article");
+  card.className = "note-link-card";
+  const href = safeUrl(data.url);
+  if (typeof data.thumbnail_src === "string" && SAFE_IMAGE.test(data.thumbnail_src)) {
+    const img = document.createElement("img");
+    img.src = data.thumbnail_src;
+    img.alt = "";
+    img.loading = "lazy";
+    card.append(img);
+  }
+  const text = document.createElement("div");
+  text.className = "note-link-card-text";
+  const title = document.createElement(href ? "a" : "span");
+  title.className = "note-link-card-title";
+  title.textContent = data.title || data.url || "";
+  if (href) {
+    title.href = href;
+    title.target = "_blank";
+    title.rel = "noopener noreferrer";
+  }
+  text.append(title);
+  if (data.source) {
+    const source = document.createElement("span");
+    source.className = "note-link-card-source";
+    source.textContent = data.source;
+    text.append(source);
+  }
+  if (data.summary) {
+    const summary = document.createElement("p");
+    summary.textContent = data.summary;
+    text.append(summary);
+  }
+  if ((data.tags || []).length) {
+    const tags = document.createElement("ul");
+    tags.className = "note-link-card-tags";
+    tags.setAttribute("aria-label", translate("rich.tags"));
+    for (const tag of data.tags) {
+      const item = document.createElement("li");
+      item.textContent = tag;
+      tags.append(item);
+    }
+    text.append(tags);
+  }
+  const url = document.createElement("span");
+  url.className = "note-link-card-url";
+  url.textContent = data.url || "";
+  text.append(url);
+  card.append(text);
+  return card;
+}
+
+function snapshot(data, translate) {
+  const figure = renderInsightsChart({chart: data.chart, columns: data.columns, rows: data.rows}, translate);
+  figure.classList?.add("note-iris-snapshot");
+  if (data.captured_at) {
+    const when = document.createElement("p");
+    when.className = "note-iris-snapshot-date";
+    when.textContent = translate("rich.snapshotAt", {date: data.captured_at.slice(0, 10)});
+    figure.append(when);
+  }
+  return figure;
+}
+
+/** The element for one rich block, or null when the kind is not a rich one. */
+export function renderRichBlock(block, {translate = (key) => key} = {}) {
+  const data = block && block.data;
+  if (!data || !RICH_KINDS.has(block.kind)) return null;
+  if (block.kind === "code") return code(data, translate);
+  if (block.kind === "table") return table(data);
+  if (block.kind === "image") return image(data, translate);
+  if (block.kind === "link_card") return linkCard(data, translate);
+  if (block.kind === "visual") return renderVisual(data.spec, {translate});
+  return snapshot(data, translate);
+}
+
+const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)[^`]*$/;
+
+/** Split thread text into plain text and fenced code, by the same line rules as Core. */
+export function threadTextParts(text) {
+  const parts = [];
+  const lines = String(text ?? "").split("\n");
+  let buffer = [];
+  let fence = null;
+  const flushText = () => { if (buffer.join("\n").trim()) parts.push({kind: "text", text: buffer.join("\n").replace(/^\n+|\n+$/g, "")}); buffer = []; };
+  for (const line of lines) {
+    if (fence) {
+      const closing = line.trim();
+      if (closing.length >= fence.marker.length && [...closing].every((char) => char === fence.marker[0])) {
+        parts.push({kind: "code", language: fence.language, text: fence.lines.join("\n")});
+        fence = null;
+      } else fence.lines.push(line);
+      continue;
+    }
+    const match = FENCE_LINE.exec(line);
+    if (match) { flushText(); fence = {marker: match[1], language: match[2].toLowerCase(), lines: []}; continue; }
+    buffer.push(line);
+  }
+  if (fence) parts.push({kind: "code", language: fence.language, text: fence.lines.join("\n")});
+  flushText();
+  return parts;
+}
+
+/** A thread message body: plain paragraphs as text, fenced code as code figures. */
+function threadVisual(part, translate, save) {
+  if (part.language !== "odyssey-visual") return null;
+  let spec;
+  try { spec = JSON.parse(part.text); } catch { return null; }
+  if (!spec || typeof spec !== "object" || Array.isArray(spec) || !Array.isArray(spec.elements)) return null;
+  const figure = renderVisual(spec, {translate});
+  if (save) figure.append(saveToNoteButton({kind: "visual", data: spec}, {...save, translate}));
+  return figure;
+}
+
+/** Thread text with fenced code; an ``odyssey-visual`` fence is drawn and can be kept in a note. */
+export function renderThreadText(body, text, {translate = (key) => key, save = null} = {}) {
+  const parts = threadTextParts(text);
+  if (!parts.some((part) => part.kind === "code")) { body.textContent = text; return body; }
+  body.replaceChildren();
+  for (const part of parts) {
+    const visual = part.kind === "code" ? threadVisual(part, translate, save) : null;
+    if (visual) body.append(visual);
+    else if (part.kind === "code") body.append(code({language: part.language, text: part.text}, translate));
+    else { const p = document.createElement("p"); p.textContent = part.text; body.append(p); }
+  }
+  return body;
+}
+
+// Quirón v1 (28/12/2026): what the person adds to a note by hand. The page only collects what the
+// person writes or uploads; Core checks the shape and inserts it exactly (with undo).
+const MAX_UPLOAD = 680_000;
+
+// A starting point the person edits: a neuron whose output follows a weight slider.
+const NEURON_EXAMPLE = Object.freeze({
+  title: "Neurona", viewBox: [0, 0, 360, 160],
+  params: [{id: "x", kind: "slider", label: "Entrada", min: 0, max: 1, value: 0.6}, {id: "w", kind: "slider", label: "Peso", min: -2, max: 2, value: 1}],
+  derived: [{id: "y", expr: "sigmoid(w * x * 4 - 1)"}],
+  elements: [
+    {type: "circle", cx: 60, cy: 80, r: 22, fill: "muted"},
+    {type: "arrow", x1: 84, y1: 80, x2: 200, y2: 80, stroke: "ink", stroke_width: {expr: "1 + 3 * abs(w)"}},
+    {type: "circle", cx: 240, cy: 80, r: {expr: "12 + 26 * y"}, fill: "accent"},
+    {type: "text", x: 200, y: 140, text: "y = {y:.2f}", fill: "ink"},
+  ],
+});
+
+function field(documentImpl, labelText, input) {
+  const label = documentImpl.createElement("label");
+  label.className = "rich-composer-field";
+  const caption = documentImpl.createElement("span");
+  caption.textContent = labelText;
+  label.append(caption, input);
+  return label;
+}
+
+function input(documentImpl, name, type = "text", max = 300) {
+  const element = documentImpl.createElement(type === "textarea" ? "textarea" : "input");
+  if (type !== "textarea") element.type = type;
+  element.name = name;
+  if (max) element.maxLength = max;
+  return element;
+}
+
+/** Read a file as base64 (without the data: prefix). */
+export async function fileBase64(file) {
+  const buffer = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let index = 0; index < buffer.length; index += 0x8000) binary += String.fromCharCode(...buffer.subarray(index, index + 0x8000));
+  return globalThis.btoa(binary);
+}
+
+/** A raster photo shrunk in the page until it fits the upload bound; SVG and small files as they are. */
+export async function uploadPayload(file, {createBitmap = globalThis.createImageBitmap, documentImpl = globalThis.document} = {}) {
+  const type = String(file?.type || "");
+  if (type === "image/svg+xml" || (file.size <= MAX_UPLOAD && /^image\/(png|jpeg|webp|gif)$/.test(type))) {
+    return {media_type: type, data_base64: await fileBase64(file)};
+  }
+  if (!/^image\//.test(type) || typeof createBitmap !== "function") throw new Error("ASSET_UNSUPPORTED");
+  const bitmap = await createBitmap(file);
+  for (const side of [2048, 1600, 1200, 900]) {
+    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    const canvas = documentImpl.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.82));
+    if (blob && blob.size <= MAX_UPLOAD) return {media_type: "image/webp", data_base64: await fileBase64(blob)};
+  }
+  throw new Error("ASSET_TOO_LARGE");
+}
+
+/**
+ * The «add to this note» panel: a link card, an image or SVG, or code. ``onSubmit`` receives
+ * ``{kind, data}`` (an image arrives as ``{kind: "image", file, alt}`` for the caller to upload);
+ * ``onPreview(url)`` is optional and may return ``{title, source, kind, thumbnail, thumbnail_src}``.
+ */
+export function richComposer({translate = (key) => key, onSubmit, onPreview = null, onCancel = null, documentImpl = globalThis.document} = {}) {
+  const form = documentImpl.createElement("form");
+  form.className = "rich-composer";
+  const kind = documentImpl.createElement("select");
+  kind.name = "kind";
+  for (const value of ["link_card", "image", "visual", "code"]) {
+    const option = documentImpl.createElement("option");
+    option.value = value; option.textContent = translate(`richAdd.kind.${value}`);
+    kind.append(option);
+  }
+  kind.value = "link_card";
+  const fields = {
+    url: input(documentImpl, "url", "url", 2000), title: input(documentImpl, "title"),
+    source: input(documentImpl, "source", "text", 120), summary: input(documentImpl, "summary", "textarea", 1200),
+    tags: input(documentImpl, "tags", "text", 300), file: input(documentImpl, "file", "file", 0),
+    alt: input(documentImpl, "alt"), language: input(documentImpl, "language", "text", 30),
+    code: input(documentImpl, "code", "textarea", 20000),
+    spec: input(documentImpl, "spec", "textarea", 60000),
+  };
+  const example = documentImpl.createElement("button");
+  example.type = "button"; example.className = "gaia-secondary"; example.textContent = translate("richAdd.visualExample");
+  example.addEventListener("click", () => { fields.spec.value = JSON.stringify(NEURON_EXAMPLE, null, 1); });
+  fields.file.accept = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml";
+  let thumbnail = null;
+  const preview = documentImpl.createElement("button");
+  preview.type = "button"; preview.className = "gaia-secondary"; preview.textContent = translate("richAdd.preview");
+  preview.hidden = typeof onPreview !== "function";
+  const note = documentImpl.createElement("p"); note.className = "rich-composer-note";
+  preview.addEventListener("click", async () => {
+    preview.disabled = true;
+    try {
+      const found = await onPreview(fields.url.value.trim());
+      if (found?.available) {
+        if (found.title && !fields.title.value) fields.title.value = found.title;
+        if (found.source && !fields.source.value) fields.source.value = found.source;
+        thumbnail = found.thumbnail || null;
+        note.textContent = translate(thumbnail ? "richAdd.previewThumb" : "richAdd.previewTitle");
+      } else note.textContent = translate("richAdd.previewNone");
+    } catch { note.textContent = translate("richAdd.previewNone"); }
+    preview.disabled = false;
+  });
+  const groups = {
+    link_card: [field(documentImpl, translate("richAdd.url"), fields.url), preview, field(documentImpl, translate("richAdd.title"), fields.title),
+      field(documentImpl, translate("richAdd.source"), fields.source), field(documentImpl, translate("richAdd.summary"), fields.summary),
+      field(documentImpl, translate("richAdd.tags"), fields.tags)],
+    image: [field(documentImpl, translate("richAdd.file"), fields.file), field(documentImpl, translate("richAdd.alt"), fields.alt)],
+    code: [field(documentImpl, translate("richAdd.language"), fields.language), field(documentImpl, translate("richAdd.code"), fields.code)],
+    visual: [field(documentImpl, translate("richAdd.spec"), fields.spec), example],
+  };
+  const body = documentImpl.createElement("div"); body.className = "rich-composer-body";
+  const show = () => { body.replaceChildren(...groups[kind.value]); note.textContent = kind.value === "link_card" ? translate("richAdd.linkHint") : ""; };
+  kind.addEventListener("change", show);
+  const actions = documentImpl.createElement("div"); actions.className = "rich-composer-actions";
+  const save = documentImpl.createElement("button"); save.type = "submit"; save.textContent = translate("richAdd.save");
+  const cancel = documentImpl.createElement("button"); cancel.type = "button"; cancel.className = "gaia-secondary"; cancel.textContent = translate("richAdd.cancel");
+  cancel.addEventListener("click", () => onCancel?.());
+  actions.append(save, cancel);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault?.();
+    if (kind.value === "link_card") {
+      const data = {url: fields.url.value.trim()};
+      for (const key of ["title", "source", "summary"]) if (fields[key].value.trim()) data[key] = fields[key].value.trim();
+      const tags = fields.tags.value.split(",").map((tag) => tag.trim()).filter(Boolean);
+      if (tags.length) data.tags = tags;
+      if (thumbnail) data.thumbnail = thumbnail;
+      onSubmit({kind: "link_card", data});
+    } else if (kind.value === "visual") {
+      let spec = null;
+      try { spec = JSON.parse(fields.spec.value); } catch { spec = null; }
+      if (!spec || typeof spec !== "object" || Array.isArray(spec)) { note.textContent = translate("richAdd.invalid"); return; }
+      onSubmit({kind: "visual", data: spec});
+    } else if (kind.value === "image") {
+      onSubmit({kind: "image", file: fields.file.files?.[0] ?? null, alt: fields.alt.value.trim()});
+    } else {
+      onSubmit({kind: "code", data: {language: fields.language.value.trim(), text: fields.code.value}});
+    }
+  });
+  form.append(field(documentImpl, translate("richAdd.what"), kind), body, note, actions);
+  show();
+  return form;
+}
+
+/**
+ * Save one block into a note the person picks (Quirón v1): an Iris chart or a visual from a thread
+ * or the board. ``request(operation, payload)`` is the Notes transport. Nothing is written until
+ * the person picks a note; the insert is the same exact, undoable ``insert_rich_block``.
+ */
+export function saveToNotePanel(block, {request, translate = (key) => key, documentImpl = globalThis.document, onDone = null} = {}) {
+  const panel = documentImpl.createElement("div");
+  panel.className = "rich-save-panel";
+  const search = documentImpl.createElement("input");
+  search.type = "search"; search.name = "note-search"; search.maxLength = 200;
+  search.setAttribute("aria-label", translate("richSave.search"));
+  search.placeholder = translate("richSave.search");
+  const results = documentImpl.createElement("ul"); results.className = "rich-save-results";
+  const message = documentImpl.createElement("p"); message.className = "rich-composer-note";
+  let generation = 0;
+  const pick = async (item, button) => {
+    button.disabled = true;
+    try {
+      const detail = await request("detail", {note_id: item.id});
+      if (!detail?.mutation) throw new Error("NOT_EDITABLE");
+      const bytes = new Uint8Array(16); globalThis.crypto?.getRandomValues?.(bytes);
+      const requestId = `rich-${[...bytes].map((value) => value.toString(16).padStart(2, "0")).join("") || Date.now()}`;
+      const result = await request("insert_rich_block", {note_id: item.id, block, expected_revision: detail.mutation.revision,
+        expected_source_hash: detail.mutation.source_hash, request_id: requestId});
+      message.textContent = translate("richSave.saved", {name: item.name});
+      results.replaceChildren();
+      onDone?.({note_id: item.id, block_id: result?.details?.block_id});
+    } catch {
+      button.disabled = false;
+      message.textContent = translate("richSave.error");
+    }
+  };
+  const find = async () => {
+    const mine = ++generation;
+    const text = search.value.trim();
+    if (!text) { results.replaceChildren(); return; }
+    try {
+      const page = await request("query", {query: text, filters: [], page_size: 8});
+      if (mine !== generation) return;
+      results.replaceChildren(...(page?.items ?? []).map((item) => {
+        const li = documentImpl.createElement("li");
+        const button = documentImpl.createElement("button");
+        button.type = "button"; button.textContent = item.name; button.className = "rich-save-pick";
+        button.addEventListener("click", () => void pick(item, button));
+        li.append(button);
+        return li;
+      }));
+      if (!page?.items?.length) message.textContent = translate("richSave.none");
+      else message.textContent = "";
+    } catch { message.textContent = translate("richSave.error"); }
+  };
+  search.addEventListener("input", () => void find());
+  panel.append(search, results, message);
+  return panel;
+}
+
+/** A «save to a note» toggle placed under a chart or visual. */
+export function saveToNoteButton(block, options = {}) {
+  const documentImpl = options.documentImpl ?? globalThis.document;
+  const translate = options.translate ?? ((key) => key);
+  const wrap = documentImpl.createElement("div");
+  wrap.className = "rich-save";
+  const toggle = documentImpl.createElement("button");
+  toggle.type = "button"; toggle.className = "gaia-secondary rich-save-toggle"; toggle.textContent = translate("richSave.open");
+  let panel = null;
+  toggle.addEventListener("click", () => {
+    if (panel) { panel.remove?.(); panel = null; return; }
+    panel = saveToNotePanel(block, options);
+    wrap.append(panel);
+    panel.querySelector?.("input")?.focus?.();
+  });
+  wrap.append(toggle);
+  return wrap;
+}

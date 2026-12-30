@@ -1,0 +1,20 @@
+{
+ "run": "run2a",
+ "case": "N1",
+ "message": "Mañana regaré las plantas.",
+ "elapsed_s": 12.3,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que regarás las plantas en el día de calendario del 20 de diciembre de 2026.",
+ "agent_usage": {
+  "input": 21442,
+  "output": 656,
+  "calls": 1,
+  "cached": 0
+ },
+ "changed_notes": {
+  "calendar/days/2026-12-20.md": "---\ncreated_at: \"2026-12-19T19:53:48+01:00\"\ncreated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\ndate: \"2026-12-20\"\nid: \"date:2026-12-20\"\nname: \"2026-12-20\"\nrevision: 1\nschema_version: 3\ntype: \"calendar_day\"\nupdated_at: \"2026-12-19T19:53:48+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n- Regaré las plantas.\n  <!-- odyssey:fact request=unit-b67a2775d749eb07f53cef0b3e602c09ff4680dbdea6960c523f5ef0187e88be ordinal=0 -->\n  <!-- odyssey:refs {\"v\":1,\"references\":[{\"role\":\"implicit_self_participant\",\"mention\":null,\"target_id\":\"alex\\u002dtest\",\"description\":null,\"reason\":null,\"candidate_ids\":[]}]} -->"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

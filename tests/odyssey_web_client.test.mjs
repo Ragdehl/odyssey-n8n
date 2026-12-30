@@ -276,6 +276,11 @@ test("product response keeps optional speaker identity presentation metadata", (
   const demos = {...value, presentations: [{text:"Here are examples.", speaker_id:"athena_guide", visualization_demos:["bar","line","donut","kpi","map","graph","heatmap","timeline","gantt","bubble","treemap","stacked_bar","scatter"]}]};
   assert.deepEqual(validateProductResponse(demos).presentations, demos.presentations);
   assert.equal(validateProductResponse({...value, presentations:[{text:"bad demo", visualization_demos:["invented"]}]}).presentations, undefined);
+  // «@Iris» (Quirón v1): her illustration travels as data in the bubble; anything else is refused.
+  const illustration = {...value, presentations: [{text: "Una neurona.", speaker_id: "iris", visual: {origin: "iris", viewBox: [0, 0, 100, 60], params: [], derived: [], elements: [{type: "circle", cx: 10, cy: 10, r: 5}]}}]};
+  assert.deepEqual(validateProductResponse(illustration).presentations, illustration.presentations);
+  assert.equal(validateProductResponse({...value, presentations: [{text: "x", visual: "<svg/>"}]}).presentations, undefined);
+  assert.equal(validateProductResponse({...value, presentations: [{text: "x", visual: {elements: "no"}}]}).presentations, undefined);
   const visualization = {state: "ready", chart: {type: "kpi", title: "Observed", x_column: null,
     value_column: "value", series_column: null, x_label: "", value_label: "Notes", unit: ""},
     columns: ["value"], rows: [[7]], origin: "Atlas READ", scope: "current workspace index",
@@ -339,6 +344,30 @@ test("invalid optional request detail does not invalidate a functional product r
   assert.equal(degraded.kind, "answer");
   assert.equal(degraded.message, "Hecho.");
   assert.equal(degraded.request_detail, undefined);
+  const detailed = validateProductResponse({
+    request_id: "web-cost", status: "completed", kind: "answer", message: "Hecho.",
+    request_detail: {
+      request_id: "web-cost", operational: {total_duration_ms: 10, stages: []},
+      estimated_cost: {
+        status: "partial", amount_usd: 0.002, pricing_basis: "2026-12-22", replayed: true,
+        tokens: {input: 10, cached_input: 5, output: 2},
+        by_agent: [{agent: "hefesto", status: "unavailable", amount_usd: null, calls: 1, unknown_calls: 1}],
+      },
+    },
+  });
+  assert.deepEqual(detailed.request_detail.estimated_cost.by_agent, [{agent: "hefesto", status: "unavailable", amount_usd: null, calls: 1, unknown_calls: 1}]);
+  assert.equal(detailed.request_detail.estimated_cost.replayed, true);
+  for (const estimated_cost of [
+    {status: "unavailable", amount_usd: 0, pricing_basis: "2026-12-22"},
+    {status: "partial", amount_usd: null, pricing_basis: "2026-12-22"},
+    {status: "estimated", amount_usd: 0.1, pricing_basis: "2026-12-22", by_agent: [{agent: "x", status: "estimated", amount_usd: null, calls: 1, unknown_calls: 0}]},
+  ]) {
+    const dropped = validateProductResponse({
+      request_id: "web-cost", status: "completed", kind: "answer", message: "Hecho.",
+      request_detail: {request_id: "web-cost", operational: {total_duration_ms: 10, stages: []}, estimated_cost},
+    });
+    assert.equal(dropped.request_detail, undefined);
+  }
   assert.throws(() => validateProductResponse({
     request_id: "web-cost", status: "completed", kind: "answer", message: "Hecho.",
     note_result_snapshot: {version: 99},
@@ -612,7 +641,7 @@ test("n8n Notes transport admits and forwards revision-bound metadata edits", as
   assert.match(workflow, /operation === 'reference_atlas_search'\) Object\.assign\(forwarded, \{ note_id, mention, query, fact \}\)/);
   assert.match(workflow, /edit_metadata: new Set\(\['operation', 'note_id', 'changes', 'expected_revision', 'expected_source_hash', 'request_id'\]\)/);
   assert.match(workflow, /const changes = body\.changes && typeof body\.changes === 'object' && !Array\.isArray\(body\.changes\)/);
-  assert.match(workflow, /const mutation = \['delete_fact', 'delete_note', 'edit_metadata', 'update_fact_reference'\]\.includes\(operation\)/);
+  assert.match(workflow, /const mutation = \['delete_fact', 'delete_note', 'edit_metadata', 'update_fact_reference', 'anchor_fact_span', 'create_note_for_reference', 'undo_create_note_for_reference'\]\.includes\(operation\)/);
   assert.match(workflow, /operation !== 'edit_metadata' \|\| \(changes && Object\.keys\(changes\)\.length > 0 && Object\.keys\(changes\)\.length <= 16\)/);
   assert.match(workflow, /operation === 'edit_metadata' \? \{ changes \} : \{\}/);
 });
@@ -1131,6 +1160,12 @@ test("the actual Notes workflow forwards all Forge envelopes with transport-owne
     }
     assert.deepEqual(invoke({operation:"capabilities"}),{operation:"capabilities",...actor});
     assert.equal(invoke({operation:"forge_unknown"}).invalid,true);
+    const batch={operation:"query_batch",queries:[{mode:"feed",query:"",filters:[{field:"type",op:"eq",value:"person"}],sort:"relevance",page_size:6},{filters:[]}]};
+    assert.deepEqual(invoke(batch),{operation:"query_batch",queries:[batch.queries[0],{query:"",filters:[]}],...actor});
+    for (const queries of [[], Array(33).fill({}), [{cursor:"next"}], [{page_size:41}], [{filters:Array(17).fill({})}], [{query:"x".repeat(4097)}], ["feed"]]) {
+      assert.equal(invoke({operation:"query_batch",queries}).invalid,true);
+    }
+    assert.equal(invoke({...batch,authenticated_actor:{stable_user_id:"forged"}}).invalid,true);
     if(env==="PROD") assert.equal(invoke(operations[0],{}).invalid,true);
   }
 });
@@ -1178,4 +1213,110 @@ test("completed Atlas aggregate answer remains an answer without individual note
   assert.equal(saved.message,"9 notes");
   assert.equal(present({...raw,product_outcome:"CANNOT_ANSWER",product_reason:"INCOMPLETE_EVIDENCE"},"Count notes",raw.request_id)[0].json.kind,"cannot_answer");
   assert.equal(present({...raw,actions:[{kind:"retrieve",status:"completed",apolo:{status:"incomplete",answer:"No evidence"}}]},"Count notes",raw.request_id)[0].json.kind,"cannot_answer");
+});
+
+test("a batched Notes response validates every page and rejects a foreign member", () => {
+  const batch = validateNotesResponse({kind: "page_batch", pages: [notePage(), notePage()]});
+  assert.equal(batch.kind, "page_batch");
+  assert.equal(batch.pages.length, 2);
+  assert.throws(() => validateNotesResponse({kind: "page_batch", pages: [notePage(), {kind: "detail"}]}));
+  assert.throws(() => validateNotesResponse({kind: "page_batch", pages: "x"}));
+});
+
+test("product transport keeps Core-confirmed property changes and rejects contradictory ones", () => {
+  const snapshot = (changes) => ({
+    request_id: "web-property-effects", status: "completed", kind: "acknowledgement", message: "Guardado.",
+    note_result_snapshot: {
+      version: 3, kind: "affected_notes", executed_at: "2026-12-18T18:00:00Z",
+      note_ids: ["ana"], total: 1, truncated: false,
+      notes: [{note_id: "ana", name: "Ana", type: "person", facts: [], property_changes: changes}],
+    },
+  });
+  const changes = [
+    {property: "fecha_firma", change: "added", previous: null, current: "2026-12-18"},
+    {property: "estado", change: "modified", previous: "borrador", current: "firmado"},
+    {property: "profesion", change: "removed", previous: "ingeniero", current: null},
+  ];
+  assert.deepEqual(validateProductResponse(snapshot(changes)).note_result_snapshot.notes[0].property_changes, changes);
+  for (const bad of [
+    {property: "estado", change: "added", previous: "borrador", current: "firmado"},
+    {property: "estado", change: "modified", previous: "x", current: "x"},
+    {property: "estado", change: "removed", previous: "x", current: "y"},
+    {property: "estado", change: "modified", previous: "x", current: "y", extra: 1},
+  ]) assert.throws(() => validateProductResponse(snapshot([bad])), ProductRequestError);
+});
+
+test("notes responses keep note reference options and property backlinks through validation", () => {
+  const detail = validateNotesResponse({kind: "detail", note: {id: "t1", name: "Tarea", type: "task", properties: {project: "faro"}, tags: [], created_at: "2026-12-01T10:00:00+01:00", updated_at: "2026-12-01T10:00:00+01:00"},
+    body: "", body_blocks: [], links: [], editable_properties: [
+      {id: "status", value_type: "string", required: false, enum: ["pending"]},
+      {id: "project", value_type: "note", required: false, enum: [], target_types: ["project"], hierarchy: false,
+        reference_options: [{id: "faro", name: "Proyecto Faro", type: "project"}, {id: "gone", name: "Unavailable note", type: null, unavailable: true}]},
+    ]});
+  assert.deepEqual(detail.editable_properties[0], {id: "status", value_type: "string", required: false, enum: ["pending"]});
+  assert.deepEqual(detail.editable_properties[1].reference_options.map((item) => item.name), ["Proyecto Faro", "Unavailable note"]);
+  assert.equal(detail.editable_properties[1].reference_options[1].unavailable, true);
+  const backlinks = validateNotesResponse({kind: "backlinks", target_id: "faro", total: 1, next_cursor: null, items: [
+    {source: {id: "t1", name: "Tarea", type: "task", properties: {}, tags: [], created_at: "2026-12-01T10:00:00+01:00", updated_at: "2026-12-01T10:00:00+01:00"},
+      occurrences: 1, snippets: [], snippets_truncated: false, property_links: ["project"]}]});
+  assert.deepEqual(backlinks.items[0].property_links, ["project"]);
+  assert.throws(() => validateNotesResponse({kind: "backlinks", target_id: "faro", total: 1, next_cursor: null, items: [
+    {source: {id: "t1", name: "Tarea", type: "task", properties: {}, tags: [], created_at: "2026-12-01T10:00:00+01:00", updated_at: "2026-12-01T10:00:00+01:00"},
+      occurrences: 1, snippets: [], snippets_truncated: false, property_links: [7]}]}));
+});
+
+test("capability filter fields keep note target types so candidates can be paged by type", () => {
+  const value = validateNotesResponse({kind: "capabilities", types: [{id: "location", name: "Location"}], fields: [
+    {id: "contained_in", value_type: "note", operators: ["eq"], applies_to: ["location"], target_types: ["location"]},
+    {id: "related", value_type: "array[note]", operators: ["contains"], applies_to: ["location"], target_types: null},
+    {id: "county", value_type: "string", operators: ["eq"], applies_to: ["location"], target_types: ["ignored"]},
+  ]});
+  assert.deepEqual(value.fields.map((field) => field.target_types), [["location"], null, undefined]);
+  assert.throws(() => validateNotesResponse({kind: "capabilities", types: [], fields: [
+    {id: "contained_in", value_type: "note", operators: ["eq"], applies_to: [], target_types: [3]}]}));
+});
+
+test("capabilities and details keep declared facets and each property's facet", () => {
+  const capabilities = validateNotesResponse({kind: "capabilities", fields: [], types: [{id: "person", name: "Person", description: "A person.", properties: [
+    {id: "client_since", value_type: "string", description: "Year.", facet: "client"},
+    {id: "relationship_to_user", value_type: "array[string]", description: "Relation.", facet: null},
+  ], facets: [{id: "client", name: "Client", description: "Buys from the user.", presentation: {names: {es: "Cliente"}}}]}]});
+  const person = capabilities.types[0];
+  assert.deepEqual(person.facets, [{id: "client", name: "Client", description: "Buys from the user.", presentation: {names: {es: "Cliente"}}}]);
+  assert.deepEqual(person.properties.map((field) => field.facet), ["client", undefined]);
+  assert.throws(() => validateNotesResponse({kind: "capabilities", fields: [], types: [{id: "person", name: "Person", description: "", properties: [], facets: [{id: "client"}]}]}));
+  const detail = validateNotesResponse({kind: "detail", note: {id: "ada", name: "Ada", type: "person", tags: [], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", properties: {facets: ["client"]}},
+    body: "", body_blocks: [], links: [], editable_properties: [{id: "client_since", value_type: "string", required: false, enum: [], facet: "client"}]});
+  assert.equal(detail.editable_properties[0].facet, "client");
+});
+
+// Regression (DEV 20/12): the browser dropped every property constraint, so Hades could not tell
+// which properties form a hierarchy. Only hierarchy and its target types are kept.
+test("regression: capabilities keep the hierarchy constraint of note properties", () => {
+  const field = (id, value_type, constraints) => ({id, value_type, description: "d", constraints});
+  const value = validateNotesResponse({kind: "capabilities", fields: [], types: [{id: "location", name: "Lugar", description: "d", properties: [
+    field("contained_in", "note", {target_types: ["location"], hierarchy: true, other: "x"}),
+    field("lives_in", "note", {target_types: ["location"]}),
+    field("region", "string", {hierarchy: true}),
+  ]}]});
+  const [containedIn, livesIn, region] = value.types[0].properties;
+  assert.deepEqual(containedIn.constraints, {hierarchy: true, target_types: ["location"]});
+  assert.equal(livesIn.constraints, undefined);
+  assert.equal(region.constraints, undefined, "only note-valued properties form a hierarchy");
+});
+
+test("regression: a text property derived from the hierarchy keeps Core's named level", () => {
+  const derived = (id, name, matches_stored) => ({id, name, type: "location", matches_stored});
+  const value = validateNotesResponse({kind: "detail", note: noteSummary(), body: "x", body_blocks: [], links: [], editable_properties: [
+    {id: "country", value_type: "string", required: false, enum: [], derived: derived("espana", "España", true)},
+    {id: "municipality", value_type: "string", required: false, enum: [], derived: derived("pueblo-x", "Pueblo X", null)},
+    {id: "street", value_type: "string", required: false, enum: []},
+  ]});
+  const [country, municipality, street] = value.editable_properties;
+  assert.deepEqual(country.derived, derived("espana", "España", true));
+  assert.equal(municipality.derived.matches_stored, null);
+  assert.equal(street.derived, undefined);
+  assert.throws(() => validateNotesResponse({kind: "detail", note: noteSummary(), body: "x", body_blocks: [], links: [], editable_properties: [
+    {id: "country", value_type: "string", required: false, enum: [], derived: {id: "espana", name: "", type: "location"}},
+  ]}), NotesRequestError);
 });

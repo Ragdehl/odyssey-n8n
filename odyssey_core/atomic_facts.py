@@ -353,6 +353,20 @@ def render_atomic_facts(
     return "\n".join(((_capture_heading(now),) if capture_heading else ()) + blocks)
 
 
+def fact_capture_dates(body: str, facts: tuple[AtomicFact, ...]) -> tuple[str | None, ...]:
+    """The day each fact was captured: its nearest «Added» heading above it (None without one)."""
+    headings = [(m.start(), _capture_heading_date(m)) for m in _CAPTURE_HEADING.finditer(body)]
+    dates: list[str | None] = []
+    for fact in facts:
+        day = None
+        for start, value in headings:
+            if start > fact.start:
+                break
+            day = value
+        dates.append(day)
+    return tuple(dates)
+
+
 def append_atomic_facts(
     body: str,
     facts: tuple[str, ...],

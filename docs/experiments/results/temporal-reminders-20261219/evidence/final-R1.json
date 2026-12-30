@@ -1,0 +1,39 @@
+{
+ "run": "final",
+ "case": "R1",
+ "message": "Recuérdame mañana a las 9 llamar al taller.",
+ "elapsed_s": 4.4,
+ "status": "completed",
+ "kind": "cannot_answer",
+ "answer": "He programado un recordatorio para que mañana, 20 de diciembre, a las 9:00, llames al taller.",
+ "agent_usage": {
+  "input": 21255,
+  "output": 563,
+  "calls": 1
+ },
+ "changed_notes": {},
+ "removed_notes": [],
+ "reminders_after": [
+  {
+   "id": "rem-7eb45c171378d498",
+   "text": "Llamar al taller",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-20T09:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": null,
+   "links": [],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:39:17+00:00",
+   "updated_at": "2026-12-19T17:39:17+00:00",
+   "link_names": {},
+   "next_fire_at": "2026-12-20T09:00:00+01:00"
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="./styles.css"></head><body>
+<script>document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") || "dark";</script>
+<main style="padding:.8rem;max-width:48rem;margin:auto"><section id="c" class="conversation"></section>
+<h3 style="color:var(--muted);font-size:.8rem;margin:1rem 0 .3rem">Escribiendo «@He»</h3><form class="composer" id="f1"><textarea id="i1" rows="1">@He</textarea></form>
+<h3 style="color:var(--muted);font-size:.8rem;margin:1rem 0 .3rem">Destino elegido</h3><form class="composer" id="f2"><textarea id="i2" rows="1">@Atenea ¿cómo creo un tipo de nota?</textarea></form>
+<h3 style="color:var(--muted);font-size:.8rem;margin:1rem 0 .3rem">Agente desconocido</h3><form class="composer" id="f3"><textarea id="i3" rows="1">@Zeus hola</textarea></form></main>
+<script type="module">
+// Synthetic smoke: the branch's own parsing, suggestions, identities and avatars; no backend.
+import {createSpeakerAvatarFor, parseAgentMention, speakerIdentity, suggestAgents} from "./speaker-identities.js";
+import {uiText as t} from "./ui-text.js";
+const bubble = document.createElement("article"); bubble.className = "message message-user";
+const header = document.createElement("div"); header.className = "message-header";
+const who = document.createElement("div"); who.className = "message-identity"; who.append(createSpeakerAvatarFor("user"));
+const chip = document.createElement("span"); chip.className = "mention-chip message-mention"; const l = document.createElement("span"); l.textContent = "Para Atenea"; chip.append(createSpeakerAvatarFor("athena_guide"), l);
+header.append(who, chip); const p = document.createElement("p"); p.className = "message-text"; p.textContent = "¿cómo creo un tipo de nota?"; bubble.append(header, p);
+document.getElementById("c").append(bubble);
+function hint(form, input) {
+  const h = document.createElement("div"); h.className = "mention-hint";
+  const s = suggestAgents(input.value, "es"); const m = parseAgentMention(input.value);
+  if (s.length) for (const id of s) { const b = document.createElement("button"); b.type = "button"; b.className = "mention-option"; const n = document.createElement("span"); n.textContent = id.name; b.append(createSpeakerAvatarFor(id.id), n); h.append(b); }
+  else if (m.kind === "agent") { const c = document.createElement("span"); c.className = "mention-chip"; const x = document.createElement("span"); x.textContent = "Para " + speakerIdentity(m.agent, "es").name; const r = document.createElement("button"); r.className = "mention-remove"; r.textContent = "×"; c.append(createSpeakerAvatarFor(m.agent), x, r); h.append(c); }
+  else { const n = document.createElement("span"); n.className = "mention-note"; n.textContent = `No hay ningún agente «@${m.handle}» disponible: se enviará como texto y Hermes decidirá.`; h.append(n); }
+  input.before(h);
+}
+for (const k of [1,2,3]) hint(document.getElementById("f"+k), document.getElementById("i"+k));
+</script></body></html>

@@ -292,11 +292,23 @@ def test_note_relation_filters_and_per_type_enum_domains_are_schema_grounded(
         "project": project_status["constraints"]["enum"],
         "task": task_status["constraints"]["enum"],
     }
-    assert {item["id"] for item in capabilities["parent_task"]["reference_options"]} == {
-        "source",
+    # Candidates are no longer embedded in capabilities: the browser pages them on demand
+    # through the ordinary query filtered by the declared target types.
+    assert "reference_options" not in capabilities["parent_task"]
+    editable = {item["id"]: item for item in reloaded.detail("source").editable_properties}
+    assert [item["id"] for item in editable["parent_task"]["reference_options"]] == ["task-a"]
+    assert [item["id"] for item in editable["depends_on"]["reference_options"]] == [
         "task-a",
         "task-b",
-    }
+    ]
+    assert editable["project"]["reference_options"] == []
+    assert capabilities["parent_task"]["target_types"] == ["task"]
+    assert {
+        item.id
+        for item in reloaded.query(
+            mode="feed", filters=[ContextFilter("type", "in", ["task"])], page_size=40
+        ).items
+    } == {"source", "task-a", "task-b"}
     assert [
         item.id
         for item in reloaded.query(
@@ -527,6 +539,55 @@ def test_cursor_generation_and_fingerprint_fail_closed(tmp_path: Path, schema: d
     assert notes.query(mode="feed", page_size=1, cursor=first.next_cursor).items[0].id == "odyssey"
     with pytest.raises(StaleCursorError):
         notes.query(mode="local", query="Ada", cursor=first.next_cursor)
+
+
+def test_property_backlinks_count_only_declared_note_reference_fields(
+    tmp_path: Path, schema: dict
+) -> None:
+    schema["types"][0]["properties"].extend(
+        [
+            {
+                "id": "related",
+                "value_type": "array[note]",
+                "required": False,
+                "description": "Related project notes",
+                "filterable": True,
+            },
+            {
+                "id": "code",
+                "value_type": "string",
+                "required": False,
+                "description": "Free text code",
+                "filterable": True,
+            },
+        ]
+    )
+    notes = service(tmp_path, schema)
+    write(
+        tmp_path / "vault",
+        "projects/by-property.md",
+        "by-property",
+        "By property",
+        "No body link.",
+        updated="2026-09-20T00:00:00Z",
+        properties={"related": ["odyssey"]},
+    )
+    write(
+        tmp_path / "vault",
+        "projects/by-text.md",
+        "by-text",
+        "By text",
+        "No body link either.",
+        updated="2026-09-21T00:00:00Z",
+        properties={"code": "odyssey"},
+    )
+    notes.context_index.rebuild(notes.repository, schema, Embedder())
+    refreshed = NotesQueryService(notes.repository, schema, notes.context_index)
+
+    items = {item.source.id: item for item in refreshed.backlinks("odyssey").items}
+    assert items["by-property"].property_links == ("related",)
+    assert items["by-property"].snippets == ()
+    assert "by-text" not in items
 
 
 def test_detail_links_backlinks_and_stale_projection_fail_closed(

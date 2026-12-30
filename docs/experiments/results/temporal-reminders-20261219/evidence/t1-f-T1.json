@@ -1,0 +1,19 @@
+{
+ "run": "t1-f",
+ "case": "T1",
+ "message": "Tengo que sacar la basura cada lunes a las 20:00.",
+ "elapsed_s": 19.9,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado tu obligación de sacar la basura como tarea semanal, asignada a ti, los lunes a las 20:00.",
+ "agent_usage": {
+  "input": 86475,
+  "output": 3218,
+  "calls": 4
+ },
+ "changed_notes": {
+  "Sacar la basura - 9f971383-c0ef-4c8d-a522-ff071b7b4972.md": "---\nassignee: \"alex-test\"\ncreated_at: \"2026-12-19T18:37:53+01:00\"\ncreated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\nid: \"9f971383-c0ef-4c8d-a522-ff071b7b4972\"\nname: \"Sacar la basura\"\nplanned_start_at: \"2026-12-21T20:00:00+01:00\"\nrecurrence_frequency: \"weekly\"\nrecurrence_weekdays: [\"mo\"]\nrevision: 1\nschema_version: 3\ntype: \"task\"\nupdated_at: \"2026-12-19T18:37:53+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- Tengo que sacar la basura cada lunes a las 20:00.\n  <!-- odyssey:fact request=unit-4dcd1f0fd6426193d2f110cb0c43623b33338fee5b8fee58dd4f77001680b83c ordinal=0 -->\n  <!-- odyssey:refs {\"v\":1,\"references\":[{\"role\":\"implicit_self_participant\",\"mention\":null,\"target_id\":\"alex\\u002dtest\",\"description\":null,\"reason\":null,\"candidate_ids\":[]}]} -->"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

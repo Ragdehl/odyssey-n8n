@@ -20,9 +20,27 @@ TUNNEL_ID = "0b99a438-fdb8-4978-9035-ef48df039bc4"
 DEV_HOSTNAME = "odyssey-dev.ragdehl.com"
 DEV_ORIGIN = "http://172.18.0.1:28780"  # NOSONAR - same-host Docker bridge behind edge TLS.
 PRODUCTION_HOSTNAME = "odyssey.ragdehl.com"
+EDGE_ORIGIN = "http://172.18.0.1:28784"  # NOSONAR - runtime web edge on the same Docker bridge.
+# Runtime web edge preview (no n8n), served beside the n8n routes on the same hostname and
+# therefore behind the same hostname-wide Access application.
+EDGE_PREVIEW_RULE = {
+    "hostname": DEV_HOSTNAME,
+    "path": "^/api-edge/",
+    "service": EDGE_ORIGIN,
+}
 TOKEN_FILE = Path("/home/ragdehl/.config/odyssey/secrets/cloudflare-api-token")
 API_ROOT = "https://api.cloudflare.com/client/v4"
 INVENTORY_FILE = Path(__file__).resolve().parents[1] / "deploy" / "odyssey-dev-product-routes.tsv"
+# Agent portraits (Edgar, 22/12/2026): one generic route for every native agent's portrait, now and
+# later, instead of one tunnel entry per file. It is the only non-literal route: a single path
+# segment of lowercase letters, digits and hyphens with the .webp extension, directly under the
+# existing /api/portraits/ namespace (no dots, slashes or subdirectories, so no traversal). The
+# inventory names it with a fixed placeholder; the tunnel holds one fixed, anchored alternative.
+# Only the code's own native portraits live there; a person's private agent portraits must be
+# served by an authorized per-person endpoint, never by this public static route.
+PORTRAIT_ROUTE = "/api/portraits/{portrait}.webp"
+PORTRAIT_ALTERNATIVE = r"portraits/[a-z0-9-]{1,64}\.webp"
+PORTRAIT_NAME = re.compile(r"[a-z0-9-]{1,64}")
 
 
 class ContractError(RuntimeError):
@@ -55,6 +73,11 @@ def load_inventory(path: Path) -> tuple[ProductRoute, ...]:
         method, route_path, kind = parts
         if method not in {"GET", "POST"} or kind not in {"static", "api"}:
             raise ContractError(f"invalid route inventory contract on line {line_number}")
+        if route_path == PORTRAIT_ROUTE:
+            if (method, kind) != ("GET", "static"):
+                raise ContractError(f"portrait route must be a static GET on line {line_number}")
+            routes.append(ProductRoute(method=method, path=route_path, kind=kind))
+            continue
         parts = route_path.removeprefix("/api/").split("/")
         if (
             not route_path.startswith("/api/")
@@ -70,7 +93,12 @@ def load_inventory(path: Path) -> tuple[ProductRoute, ...]:
 
 def tunnel_path_expression(routes: tuple[ProductRoute, ...]) -> str:
     """Build the exact anchored Cloudflare tunnel expression for the route inventory."""
-    alternatives = [route.path.removeprefix("/api/").replace(".", r"\.") for route in routes]
+    alternatives = [
+        PORTRAIT_ALTERNATIVE
+        if route.path == PORTRAIT_ROUTE
+        else route.path.removeprefix("/api/").replace(".", r"\.")
+        for route in routes
+    ]
     return rf"^/api/({'|'.join(alternatives)})$"
 
 
@@ -87,6 +115,10 @@ def _routes_from_expression(
         raise ContractError("DEV tunnel path expression is empty")
     paths: list[str] = []
     for alternative in encoded.split("|"):
+        if alternative == PORTRAIT_ALTERNATIVE:
+            # The one approved pattern, recognized only by exact equality: any other regex fails.
+            paths.append(PORTRAIT_ROUTE)
+            continue
         decoded: list[str] = []
         cursor = 0
         while cursor < len(alternative):
@@ -126,11 +158,15 @@ def _find_dev_ingress(config: dict[str, Any]) -> dict[str, Any]:
     ingress = config.get("ingress")
     if not isinstance(ingress, list):
         raise ContractError("tunnel configuration has no ingress list")
-    matches = [item for item in ingress if item.get("hostname") == DEV_HOSTNAME]
+    matches = [
+        item
+        for item in ingress
+        if item.get("hostname") == DEV_HOSTNAME and item != EDGE_PREVIEW_RULE
+    ]
     if len(matches) != 1:
         raise ContractError("tunnel must contain exactly one Odyssey DEV ingress rule")
     rule = matches[0]
-    if rule.get("service") != DEV_ORIGIN:
+    if rule.get("service") not in (DEV_ORIGIN, EDGE_ORIGIN):
         raise ContractError("Odyssey DEV ingress targets an unexpected origin")
     if set(rule) - {"hostname", "path", "service"}:
         raise ContractError("Odyssey DEV ingress contains unexpected settings")
@@ -288,6 +324,10 @@ def inspect_live() -> dict[str, Any]:
     return {
         "version": tunnel.get("version"),
         "routes": actual_routes,
+        "dev_origin": "runtime-edge"
+        if _find_dev_ingress(config)["service"] == EDGE_ORIGIN
+        else "n8n",
+        "edge_preview": EDGE_PREVIEW_RULE in config.get("ingress", []),
         "access_name": access.get("name"),
         "access_policy_count": len(access.get("policies", [])),
     }
@@ -334,10 +374,115 @@ def update_live() -> dict[str, Any]:
     }
 
 
+def build_preview_config(config: dict[str, Any], enabled: bool) -> dict[str, Any]:
+    """Add (just before the n8n DEV rule) or remove only the runtime-edge preview rule."""
+    _find_dev_ingress(config)
+    if config.get("ingress", [])[-1] != {"service": "http_status:404"}:
+        raise ContractError("tunnel fallback is not the required explicit 404")
+    stray = [
+        item
+        for item in config["ingress"]
+        if item.get("path") == EDGE_PREVIEW_RULE["path"] and item != EDGE_PREVIEW_RULE
+    ]
+    if stray:
+        raise ContractError("an unexpected rule already uses the preview path")
+    updated = copy.deepcopy(config)
+    ingress = [item for item in updated["ingress"] if item != EDGE_PREVIEW_RULE]
+    if enabled:
+        position = ingress.index(_find_dev_ingress(updated))
+        ingress.insert(position, copy.deepcopy(EDGE_PREVIEW_RULE))
+    updated["ingress"] = ingress
+    return updated
+
+
+def preview_live(enabled: bool) -> dict[str, Any]:
+    """Toggle the preview rule and verify nothing else in the tunnel or Access changed."""
+    routes = load_inventory(INVENTORY_FILE)
+    token = _read_token(TOKEN_FILE)
+    before_tunnel = _fetch_tunnel(token)
+    before_config = before_tunnel["config"]
+    validate_tunnel_config(before_config, routes)
+    before_access = copy.deepcopy(validate_access_app(_fetch_access_apps(token)))
+    updated_config = build_preview_config(before_config, enabled)
+    changed = updated_config != before_config
+    if changed:
+        _api_request(
+            f"/accounts/{ACCOUNT_ID}/cfd_tunnel/{TUNNEL_ID}/configurations",
+            token,
+            method="PUT",
+            payload={"config": updated_config},
+        )
+    after_tunnel = _fetch_tunnel(token)
+    after_config = after_tunnel["config"]
+    if after_config != updated_config:
+        raise ContractError("post-update tunnel configuration differs from the preview diff")
+    validate_tunnel_config(after_config, routes)
+    if _production_ingress(after_config) != _production_ingress(before_config):
+        raise ContractError("production Odyssey ingress changed unexpectedly")
+    if validate_access_app(_fetch_access_apps(token)) != before_access:
+        raise ContractError("Odyssey DEV Access application changed unexpectedly")
+    return {
+        "changed": changed,
+        "preview_enabled": enabled,
+        "before_version": before_tunnel.get("version"),
+        "after_version": after_tunnel.get("version"),
+        "production_unchanged": True,
+        "access_unchanged": True,
+    }
+
+
+def build_origin_config(config: dict[str, Any], origin: str) -> dict[str, Any]:
+    """Point only the DEV product rule (same hostname and path) at n8n or the runtime edge."""
+    if origin not in (DEV_ORIGIN, EDGE_ORIGIN):
+        raise ContractError("unexpected DEV origin")
+    updated = copy.deepcopy(config)
+    _find_dev_ingress(updated)["service"] = origin
+    return updated
+
+
+def origin_live(origin: str) -> dict[str, Any]:
+    """Switch the DEV product origin and verify nothing else in the tunnel or Access changed."""
+    routes = load_inventory(INVENTORY_FILE)
+    token = _read_token(TOKEN_FILE)
+    before_tunnel = _fetch_tunnel(token)
+    before_config = before_tunnel["config"]
+    validate_tunnel_config(before_config, routes)
+    before_access = copy.deepcopy(validate_access_app(_fetch_access_apps(token)))
+    updated_config = build_origin_config(before_config, origin)
+    changed = updated_config != before_config
+    if changed:
+        _api_request(
+            f"/accounts/{ACCOUNT_ID}/cfd_tunnel/{TUNNEL_ID}/configurations",
+            token,
+            method="PUT",
+            payload={"config": updated_config},
+        )
+    after_tunnel = _fetch_tunnel(token)
+    after_config = after_tunnel["config"]
+    if after_config != updated_config:
+        raise ContractError("post-update tunnel configuration differs from the origin diff")
+    validate_tunnel_config(after_config, routes)
+    if _production_ingress(after_config) != _production_ingress(before_config):
+        raise ContractError("production Odyssey ingress changed unexpectedly")
+    if validate_access_app(_fetch_access_apps(token)) != before_access:
+        raise ContractError("Odyssey DEV Access application changed unexpectedly")
+    return {
+        "changed": changed,
+        "origin": origin,
+        "before_version": before_tunnel.get("version"),
+        "after_version": after_tunnel.get("version"),
+        "production_unchanged": True,
+        "access_unchanged": True,
+    }
+
+
 def _parser() -> argparse.ArgumentParser:
     """Build the bounded command-line interface for status and authorized reconciliation."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "update"))
+    parser.add_argument(
+        "action",
+        choices=("status", "update", "preview-on", "preview-off", "origin-edge", "origin-n8n"),
+    )
     parser.add_argument("--machine", action="store_true")
     parser.add_argument(
         "--authorized-dev-change",
@@ -350,14 +495,21 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> int:
     """Run a read-only live check or the explicitly authorized narrow DEV update."""
     arguments = _parser().parse_args()
-    if arguments.action == "update" and not arguments.authorized_dev_change:
+    if arguments.action != "status" and not arguments.authorized_dev_change:
         print(
-            "odyssey-dev-public-routes: update requires --authorized-dev-change",
+            f"odyssey-dev-public-routes: {arguments.action} requires --authorized-dev-change",
             file=sys.stderr,
         )
         return 2
     try:
-        result = inspect_live() if arguments.action == "status" else update_live()
+        if arguments.action == "status":
+            result = inspect_live()
+        elif arguments.action == "update":
+            result = update_live()
+        elif arguments.action.startswith("origin-"):
+            result = origin_live(EDGE_ORIGIN if arguments.action == "origin-edge" else DEV_ORIGIN)
+        else:
+            result = preview_live(arguments.action == "preview-on")
     except (ContractError, OSError) as error:
         if arguments.machine:
             print("UNKNOWN" if isinstance(error, (ControlPlaneUnavailable, OSError)) else "DRIFT")
@@ -373,3 +525,28 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def portrait_paths(web_root: Path) -> tuple[str, ...]:
+    """Concrete public paths of the portraits the generic route serves from a web root."""
+    folder = web_root / "portraits"
+    return tuple(
+        f"/api/portraits/{path.name}"
+        for path in sorted(folder.glob("*.webp"))
+        if path.is_file()
+        and not path.is_symlink()
+        and PORTRAIT_NAME.fullmatch(path.name.removesuffix(".webp"))
+    )
+
+
+def expanded_routes(routes: tuple[ProductRoute, ...], web_root: Path) -> tuple[ProductRoute, ...]:
+    """The inventory with the portrait route replaced by the portraits that actually exist."""
+    expanded: list[ProductRoute] = []
+    for route in routes:
+        if route.path == PORTRAIT_ROUTE:
+            expanded.extend(
+                ProductRoute("GET", path, "static") for path in portrait_paths(web_root)
+            )
+        else:
+            expanded.append(route)
+    return tuple(expanded)

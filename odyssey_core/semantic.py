@@ -9,13 +9,17 @@ import re
 import sqlite3
 import tempfile
 from array import array
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 from typing import Any, Protocol, cast
 
+from odyssey_core import rich_blocks
+from odyssey_core.index_file import install_index, open_index_writer, remove_sidecars
 from odyssey_core.notes import Note
+from odyssey_core.refresh_phases import refresh_phase
 from odyssey_core.relationship_evidence import (
     RelationshipEvidenceError,
     RelationshipEvidenceProjector,
@@ -35,6 +39,10 @@ from odyssey_core.source_inventory import (
 from odyssey_core.storage import VaultRepository
 
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# Both derived indexes embed the same projections in one refresh: remember recent document
+# vectors by exact text, so the second index reuses them. Bounded; same model, same vector.
+DOCUMENT_VECTOR_MEMORY = 1024
+DOCUMENT_EMBEDDING_BATCH_SIZE = 16
 _INDEX_MARKERS = {
     "application": "odyssey",
     "format": "semantic-entity-index",
@@ -113,6 +121,8 @@ class FastEmbedTextEmbedder:
             raise SemanticIndexError(f"Unable to load embedding model: {model_name}") from error
         self._model_name = model_name
         self._model_version = f"fastembed-{fastembed_version}"
+        self._document_vectors: OrderedDict[str, Any] = OrderedDict()
+        self._document_lock = Lock()
 
     @property
     def model_name(self) -> str:
@@ -133,7 +143,27 @@ class FastEmbedTextEmbedder:
         Returns:
             Dense normalized vectors in the same order as ``texts``.
         """
-        return list(self._model.embed(list(texts)))
+        texts = list(texts)
+        with self._document_lock:
+            missing = list(
+                dict.fromkeys(text for text in texts if text not in self._document_vectors)
+            )
+            if missing:
+                # A small batch bounds the ONNX activation memory; the vectors are the same.
+                for text, vector in zip(
+                    missing,
+                    self._model.embed(missing, batch_size=DOCUMENT_EMBEDDING_BATCH_SIZE),
+                    strict=True,
+                ):
+                    vector.setflags(write=False)
+                    self._document_vectors[text] = vector
+            vectors = []
+            for text in texts:
+                self._document_vectors.move_to_end(text)
+                vectors.append(self._document_vectors[text])
+            while len(self._document_vectors) > DOCUMENT_VECTOR_MEMORY:
+                self._document_vectors.popitem(last=False)
+            return vectors
 
     def embed_queries(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
         """Embed reference-and-context queries locally in input order.
@@ -181,6 +211,7 @@ class _ProjectedNote:
 
 def _humanize_wikilinks(markdown: str) -> str:
     """Replace ordinary wikilinks with their human-readable label or target text."""
+    markdown = rich_blocks.searchable_text(markdown)
     visible: list[str] = []
     offset = 0
     while (start := markdown.find("<!--", offset)) >= 0:
@@ -307,14 +338,17 @@ def _refresh_index_rows(
     if not path.is_file():
         raise SemanticIndexError("Incremental index is missing")
     try:
-        with sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True) as db:
+        with open_index_writer(path) as db:
             db.execute("PRAGMA foreign_keys = ON")
-            db.execute("BEGIN IMMEDIATE")
+            with refresh_phase("lock"):
+                db.execute("BEGIN IMMEDIATE")
             db.execute("PRAGMA defer_foreign_keys = ON")
             stored = dict(db.execute("SELECT key, value FROM metadata"))
             if any(stored.get(key) != value for key, value in metadata.items()):
                 raise SemanticIndexError("Incremental index metadata is incompatible")
-            if stored.get(INDEX_CONTENT_DIGEST) != index_content_digest(db):
+            with refresh_phase("integrity"):
+                content_digest = index_content_digest(db)
+            if stored.get(INDEX_CONTENT_DIGEST) != content_digest:
                 raise SemanticIndexError("Derived index content integrity mismatch")
             dimension = int(stored["dimension"])
             if dimension < 0:
@@ -341,7 +375,8 @@ def _refresh_index_rows(
             all_texts = texts + [row[4] for row in incoming]
             missing = [i for i, vector in enumerate(vectors) if vector is None]
             if missing:
-                embedded = list(embedder.embed_documents([all_texts[i] for i in missing]))
+                with refresh_phase(f"embed[{len(missing)}]"):
+                    embedded = list(embedder.embed_documents([all_texts[i] for i in missing]))
                 if len(embedded) != len(missing):
                     raise SemanticIndexError(
                         "Embedding runtime returned the wrong number of vectors"
@@ -356,30 +391,39 @@ def _refresh_index_rows(
                     vectors[i] = _vector_blob(normalized)
             if not vectors:
                 dimension = 0
-            _replace_changed_rows(
-                db,
-                "notes",
-                ("id",),
-                [(*row, vector) for row, vector in zip(notes, vectors[: len(notes)], strict=True)],
-            )
-            _replace_changed_rows(
-                db,
-                "incoming_evidence",
-                ("target_id", "source_id", "locator"),
-                [
-                    (*row, vector)
-                    for row, vector in zip(incoming, vectors[len(notes) :], strict=True)
-                ],
-            )
-            for table, keys, rows in extra_tables:
-                _replace_changed_rows(db, table, keys, rows)
-            if str(dimension) != stored["dimension"]:
-                db.execute(
-                    "UPDATE metadata SET value = ? WHERE key = 'dimension'", (str(dimension),)
+            with refresh_phase("write"):
+                _replace_changed_rows(
+                    db,
+                    "notes",
+                    ("id",),
+                    [
+                        (*row, vector)
+                        for row, vector in zip(notes, vectors[: len(notes)], strict=True)
+                    ],
                 )
-            seal_index_content(db)
+                _replace_changed_rows(
+                    db,
+                    "incoming_evidence",
+                    ("target_id", "source_id", "locator"),
+                    [
+                        (*row, vector)
+                        for row, vector in zip(incoming, vectors[len(notes) :], strict=True)
+                    ],
+                )
+                for table, keys, rows in extra_tables:
+                    _replace_changed_rows(db, table, keys, rows)
+                if str(dimension) != stored["dimension"]:
+                    db.execute(
+                        "UPDATE metadata SET value = ? WHERE key = 'dimension'", (str(dimension),)
+                    )
+            with refresh_phase("integrity"):
+                seal_index_content(db)
             if verify_source is not None:
-                verify_source()
+                with refresh_phase("verify"):
+                    verify_source()
+            # Metrics only: the same commit the context manager made on exit, now timed.
+            with refresh_phase("commit"):
+                db.commit()
     except (OSError, sqlite3.Error, KeyError, TypeError, ValueError) as error:
         raise SemanticIndexError("Unable to refresh derived index") from error
 
@@ -456,10 +500,12 @@ class SemanticEntityIndex:
         if repository.contains_filesystem_path(self.path):
             raise SemanticIndexError("Semantic index must be stored outside the Markdown vault")
         try:
-            snapshot = source_snapshot(repository, schema, self.path, note_ids)
-            relationship_projector = RelationshipEvidenceProjector.from_source_snapshot(
-                repository, schema, snapshot.notes
-            )
+            with refresh_phase("snapshot"):
+                snapshot = source_snapshot(repository, schema, self.path, note_ids)
+            with refresh_phase("relations"):
+                relationship_projector = RelationshipEvidenceProjector.from_source_snapshot(
+                    repository, schema, snapshot.notes
+                )
         except SourceInventoryError as error:
             raise SemanticIndexError(str(error)) from error
         except RelationshipEvidenceError as error:
@@ -549,6 +595,8 @@ class SemanticEntityIndex:
         temporary = Path(temporary_name)
         try:
             with sqlite3.connect(temporary) as connection:
+                # Scratch file: discarded on failure, synced or copied durably on install.
+                connection.execute("PRAGMA synchronous=OFF")
                 connection.executescript(
                     """
                     CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -614,7 +662,7 @@ class SemanticEntityIndex:
                 )
                 seal_index_content(connection)
             snapshot.verify_current(repository)
-            os.replace(temporary, self.path)
+            install_index(temporary, self.path)
         except (OSError, sqlite3.Error, SourceInventoryError) as error:
             raise SemanticIndexError("Unable to rebuild semantic index") from error
         finally:
@@ -651,6 +699,7 @@ class SemanticEntityIndex:
             if any(metadata.get(key) != value for key, value in _INDEX_MARKERS.items()):
                 raise SemanticIndexError("Refusing to delete an unverified semantic index")
             self.path.unlink(missing_ok=True)
+            remove_sidecars(self.path)
         except SemanticIndexError:
             raise
         except (OSError, sqlite3.Error) as error:

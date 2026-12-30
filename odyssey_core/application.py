@@ -6,6 +6,7 @@ materialization, and bulk membership remain in their existing Phase 13--16 bound
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -20,7 +21,11 @@ from .bulk_update import BulkUpdateResult, execute_bulk_update
 from .clarification import ClarificationChoice
 from .clarification_presentation import ClarificationPresentation
 from .context import ContextPackage, get_context
-from .direct_note_mutations import DirectNoteMutationError, DirectNoteMutationService
+from .direct_note_mutations import (
+    DirectNoteMutationError,
+    DirectNoteMutationService,
+    bind_pending_reference,
+)
 from .fact_selection import AtomicFactSelector
 from .git_history import GitHistoryResult, GitHistorySnapshot, HistoryRecorder, HistoryStatus
 from .identity_boundary import AuthenticatedActorContext, SelfBindingError, SelfBindingRepository
@@ -33,6 +38,7 @@ from .materialization import (
     materialize_update,
 )
 from .note_queries import NotesQueryService
+from .notes import Note, serialize_note, validate_note
 from .notes.codec import parse_note
 from .observability import (
     MAX_OPERATIONAL_DECISIONS,
@@ -46,7 +52,7 @@ from .observability import (
     normalize_provider_usage,
     observability_mode,
 )
-from .persistence import ActorInput
+from .persistence import ActorInput, normalize_actor_provenance
 from .reference_binding import (
     PendingReference,
     ReferenceBindingError,
@@ -75,13 +81,20 @@ from .request_planning import (
     KnowledgeUnit,
     PlannerClarification,
     PlannerResult,
+    PropertyTarget,
+    ReminderAction,
     RequestPlan,
     RetrieveAction,
     SelectionCriteria,
     WriteAction,
 )
+from .request_planning import PropertyChange as PlannedPropertyChange
 from .resolution import ExistingEntityOutcome, resolve_existing_entity
-from .schema_types import approved_application_type_definitions, is_application_managed_type
+from .schema_types import (
+    approved_application_type_definitions,
+    is_application_managed_type,
+    writable_field_definition,
+)
 from .semantic_sets import (
     SemanticSetOutcome,
     SemanticSetResolution,
@@ -167,6 +180,48 @@ class DependencyEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class PropertyChange:
+    """One NoteSchema property changed by a persisted unit: values read before and after.
+
+    ``previous`` is the value read from the note immediately before the effect (``None`` when the
+    property was absent or the note was created); ``current`` is read back from the persisted
+    note. Both come from Markdown, never from the plan.
+    """
+
+    property: str
+    change: str  # "added" | "modified" | "removed"
+    previous: Any = None
+    current: Any = None
+
+
+def confirmed_property_changes(
+    schema: Mapping[str, Any], before_markdown: str | None, after_markdown: str
+) -> tuple[PropertyChange, ...]:
+    """Diff the declared type properties of one note before and after a persisted effect."""
+    after = parse_note(after_markdown).metadata
+    before = parse_note(before_markdown).metadata if before_markdown is not None else {}
+    declared: list[str] = []
+    for note_type in schema.get("types", ()):
+        if note_type.get("id") in {before.get("type"), after.get("type")}:
+            for definition in note_type.get("properties", ()):
+                if definition.get("id") not in declared:
+                    declared.append(definition["id"])
+    changes: list[PropertyChange] = []
+    for field in declared:
+        previous, current = before.get(field), after.get(field)
+        if previous == current:
+            continue
+        if previous is None:
+            change = "added"
+        elif current is None:
+            change = "removed"
+        else:
+            change = "modified"
+        changes.append(PropertyChange(field, change, previous, current))
+    return tuple(changes)
+
+
+@dataclass(frozen=True, slots=True)
 class UnitResult:
     """Preserve one single-cardinality write outcome without exposing raw exceptions."""
 
@@ -184,6 +239,7 @@ class UnitResult:
     persisted_facts: tuple[str, ...] = ()
     persisted_fact_locators: tuple[str, ...] = ()
     pending_references: tuple[FactReference, ...] = ()
+    persisted_property_changes: tuple[PropertyChange, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,12 +255,16 @@ class ActionResult:
     delegated_request: str | None = None
     delegated_selection: Any | None = None
     reason: str | None = None
+    # The agent the planner chose for a support unit (GuideAction.agent), or None.
+    delegated_agent: str | None = None
     semantic_set: SemanticSetResolution | None = None
     candidate_note_ids: tuple[str, ...] = ()
     relational_evidence_guard: str | None = None
     clarification: ClarificationPresentation | None = None
     apolo: Mapping[str, Any] | None = None
     affected_note_ids: tuple[str, ...] = ()
+    # A confirmed reference this write created its note for: what an exact undo needs.
+    reference_creation: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,6 +331,7 @@ def execute_request(
     write_review: Callable[[WriteAction, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]]
     | None = None,
     write_replan: Callable[[WriteAction, str], WriteAction | None] | None = None,
+    reminder_executor: Callable[[ReminderAction, str], Mapping[str, Any]] | None = None,
 ) -> ApplicationResult:
     """Plan and execute one raw request through existing Odyssey Core primitives.
 
@@ -536,6 +597,11 @@ def execute_request(
                 before_effect=before_effect,
             )
         elif isinstance(action, WriteAction):
+            if (
+                action.reference_binding is not None
+                and action.reference_binding.from_action is not None
+            ):
+                action = _binding_from_action(action, actions, repository)
             action_fact_ordinal_start = next_fact_ordinal
             unit_ordinals: tuple[tuple[int, ...], ...] = tuple(
                 tuple(range(start, start + len(unit.facts)))
@@ -915,7 +981,42 @@ def execute_request(
                 ActionStatus.DEFERRED,
                 delegated_request=action.request,
                 reason="GUIDE_RESPONSE_PENDING",
+                delegated_agent=action.agent,
             )
+        elif isinstance(action, ReminderAction):
+            # Operational reminder effect, executed in plan order like other effects. The key
+            # is stable for this request and action so a queue retry never duplicates it.
+            if reminder_executor is None:
+                result = ActionResult(
+                    action_index, action.kind, ActionStatus.FAILED, reason="REMINDERS_UNAVAILABLE"
+                )
+            else:
+                try:
+                    outcome = reminder_executor(action, f"{request_id}:{action_index}")
+                except ValueError as error:
+                    result = ActionResult(
+                        action_index,
+                        action.kind,
+                        ActionStatus.FAILED,
+                        reason="REMINDER_REJECTED",
+                        apolo={"source": "reminders", "error": _safe_reason(error)},
+                    )
+                else:
+                    result = ActionResult(
+                        action_index,
+                        action.kind,
+                        ActionStatus.COMPLETED,
+                        apolo={
+                            "answer": action.confirmation,
+                            "source": "reminders",
+                            "reminder": dict(outcome),
+                        },
+                    )
+                    # A note-backed reminder (24/12) is a note this request wrote: it joins the
+                    # request's Git record, index refresh and persisted-note cards.
+                    note_id = outcome.get("id") if outcome.get("note_path") else None
+                    if isinstance(note_id, str) and note_id not in affected:
+                        affected.append(note_id)
         else:  # RequestPlan validation should make this unreachable.
             raise TypeError("RequestPlan contains an unsupported action type")
         if (
@@ -1136,7 +1237,7 @@ def execute_request(
     unresolved_for_pending = tuple(
         action
         for action in actions
-        if action.status is not ActionStatus.COMPLETED and action.kind != "guide"
+        if action.status is not ActionStatus.COMPLETED and action.kind not in {"guide", "reminder"}
     )
     if not unresolved_for_pending:
         # GuideAction is a Runtime-owned handoff completed immediately after Core returns;
@@ -1693,11 +1794,17 @@ def _execute_write(
         before_effect=before_effect,
         write_review=write_review,
         review_outcome=(review_outcome := {}) if write_review is not None else None,
+        binding_outcome=(binding_outcome := {}),
     )
     if write_review is not None:
         return _reviewed_write_result(action_index, action, results, review_outcome)
     return ActionResult(
-        action_index, action.kind, _action_status(results), unit_results=tuple(results)
+        action_index,
+        action.kind,
+        _action_status(results),
+        unit_results=tuple(results),
+        reason=binding_outcome.get("failure"),
+        reference_creation=binding_outcome if "created_note_id" in binding_outcome else None,
     )
 
 
@@ -2146,6 +2253,132 @@ def _publish_prepared_delta(
             repository.replace_text_if_unchanged(path, before, after)
 
 
+class _ReferenceBindingError(Exception):
+    """The confirmed reference could not be linked: the whole write rolls back."""
+
+
+def _binding_from_action(
+    action: WriteAction, done: Sequence[ActionResult], repository: VaultRepository
+) -> WriteAction:
+    """Bind to the reminder an earlier action of this plan created, as it is now on disk.
+
+    Technical only: that action's result names the reminder note. Without it (the reminder
+    failed or was not created) the binding cannot match, so the write creates nothing.
+    """
+    binding = action.reference_binding
+    source = next((r for r in done if r.action_index == binding.from_action), None)
+    reminder = (source.apolo or {}).get("reminder") if source is not None else None
+    path = reminder.get("note_path") if isinstance(reminder, Mapping) else None
+    try:
+        raw = repository.read_text(path) if isinstance(path, str) and path else None
+        note = parse_note(raw) if raw is not None else None
+    except Exception:  # noqa: BLE001 - an unreadable source fails the binding check below
+        raw = note = None
+    if raw is None or note is None or source.status is not ActionStatus.COMPLETED:
+        resolved = replace(binding, note_path="", from_action=None)
+    else:
+        resolved = replace(
+            binding,
+            note_id=str(note.metadata.get("id")),
+            note_path=path,
+            expected_revision=note.metadata.get("revision"),
+            expected_source_hash=hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+            from_action=None,
+        )
+    return replace(action, reference_binding=resolved)
+
+
+def _check_reference_binding(binding: Any, repository: VaultRepository) -> None:
+    """Before any effect: the source note is the one the person saw (same revision and bytes)."""
+    try:
+        raw = repository.read_text(binding.note_path)
+        note = parse_note(raw)
+    except Exception as error:
+        raise _ReferenceBindingError("REFERENCE_BINDING_STALE") from error
+    if (
+        note.metadata.get("id") != binding.note_id
+        or note.metadata.get("deleted") is True
+        or note.metadata.get("revision") != binding.expected_revision
+        or hashlib.sha256(raw.encode("utf-8")).hexdigest() != binding.expected_source_hash
+    ):
+        raise _ReferenceBindingError("REFERENCE_BINDING_STALE")
+
+
+def _bind_confirmed_reference(
+    action: WriteAction,
+    results: Sequence[UnitResult],
+    repository: VaultRepository,
+    schema: dict[str, Any],
+    actor: ActorInput,
+    now: str,
+) -> dict[str, Any]:
+    """Inside the write's batch: point the confirmed reference at the note this write created.
+
+    The created note is the authorized CREATE with the confirmed name and type. The source note is
+    read as this batch left it (the write may have changed it too) and only that reference
+    changes. Any failure raises, so the batch rolls the creation back as well.
+    """
+    binding = action.reference_binding
+    index = next(
+        (
+            unit_index
+            for unit_index, name, note_type in action.authorized_new_targets
+            if name == binding.new_name and note_type == binding.new_type
+        ),
+        None,
+    )
+    created = results[index] if index is not None and index < len(results) else None
+    if (
+        created is None
+        or created.status is not UnitStatus.SUCCEEDED
+        or not created.stable_note_id
+        or created.persisted_note_type not in (None, binding.new_type)
+    ):
+        raise _ReferenceBindingError("REFERENCE_BINDING_TARGET_MISSING")
+    try:
+        raw = repository.read_text(binding.note_path)
+        note = parse_note(raw)
+        if binding.form == "reminder_pending":
+            from .reminder_notes import bind_reminder_pending
+
+            metadata, body, previous = bind_reminder_pending(
+                note.metadata, note.content, binding.reference_index, created.stable_note_id
+            )
+        else:
+            body, previous = bind_pending_reference(
+                note.content, binding.fact_locator, binding.reference_index, created.stable_note_id
+            )
+            metadata = dict(note.metadata)
+    except Exception as error:
+        raise _ReferenceBindingError("REFERENCE_BINDING_UNAVAILABLE") from error
+    provenance = normalize_actor_provenance(actor)
+    if binding.note_path not in repository.active_write_batch_delta():
+        metadata["revision"] = int(metadata["revision"]) + 1
+    metadata.update({"updated_at": now, "updated_by": provenance})
+    after = Note(metadata, body)
+    try:
+        validate_note(after, schema)
+        repository.replace_text_if_unchanged(binding.note_path, raw, serialize_note(after))
+    except Exception as error:
+        raise _ReferenceBindingError("REFERENCE_BINDING_UNAVAILABLE") from error
+    return {
+        "source_note_id": binding.note_id,
+        "form": binding.form,
+        "fact_locator": binding.fact_locator,
+        "reference_index": binding.reference_index,
+        "created_note_id": created.stable_note_id,
+        "created_name": binding.new_name,
+        "created_type": binding.new_type,
+        "previous_reference": previous,
+        # Exact images of everything this request changed, for an undo that refuses if any
+        # changed since. Runtime keeps them server-side; they are never sent to the client.
+        "changes": {
+            path: [before, after_text]
+            for path, (before, after_text) in repository.active_write_batch_delta().items()
+        },
+    }
+
+
 def _execute_single_units(
     action: WriteAction,
     preflight: tuple[UnitTargetPreflight, ...],
@@ -2167,8 +2400,23 @@ def _execute_single_units(
     write_review: Callable[[WriteAction, Mapping[str, tuple[str | None, str]]], Mapping[str, Any]]
     | None = None,
     review_outcome: dict[str, Any] | None = None,
+    binding_outcome: dict[str, Any] | None = None,
 ) -> list[UnitResult]:
     """Execute a multi-unit write as one failure-atomic repository batch."""
+    if action.reference_binding is not None:
+        try:
+            if write_review is not None or not callable(
+                getattr(repository, "atomic_write_batch", None)
+            ):
+                raise _ReferenceBindingError("REFERENCE_BINDING_UNSUPPORTED")
+            _check_reference_binding(action.reference_binding, repository)
+        except _ReferenceBindingError as error:
+            if binding_outcome is not None:
+                binding_outcome["failure"] = str(error)
+            return [
+                UnitResult(i, UnitStatus.FAILED, reason=str(error), materially_affected=False)
+                for i in range(len(action.units))
+            ]
     if pending:
         units = list(action.units)
         references_by_unit: dict[int, dict[int, list[FactReference]]] = {}
@@ -2271,6 +2519,7 @@ def _execute_single_units(
                 decisions,
                 action_index=action_index,
                 before_effect=before_effect,
+                atomic=True,
             )
             failed = any(result.status is UnitStatus.FAILED for result in results)
             cancelled = any(
@@ -2279,6 +2528,20 @@ def _execute_single_units(
             )
             if failed or cancelled:
                 raise _AtomicWriteAbort(results, cancelled=cancelled and not failed)
+            if action.reference_binding is not None:
+                try:
+                    outcome = _bind_confirmed_reference(
+                        action, results, repository, schema, actor, now
+                    )
+                except _ReferenceBindingError as error:
+                    if binding_outcome is not None:
+                        binding_outcome["failure"] = str(error)
+                    raise _AtomicWriteAbort(
+                        [replace(result, status=UnitStatus.FAILED) for result in results],
+                        cancelled=False,
+                    ) from error
+                if binding_outcome is not None:
+                    binding_outcome.update(outcome)
             return results
     except _AtomicWriteAbort as abort:
         return [
@@ -2362,6 +2625,7 @@ def _execute_prepared_single_units(
                 decisions,
                 action_index=action_index,
                 before_effect=before_effect,
+                atomic=True,
             )
         if _action_status(results) is not ActionStatus.COMPLETED:
             if review_outcome is not None:
@@ -2499,8 +2763,15 @@ def _execute_single_units_inner(
     *,
     action_index: int = 0,
     before_effect: Callable[[], bool] | None = None,
+    atomic: bool = False,
 ) -> list[UnitResult]:
-    """Run safe units in deterministic dependency order while preserving independent outcomes."""
+    """Run safe units in deterministic dependency order while preserving independent outcomes.
+
+    ``atomic`` says the caller publishes all units or none. Only then may notes this write
+    creates that link to each other in a cycle be created together: a fact link already names
+    its target's preallocated path, and a property naming a note not created yet is applied to
+    the created note once that target exists, in the same transaction.
+    """
 
     def pending_secondary_reference(index: int, target: UnitTargetPreflight) -> bool:
         relational_member = (
@@ -2514,7 +2785,19 @@ def _execute_single_units_inner(
         )
         return target.reference_only and not relational_member
 
-    dependencies = _create_dependencies(action, preflight)
+    dependencies, links = _create_dependencies(action, preflight)
+    # Link edges between notes of one create cycle no longer order them (atomic writes only).
+    relaxed_targets: dict[int, set[int]] = {}
+    if atomic:
+        cyclic = set(_cyclic_nodes(dependencies))
+        for source, target_index in sorted(links):
+            if source in cyclic and target_index in cyclic:
+                dependencies[source].discard(target_index)
+                relaxed_targets.setdefault(source, set()).add(target_index)
+    relaxed_nodes = set(relaxed_targets) | {
+        target_index for targets in relaxed_targets.values() for target_index in targets
+    }
+    postponed_links: dict[int, list[PropertyTarget]] = {}
     results: dict[int, UnitResult] = {}
     for index, target in enumerate(preflight):
         unit = action.units[index]
@@ -2614,7 +2897,16 @@ def _execute_single_units_inner(
                 dependencies=(DependencyEvidence(index, failed_dependency, "DEPENDENCY_FAILED"),),
             )
             continue
-        unit = action.units[index]
+        waiting = {
+            target_index
+            for target_index in relaxed_targets.get(index, ())
+            if target_index not in results
+        }
+        unit, postponed = _bind_property_targets(
+            action.units[index], index, preflight, waiting=waiting
+        )
+        if postponed:
+            postponed_links[index] = postponed
         target = preflight[index]
         if before_effect is not None and not before_effect():
             results[index] = UnitResult(index, UnitStatus.DEFERRED, reason="CANCELLED")
@@ -2630,6 +2922,16 @@ def _execute_single_units_inner(
             continue
         decision = WriteTargetDecision(target.outcome, existing_note_id=target.stable_id)
         writer_output_markdown: str | None = None
+        # The note as it is immediately before this effect, to report confirmed property
+        # changes. Presentation evidence only: an unreadable note omits them.
+        before_markdown: str | None = None
+        before_readable = target.outcome is WriteTargetOutcome.CREATE
+        if not before_readable and unit.intent != "delete" and target.path:
+            try:
+                before_markdown = repository.read_text(target.path)
+                before_readable = True
+            except Exception:
+                before_markdown = None
 
         def observe_writer_output(body: str) -> None:
             nonlocal writer_output_markdown
@@ -2737,6 +3039,7 @@ def _execute_single_units_inner(
             persisted_note_name: str | None = None
             persisted_note_type: str | None = None
             persisted_markdown: str | None = None
+            persisted_property_changes: tuple[PropertyChange, ...] = ()
             try:
                 persisted_markdown = repository.read_text(persisted.path)
                 persisted_note = parse_note(persisted_markdown)
@@ -2749,6 +3052,13 @@ def _execute_single_units_inner(
                 )
                 persisted_facts = tuple(fact.text for fact in persisted_request_facts)
                 persisted_fact_locators = tuple(fact.locator for fact in persisted_request_facts)
+                if before_readable and unit.intent != "delete":
+                    try:
+                        persisted_property_changes = confirmed_property_changes(
+                            schema, before_markdown, persisted_markdown
+                        )
+                    except Exception:
+                        persisted_property_changes = ()
                 pending_references = tuple(
                     reference
                     for fact in persisted_request_facts
@@ -2766,6 +3076,7 @@ def _execute_single_units_inner(
                 persisted_facts=persisted_facts,
                 persisted_fact_locators=persisted_fact_locators,
                 pending_references=pending_references,
+                persisted_property_changes=persisted_property_changes,
             )
             _append_decision(
                 decisions if decisions is not None else [],
@@ -2797,6 +3108,19 @@ def _execute_single_units_inner(
                     },
                 ),
             )
+    if postponed_links:
+        _apply_postponed_links(
+            action,
+            preflight,
+            results,
+            postponed_links,
+            relaxed_nodes,
+            repository=repository,
+            schema=schema,
+            actor=actor,
+            now=now,
+            spans=spans,
+        )
     if len(results) < len(action.units):
         blocker = next(
             (index for index, result in results.items() if result.status is UnitStatus.FAILED),
@@ -2825,9 +3149,14 @@ def _fact_ordinal_starts(action: WriteAction, start: int) -> tuple[tuple[int, Kn
 
 def _create_dependencies(
     action: WriteAction, preflight: tuple[UnitTargetPreflight, ...]
-) -> dict[int, set[int]]:
-    """Order reference creates and same-note mutations while preserving corrected properties."""
+) -> tuple[dict[int, set[int]], set[tuple[int, int]]]:
+    """Order reference creates and same-note mutations while preserving corrected properties.
+
+    Also returns the (source, target) edges that only exist because a fact or a property of the
+    source links a note the write creates.
+    """
     dependencies = {index: set() for index, _ in enumerate(action.units)}
+    links: set[tuple[int, int]] = set()
     mutations_by_note: dict[str, list[int]] = {}
     for index, target in enumerate(preflight):
         if target.stable_id is not None and not target.reference_only:
@@ -2871,7 +3200,169 @@ def _create_dependencies(
                 target.outcome is WriteTargetOutcome.NEEDS_CLARIFICATION and target.reference_only
             ):
                 dependencies[source].add(reference.target_index)
-    return dependencies
+                if target.outcome is WriteTargetOutcome.CREATE:
+                    links.add((source, reference.target_index))
+        # A property pointing to a note this write creates waits for that creation, so the
+        # ordinary validation sees an existing target.
+        for property_target in unit.property_targets:
+            if (
+                property_target.target_index != source
+                and 0 <= property_target.target_index < len(preflight)
+                and preflight[property_target.target_index].outcome is WriteTargetOutcome.CREATE
+            ):
+                dependencies[source].add(property_target.target_index)
+                links.add((source, property_target.target_index))
+    return dependencies, links
+
+
+def _bind_property_targets(
+    unit: KnowledgeUnit,
+    index: int,
+    preflight: tuple[UnitTargetPreflight, ...],
+    *,
+    waiting: set[int] | frozenset[int] = frozenset(),
+) -> tuple[KnowledgeUnit, list[PropertyTarget]]:
+    """Turn properties that point to notes of this write into ordinary stable-ID changes.
+
+    A target that resolved to a note (created or existing) contributes its preflight stable ID;
+    one that still needs clarification, or that is the unit's own note, contributes nothing.
+    A member of a list the unit already sets as a whole joins that value, so the field keeps one
+    whole-value change instead of a whole value plus member changes. A target in ``waiting`` is
+    not created yet: it is returned to be applied once it exists (as a member, or as the value).
+    """
+    if not unit.property_targets:
+        return unit, []
+    own_id = preflight[index].stable_id
+    properties = list(unit.properties)
+    bound: list[PlannedPropertyChange] = []
+    postponed: list[PropertyTarget] = []
+    for item in unit.property_targets:
+        if not 0 <= item.target_index < len(preflight):
+            continue
+        if item.target_index in waiting:
+            postponed.append(item)
+            continue
+        target = preflight[item.target_index]
+        if (
+            target.outcome not in {WriteTargetOutcome.CREATE, WriteTargetOutcome.UPDATE}
+            or not isinstance(target.stable_id, str)
+            or target.stable_id == own_id
+        ):
+            continue
+        whole = next(
+            (
+                position
+                for position, change in enumerate(properties)
+                if change.field == item.field
+                and change.op == "set"
+                and isinstance(change.value, (list, tuple))
+            ),
+            None,
+        )
+        if item.op == "add_member" and whole is not None:
+            members = list(properties[whole].value)
+            if target.stable_id not in members:
+                members.append(target.stable_id)
+            properties[whole] = PlannedPropertyChange(item.field, "set", members)
+            continue
+        change = PlannedPropertyChange(item.field, item.op, target.stable_id)
+        if change not in bound and change not in properties:
+            bound.append(change)
+    return replace(unit, properties=(*properties, *bound), property_targets=()), postponed
+
+
+def _apply_postponed_links(
+    action: WriteAction,
+    preflight: tuple[UnitTargetPreflight, ...],
+    results: dict[int, UnitResult],
+    postponed_links: dict[int, list[PropertyTarget]],
+    relaxed_nodes: set[int],
+    *,
+    repository: VaultRepository,
+    schema: dict[str, Any],
+    actor: ActorInput,
+    now: str,
+    spans: SpanRecorder,
+) -> None:
+    """Give created notes the properties that named notes created after them, in this write.
+
+    Runs inside the caller's atomic transaction. When a note of the cycle was not written, the
+    first written one is marked failed so the transaction publishes nothing (no dangling link).
+    """
+    if any(
+        index not in results or results[index].status is not UnitStatus.SUCCEEDED
+        for index in relaxed_nodes
+    ):
+        if not any(
+            result.status is UnitStatus.FAILED or result.reason == "CANCELLED"
+            for result in results.values()
+        ):
+            written = min(
+                index
+                for index in relaxed_nodes
+                if index in results and results[index].status is UnitStatus.SUCCEEDED
+            )
+            results[written] = replace(
+                results[written], status=UnitStatus.FAILED, reason="CYCLIC_LINK_INCOMPLETE"
+            )
+        return
+    for source in sorted(postponed_links):
+        target = preflight[source]
+        changes: list[PlannedPropertyChange] = []
+        for item in postponed_links[source]:
+            stable_id = preflight[item.target_index].stable_id
+            if not isinstance(stable_id, str) or stable_id == target.stable_id:
+                continue
+            definition = writable_field_definition(
+                schema,
+                next(
+                    row for row in schema["types"] if row["id"] == action.units[source].target.type
+                ),
+                item.field,
+            )
+            # A list joins the member; a single note value is set.
+            op = (
+                "add_member"
+                if definition is not None and definition.get("value_type") == "array[note]"
+                else item.op
+            )
+            change = PlannedPropertyChange(item.field, op, stable_id)
+            if change not in changes:
+                changes.append(change)
+        if not changes:
+            continue
+        link_unit = KnowledgeUnit(
+            target=action.units[source].target,
+            intent="amend",
+            properties=tuple(changes),
+            tag_changes=(),
+            facts=(),
+            references=(),
+        )
+        try:
+            persisted = spans.invoke(
+                f"unit[{source}].link",
+                materialize_update,
+                link_unit,
+                WriteTargetDecision(WriteTargetOutcome.UPDATE, existing_note_id=target.stable_id),
+                repository=repository,
+                schema=schema,
+                actor=actor,
+                now=now,
+            )
+        except Exception as error:
+            results[source] = replace(
+                results[source], status=UnitStatus.FAILED, reason=_safe_reason(error)
+            )
+            return
+        try:
+            markdown = repository.read_text(persisted.path)
+            results[source] = replace(
+                results[source],
+                persisted_property_changes=confirmed_property_changes(schema, None, markdown),
+            )
+        except Exception:
+            pass
 
 
 def _topological_order(dependencies: dict[int, set[int]]) -> tuple[int, ...]:

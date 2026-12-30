@@ -477,6 +477,9 @@ def test_persistent_runtime_refreshes_planner_clock_for_each_request(
     monkeypatch.setenv("ODYSSEY_EMBEDDING_CACHE", str(tmp_path / "embeddings"))
 
     class FakeIndex:
+        def attach_progress(self, reader, declared):  # read-only SQL progress
+            self.progress = (reader, declared)
+
         """Provide a no-op rebuildable index."""
 
         def __init__(self, path):
@@ -779,7 +782,17 @@ def test_runtime_notes_operations_project_only_typed_core_evidence() -> None:
         core_execute=lambda *args: _result(), refresh_indexes=lambda: None, notes_service=Notes()
     )
     assert runtime.notes("capabilities", {})["kind"] == "capabilities"
-    assert runtime.notes("query", {"mode": "feed"})["items"][0]["id"] == "ada"
+    single = runtime.notes("query", {"mode": "feed"})
+    assert single["items"][0]["id"] == "ada"
+    batch = runtime.notes("query_batch", {"queries": [{"mode": "feed"}, {"mode": "feed"}]})
+    assert batch == {"kind": "page_batch", "pages": [single, single]}
+    for invalid in ({"queries": []}, {"queries": [{"mode": "feed"}], "extra": 1}, {"queries": [1]}):
+        try:
+            runtime.notes("query_batch", invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted invalid batch {invalid}")
     detail = runtime.notes("detail", {"note_id": "ada"})
     assert detail["body"] == "Current canonical body."
     assert detail["body_blocks"] == [
@@ -1126,6 +1139,9 @@ def test_intelligent_notes_uses_the_injected_planner_and_surfaces_deduplicated_f
     captured: list[dict[str, object]] = []
 
     class FakeIndex:
+        def attach_progress(self, reader, declared):  # read-only SQL progress
+            self.progress = (reader, declared)
+
         """Accept the derived-index build seam without touching a provider."""
 
         def __init__(self, *args, **kwargs):
@@ -1300,7 +1316,7 @@ def test_runtime_main_conversation_is_actor_scoped_and_has_recent_context(tmp_pa
     assert "actor_id" not in loaded
     assert context == [
         {"role": "user", "text": "Hablamos de Marta"},
-        {"role": "assistant", "text": "Marta vive en Lyon"},
+        {"role": "assistant", "text": "Marta vive en Lyon", "speaker": "Odyssey"},
     ]
     other = AuthenticatedActorContext(USER_B)
     assert runtime.main_conversation(authenticated_actor=other)["turns"] == []
@@ -1491,7 +1507,53 @@ def test_runtime_snapshot_carries_only_materialized_facts_per_affected_note() ->
             "type": "person",
             "facts": ["Ana vive en Lisboa."],
             "fact_occurrences": [{"locator": "req-effects:0", "text": "Ana vive en Lisboa."}],
+            "change": "updated",
         }
+    ]
+
+
+def test_a_reminder_note_written_with_a_fact_is_one_more_card_in_the_thread() -> None:
+    """Reminders as notes (24/12): the thread shows the reminder note beside the fact's note."""
+    runtime = RuntimeComposition(core_execute=lambda *args: _result(), refresh_indexes=lambda: None)
+    write = ActionResult(
+        0,
+        "write",
+        ActionStatus.COMPLETED,
+        unit_results=(
+            UnitResult(
+                0,
+                UnitStatus.SUCCEEDED,
+                operation="UPDATED",
+                stable_note_id="ana",
+                persisted_note_name="Ana",
+                persisted_note_type="person",
+                persisted_facts=("Ana vive en Lisboa.",),
+                persisted_fact_locators=("req-r:0",),
+            ),
+        ),
+    )
+    reminder = ActionResult(
+        1,
+        "reminder",
+        ActionStatus.COMPLETED,
+        apolo={
+            "source": "reminders",
+            "reminder": {
+                "id": "rem-1",
+                "text": "Llamar a Ana",
+                "revision": 1,
+                "note_path": "reminders/rem-1.md",
+            },
+        },
+    )
+    result = ApplicationResult(
+        "req-r", ApplicationStatus.COMPLETED, (write, reminder), ("ana", "rem-1")
+    )
+    notes = runtime._attach_note_result_snapshot(result).note_result_snapshot
+    assert notes["version"] == 3
+    assert [(n["note_id"], n["type"], n.get("change")) for n in notes["notes"]] == [
+        ("ana", "person", "updated"),
+        ("rem-1", "reminder", "created"),
     ]
 
 
@@ -1589,3 +1651,46 @@ def test_runtime_execute_forwards_anonymous_thread(tmp_path: Path) -> None:
         resolver.resolve("odyssey-runtime"), "thread-safe"
     ).load_main_page()
     assert persisted["turns"][0]["text"] == "text"
+
+
+def test_runtime_anchor_fact_span_calls_core_once_and_refreshes_the_owner_note() -> None:
+    """Route one explicit span anchor with exactly one mode; refresh only the edited note."""
+    calls: list[tuple[str, dict]] = []
+
+    class Mutations:
+        def anchor_fact_span(self, **kwargs):
+            calls.append(("anchor", kwargs))
+            return SimpleNamespace(
+                operation="reference_updated",
+                note_id=kwargs["note_id"],
+                history=SimpleNamespace(status=SimpleNamespace(value="recorded")),
+            )
+
+    runtime = RuntimeComposition(
+        core_execute=lambda *args: _result(),
+        refresh_indexes=lambda: calls.append(("refresh_all", {})),
+        refresh_affected_indexes=lambda ids: calls.append(("refresh", {"ids": tuple(ids)})),
+        notes_service=object(),
+        direct_notes_mutations=Mutations(),
+        notes_mutation_actor=lambda *args: "test",
+    )
+    payload = {
+        "note_id": "ada",
+        "fact_locator": "r:0",
+        "mention": "su familia",
+        "target_ids": ["grace", "bob"],
+        "expected_revision": 1,
+        "expected_source_hash": "a" * 64,
+        "request_id": "anchor-1",
+    }
+    assert runtime.notes("anchor_fact_span", payload)["operation"] == "reference_updated"
+    assert [name for name, _ in calls] == ["anchor", "refresh"]
+    assert calls[0][1]["target_ids"] == ["grace", "bob"] and calls[0][1]["pending"] is False
+    assert calls[1][1] == {"ids": ("ada",)}
+    for bad in ({}, {"pending": True}, {"reference_index": 0}):
+        broken = {**payload, **bad}
+        if not bad:
+            broken.pop("target_ids")
+        with pytest.raises(ValueError):
+            runtime.notes("anchor_fact_span", broken)
+    assert len(calls) == 2

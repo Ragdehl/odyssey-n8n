@@ -79,19 +79,26 @@ def test_inventory_is_the_complete_explicit_ui2_product_surface() -> None:
         ("GET", "/api/notes-client.js", "static"),
         ("GET", "/api/calendar.js", "static"),
         ("GET", "/api/calendar-client.js", "static"),
+        ("GET", "/api/reminders.js", "static"),
+        ("GET", "/api/mnemosyne.js", "static"),
+        ("GET", "/api/rich-content.js", "static"),
+        ("GET", "/api/visual.js", "static"),
         ("GET", "/api/progress.js", "static"),
         ("GET", "/api/preferences.js", "static"),
         ("GET", "/api/ui-text.js", "static"),
         ("GET", "/api/insights.js", "static"),
         ("GET", "/api/insights-chart.js", "static"),
         ("GET", "/api/manifest.webmanifest", "static"),
+        ("GET", "/api/push-sw.js", "static"),
         ("GET", "/api/icons/odyssey-192.png", "static"),
         ("GET", "/api/icons/odyssey-512.png", "static"),
         ("GET", "/api/icons/odyssey-maskable-512.png", "static"),
+        ("GET", "/api/portraits/{portrait}.webp", "static"),
         ("POST", "/api/request", "api"),
         ("POST", "/api/conversation", "api"),
         ("POST", "/api/notes", "api"),
         ("POST", "/api/calendar", "api"),
+        ("POST", "/api/reminders", "api"),
         ("POST", "/api/insights", "api"),
     ]
 
@@ -250,3 +257,136 @@ def test_live_update_requires_explicit_human_authorization_flag(
     )
     assert public_routes.main() == 2
     assert "requires --authorized-dev-change" in capsys.readouterr().err
+
+
+def test_edge_preview_rule_is_the_only_change_and_keeps_n8n_and_production() -> None:
+    """The runtime-edge preview adds one rule before the n8n DEV rule and removes only that."""
+    routes = load_inventory(INVENTORY)
+    config = tunnel_config(tunnel_path_expression(routes))
+    enabled = public_routes.build_preview_config(config, True)
+    assert enabled["ingress"][2] == public_routes.EDGE_PREVIEW_RULE
+    assert [
+        item for item in enabled["ingress"] if item != public_routes.EDGE_PREVIEW_RULE
+    ] == config["ingress"]
+    assert validate_tunnel_config(enabled, routes) == validate_tunnel_config(config, routes)
+    assert public_routes.build_preview_config(enabled, True) == enabled
+    assert public_routes.build_preview_config(enabled, False) == config
+    hijack = copy.deepcopy(config)
+    hijack["ingress"].insert(
+        0, {**public_routes.EDGE_PREVIEW_RULE, "service": "http://elsewhere:1"}
+    )
+    with pytest.raises(ContractError):
+        public_routes.build_preview_config(hijack, True)
+
+
+def test_dev_origin_switch_changes_only_the_product_rule_service() -> None:
+    """Cutover and rollback between n8n and the runtime edge keep hostname, paths and the rest."""
+    routes = load_inventory(INVENTORY)
+    config = tunnel_config(tunnel_path_expression(routes))
+    edge = public_routes.build_origin_config(config, public_routes.EDGE_ORIGIN)
+    changed = [(a, b) for a, b in zip(config["ingress"], edge["ingress"], strict=True) if a != b]
+    assert changed == [
+        (config["ingress"][2], {**config["ingress"][2], "service": public_routes.EDGE_ORIGIN})
+    ]
+    assert validate_tunnel_config(edge, routes) == validate_tunnel_config(config, routes)
+    assert public_routes.build_origin_config(edge, DEV_ORIGIN) == config
+    with pytest.raises(ContractError):
+        public_routes.build_origin_config(config, "http://n8n:5678")
+
+
+# --- One generic route for agent portraits (Edgar, 22/12/2026) --------------------------------
+
+
+def test_portraits_are_one_fixed_anchored_alternative_in_the_tunnel_expression() -> None:
+    routes = load_inventory(INVENTORY)
+    expression = tunnel_path_expression(routes)
+    assert r"|portraits/[a-z0-9-]{1,64}\.webp|" in expression
+    assert expression.startswith("^/api/(") and expression.endswith(")$")
+    # Every other route stays an exact literal; the portrait route decodes back to its placeholder.
+    assert routes_from_expression(expression) == tuple(route.path for route in routes)
+    assert sum("[" in alternative for alternative in expression[7:-2].split("|")) == 1
+
+
+@pytest.mark.parametrize(
+    "alternative",
+    [
+        r"portraits/[a-z0-9-]{1,65}\.webp",
+        r"portraits/[a-z0-9_-]{1,64}\.webp",
+        r"portraits/[a-z0-9/-]{1,64}\.webp",
+        r"portraits/.*\.webp",
+        r"portraits/[a-z0-9-]+\.webp",
+        r"portraits/[a-z0-9-]{1,64}\.png",
+        r"notes/[a-z0-9-]{1,64}\.webp",
+        r"portraits/[a-z0-9-]{1,64}.webp",
+    ],
+)
+def test_any_other_pattern_is_rejected_as_unsupported(alternative: str) -> None:
+    with pytest.raises(ContractError):
+        routes_from_expression(rf"^/api/(odyssey|{alternative})$")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "POST\t/api/portraits/{portrait}.webp\tstatic",
+        "GET\t/api/portraits/{portrait}.webp\tapi",
+        "GET\t/api/portraits/{portrait}.png\tstatic",
+        "GET\t/api/{portrait}.webp\tstatic",
+        "GET\t/api/portraits/{name}.webp\tstatic",
+        "GET\t/api/portraits/sub/{portrait}.webp\tstatic",
+    ],
+)
+def test_the_inventory_accepts_only_the_one_portrait_placeholder(tmp_path: Path, line: str) -> None:
+    inventory = tmp_path / "routes.tsv"
+    inventory.write_text(f"GET\t/api/odyssey\tstatic\n{line}\n", encoding="utf-8")
+    with pytest.raises(ContractError):
+        load_inventory(inventory)
+
+
+@pytest.mark.parametrize(
+    ("path", "reaches_origin"),
+    [
+        ("/api/portraits/hermes.webp", True),
+        ("/api/portraits/hermes-avatar.webp", True),
+        ("/api/portraits/agent-of-the-future-2.webp", True),
+        ("/api/portraits/Hermes.webp", False),
+        ("/api/portraits/../notes.webp", False),
+        ("/api/portraits/%2e%2e.webp", False),
+        ("/api/portraits/sub/hermes.webp", False),
+        ("/api/portraits/hermes.webp.png", False),
+        ("/api/portraits/hermes.png", False),
+        ("/api/portraits/.webp", False),
+        ("/api/portraits/hermes_x.webp", False),
+        ("/api/portraits/" + "a" * 65 + ".webp", False),
+        ("/api/portraitsx/hermes.webp", False),
+        ("/api/portraits/", False),
+        ("/api/notes", True),
+        ("/api/notes/x", False),
+        ("/api/app.js", True),
+        ("/api/appxjs", False),
+    ],
+)
+def test_the_live_expression_lets_through_only_safe_portrait_names(
+    path: str, reaches_origin: bool
+) -> None:
+    """Cloudflare evaluates the path as an RE2 regex; this one has the same meaning in Python."""
+    import re
+
+    expression = tunnel_path_expression(load_inventory(INVENTORY))
+    assert (re.search(expression, path) is not None) is reaches_origin
+
+
+def test_portrait_paths_expand_only_safe_regular_webp_files(tmp_path: Path) -> None:
+    folder = tmp_path / "portraits"
+    (folder / "sub").mkdir(parents=True)
+    for name in ("hermes.webp", "hermes-avatar.webp", "Bad.webp", "x_y.webp", "notes.png"):
+        (folder / name).write_bytes(b"RIFF")
+    (folder / "sub" / "deep.webp").write_bytes(b"RIFF")
+    (folder / "linked.webp").symlink_to(folder / "hermes.webp")
+    assert public_routes.portrait_paths(tmp_path) == (
+        "/api/portraits/hermes-avatar.webp",
+        "/api/portraits/hermes.webp",
+    )
+    expanded = public_routes.expanded_routes(load_inventory(INVENTORY), tmp_path)
+    assert "/api/portraits/{portrait}.webp" not in {route.path for route in expanded}
+    assert {route.path for route in expanded} >= {"/api/portraits/hermes.webp", "/api/notes"}

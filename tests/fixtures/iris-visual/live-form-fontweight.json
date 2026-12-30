@@ -1,0 +1,195 @@
+{
+ "title": "Formulario de registro",
+ "description": "Maqueta de un formulario con campos para nombre y correo electrónico. Al pulsar Enviar, aparece una confirmación visual de envío.",
+ "viewBox": [
+  0,
+  0,
+  400,
+  460
+ ],
+ "params": [
+  {
+   "id": "sent",
+   "kind": "state",
+   "value": 0
+  }
+ ],
+ "derived": [],
+ "elements": [
+  {
+   "type": "rect",
+   "x": 24,
+   "y": 24,
+   "width": 352,
+   "height": 412,
+   "rx": 18,
+   "fill": "paper",
+   "stroke": "muted",
+   "stroke_width": 1.5
+  },
+  {
+   "type": "text",
+   "x": 48,
+   "y": 70,
+   "text": "Crear una cuenta",
+   "anchor": "start",
+   "font_size": 24,
+   "font_weight": 700,
+   "fill": "ink"
+  },
+  {
+   "type": "text",
+   "x": 48,
+   "y": 98,
+   "text": "Completa tus datos para registrarte",
+   "anchor": "start",
+   "font_size": 14,
+   "font_weight": 400,
+   "fill": "muted",
+   "visible": "!sent"
+  },
+  {
+   "type": "text",
+   "x": 48,
+   "y": 144,
+   "text": "Nombre",
+   "anchor": "start",
+   "font_size": 15,
+   "font_weight": 600,
+   "fill": "ink",
+   "visible": "!sent"
+  },
+  {
+   "type": "rect",
+   "x": 48,
+   "y": 156,
+   "width": 304,
+   "height": 44,
+   "rx": 7,
+   "fill": "paper",
+   "stroke": "muted",
+   "stroke_width": 1,
+   "visible": "!sent"
+  },
+  {
+   "type": "text",
+   "x": 62,
+   "y": 184,
+   "text": "Tu nombre",
+   "anchor": "start",
+   "font_size": 14,
+   "font_weight": 400,
+   "fill": "muted",
+   "visible": "!sent"
+  },
+  {
+   "type": "text",
+   "x": 48,
+   "y": 230,
+   "text": "Correo electrónico",
+   "anchor": "start",
+   "font_size": 15,
+   "font_weight": 600,
+   "fill": "ink",
+   "visible": "!sent"
+  },
+  {
+   "type": "rect",
+   "x": 48,
+   "y": 242,
+   "width": 304,
+   "height": 44,
+   "rx": 7,
+   "fill": "paper",
+   "stroke": "muted",
+   "stroke_width": 1,
+   "visible": "!sent"
+  },
+  {
+   "type": "text",
+   "x": 62,
+   "y": 270,
+   "text": "nombre@ejemplo.com",
+   "anchor": "start",
+   "font_size": 14,
+   "font_weight": 400,
+   "fill": "muted",
+   "visible": "!sent"
+  },
+  {
+   "type": "rect",
+   "x": 48,
+   "y": 316,
+   "width": 304,
+   "height": 48,
+   "rx": 8,
+   "fill": "accent",
+   "stroke": "accent",
+   "stroke_width": 1,
+   "action": {
+    "set": "sent",
+    "value": 1
+   },
+   "label": "Enviar formulario",
+   "visible": "!sent"
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 346,
+   "text": "Enviar",
+   "anchor": "middle",
+   "font_size": 16,
+   "font_weight": 700,
+   "fill": "paper",
+   "action": {
+    "set": "sent",
+    "value": 1
+   },
+   "visible": "!sent"
+  },
+  {
+   "type": "circle",
+   "cx": 200,
+   "cy": 157,
+   "r": 27,
+   "fill": "#dff3e8",
+   "stroke": "#238451",
+   "stroke_width": 2,
+   "visible": "sent"
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 167,
+   "text": "✓",
+   "anchor": "middle",
+   "font_size": 30,
+   "font_weight": 700,
+   "fill": "#176b3b",
+   "visible": "sent"
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 218,
+   "text": "¡Registro enviado!",
+   "anchor": "middle",
+   "font_size": 22,
+   "font_weight": 700,
+   "fill": "ink",
+   "visible": "sent"
+  },
+  {
+   "type": "text",
+   "x": 200,
+   "y": 250,
+   "text": "Tu formulario se ha enviado correctamente.",
+   "anchor": "middle",
+   "font_size": 14,
+   "font_weight": 400,
+   "fill": "muted",
+   "visible": "sent"
+  }
+ ]
+}

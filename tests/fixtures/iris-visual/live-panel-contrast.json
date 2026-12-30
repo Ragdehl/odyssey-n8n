@@ -1,0 +1,326 @@
+{
+ "title": "Panel de proyecto",
+ "description": "Maqueta ilustrativa de un panel con tres tareas de ejemplo. El filtro muestra tareas por estado; al tocar una fila se selecciona y aparecen sus detalles.",
+ "viewBox": [
+  0,
+  0,
+  390,
+  560
+ ],
+ "params": [
+  {
+   "id": "filter",
+   "kind": "select",
+   "label": "Filtrar por estado",
+   "min": 0,
+   "max": 3,
+   "options": [
+    {
+     "value": 0,
+     "label": "Todas"
+    },
+    {
+     "value": 1,
+     "label": "Pendiente"
+    },
+    {
+     "value": 2,
+     "label": "En curso"
+    },
+    {
+     "value": 3,
+     "label": "Completada"
+    }
+   ],
+   "value": 0
+  },
+  {
+   "id": "selected",
+   "kind": "state",
+   "value": 1,
+   "options": [
+    {
+     "value": 1,
+     "label": "Preparar propuesta"
+    },
+    {
+     "value": 2,
+     "label": "Diseñar pantalla"
+    },
+    {
+     "value": 3,
+     "label": "Revisar entrega"
+    }
+   ]
+  }
+ ],
+ "derived": [],
+ "elements": [
+  {
+   "type": "rect",
+   "x": 0,
+   "y": 0,
+   "width": 390,
+   "height": 560,
+   "fill": "paper",
+   "stroke": "none"
+  },
+  {
+   "type": "text",
+   "x": 24,
+   "y": 40,
+   "text": "Proyecto Aurora",
+   "font_size": 24,
+   "font_weight": "bold",
+   "fill": "ink",
+   "anchor": "start"
+  },
+  {
+   "type": "text",
+   "x": 24,
+   "y": 66,
+   "text": "Panel de tareas · 3 tareas de ejemplo",
+   "font_size": 14,
+   "font_weight": "normal",
+   "fill": "muted",
+   "anchor": "start"
+  },
+  {
+   "type": "rect",
+   "x": 20,
+   "y": 88,
+   "width": 350,
+   "height": 75,
+   "rx": 12,
+   "fill": "#e8eef8",
+   "stroke": "#c8d5ea",
+   "stroke_width": 1
+  },
+  {
+   "type": "text",
+   "x": 36,
+   "y": 114,
+   "text": "Filtro de estado",
+   "font_size": 14,
+   "font_weight": "bold",
+   "fill": "#263b5b",
+   "anchor": "start"
+  },
+  {
+   "type": "text",
+   "x": 36,
+   "y": 140,
+   "text": "{filter:label}",
+   "font_size": 16,
+   "font_weight": "normal",
+   "fill": "#263b5b",
+   "anchor": "start"
+  },
+  {
+   "type": "text",
+   "x": 24,
+   "y": 194,
+   "text": "Tareas",
+   "font_size": 19,
+   "font_weight": "bold",
+   "fill": "ink",
+   "anchor": "start"
+  },
+  {
+   "type": "rect",
+   "x": 20,
+   "y": 207,
+   "width": 350,
+   "height": 76,
+   "rx": 10,
+   "fill": {
+    "when": "selected==1",
+    "then": "#dce9ff",
+    "else": "paper"
+   },
+   "stroke": {
+    "when": "selected==1",
+    "then": "#5578b8",
+    "else": "#cbd1da"
+   },
+   "stroke_width": 1.5,
+   "action": {
+    "set": "selected",
+    "value": 1
+   },
+   "label": "Seleccionar Preparar propuesta",
+   "visible": "(filter==0)||(filter==1)"
+  },
+  {
+   "type": "text",
+   "x": 38,
+   "y": 237,
+   "text": "Preparar propuesta",
+   "font_size": 16,
+   "font_weight": "bold",
+   "fill": "ink",
+   "anchor": "start",
+   "action": {
+    "set": "selected",
+    "value": 1
+   },
+   "visible": "(filter==0)||(filter==1)"
+  },
+  {
+   "type": "text",
+   "x": 38,
+   "y": 262,
+   "text": "Pendiente",
+   "font_size": 14,
+   "font_weight": "normal",
+   "fill": "#745000",
+   "anchor": "start",
+   "action": {
+    "set": "selected",
+    "value": 1
+   },
+   "visible": "(filter==0)||(filter==1)"
+  },
+  {
+   "type": "rect",
+   "x": 20,
+   "y": 294,
+   "width": 350,
+   "height": 76,
+   "rx": 10,
+   "fill": {
+    "when": "selected==2",
+    "then": "#dce9ff",
+    "else": "paper"
+   },
+   "stroke": {
+    "when": "selected==2",
+    "then": "#5578b8",
+    "else": "#cbd1da"
+   },
+   "stroke_width": 1.5,
+   "action": {
+    "set": "selected",
+    "value": 2
+   },
+   "label": "Seleccionar Diseñar pantalla",
+   "visible": "(filter==0)||(filter==2)"
+  },
+  {
+   "type": "text",
+   "x": 38,
+   "y": 324,
+   "text": "Diseñar pantalla",
+   "font_size": 16,
+   "font_weight": "bold",
+   "fill": "ink",
+   "anchor": "start",
+   "action": {
+    "set": "selected",
+    "value": 2
+   },
+   "visible": "(filter==0)||(filter==2)"
+  },
+  {
+   "type": "text",
+   "x": 38,
+   "y": 349,
+   "text": "En curso",
+   "font_size": 14,
+   "font_weight": "normal",
+   "fill": "#245b49",
+   "anchor": "start",
+   "action": {
+    "set": "selected",
+    "value": 2
+   },
+   "visible": "(filter==0)||(filter==2)"
+  },
+  {
+   "type": "rect",
+   "x": 20,
+   "y": 381,
+   "width": 350,
+   "height": 76,
+   "rx": 10,
+   "fill": {
+    "when": "selected==3",
+    "then": "#dce9ff",
+    "else": "paper"
+   },
+   "stroke": {
+    "when": "selected==3",
+    "then": "#5578b8",
+    "else": "#cbd1da"
+   },
+   "stroke_width": 1.5,
+   "action": {
+    "set": "selected",
+    "value": 3
+   },
+   "label": "Seleccionar Revisar entrega",
+   "visible": "(filter==0)||(filter==3)"
+  },
+  {
+   "type": "text",
+   "x": 38,
+   "y": 411,
+   "text": "Revisar entrega",
+   "font_size": 16,
+   "font_weight": "bold",
+   "fill": "ink",
+   "anchor": "start",
+   "action": {
+    "set": "selected",
+    "value": 3
+   },
+   "visible": "(filter==0)||(filter==3)"
+  },
+  {
+   "type": "text",
+   "x": 38,
+   "y": 436,
+   "text": "Completada",
+   "font_size": 14,
+   "font_weight": "normal",
+   "fill": "#245b49",
+   "anchor": "start",
+   "action": {
+    "set": "selected",
+    "value": 3
+   },
+   "visible": "(filter==0)||(filter==3)"
+  },
+  {
+   "type": "rect",
+   "x": 20,
+   "y": 475,
+   "width": 350,
+   "height": 65,
+   "rx": 10,
+   "fill": "#f1f3f6",
+   "stroke": "#d5d9e0",
+   "stroke_width": 1
+  },
+  {
+   "type": "text",
+   "x": 36,
+   "y": 500,
+   "text": "Tarea seleccionada",
+   "font_size": 13,
+   "font_weight": "bold",
+   "fill": "muted",
+   "anchor": "start"
+  },
+  {
+   "type": "text",
+   "x": 36,
+   "y": 525,
+   "text": "{selected:label}",
+   "font_size": 16,
+   "font_weight": "normal",
+   "fill": "ink",
+   "anchor": "start"
+  }
+ ]
+}

@@ -1,0 +1,122 @@
+{
+ "title": "Una neurona artificial",
+ "description": "Ilustrativo: dos entradas ponderadas, suma y activación sigmoide.",
+ "viewBox": [
+  0,
+  0,
+  480,
+  260
+ ],
+ "params": [
+  {
+   "id": "x1",
+   "kind": "slider",
+   "label": "Entrada 1",
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "value": 0.8
+  },
+  {
+   "id": "w1",
+   "kind": "slider",
+   "label": "Peso 1",
+   "min": -3,
+   "max": 3,
+   "step": 0.1,
+   "value": 1.5
+  },
+  {
+   "id": "b",
+   "kind": "slider",
+   "label": "Sesgo",
+   "min": -2,
+   "max": 2,
+   "step": 0.1,
+   "value": -0.5
+  }
+ ],
+ "derived": [
+  {
+   "id": "z",
+   "expr": "x1 * w1 + b"
+  },
+  {
+   "id": "y",
+   "expr": "sigmoid(z)"
+  }
+ ],
+ "elements": [
+  {
+   "type": "circle",
+   "cx": 70,
+   "cy": 130,
+   "r": 26,
+   "fill": "muted",
+   "label": "Entrada"
+  },
+  {
+   "type": "text",
+   "x": 70,
+   "y": 135,
+   "text": "{x1:.2f}",
+   "anchor": "middle",
+   "font_size": 13,
+   "fill": "ink"
+  },
+  {
+   "type": "arrow",
+   "x1": 96,
+   "y1": 130,
+   "x2": 250,
+   "y2": 130,
+   "stroke": {
+    "when": "w1 < 0",
+    "then": "#d9534f",
+    "else": "#2e8b57"
+   },
+   "stroke_width": {
+    "expr": "1 + 2 * abs(w1)"
+   }
+  },
+  {
+   "type": "text",
+   "x": 170,
+   "y": 118,
+   "text": "w = {w1:.1f}",
+   "anchor": "middle",
+   "font_size": 12
+  },
+  {
+   "type": "circle",
+   "cx": 290,
+   "cy": 130,
+   "r": {
+    "expr": "18 + 22 * y"
+   },
+   "fill": {
+    "mix": [
+     "#3b4cc0",
+     "#f2b134"
+    ],
+    "t": "y"
+   }
+  },
+  {
+   "type": "text",
+   "x": 290,
+   "y": 200,
+   "text": "y = σ({z:.2f}) = {y:.2f}",
+   "anchor": "middle",
+   "font_size": 13,
+   "font_weight": "bold"
+  },
+  {
+   "type": "arrow",
+   "x1": 335,
+   "y1": 130,
+   "x2": 440,
+   "y2": 130
+  }
+ ]
+}

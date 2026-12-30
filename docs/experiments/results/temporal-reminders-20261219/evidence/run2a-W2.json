@@ -1,0 +1,20 @@
+{
+ "run": "run2a",
+ "case": "W2",
+ "message": "El dentista se ha movido al 24 de diciembre a las 10:00.",
+ "elapsed_s": 15.4,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado que el evento Dentista se ha movido al 24 de diciembre a las 10:00 y actualizado su horario, conservando los 45 minutos de duración.",
+ "agent_usage": {
+  "input": 65548,
+  "output": 1959,
+  "calls": 3,
+  "cached": 0
+ },
+ "changed_notes": {
+  "events/dentista.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nend_at: \"2026-12-24T10:45:00+01:00\"\nend_date: \"2026-12-24\"\nid: \"dentista\"\nname: \"Dentista\"\nrevision: 2\nschema_version: 3\nstart_at: \"2026-12-24T10:00:00+01:00\"\nstart_date: \"2026-12-24\"\ntype: \"event\"\nupdated_at: \"2026-12-19T19:54:48+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- El dentista se ha movido al 24 de diciembre a las 10:00.\n  <!-- odyssey:fact request=unit-06f5c31f2aef7eead0fc71c53804942f474b3d2ec8b1281a30742a96ad996742 ordinal=0 -->"
+ },
+ "removed_notes": [],
+ "reminders_after": []
+}

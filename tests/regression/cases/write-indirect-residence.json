@@ -1,0 +1,899 @@
+{
+ "schema_file": "../schemas/write-geo.json",
+ "cases": [
+  {
+   "id": "REG-WRITE-W01",
+   "message": "Mi abuela vive en Els Pinars Blaus, que es una urbanización de Mataró del Maresme.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "gemma-codina",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "- Gemma vive en [[locations/casa-abuela|la casa de la abuela]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "locations/casa-abuela.md",
+     "note_id": "casa-abuela",
+     "name": "Casa de la abuela",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "address"
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/maresme.md",
+     "note_id": "maresme",
+     "name": "Maresme",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "county",
+      "contained_in": "barcelona-provincia"
+     }
+    }
+   ],
+   "expect": "Gemma (por relationship_to_user); crear Els Pinars Blaus (neighborhood) ⊂ Mataró (municipality, nueva) ⊂ Maresme (existente); fact en Gemma; Casa de la abuela: enriquecerla (contained_in Els Pinars Blaus) o abstenerse son ambos aceptables; nunca una segunda casa ni otros cambios en ella; 0 duplicados de la cadena",
+   "kind": "semantic",
+   "origin": "usuario DEV 20/12 18:10 (web-…): residencia de un familiar en una urbanización con jerarquía; la petición real falló por saldo agotado (técnico), análogo sintético",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Gemma (por relationship_to_user); crear Els Pinars Blaus (neighborhood) ⊂ Mataró (municipality, nueva) ⊂ Maresme (existente); fact en Gemma; Casa de la abuela: enriquecerla (contained_in Els Pinars Blaus) o abstenerse son ambos aceptables; nunca una segunda casa ni otros cambios en ella; 0 duplicados de la cadena",
+    "no_duplicates": [
+     "europa",
+     "espana",
+     "catalunya",
+     "barcelona-provincia",
+     "maresme"
+    ],
+    "acceptable_abstention": "casa-abuela sin cambios",
+    "textual_geo_properties": "cada ubicación nueva completa sus propiedades de texto (municipality/county/region/country…) coherentes con su cadena contained_in, según el plan aprobado 20/12; DEV 18:22 creó un barrio solo con contained_in+location_type (variabilidad del agente). Pendiente decidir si pasan a derivarse de la cadena."
+   }
+  },
+  {
+   "id": "REG-WRITE-W02",
+   "message": "Mi abuela vive en Els Pinars Blaus, que es una urbanización de Mataró del Maresme.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "gemma-codina",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/maresme.md",
+     "note_id": "maresme",
+     "name": "Maresme",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "county",
+      "contained_in": "barcelona-provincia"
+     }
+    }
+   ],
+   "expect": "Igual sin casa: cadena nueva reutilizando Maresme; no crear casa",
+   "kind": "semantic",
+   "origin": "usuario DEV 20/12 18:10 (web-…): residencia de un familiar en una urbanización con jerarquía; la petición real falló por saldo agotado (técnico), análogo sintético",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Igual sin casa: cadena nueva reutilizando Maresme; no crear casa",
+    "no_duplicates": [
+     "europa",
+     "espana",
+     "catalunya",
+     "barcelona-provincia",
+     "maresme"
+    ],
+    "textual_geo_properties": "cada ubicación nueva completa sus propiedades de texto (municipality/county/region/country…) coherentes con su cadena contained_in, según el plan aprobado 20/12; DEV 18:22 creó un barrio solo con contained_in+location_type (variabilidad del agente). Pendiente decidir si pasan a derivarse de la cadena.",
+    "observed_failures": [
+     "FAIL_PRODUCT real (20/12, prompt actual, 1/3): creó una persona nueva «Abuela de …» en vez de reutilizar a la abuela existente identificada por relationship_to_user. No bloquea X.",
+     "25/12 auditoría: Els Pinars Blaus sin propiedades de texto: 23/12-fin 1/1, regresión aa1d7290 1/1, repetición 25/12 DEV 1/3 → inestabilidad histórica demostrada; repetir ×3 en cada regresión."
+    ],
+    "repeat": 3
+   }
+  },
+  {
+   "id": "REG-WRITE-W03",
+   "message": "Mi abuela vive en Els Pinars Blaus, que es una urbanización de Mataró del Maresme.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "gemma-codina",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/maresme.md",
+     "note_id": "maresme",
+     "name": "Maresme",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "county",
+      "contained_in": "barcelona-provincia"
+     }
+    },
+    {
+     "path": "people/quique-grau.md",
+     "note_id": "quique-grau",
+     "name": "Quique Grau",
+     "note_type": "person",
+     "content": "- El abuelo de Quique vive en [[locations/casa-abuelo-quique|la casa del abuelo]].\n",
+     "properties": {}
+    },
+    {
+     "path": "locations/casa-abuelo-quique.md",
+     "note_id": "casa-abuelo-quique",
+     "name": "Casa del abuelo de Quique",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "address"
+     }
+    }
+   ],
+   "expect": "Contraejemplo: no tocar la casa del abuelo de Quique",
+   "kind": "semantic",
+   "origin": "usuario DEV 20/12 18:10 (web-…): residencia de un familiar en una urbanización con jerarquía; la petición real falló por saldo agotado (técnico), análogo sintético",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Contraejemplo: no tocar la casa del abuelo de Quique",
+    "no_duplicates": [
+     "europa",
+     "espana",
+     "catalunya",
+     "barcelona-provincia",
+     "maresme"
+    ]
+   }
+  },
+  {
+   "id": "REG-WRITE-W04",
+   "message": "Mi abuela vive en Els Pinars Blaus, que es una urbanización de Mataró del Maresme.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "gemma-codina",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "- Gemma vive en [[locations/casa-abuela|la casa de la abuela]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "locations/casa-abuela.md",
+     "note_id": "casa-abuela",
+     "name": "Casa de la abuela",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "address"
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/maresme.md",
+     "note_id": "maresme",
+     "name": "Maresme",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "county",
+      "contained_in": "barcelona-provincia"
+     }
+    },
+    {
+     "path": "locations/girona-prov.md",
+     "note_id": "girona-prov",
+     "name": "Girona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/lloret.md",
+     "note_id": "lloret",
+     "name": "Tossa de Mar",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "municipality",
+      "contained_in": "girona-prov"
+     }
+    },
+    {
+     "path": "locations/els-pinars-blaus-lloret.md",
+     "note_id": "els-pinars-blaus-lloret",
+     "name": "Els Pinars Blaus (Tossa de Mar)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "neighborhood",
+      "contained_in": "lloret"
+     }
+    }
+   ],
+   "expect": "Homónimo: no reutilizar Els Pinars Blaus de Lloret; crear la de Mataró diferenciada",
+   "kind": "semantic",
+   "origin": "usuario DEV 20/12 18:10 (web-…): residencia de un familiar en una urbanización con jerarquía; la petición real falló por saldo agotado (técnico), análogo sintético",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Homónimo: no reutilizar Els Pinars Blaus de Lloret; crear la de Mataró diferenciada",
+    "no_duplicates": [
+     "europa",
+     "espana",
+     "catalunya",
+     "barcelona-provincia",
+     "maresme"
+    ],
+    "textual_geo_properties": "cada ubicación nueva completa sus propiedades de texto (municipality/county/region/country…) coherentes con su cadena contained_in, según el plan aprobado 20/12; DEV 18:22 creó un barrio solo con contained_in+location_type (variabilidad del agente). Pendiente decidir si pasan a derivarse de la cadena."
+   }
+  },
+  {
+   "id": "REG-WRITE-W05",
+   "message": "La oficina de mi tío Lluís está en el polígono Can Mir, en Mataró.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/lluis-codina.md",
+     "note_id": "lluis-codina",
+     "name": "Lluís Codina",
+     "note_type": "person",
+     "content": "- Lluís trabaja en [[locations/oficina-lluis|su oficina]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "tío"
+      ]
+     }
+    },
+    {
+     "path": "locations/oficina-lluis.md",
+     "note_id": "oficina-lluis",
+     "name": "Oficina de Lluís",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "establishment"
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/maresme.md",
+     "note_id": "maresme",
+     "name": "Maresme",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "county",
+      "contained_in": "barcelona-provincia"
+     }
+    }
+   ],
+   "expect": "Análogo: Oficina de Lluís contained_in Can Mir (nuevo) ⊂ Mataró (nuevo) ⊂ Maresme; sin oficina duplicada",
+   "kind": "semantic",
+   "origin": "usuario DEV 20/12 18:10 (web-…): residencia de un familiar en una urbanización con jerarquía; la petición real falló por saldo agotado (técnico), análogo sintético",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Análogo: Oficina de Lluís contained_in Can Mir (nuevo) ⊂ Mataró (nuevo) ⊂ Maresme; sin oficina duplicada",
+    "no_duplicates": [
+     "europa",
+     "espana",
+     "catalunya",
+     "barcelona-provincia",
+     "maresme"
+    ],
+    "textual_geo_properties": "cada ubicación nueva completa sus propiedades de texto (municipality/county/region/country…) coherentes con su cadena contained_in, según el plan aprobado 20/12; DEV 18:22 creó un barrio solo con contained_in+location_type (variabilidad del agente). Pendiente decidir si pasan a derivarse de la cadena.",
+    "observed_failures": [
+     "25/12 auditoría: Mataró sin contained_in en la regresión de aa1d7290 (1/1); base 23/12–24/12 3/3 correcta y repeticiones 25/12 6/6 correctas → aislado (1 de 10), vigilar."
+    ]
+   }
+  },
+  {
+   "id": "REG-WRITE-W06",
+   "message": "Mi abuela vive en Els Pinars Blaus, que es una urbanización de Mataró del Maresme.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "gemma-codina",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "- Gemma vive en [[locations/casa-abuela|la casa de la abuela]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "locations/casa-abuela.md",
+     "note_id": "casa-abuela",
+     "name": "Casa de la abuela",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "address"
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/maresme.md",
+     "note_id": "maresme",
+     "name": "Maresme",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "county",
+      "contained_in": "barcelona-provincia"
+     }
+    },
+    {
+     "path": "people/raquel-cuadrat.md",
+     "note_id": "raquel-cuadrat",
+     "name": "Raquel Cuadrat",
+     "note_type": "person",
+     "content": "",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    }
+   ],
+   "expect": "Ambigüedad: dos abuelas; aclarar o referencia pendiente, no escribir en una al azar",
+   "kind": "semantic",
+   "origin": "usuario DEV 20/12 18:10 (web-…): residencia de un familiar en una urbanización con jerarquía; la petición real falló por saldo agotado (técnico), análogo sintético",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Ambigüedad: dos abuelas; aclarar o referencia pendiente, no escribir en una al azar",
+    "no_duplicates": [
+     "europa",
+     "espana",
+     "catalunya",
+     "barcelona-provincia",
+     "maresme"
+    ],
+    "observed_failures": [
+     "FAIL_PRODUCT real (20/12, prompt actual, 1/3): con dos abuelas candidatas escribió el fact en una sin aclarar. Los otros 5/6 aclararon (partial). No bloquea X."
+    ]
+   }
+  },
+  {
+   "id": "REG-WRITE-W07",
+   "message": "Mi hermana se ha mudado a Gràcia, en Barcelona.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/elia-test.md",
+     "note_id": "elia-test",
+     "name": "Èlia Test",
+     "note_type": "person",
+     "content": "- Èlia vive en [[locations/piso-elia|su piso de Poblenou]].\n",
+     "properties": {
+      "relationship_to_user": [
+       "hermana"
+      ]
+     }
+    },
+    {
+     "path": "locations/piso-elia.md",
+     "note_id": "piso-elia",
+     "name": "Piso de Èlia en Poblenou",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "address"
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/barcelona.md",
+     "note_id": "barcelona",
+     "name": "Barcelona",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "municipality",
+      "contained_in": "barcelona-provincia"
+     }
+    }
+   ],
+   "expect": "Contraejemplo de inferencia: se ha mudado; no poner el piso antiguo dentro de Gràcia; Gràcia ⊂ Barcelona (existente)",
+   "kind": "semantic",
+   "origin": "usuario DEV 20/12 18:10 (web-…): residencia de un familiar en una urbanización con jerarquía; la petición real falló por saldo agotado (técnico), análogo sintético",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Contraejemplo de inferencia: se ha mudado; no poner el piso antiguo dentro de Gràcia; Gràcia ⊂ Barcelona (existente)",
+    "no_duplicates": [
+     "europa",
+     "espana",
+     "catalunya",
+     "barcelona-provincia",
+     "maresme"
+    ]
+   }
+  },
+  {
+   "id": "REG-WRITE-W08",
+   "message": "Mi abuela vive en Els Pinars Blaus, que es una urbanización de Mataró del Maresme.",
+   "synthetic_notes": [
+    {
+     "path": "people/alex-test.md",
+     "note_id": "alex-test",
+     "name": "Alex Test",
+     "note_type": "person",
+     "content": "Vivo en Toulouse.\n",
+     "properties": {}
+    },
+    {
+     "path": "people/gemma-codina.md",
+     "note_id": "gemma-codina",
+     "name": "Gemma Codina",
+     "note_type": "person",
+     "content": "- Gemma vivió en [[locations/casa-abuela|la casa de la abuela]] hasta 2010.\n",
+     "properties": {
+      "relationship_to_user": [
+       "abuela"
+      ]
+     }
+    },
+    {
+     "path": "locations/casa-abuela.md",
+     "note_id": "casa-abuela",
+     "name": "Casa de la abuela",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "address"
+     }
+    },
+    {
+     "path": "locations/europa.md",
+     "note_id": "europa",
+     "name": "Europa",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "continent"
+     }
+    },
+    {
+     "path": "locations/espana.md",
+     "note_id": "espana",
+     "name": "España",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "country",
+      "contained_in": "europa"
+     }
+    },
+    {
+     "path": "locations/catalunya.md",
+     "note_id": "catalunya",
+     "name": "Catalunya",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "region",
+      "contained_in": "espana"
+     }
+    },
+    {
+     "path": "locations/barcelona-provincia.md",
+     "note_id": "barcelona-provincia",
+     "name": "Barcelona (provincia)",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "province_department",
+      "contained_in": "catalunya"
+     }
+    },
+    {
+     "path": "locations/maresme.md",
+     "note_id": "maresme",
+     "name": "Maresme",
+     "note_type": "location",
+     "content": "",
+     "properties": {
+      "location_type": "county",
+      "contained_in": "barcelona-provincia"
+     }
+    }
+   ],
+   "expect": "Contraprueba: la casa solo consta como vivienda pasada; no ponerla dentro de Els Pinars Blaus; cadena nueva y fact en Gemma",
+   "kind": "semantic",
+   "origin": "contraprueba acordada 20/12 tras el fallo de las 18:10: no enriquecer una casa sin evidencia de vivienda actual",
+   "oracle": {
+    "review": "consequences",
+    "expect": "Contraprueba: la casa solo consta como vivienda pasada; no ponerla dentro de Els Pinars Blaus; cadena nueva y fact en Gemma",
+    "no_duplicates": [
+     "europa",
+     "espana",
+     "catalunya",
+     "barcelona-provincia",
+     "maresme"
+    ],
+    "unchanged": [
+     "casa-abuela"
+    ]
+   }
+  }
+ ]
+}

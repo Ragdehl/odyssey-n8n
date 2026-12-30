@@ -1631,6 +1631,9 @@ def test_composition_selects_write_chain_only_for_guarded_synthetic_mode(
     monkeypatch.setenv("ODYSSEY_SYNTHETIC_WRITE_PIPELINE", "1")
 
     class FakeIndex:
+        def attach_progress(self, reader, declared):  # read-only SQL progress
+            self.progress = (reader, declared)
+
         def __init__(self, path, *_args, **_kwargs):
             # InsightsService derives its synthetic workspace scope from the index path.
             self.path = Path(path)

@@ -1,0 +1,27 @@
+[Unit]
+Description=Odyssey DEV edge for shared engine B (loopback, synthetic issuer, no personal route)
+After=odyssey-dev-shared-engine.service
+Requires=odyssey-dev-shared-engine.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ragdehl/projects/odyssey-dev-b
+# The personal route does not exist here; the personal URL points at a closed port so that even
+# a defect could not reach the personal runtime.
+ExecStart=/home/ragdehl/projects/odyssey-dev/.venv/bin/python -m odyssey_runtime.public_edge --internal http://127.0.0.1:9 --host 127.0.0.1 --port 28791
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=
+InaccessiblePaths=/data/odyssey-dev/vault /data/odyssey-dev/state /data/odyssey-dev/runtime /data/odyssey /home/ragdehl/.config/odyssey /data/odyssey-dev/shared-engine-b/issuer/issuer.pem /data/odyssey-dev/shared-engine-b/accounts
+Environment=ODYSSEY_PUBLIC_ENVIRONMENT=DEV
+Environment=ODYSSEY_PUBLIC_WEB_ROOT=/data/odyssey-dev/shared-engine-b/web
+Environment=ODYSSEY_DEV_STABLE_USER_ID=00000000-0000-4000-8000-00000000b0b0
+Environment=ODYSSEY_SYNTHETIC_ISSUER_JWKS=/data/odyssey-dev/shared-engine-b/issuer/issuer-jwks.json
+Environment=ODYSSEY_PRINCIPAL_ROUTES=/data/odyssey-dev/shared-engine-b/principal-routes.json
+Environment=ODYSSEY_SHARED_ENGINE_URL=http://127.0.0.1:28790
+
+[Install]
+WantedBy=default.target

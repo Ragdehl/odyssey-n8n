@@ -1,0 +1,209 @@
+{
+ "run": "first-pass",
+ "case": "T2",
+ "message": "Ya he regado las plantas esta semana.",
+ "elapsed_s": 7.4,
+ "status": "completed",
+ "kind": "acknowledgement",
+ "answer": "He registrado en tu nota personal que ya has regado las plantas esta semana.",
+ "agent_usage": {
+  "input": 43582,
+  "output": 867,
+  "calls": 2
+ },
+ "changed_notes": {
+  "people/alex-test.md": "---\ncreated_at: \"2026-12-01T10:00:00+01:00\"\ncreated_by: {\"app\": \"live-reminders\", \"human\": null}\nid: \"alex-test\"\nname: \"Alex Test\"\nrevision: 2\nschema_version: 3\ntype: \"person\"\nupdated_at: \"2026-12-19T18:31:43+01:00\"\nupdated_by: {\"app\": \"odyssey-dev\", \"human\": \"ed84d11f-7300-45bd-beb0-cda649981dd9\"}\n---\n\n# Added 19-12-2026\n- Ya he regado las plantas esta semana.\n  <!-- odyssey:fact request=unit-8c2426078ad6b81c2fdf28d730a4f7d4f169528938e7dda2e0f3b59ab88991da ordinal=0 -->"
+ },
+ "removed_notes": [],
+ "reminders_after": [
+  {
+   "id": "rem-1074a43583a111d7",
+   "text": "Llamar al taller.",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-20T11:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": null,
+   "links": [],
+   "status": "active",
+   "revision": 2,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:30:25+00:00",
+   "updated_at": "2026-12-19T17:31:14+00:00",
+   "link_names": {},
+   "next_fire_at": "2026-12-20T11:00:00+01:00"
+  },
+  {
+   "id": "rem-e412e3bd050708ef",
+   "text": "Avisos para un día antes y una hora antes de la fecha límite del informe anual.",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "note",
+    "note_id": "informe-anual",
+    "property": "deadline_at",
+    "time": null
+   },
+   "offsets": [
+    "-P1D",
+    "-PT1H"
+   ],
+   "recurrence": null,
+   "links": [
+    "informe-anual"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:30:42+00:00",
+   "updated_at": "2026-12-19T17:30:42+00:00",
+   "anchor_note_name": "Informe anual",
+   "link_names": {
+    "informe-anual": "Informe anual"
+   },
+   "next_fire_at": "2026-12-21T12:00:00+01:00"
+  },
+  {
+   "id": "rem-d3dfaf8040963057",
+   "text": "Sacar la basura",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-21T20:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "weekly",
+    "weekdays": [
+     "mo"
+    ]
+   },
+   "links": [
+    "alex-test"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:31:35+00:00",
+   "updated_at": "2026-12-19T17:31:35+00:00",
+   "link_names": {
+    "alex-test": "Alex Test"
+   },
+   "next_fire_at": "2026-12-21T20:00:00+01:00"
+  },
+  {
+   "id": "rem-a0df4d1ec10d7ea2",
+   "text": "Revisión de equipo",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-25T17:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "monthly",
+    "ordinal": -1,
+    "weekdays": [
+     "fr"
+    ]
+   },
+   "links": [],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:31:10+00:00",
+   "updated_at": "2026-12-19T17:31:10+00:00",
+   "link_names": {},
+   "next_fire_at": "2026-12-25T17:00:00+01:00"
+  },
+  {
+   "id": "rem-cc793138f9ec39e7",
+   "text": "Cumpleaños de Ana Navas",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "note",
+    "note_id": "ana-navas",
+    "property": "birth_date",
+    "time": "09:00"
+   },
+   "offsets": [
+    "PT0S",
+    "-P1M"
+   ],
+   "recurrence": {
+    "frequency": "yearly"
+   },
+   "links": [
+    "ana-navas"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:30:50+00:00",
+   "updated_at": "2026-12-19T17:30:50+00:00",
+   "anchor_note_name": "Ana Navas",
+   "link_names": {
+    "ana-navas": "Ana Navas"
+   },
+   "next_fire_at": "2027-02-28T09:00:00+01:00"
+  },
+  {
+   "id": "rem-cad1c6f10a2cfca3",
+   "text": "Felicitar a Quique Marín por su cumpleaños.",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2027-05-12T10:00:00+02:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "yearly"
+   },
+   "links": [
+    "quique-marin"
+   ],
+   "status": "active",
+   "revision": 1,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:31:00+00:00",
+   "updated_at": "2026-12-19T17:31:00+00:00",
+   "link_names": {
+    "quique-marin": "Quique Marín"
+   },
+   "next_fire_at": "2027-05-12T10:00:00+02:00"
+  },
+  {
+   "id": "rem-defa53e9f2d5082c",
+   "text": "Pagar el alquiler",
+   "timezone": "Europe/Paris",
+   "anchor": {
+    "kind": "absolute",
+    "at": "2026-12-31T08:00:00+01:00"
+   },
+   "offsets": [
+    "PT0S"
+   ],
+   "recurrence": {
+    "frequency": "monthly",
+    "month_day": -1
+   },
+   "links": [],
+   "status": "cancelled",
+   "revision": 2,
+   "created_by": "ed84d11f-7300-45bd-beb0-cda649981dd9",
+   "created_at": "2026-12-19T17:31:06+00:00",
+   "updated_at": "2026-12-19T17:31:18+00:00",
+   "link_names": {},
+   "next_fire_at": null
+  }
+ ]
+}
