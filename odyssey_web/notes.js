@@ -5534,7 +5534,7 @@ function instanceSection(agent, view, documentImpl, save) {
     // No scope, a root still to choose, or a root that cannot be read now (missing, deleted or
     // invalid): the person may choose another; memory, threads and exclusions are kept.
     const key = !scope ? "instance.whole" : scope.state === "pending" ? "instance.pending"
-      : scope.reason === "unreadable" ? "instance.rootUnreadable" : "instance.missing";
+      : scope.reason === "invalid" ? "instance.rootUnreadable" : scope.reason === "index_behind" ? "instance.rootIndexBehind" : "instance.missing";
     block.append(element(documentImpl, "p", "instance-scope-state", t(key, {name: agent.name})), chooser(), ...unreadableHint(), saveButton());
   } else {
     block.append(element(documentImpl, "p", "instance-scope-root", t("instance.root", {name: scope.root.name})));

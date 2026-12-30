@@ -39,16 +39,15 @@ Revisión del PR #191 (30/12):
 Principio de lectura del ámbito (acordado por Edgar el 30/12, tras R1–R3 de la revisión final; sustituye a las reglas de tolerancia anteriores):
 - **El ámbito es foco, no acceso.** Los permisos son siempre independientes: el ámbito llega al agente solo con `notes.read` y no amplía nada.
 - **Solo se lee lo alcanzado.** `NotesQueryService.reference_scope` parte de la raíz y sigue las relaciones declaradas (`ProgressReader.scope`). Lee cada nota alcanzada a través del índice, desde Markdown, como `_grounded_notes_by_id`. Toma las relaciones entrantes de la proyección `properties` del índice (`_IndexedGraph`). Una nota que no se alcanza no afecta al ámbito.
-- **`root_unavailable`** (`reason`: `missing` o `unreadable`; `root_ref` con lo que el índice registró de la raíz). La persona puede elegir otra raíz y el ámbito nuevo funciona en el acto. Lo guardado no se toca hasta que la persona guarde un cambio.
+- **`root_unavailable`** (`reason`: `missing`, `invalid` o `index_behind`; `root_ref` con lo que el índice registró de la raíz). La persona puede elegir otra raíz y el ámbito nuevo funciona en el acto. Lo guardado no se toca hasta que la persona guarde un cambio.
 - **`partial`:**
   - una nota alcanzada cuyo archivo existe pero no se puede leer o validar aparece en `unreadable` con el nombre y el tipo que registró el índice;
   - el progreso que depende de ella es `unknown` (`ProgressReader`, igual que `cycle`), nunca un valor calculado con el resto;
-  - el índice puede ir por detrás del Markdown; entonces el ámbito lee las notas como están ahora:
-    - una nota cambiada se lee en su estado actual, y una relación entrante que su Markdown ya no contiene no se sigue;
-    - los archivos que el índice no lista (notas nuevas, movidas o borradas desde el último refresco) se leen una vez por lectura: una nota nueva que enlaza con el ámbito se alcanza, una movida (también si su ruta antigua tiene ahora otra nota) se encuentra en su ruta nueva, y una eliminada no cuenta;
-    - en todos esos casos se cuenta `stale` y el ámbito es `partial` hasta que el índice se reconcilia;
+  - Core es el único responsable de reconciliar el índice con la bóveda (refresco tras cada escritura, al arrancar e `index_reconciliation_required`; opción A acordada el 30/12). El ámbito reutiliza el índice como grafo y comprueba cada nota alcanzada contra su Markdown, sin mecanismos propios de búsqueda ni de reconciliación:
+    - una nota cambiada desde que se indexó se lee en su estado actual (`stale`, ámbito `partial`), y una relación entrante que su Markdown ya no contiene no se sigue;
+    - una nota cuyo archivo ya no está en su ruta indexada, o cuya ruta tiene ahora otra nota, es `unreadable` con motivo `index_behind`, y el progreso que depende de ella es «desconocido»; si es la raíz, el estado es `root_unavailable` (`index_behind`), con aviso de que volverá al reconciliarse el índice y la opción de elegir otra raíz;
+    - una nota que el índice aún no tiene no existe para el ámbito hasta la reconciliación (la misma frescura que los feeds);
   - una nota excluida que después no se puede leer sigue excluida, no aparece como ilegible;
-  - límite: si una nota ya indexada se edita fuera de Odyssey para enlazar con el ámbito, la relación nueva aparece cuando se reconcilia el índice (la misma frescura que los feeds).
 - **`unavailable`**: solo si el propio índice no se puede leer. No se ofrece reemplazar la raíz.
 - **Lo que no se infiere:** no se usa el contenido de una nota rota ni se suponen relaciones guardadas solo en ella.
 - **Retirado:**
@@ -58,8 +57,7 @@ Principio de lectura del ámbito (acordado por Edgar el 30/12, tras R1–R3 de l
   - la segunda lectura de la raíz en `_instance_scope`;
   - los estados `root_unreadable` y `root_missing` del ámbito.
 - **Sin cambios:** `ProgressReader` sin grafo (navegador de notas, progreso de Quirón) mantiene su semántica.
-- Las etiquetas y la comprobación de la raíz leen las raíces igual que el ámbito (`NotesQueryService.current_notes`): una raíz movida conserva su nombre y se puede guardar.
-- **Medido con fixture sintética en la Raspberry** (árbol de 30 notas, mediana de 7 lecturas): 87 → 21 ms con 300 notas y 432 → 55 ms con 1500, incluido el listado de archivos para encontrar las notas aún no indexadas. El resultado coincide con la lectura completa (miembros, exclusiones y progreso) en el árbol y en la fixture con ciclo: 0 diferencias.
+- **Medido con fixture sintética en la Raspberry** (versión final, árbol de 30 notas, mediana de 7 lecturas): 87 → 13 ms con 300 notas y 432 → 21 ms con 1500. El resultado coincide con la lectura completa (miembros, exclusiones y progreso) en el árbol y en la fixture con ciclo: 0 diferencias.
 - **Fuera de alcance:** el bloqueo global preexistente por una nota inválida (indexación, feeds y Hades fallan de forma cerrada) queda registrado aparte como issue de Core.
 
 ## 1. Pregunta

@@ -603,8 +603,9 @@ def test_an_unreadable_root_is_root_unavailable_and_another_root_works_at_once(w
     _break_note(world, "gb")
     shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id, candidates=True)
     assert shown["scope"]["state"] == "root_unavailable"
-    assert shown["scope"]["reason"] == "unreadable" and shown["scope"]["root"] is None
-    assert shown["scope"]["root_ref"] == {"id": "gb", "name": "Correr un maratón", "type": "goal"}
+    assert shown["scope"]["reason"] == "invalid" and shown["scope"]["root"] is None
+    assert shown["scope"]["root_ref"] == {"id": "gb", "name": "Correr un maratón", "type": "goal",
+                                          "reason": "invalid"}  # fmt: skip
     assert shown["agent"]["scope"] == {"root": "gb", "exclude": ["kb"]}  # nothing replaced
     changed = _op(runtime, ALEX, "agent_instance", agent_id=agent_id,
                   expected_revision=shown["agent"]["revision"],
@@ -638,17 +639,18 @@ def test_a_root_that_cannot_be_read_never_hides_another_instances_label(world) -
 
 def test_a_root_without_front_matter_is_unreadable_and_a_removed_one_is_missing(world) -> None:
     """Short review of 9df9413f and R3: a root whose front matter cannot be parsed is known by
-    its index row; a root removed (its file gone, or soft-deleted) is missing, also while
-    another note is broken, and the person can choose another root in both cases."""
+    its index row (invalid); a root whose file is gone is index_behind until Core reconciles the
+    index; a soft-deleted root is missing, also while another note is broken; the person can
+    choose another root in every case."""
     runtime = world["runtime"]
     agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})["agent_id"]
     vault = world["tmp_path"] / "vault"
     (vault / "goals" / "gb.md").write_text("no front matter at all\n")
-    assert _scope(runtime, agent_id)["reason"] == "unreadable"
+    assert _scope(runtime, agent_id)["reason"] == "invalid"
     (vault / "goals" / "gb.md").unlink()
     (vault / "broken.md").write_text("---\nid: broken\n---\nsin tipo\n")
     scope = _scope(runtime, agent_id)
-    assert scope["state"] == "root_unavailable" and scope["reason"] == "missing"
+    assert scope["state"] == "root_unavailable" and scope["reason"] == "index_behind"
     _write_note(vault, "goals/gb.md", "gb", "Correr un maratón", "", type="goal", deleted=True)
     assert _scope(runtime, agent_id)["reason"] == "missing"
     # The sheet still lets the person choose another root.
@@ -667,7 +669,9 @@ def test_an_unreadable_linked_note_makes_the_scope_partial_and_its_progress_unkn
     _break_note(world, "t1")
     scope = _scope(runtime, agent_id)
     assert scope["state"] == "partial"
-    assert scope["unreadable"] == [{"id": "t1", "name": "Apuntarse al taller", "type": "task"}]
+    assert scope["unreadable"] == [
+        {"id": "t1", "name": "Apuntarse al taller", "type": "task", "reason": "invalid"}
+    ]
     assert "t1" not in [row["id"] for row in scope["notes"]]
     assert {"ga2", "ga3", "k1", "k0", "ks"} <= {row["id"] for row in scope["notes"]}
     space = _op(runtime, ALEX, "agent_space", agent_id=agent_id)
@@ -709,66 +713,46 @@ def test_a_note_changed_since_it_was_indexed_says_the_scope_may_be_behind(world)
     assert _scope(runtime, agent_id)["state"] == "ok"
 
 
-def test_the_scope_follows_the_current_markdown_when_the_index_is_behind(world) -> None:
-    """Focused review of c44f8d53 (1-3, 6): with the index behind the Markdown, the scope reads
-    the notes as they are now. A relation the note no longer holds is not followed; a moved note
-    is found at its new path (never taken for removed); a note created since the refresh is
-    reached; a removed one is not counted. The scope says it may be behind (partial, stale)."""
+def test_the_scope_checks_each_reached_note_against_its_markdown(world) -> None:
+    """Focused reviews of c44f8d53 and 6fcd4792; option A agreed 30/12: Core alone reconciles
+    the index, the scope reuses it and checks each note it reaches. A relation the note's
+    Markdown no longer holds is not followed; a note changed since indexing is read as it is
+    now; a note gone from its indexed path, or whose path now holds another note, is
+    index_behind (its progress is unknown, never computed from the rest); once Core reconciles
+    the index the scope is ok again, a moved note found at its new path."""
     runtime = world["runtime"]
     vault = world["tmp_path"] / "vault"
     on_gb = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})["agent_id"]
     on_ga = _activate(runtime, "gaia-q2", {"scope": {"root": "ga"}})["agent_id"]
-    # (1) «kb» now serves «ga» only: «gb» no longer reaches it.
+    # «kb» now serves «ga» only: «gb» no longer reaches it.
     _write_note(vault, "knowledge/kb.md", "kb", "Ritmos de carrera", "", type="knowledge",
                 goals=["ga"], knowledge_state="learning")  # fmt: skip
     scope = _scope(runtime, on_gb)
     assert [row["id"] for row in scope["notes"]] == ["ks"]
     assert scope["state"] == "partial" and scope["stale"] == 1
-    # (2) the root moved outside Odyssey: found at its new path, not «missing».
-    (vault / "goals" / "gb.md").rename(vault / "goals" / "maraton.md")
-    scope = _scope(runtime, on_gb)
-    assert scope["state"] == "partial" and scope["root"]["id"] == "gb"
-    # (3) a task created since the refresh and named by the goal is reached and counted.
-    _write_note(vault, "tasks/t2.md", "t2", "Comprar barro", "", type="task", status="completed")
-    _write_note(vault, "goals/ga.md", "ga", "Aprender cerámica", "", type="goal",
-                tasks=["t1", "t2"])  # fmt: skip
-    scope = _scope(runtime, on_ga)
-    assert "t2" in [row["id"] for row in scope["notes"]] and scope["state"] == "partial"
-    space = _op(runtime, ALEX, "agent_space", agent_id=on_ga)
-    goal = next(item for section in space["sections"] for item in section.get("items") or []
-                if item["id"] == "ga")  # fmt: skip
-    assert goal["progress"]["goal_progress"]["value"] == 50  # t1 pending, t2 completed
-    # (6) a task removed outside Odyssey is not counted (it is in no file of the vault now).
-    (vault / "tasks" / "t1.md").unlink()
-    space = _op(runtime, ALEX, "agent_space", agent_id=on_ga)
-    goal = next(item for section in space["sections"] for item in section.get("items") or []
-                if item["id"] == "ga")  # fmt: skip
-    assert goal["progress"]["goal_progress"]["value"] == 100
-    assert _scope(runtime, on_ga)["state"] == "partial"
-
-
-def test_a_new_note_and_a_replaced_path_are_read_as_they_are_now(world) -> None:
-    """Second focused review (6fcd4792): a note written outside Odyssey since the refresh and
-    linked to a reached note is reached (the scope says it may be behind); a note whose indexed
-    path now holds another note is found at its new path, and labels and root checks read the
-    roots as the scope does (a moved root keeps its name and can be saved)."""
-    runtime = world["runtime"]
-    vault = world["tmp_path"] / "vault"
-    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})
-    _write_note(vault, "knowledge/kn.md", "kn", "Hidratación", "", type="knowledge",
-                goals=["gb"], knowledge_state="understood")  # fmt: skip
-    scope = _scope(runtime, agent["agent_id"])
-    assert "kn" in [row["id"] for row in scope["notes"]] and scope["state"] == "partial"
-    # «gb» moves to another path and its old path now holds another goal.
+    # The root moved outside Odyssey and its old path holds another note.
     (vault / "goals" / "gb.md").rename(vault / "goals" / "maraton.md")
     _write_note(vault, "goals/gb.md", "gz", "Otro objetivo", "", type="goal")
-    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"])
-    assert shown["scope"]["root"]["id"] == "gb" and shown["scope"]["state"] == "partial"
-    assert shown["scope_label"] == "Correr un maratón"
-    saved = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"],
-                expected_revision=shown["agent"]["revision"],
-                scope={"root": "gb", "exclude": ["kb"]})  # fmt: skip
-    assert saved["agent"]["scope"] == {"root": "gb", "exclude": ["kb"]}
+    scope = _scope(runtime, on_gb)
+    assert scope["state"] == "root_unavailable" and scope["reason"] == "index_behind"
+    assert scope["root_ref"]["name"] == "Correr un maratón"
+    # A task gone from its path: the goal's task progress is unknown, the rest still followed.
+    (vault / "tasks" / "t1.md").unlink()
+    scope = _scope(runtime, on_ga)
+    assert scope["state"] == "partial"
+    assert scope["unreadable"][0] == {"id": "t1", "name": "Apuntarse al taller", "type": "task",
+                                      "reason": "index_behind"}  # fmt: skip
+    space = _op(runtime, ALEX, "agent_space", agent_id=on_ga)
+    goal = next(item for section in space["sections"] for item in section.get("items") or []
+                if item["id"] == "ga")  # fmt: skip
+    assert goal["progress"]["goal_progress"]["state"] == "unknown"
+    # Core reconciles the index (here: the same rebuild Core runs): all is current again.
+    runtime.notes_service.context_index.rebuild(
+        VaultRepository(vault), runtime.notes_service.schema, Embedder()
+    )
+    scope = _scope(runtime, on_gb)
+    assert scope["state"] == "ok" and scope["root"]["id"] == "gb"
+    assert _scope(runtime, on_ga)["state"] == "ok"
 
 
 def test_an_excluded_note_that_cannot_be_read_stays_excluded(world) -> None:
@@ -791,14 +775,15 @@ def test_an_excluded_note_that_cannot_be_read_stays_excluded(world) -> None:
 
 def test_a_scope_traversal_reads_only_what_it_reaches(world, monkeypatch) -> None:
     """Performance and boundedness: following a scope never reads the whole vault (it read and
-    validated every note, ~0.43 s per 1500 notes on the Raspberry: #190). It lists the files
-    once, to find notes the index does not know yet, and reads only the notes it reaches."""
+    validated every note, ~0.43 s per 1500 notes on the Raspberry: #190)."""
     runtime = world["runtime"]
     agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})["agent_id"]
     read: list[str] = []
     repository = runtime.notes_service.repository
     original = repository.read_text
     monkeypatch.setattr(repository, "read_text", lambda path: read.append(path) or original(path))
+    monkeypatch.setattr(repository, "list_markdown_paths",
+                        lambda: pytest.fail("the scope listed the whole vault"))  # fmt: skip
     scope = _scope(runtime, agent_id)
     assert scope["state"] == "ok"
     assert {row["id"] for row in scope["notes"]} == {"ks", "kb"}

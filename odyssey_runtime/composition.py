@@ -2827,7 +2827,7 @@ class RuntimeComposition:
             return
         if self.notes_service is None:
             raise ValueError("Notes service is unavailable")
-        found = self.notes_service.current_notes([scope["root"]])[scope["root"]]
+        found = self.notes_service.summaries([scope["root"]]).get(scope["root"])
         if found is None:
             raise ValueError("the scope root is not an available note")
         if found.type not in self._root_types(agent):
@@ -2836,17 +2836,17 @@ class RuntimeComposition:
     def _instance_names(
         self, agents: Sequence[Mapping[str, Any]], language: str
     ) -> dict[str, dict[str, str]]:
-        """Each instance's label and scope part; only the roots' own notes are read for it, as
-        the scope reads them, so a root that cannot be read never hides another instance's name
-        and a moved root keeps its name (#191)."""
+        """Each instance's label and scope part; only the roots' own notes are read for it, one
+        by one, so a root that cannot be read never hides another instance's name (#191)."""
         roots = [a["scope"]["root"] for a in agents if (a.get("scope") or {}).get("root")]
         names: dict[str, str] = {}
-        if roots and self.notes_service is not None:
+        for root_id in dict.fromkeys(roots) if self.notes_service is not None else ():
             try:
-                found = self.notes_service.current_notes(roots)
-            except Exception:  # noqa: BLE001 - without the index no label names its root
-                found = {}
-            names = {note_id: item.name for note_id, item in found.items() if item is not None}
+                found = self.notes_service.summaries([root_id]).get(root_id)
+            except Exception:  # noqa: BLE001 - the label then says the root is unavailable
+                found = None
+            if found is not None:
+                names[root_id] = found.name
         return personal_agents.instance_names(agents, names, language)
 
     def _agent_names(

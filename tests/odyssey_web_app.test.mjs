@@ -2995,7 +2995,7 @@ test("a note's + opens a new thread whose origin is that note: text unchanged, t
 });
 
 // #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
-function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false} = {}) {
+function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false, rootReason = "invalid"} = {}) {
   const calls = [];
   const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
   const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
@@ -3028,7 +3028,7 @@ function fakeInstancesBackend({unavailable = false, rootUnreadable = false, stor
         scope: {state: "unavailable", root: null, notes: [], count: 0, excluded: [], omitted: 0, unreadable: [], stale: 0}};
       if (rootUnreadable && !payload.scope) return {kind: operation, agent: agents[0], label: agents[0].label, scope_label: "Aprender cerámica", root_types: ["goal"],
         candidates: [candidates[1]], candidates_unreadable: 1,
-        scope: {state: "root_unavailable", reason: "unreadable", root: null, root_ref: {id: "ga", name: "Aprender cerámica", type: "goal"},
+        scope: {state: "root_unavailable", reason: rootReason, root: null, root_ref: {id: "ga", name: "Aprender cerámica", type: "goal"},
           notes: [], count: 0, excluded: [], omitted: 0, unreadable: [], stale: 0}};
       if (payload.scope) agents[0].scope = payload.scope;
       return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates: unlisted ? null : candidates,
@@ -3237,6 +3237,21 @@ test("a root note that cannot be read can be replaced from the sheet; unreadable
   const saved = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
   assert.deepEqual(saved.payload.scope, {root: "gb", exclude: []});
   assert.equal("permissions" in saved.payload, false);
+});
+
+test("a root the index places where it no longer is says the index is behind, and another may be chosen", async () => {
+  // #191 option A: Core reconciles the index; until then the sheet says so and offers a choice.
+  const backend = fakeInstancesBackend({rootUnreadable: true, rootReason: "index_behind"});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
+  assert.match(scope.querySelector(".instance-scope-state").textContent, /volverá al reconciliarse el índice/);
+  assert.ok(scope.querySelector(".instance-scope-chooser"));
+  assert.equal(backend.calls.some(call => call.operation === "agent_instance" && call.payload.scope), false);
 });
 
 test("a partial scope names the linked notes that cannot be read and keeps following the rest", async () => {
