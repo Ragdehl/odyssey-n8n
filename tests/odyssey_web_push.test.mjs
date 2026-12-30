@@ -67,14 +67,14 @@ test("the service worker shows only the encrypted reminder and shares the in-app
 });
 
 // The worker itself, run in a sandbox with a fake service-worker global (no browser).
-async function runWorker(fetchResult) {
+async function runWorker(fetchResult, {windows = []} = {}) {
   const {default: vm} = await import("node:vm");
   const listeners = {}, shown = [], fetched = [], opened = [];
   const self = {
     location: {href: "https://example.invalid/api/push-sw.js"}, navigator: {language: "es-ES"},
     addEventListener: (type, handler) => { listeners[type] = handler; },
     registration: {showNotification: async (title, options) => { shown.push({title, options}); }},
-    clients: {matchAll: async () => [], openWindow: async (url) => { opened.push(url); }},
+    clients: {matchAll: async () => windows, openWindow: async (url) => { opened.push(url); }},
   };
   const fetch = async (url, init) => { fetched.push({url, init: {...init, body: JSON.parse(init.body)}}); return fetchResult(); };
   vm.runInNewContext(readFileSync(new URL("../odyssey_web/push-sw.js", import.meta.url), "utf8"), {self, fetch, URL, JSON, Promise, Error});
@@ -140,3 +140,23 @@ test("blocked notifications and Brave explain what to change instead of failing 
   assert.match(braveControl.children[0].textContent, /no están disponibles/);
   assert.match(braveControl.children[2].textContent, /Brave/);
 });
+
+test("an agent's notification opens the thread its message is in: a new window carries it, an open app is told", async () => {
+  // #190 (review of #177): the periodic message went to the instance's thread, but a tap only
+  // opened the app's start page.
+  const w = await runWorker(async () => ({ok: true}));
+  await w.dispatch("push", pushEvent({v: 1, kind: "agent_message", agent_id: "pa-00000000000000a1", message_id: "m1", body: "¿Practicamos hoy?", title: "Quirón · Cerámica", conversation_id: "agent-pa-00000000000000a1"}));
+  assert.equal(w.shown[0].options.data.conversation_id, "agent-pa-00000000000000a1");
+  await w.dispatch("notificationclick", clickEvent("", w.shown[0].options.data));
+  assert.deepEqual(w.opened, ["/api/odyssey?conversation=agent-pa-00000000000000a1"]);
+  // A conversation id that is not a safe identifier is ignored: the app opens as before.
+  await w.dispatch("push", pushEvent({v: 1, kind: "agent_message", agent_id: "pa-1", message_id: "m2", body: "x", conversation_id: "../x?y"}));
+  assert.equal("conversation_id" in w.shown[1].options.data, false);
+  const posted = [];
+  const open = {url: "https://example.invalid/api/odyssey", focus: async () => {}, postMessage: (message) => posted.push(message)};
+  const running = await runWorker(async () => ({ok: true}), {windows: [open]});
+  await running.dispatch("notificationclick", clickEvent("", {agent_id: "pa-00000000000000a1", message_id: "m1", conversation_id: "agent-pa-00000000000000a1"}));
+  assert.equal(JSON.stringify(posted), JSON.stringify([{kind: "open-conversation", conversation_id: "agent-pa-00000000000000a1"}]));
+  assert.deepEqual(running.opened, []);
+});
+

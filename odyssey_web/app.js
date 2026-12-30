@@ -20,7 +20,7 @@ import {createIcon} from "./icons.js";
 import {createReviewCard, isReviewThread, reviewTitle} from "./notes.js";
 import {createFollowUpBadge, createFollowUpControl} from "./notes.js";
 import {createSpeakerAvatarFor, medalUrl, parseAgentMention, speakerIdentity, suggestAgents} from "./speaker-identities.js";
-import {closeOlimpoSheet, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, openGaiaDraft, openPersonalChat, personalAgentMention, renderOlimpo, suggestPersonalAgents} from "./notes.js";
+import {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, renderOlimpo, suggestPersonalAgents} from "./notes.js";
 import {createProcessingIndicator, renderCostBreakdown, renderCostSummary, renderJourneyFlow, startProgressPolling} from "./progress.js";
 import {mountPreferences} from "./preferences.js";
 import {uiPropertyLabel, uiText as t} from "./ui-text.js";
@@ -30,6 +30,7 @@ const input = document.querySelector("#request-input");
 const sendButton = document.querySelector("#send-button");
 const conversation = document.querySelector("#interaction");
 let hefestoThread = null;
+let agentThread = null; // a personal agent's thread in the ordinary chat (#190)
 const feed = document.querySelector("#odyssey-feed");
 const threadView = document.querySelector("#thread-view");
 const feedStatusElement = document.querySelector("#feed-status");
@@ -167,6 +168,7 @@ let feedLongPressTimer = null;
 function showFeed() {
   conversationLoadVersion += 1;
   hefestoThread?.detach();
+  agentThread?.detach();
   conversationId = null;
   threadFollowUp?.replaceChildren?.();
   chatView = "feed";
@@ -354,8 +356,10 @@ input?.addEventListener("input", paintMentionHint);
 function updateThreadComposer() {
   if (!form) return;
   paintAgentBar();
-  if (talksToHefesto(conversationId)) {
+  paintAgentComposer();
+  if (talksToHefesto(conversationId) || (chatView === "thread" && isAgentThread(conversationId))) {
     // A Hefesto conversation always continues; its turn state lives in createHefestoThread (notes.js).
+    // So does a personal agent's thread (#190; createAgentThread).
     form.hidden = false;
     if (cancelRequestButton) cancelRequestButton.hidden = true;
     if (newRequestButton) newRequestButton.hidden = false;
@@ -383,6 +387,27 @@ function updateThreadComposer() {
   if (newRequestButton) newRequestButton.hidden = !inThread;
 }
 
+/** In a personal agent's thread the composer names that agent, and offers no photos, which only
+ * Hermes receives (#190); elsewhere it is Odyssey's as always. */
+function paintAgentComposer() {
+  if (!input) return;
+  const agentId = chatView === "thread" ? agentOfThread(conversationId) : null;
+  photoPicker.controls.hidden = agentId !== null;
+  if (agentId !== null) {
+    input.dataset.ordinaryPlaceholder ??= input.placeholder;
+    input.placeholder = t("agentChat.placeholder", {name: personalSpeaker(agentId)?.name ?? ""});
+  } else if (input.dataset.ordinaryPlaceholder !== undefined) {
+    input.placeholder = input.dataset.ordinaryPlaceholder;
+    delete input.dataset.ordinaryPlaceholder;
+  }
+}
+// The page's language changed: Preferences wrote Odyssey's placeholder in it again.
+document.addEventListener("odyssey:interface-language-change", () => {
+  if (!input) return;
+  delete input.dataset.ordinaryPlaceholder;
+  paintAgentComposer();
+});
+
 function setRealmHeading(surface, speakerId = null) {
   if (!activeRealmTitle || !activeRealmSubtitle || !activeRealmIcon) return;
   const headings = {
@@ -392,6 +417,13 @@ function setRealmHeading(surface, speakerId = null) {
     forge: ["forge", "forge.title", "realm.forge.subtitle"],
     olimpo: ["olimpo", "olimpo.title", "realm.olimpo.subtitle"],
   };
+  const personal = surface === "chat" ? personalSpeaker(speakerId) : null;
+  if (personal) {
+    activeRealmIcon.replaceChildren(createPersonalAvatar(personal, document));
+    activeRealmTitle.textContent = t("chat.conversation");
+    activeRealmSubtitle.textContent = t("chat.with", {name: personal.label || personal.name});
+    return;
+  }
   if (surface === "chat") {
     const speaker = speakerIdentity(speakerId ?? "odyssey");
     activeRealmIcon.replaceChildren(createSpeakerAvatarFor(speaker.id));
@@ -715,6 +747,14 @@ if (conversation && form && input) hefestoThread = createHefestoThread({
   renderNoteEffects: (container, notes, options) => appendNoteEffectGroups(container, notes, options),
   stateLabel: (value) => t(`hefesto.state.${value}`),
 });
+// #190: a personal agent's thread uses this same view and composer; the controller adds only
+// the agent's own cards (proposals, charts, the conversations it opened).
+if (conversation && form && input) agentThread = createAgentThread({
+  document, conversation, request: olimpoRequest,
+  display: (id) => displayConversation(id),
+  appendMessage: (role, text, status, options) => appendMessage(role === "assistant" ? "odyssey" : "user", text, status, options),
+  onChange: () => { updateThreadComposer(); void refreshFeed().catch(() => {}); },
+});
 if (calendarSurface) {
   calendarController = mountCalendar(calendarSurface, {endpoint: document.querySelector('meta[name="odyssey-calendar-endpoint"]')?.content ?? "/api/calendar", notesEndpoint: document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes", deferInitialLoad: true});
 }
@@ -913,18 +953,13 @@ async function displayConversation(requestedId, {focusRequestId = null} = {}) {
     await openGaiaDraft(olimpoSurface, document, {draftId: requestedId.slice(5), request: olimpoRequest});
     return;
   }
-  // A personal agent's thread opens its chat in Olimpo (phase 3), never Hermes' composer.
-  // #177: ``agent-<id>_<n>`` is the same instance's n-th thread.
-  const agentThread = typeof requestedId === "string" ? /^agent-(pa-[a-z0-9][a-z0-9-]{1,60})(?:_([2-9]|[1-4][0-9]|50))?$/.exec(requestedId) : null;
-  if (agentThread) {
-    selectSurface("olimpo");
-    await openPersonalChat(olimpoSurface, document, {agentId: agentThread[1], conversationId: requestedId, request: olimpoRequest});
-    return;
-  }
+  // A personal agent's thread (``agent-<id>[_n]``, #177) opens here, in the ordinary thread
+  // view, and its composer writes to that agent, never to Hermes (#190).
   const before = conversationLoadVersion;
   await renderConversation(requestedId);
   const version = before + 1;
   if (version !== conversationLoadVersion || conversationId !== requestedId) return;
+  if (isAgentThread(requestedId)) { if (focusRequestId) await focusMessage(requestedId, focusRequestId, version); return; }
   if (isReviewThread(requestedId)) await showReviewCase(requestedId, version);
   await syncConversationAgent(requestedId, version);
   if (focusRequestId) await focusMessage(requestedId, focusRequestId, version);
@@ -979,6 +1014,7 @@ async function focusMessage(threadId, requestId, version) {
 async function renderConversation(requestedId) {
   const version = ++conversationLoadVersion;
   hefestoThread?.detach();
+  agentThread?.detach();
   showThread();
   let data;
   try {
@@ -1000,6 +1036,24 @@ async function renderConversation(requestedId) {
   conversationId = requestedId;
   renderThreadOrigin(data.origin_note);
   renderThreadFollowUp(requestedId, data.follow_up);
+  if (isAgentThread(requestedId)) {
+    // A personal agent's thread: ordinary bubbles in its name, plus its own cards (#190).
+    await agentThread?.open(requestedId);
+    if (version !== conversationLoadVersion) return;
+    setRealmHeading("chat", agentOfThread(requestedId));
+    olderCursor = data.before ?? null;
+    hasOlder = data.has_older === true;
+    conversation.replaceChildren();
+    for (const turn of data.turns ?? []) {
+      appendMessage(turn.role === "assistant" ? "odyssey" : "user", turn.text, turn.status === "failed" ? "" : turn.status, {
+        conversationId: requestedId, requestId: turn.request_id, speakerId: turn.speaker_id, scroll: false,
+      });
+    }
+    updateThreadComposer();
+    agentThread?.paint();
+    conversation.scrollTop = conversation.scrollHeight;
+    return;
+  }
   if (isHefestoThread(requestedId)) {
     // Hefesto's schema conversation: ordinary bubbles, plus its draft's cards and live turn.
     setRealmHeading("chat", "hefesto");
@@ -1206,13 +1260,36 @@ void (async () => {
   } catch {
     showFeed();
     renderFeedStatus(t("feed.loadError"));
+    return;
   }
+  // A tapped notification opens the thread its message is in (#190); the address is cleaned.
+  const linked = notifiedConversation();
+  if (linked) await displayConversation(linked);
 })();
+
+function notifiedConversation() {
+  try {
+    const url = new URL(globalThis.location?.href ?? "");
+    const id = url.searchParams.get("conversation");
+    if (!id) return null;
+    url.searchParams.delete("conversation");
+    globalThis.history?.replaceState?.(null, "", url.pathname + url.search + url.hash);
+    return isSafeIdentifier(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+// With the app already open, the notification's tap reaches it as a message (#190).
+globalThis.navigator?.serviceWorker?.addEventListener?.("message", (event) => {
+  const data = event.data ?? {};
+  if (data.kind === "open-conversation" && isSafeIdentifier(data.conversation_id)) void displayConversation(data.conversation_id);
+});
 
 backToFeedButton?.addEventListener("click", () => preferenceController.open?.());
 function startNewChat() {
   conversationLoadVersion += 1;
   hefestoThread?.detach();
+  agentThread?.detach();
   conversationId = createConversationId(globalThis.crypto);
   threadFollowUp?.replaceChildren?.();
   renderThreadOrigin(null);
@@ -1267,7 +1344,13 @@ document.addEventListener("odyssey:delegate-to-odyssey", (event) => {
 });
 document.addEventListener("odyssey:open-conversation", (event) => {
   const id = event.detail?.conversation_id;
-  if (isSafeIdentifier(id)) void renderConversation(id);
+  if (isSafeIdentifier(id)) void displayConversation(id);
+});
+// #190: Olimpo opens an instance's thread: a given one, its latest, or a new one.
+document.addEventListener("odyssey:open-agent-thread", (event) => {
+  const {agent_id: agentId, conversation_id: id, new_thread: newThread} = event.detail ?? {};
+  if (isSafeIdentifier(id) && agentOfThread(id) === agentId) { void displayConversation(id); return; }
+  if (isSafeIdentifier(agentId)) void agentThread?.start(agentId, {newThread: newThread === true});
 });
 function isSafeIdentifier(value) {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
@@ -1325,6 +1408,17 @@ function setBusy(isBusy) {
 
 function setMessageSpeaker(message, speakerId = null) {
   const isUser = message.className.split(" ").includes("message-user");
+  const personal = isUser ? null : personalSpeaker(speakerId);
+  if (personal) {
+    // A personal agent speaks with its own portrait and its instance's name (#190).
+    message.dataset.speakerId = personal.agent_id;
+    const header = message.querySelector(".message-header");
+    const avatar = createPersonalAvatar(personal, document); avatar.classList.add("speaker-avatar");
+    header?.querySelector(".speaker-avatar")?.replaceWith(avatar);
+    const name = header?.querySelector(".speaker-name");
+    if (name) name.textContent = personal.label || personal.name;
+    return;
+  }
   const identity = speakerIdentity(isUser ? "user" : speakerId ?? "odyssey");
   message.dataset.speakerId = identity.id;
   message.style?.setProperty?.("--speaker-color", identity.color);
@@ -2764,13 +2858,30 @@ form.addEventListener("submit", (event) => {
     return;
   }
   if (personal && photoPicker.count()) { photoPicker.say("photo.onlyHermes"); return; }
+  // #190: in a personal agent's thread, the ordinary composer writes to that agent.
+  const inAgentThread = chatView === "thread" && isAgentThread(conversationId);
+  if (inAgentThread && (!personal || personal.agent.agent_id === agentOfThread(conversationId)) && mention.kind !== "agent") {
+    if (photoPicker.count()) { photoPicker.say("photo.onlyHermes"); return; }
+    if (agentThread?.sending()) return; // the agent is still answering; the text stays
+    const text = personal ? personal.request : input.value;
+    if (!text.trim()) { input.focus(); return; }
+    input.value = "";
+    chosenPersonalAgent = null;
+    mentionHint?.remove();
+    void agentThread?.send(text);
+    return;
+  }
+  // «@Hermes …» (or another of Odyssey's agents) from an agent's thread starts an ordinary one.
+  if (inAgentThread && mention.kind === "agent") { const text = input.value; startNewChat(); input.value = text; }
   if (personal) {
     if (!personal.request) { input.focus(); return; }
     input.value = "";
     chosenPersonalAgent = null;
     mentionHint?.remove();
-    selectSurface("olimpo");
-    void openPersonalChat(olimpoSurface, document, {agentId: personal.agent.agent_id, request: olimpoRequest, message: personal.request});
+    // The agent's latest thread, in the ordinary chat (#190).
+    const threads = Array.isArray(personal.agent.threads) ? personal.agent.threads : [];
+    const latest = threads.reduce((last, row) => (!last || row.number > last.number ? row : last), null);
+    void agentThread?.start(personal.agent.agent_id, {conversationId: latest?.conversation_id ?? null, message: personal.request});
     return;
   }
   let submission;

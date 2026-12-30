@@ -215,3 +215,28 @@ El ámbito es distinto de los permisos y nunca los amplía.
 2. Si `knowledge.prerequisites` entra en el ámbito de Quirón, mediante `also` en la plantilla.
 3. Si se permite una raíz múltiple por instancia o solo una.
 4. Si con varias instancias el alias es opcional o se pide.
+
+## 8. UX tras la validación móvil (#190, 30/12; rama `feat/olimpo-ux-190-20261230`)
+
+Edgar no aceptó la UX de #177 en el móvil (comentario de #190, 19:03). Correcciones autorizadas el 30/12, sin cambios de arquitectura:
+
+- **Auditoría previa:** los hilos de una instancia ya eran conversaciones del almacén común (`agent-<id>[_n]` en `LocalConversationStore`) y el feed ya los listaba. Lo único paralelo era la vista: un panel de chat propio dentro de Olimpo. No se movió ni se migró ninguna conversación.
+- **Un retrato por plantilla.** Olimpo muestra una sola tarjeta por plantilla, con el número de acompañamientos. Su ficha contiene la lista compacta de instancias (retrato, alias o ámbito, descripción) y «Añadir otro…» al final. Los agentes creados con Gaia siguen como tarjetas propias.
+- **Ficha diaria y configuración separadas.**
+  - Diaria: objetivo raíz, espacio (progreso, conocimientos, plan), conversaciones y «Hablar con…».
+  - Configuración: ámbito y alias, actividad periódica, misión, instrucciones, permisos, historial, memoria, editar y borrar.
+- **Sin chat paralelo.** El hilo de un agente se abre en la vista normal del chat y el composer normal le escribe (`agent_chat_turn`), como ya ocurría con Hefesto. `createAgentThread` (notes.js) añade solo lo propio del agente: propuestas pendientes, gráficos de Iris y conversaciones delegadas.
+  - Las burbujas llevan el retrato y la etiqueta de la instancia.
+  - «Nueva conversación» crea un hilo normal (`new_thread`).
+  - «@Hermes …» escrito en un hilo de agente abre una conversación normal.
+  - Las fotos siguen siendo solo para Hermes.
+- **Instancia anterior a los ámbitos** (toda la cuenta): la ficha diaria lo dice y ofrece asignarle un objetivo en la configuración. Ese cambio conserva la memoria, las conversaciones y los permisos, y no se convierte ni se borra nada por sí solo.
+- **Mejoras de la revisión propia:**
+  1. El chat del agente usa el idioma de la página, si no el guardado, si no español; nunca inglés por defecto.
+  2. Las plantillas de Olimpo vienen del servidor (`templates`). Una plantilla sin entrada en el registro de la página se muestra con los textos y el retrato que da el servidor.
+  3. El aviso periódico lleva `conversation_id` (hilo 1 de la instancia, donde escribe la activación; Mnemósine, su hilo) y al pulsarlo se abre ese hilo, tanto con la app abierta (`postMessage`) como cerrada (`?conversation=`).
+  4. Una raíz «por definir» ofrece el objetivo que Hermes creó en la conversación de una petición confirmada de esa instancia (`suggested_root`). Se lee del efecto registrado de ese turno (`note_result_snapshot`, `change: created`) y debe estar entre los tipos raíz admitidos. Solo se guarda con el gesto de la persona: no se infiere ninguna raíz.
+  5. Olimpo ya no recarga la lista de agentes en cada visita. La mantiene en pantalla y la relee en segundo plano como mucho cada 30 s.
+  6. `thread_ref` solo acepta dígitos ASCII.
+- **No incluido** (decisiones pendientes): si el agente ve los nombres de las notas excluidas, la validación live de la frase de ámbito, el coste del recorrido (ya resuelto en la práctica en #177) y la dependencia `exclude` de las fuentes de progreso.
+- **Pruebas:** `tests/runtime/test_olimpo_ux_190.py` (REG-OLIMPO-UX-190), los tests web de Olimpo y del hilo de agente en `odyssey_web_app.test.mjs`, el del service worker en `odyssey_web_push.test.mjs`, y un smoke en Chromium móvil con backend sintético.

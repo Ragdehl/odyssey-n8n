@@ -284,7 +284,8 @@ def test_a_delivered_message_is_announced_only_when_the_person_asked(world) -> N
     notices: list[tuple[str, str]] = []
 
     class Emitter:
-        def send_agent_message(self, actor, agent_id, message_id, text):
+        def send_agent_message(self, actor, agent_id, message_id, text, *, conversation_id=None):
+            assert conversation_id == "mnemosyne"  # a tap opens her thread (#190)
             notices.append((agent_id, text))
             return 1
 

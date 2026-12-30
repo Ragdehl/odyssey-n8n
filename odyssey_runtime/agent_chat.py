@@ -278,8 +278,9 @@ def _say(key: str, language: str, **values: Any) -> str:
 
 
 def _language(value: Any) -> str:
-    text = str(value or "en")[:2]
-    return text if text in _TEXT["welcome"] else "en"
+    """The page's language; Spanish when none is known, like the rest of the page (#190)."""
+    text = str(value or "es")[:2]
+    return text if text in _TEXT["welcome"] else "es"
 
 
 # Records ------------------------------------------------------------------------------------
@@ -314,7 +315,10 @@ def thread_ref(conversation_id: Any) -> tuple[str, int] | None:
         return None
     if not _sep:
         return agent_id, 1
-    if not number.isdigit() or number.startswith("0") or not 2 <= int(number) <= MAX_THREADS:
+    # ASCII digits only: ``isdigit`` also accepts other scripts' digits (#190).
+    if not (number.isascii() and number.isdigit()) or number.startswith("0"):
+        return None
+    if not 2 <= int(number) <= MAX_THREADS:
         return None
     return agent_id, int(number)
 
