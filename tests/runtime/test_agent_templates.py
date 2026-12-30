@@ -39,6 +39,7 @@ def test_activating_a_template_needs_consent_and_grants_nothing_before(tmp_path)
     assert [item["template_id"] for item in listed["templates"]] == ["quiron"]
     assert listed["agents"] == []
     begun = _op(runtime, ALEX, "gaia_begin", draft_id="gaia-quiron", template_id="quiron")
+    assert begun["conversation_id"] is None  # native activation has no Gaia conversation
     draft = begun["draft"]
     assert draft["template_id"] == "quiron"
     assert draft["definition"]["portrait"] == {"kind": "native", "id": "quiron"}
@@ -62,6 +63,7 @@ def test_activating_a_template_needs_consent_and_grants_nothing_before(tmp_path)
                          "autonomous": updated["autonomous"]})  # fmt: skip
     agent = saved["agent"]
     assert agent["template_id"] == "quiron" and agent["portrait"]["kind"] == "native"
+    assert agent["permission_history"][0]["via"] == "sheet"
     assert agent["permissions"]["reminders.create"]["mode"] == "propose"
     assert [s["id"] for s in agent["space"]] == [
         "goals",

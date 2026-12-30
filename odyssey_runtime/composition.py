@@ -3775,7 +3775,13 @@ class RuntimeComposition:
                 template_id=payload.get("template_id"),
                 language=language,
             )
-            conversation_id = pa.ensure_thread(root, draft_id, now=now, language=language)
+            # Native templates already have a fixed definition. Their onboarding is a direct
+            # permission review, so it must not create a Gaia conversation or thread.
+            conversation_id = (
+                None
+                if payload.get("template_id")
+                else pa.ensure_thread(root, draft_id, now=now, language=language)
+            )
             return {
                 "kind": operation,
                 "draft": _gaia_view(draft),

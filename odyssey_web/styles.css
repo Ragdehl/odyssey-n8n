@@ -1511,6 +1511,11 @@ img.speaker-avatar { display: block; width: 2rem; height: 2rem; border-radius: 5
 .gaia-body { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 900px) { .gaia-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
 .gaia-chat, .gaia-sheet { display: grid; gap: .6rem; padding: .85rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); min-width: 0; }
+/* A native template has a fixed definition and no Gaia conversation: one readable column. */
+.gaia-panel[data-native-template] .gaia-head { flex-wrap: wrap; }
+.gaia-panel[data-native-template] .gaia-head .gaia-hint { flex-basis: 100%; }
+.gaia-panel[data-native-template] .gaia-body { grid-template-columns: minmax(0, 1fr); max-width: 46rem; }
+.agent-template-definition { margin: 0; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }
 .gaia-bubble { display: flex; gap: .5rem; align-items: flex-start; max-width: 100%; }
 .gaia-bubble p { margin: 0; padding: .55rem .75rem; border-radius: .9rem; background: color-mix(in srgb, #55743a 10%, var(--surface)); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
 .gaia-user { justify-content: flex-end; }
