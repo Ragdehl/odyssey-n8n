@@ -56,6 +56,7 @@ Principio de lectura del ámbito (acordado por Edgar el 30/12, tras R1–R3 de l
   - el fallo ante cualquier nota ilegible;
   - la segunda lectura de la raíz en `_instance_scope`;
   - los estados `root_unreadable` y `root_missing` del ámbito.
+- Las etiquetas y la comprobación de la raíz leen las raíces igual que el ámbito (`NotesQueryService.scope_notes`, una lectura por fila del índice, sin recorrer la bóveda). Con la raíz no disponible, la ficha no preselecciona nada, y guardar sin elegir no cambia nada.
 - **Sin cambios:** `ProgressReader` sin grafo (navegador de notas, progreso de Quirón) mantiene su semántica.
 - **Medido con fixture sintética en la Raspberry** (versión final, árbol de 30 notas, mediana de 7 lecturas): 87 → 13 ms con 300 notas y 432 → 21 ms con 1500. El resultado coincide con la lectura completa (miembros, exclusiones y progreso) en el árbol y en la fixture con ciclo: 0 diferencias.
 - **Fuera de alcance:** el bloqueo global preexistente por una nota inválida (indexación, feeds y Hades fallan de forma cerrada) queda registrado aparte como issue de Core.

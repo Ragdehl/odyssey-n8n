@@ -637,6 +637,27 @@ def test_a_root_that_cannot_be_read_never_hides_another_instances_label(world) -
                       second["agent_id"]: "raíz no disponible"}  # fmt: skip
 
 
+def test_labels_and_the_root_check_read_roots_as_the_scope_does(world, monkeypatch) -> None:
+    """Review of 46011fce: labels read each root by its index row, so a deleted root never makes
+    them scan the vault (once per root, on every conversation list); the root check reads the
+    root as the scope does, so a root the index does not have yet is not accepted only to be
+    reported unavailable (Core reconciles the index after each write)."""
+    runtime = world["runtime"]
+    vault = world["tmp_path"] / "vault"
+    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})
+    _write_note(vault, "goals/gb.md", "gb", "Correr un maratón", "", type="goal", deleted=True)
+    _write_note(vault, "goals/gn.md", "gn", "Nadar", "", type="goal")  # not indexed yet
+    repository = runtime.notes_service.repository
+    monkeypatch.setattr(repository, "list_markdown_paths",
+                        lambda: pytest.fail("labels scanned the vault"))  # fmt: skip
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"])
+    assert shown["scope_label"] == "raíz no disponible"
+    assert shown["scope"]["reason"] == "missing"
+    with pytest.raises(Exception, match="not an available note"):
+        _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"],
+            expected_revision=shown["agent"]["revision"], scope={"root": "gn"})  # fmt: skip
+
+
 def test_a_root_without_front_matter_is_unreadable_and_a_removed_one_is_missing(world) -> None:
     """Short review of 9df9413f and R3: a root whose front matter cannot be parsed is known by
     its index row (invalid); a root whose file is gone is index_behind until Core reconciles the

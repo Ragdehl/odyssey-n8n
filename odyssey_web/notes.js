@@ -5509,19 +5509,25 @@ function instanceSection(agent, view, documentImpl, save) {
   const block = element(documentImpl, "div", "instance-scope");
   block.dataset.state = view.scope?.state ?? "whole";
   const scope = view.scope;
-  let chosen = scope?.root?.id ?? null;
+  const stored = view.agent?.scope ?? agent.scope ?? null;
+  const storedRoot = stored?.root ?? null;
+  const rootUnavailable = scope?.state === "root_unavailable";
+  // A root that cannot be read now stays the choice until the person picks another: nothing is
+  // preselected, and saving without a pick changes nothing (#191 review).
+  let chosen = scope?.root?.id ?? (rootUnavailable ? storedRoot : null);
   const chooser = () => scopeChooser(documentImpl, {name: agent.name, candidates: view.candidates === null ? null : view.candidates ?? [], current: chosen,
     onChange: (root) => { chosen = root; }, legend: false});
   const saveScope = (next) => void save({scope: next});
   // The exclusions the person saved, not only those met this time: a note left out that is not
   // linked now stays left out (#177 review B2). A gesture adds or removes only its own note.
-  const stored = view.agent?.scope ?? agent.scope ?? null;
-  const storedRoot = stored?.root ?? null;
   const savedExclude = Array.isArray(stored?.exclude) ? stored.exclude : [];
   const saveButton = () => {
     const button = element(documentImpl, "button", "gaia-primary instance-save", t("instance.save")); button.type = "button";
     // A root of null is «a new goal, to be chosen» (the chooser's last option).
-    button.addEventListener("click", () => saveScope({root: chosen, exclude: chosen && chosen === storedRoot ? savedExclude : []}));
+    button.addEventListener("click", () => {
+      if (rootUnavailable && chosen === storedRoot) return;
+      saveScope({root: chosen, exclude: chosen && chosen === storedRoot ? savedExclude : []});
+    });
     return button;
   };
   if (view.candidates_unreadable) block.dataset.unreadable = String(view.candidates_unreadable);

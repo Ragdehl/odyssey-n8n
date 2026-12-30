@@ -1563,6 +1563,13 @@ class NotesQueryService:
                 found.append(current)
         return found, unreadable
 
+    def scope_notes(self, note_ids: Sequence[str]) -> dict[str, NoteSummary | None]:
+        """Notes as ``reference_scope`` reads them (index row checked against Markdown), for a
+        scope's labels and root check: None when one cannot be read now. One note never affects
+        another's result; nothing outside these notes is read."""
+        with _IndexedGraph(self) as graph:
+            return {note_id: graph.get(note_id) for note_id in dict.fromkeys(note_ids)}
+
     def reference_scope(
         self,
         root_id: str,

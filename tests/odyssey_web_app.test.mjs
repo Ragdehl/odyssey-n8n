@@ -3251,6 +3251,10 @@ test("a root the index places where it no longer is says the index is behind, an
   const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
   assert.match(scope.querySelector(".instance-scope-state").textContent, /volverá al reconciliarse el índice/);
   assert.ok(scope.querySelector(".instance-scope-chooser"));
+  // Nothing preselected; saving without a pick never stores «a new goal» nor drops exclusions.
+  assert.equal(scope.querySelectorAll("input").some(input => input.checked), false);
+  scope.querySelector(".instance-save").click();
+  for (let i = 0; i < 4; i += 1) await flush();
   assert.equal(backend.calls.some(call => call.operation === "agent_instance" && call.payload.scope), false);
 });
 
