@@ -10,10 +10,22 @@ export class NotesRequestError extends Error {
   }
 }
 
+const EDITORIAL_KINDS = new Set(["text", "image", "code", "link_card", "visual", "iris_snapshot"]);
+/** The note's editorial content in order (#187): keys to keep blocks, text to edit them. */
+function validateEditorial(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw new NotesRequestError("Detalle inválido.");
+  return value.map((block) => {
+    if (!block || !/^[0-9a-f]{12}-[0-9]{1,3}$/.test(String(block.key)) || !EDITORIAL_KINDS.has(block.kind)
+      || (block.kind === "text" ? typeof block.text !== "string" : block.text !== undefined)) throw new NotesRequestError("Detalle inválido.");
+    return block.kind === "text" ? {key: block.key, kind: "text", text: block.text} : {key: block.key, kind: block.kind};
+  });
+}
+
 /** Request one typed Notes operation without granting browser-side semantic authority. */
 export async function requestNotes({endpoint = "/api/notes", operation, payload = {}, fetchImpl = globalThis.fetch,
   monotonicImpl = globalThis.performance?.now?.bind(globalThis.performance)}) {
-  if (!["capabilities", "query", "query_batch", "intelligent", "reference_atlas_search", "detail", "backlinks", "hierarchy", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference", "anchor_fact_span", "create_note_for_reference", "undo_create_note_for_reference", "undo_reference_creation", "forge_begin", "forge_load", "forge_update", "forge_approve", "forge_publish", "forge_turn", "forge_translate", "forge_case", "forge_decide", "review_open", "review_load", "review_state", "conversation_agent", "follow_up", "olimpo_agents", "gaia_begin", "gaia_load", "gaia_update", "gaia_turn", "gaia_simulate", "gaia_save", "gaia_close", "agent_activation", "link_preview", "upload_note_asset", "asset_sources", "remove_rich_block", "insert_rich_block", "agent_space", "agent_instance", "agent_types", "personal_agent_permissions", "personal_agent_delete", "agent_memory", "agent_chat_begin", "agent_chat_turn", "agent_chat_decide", "mnemosyne_state", "mnemosyne_settings", "mnemosyne_dismiss", "mnemosyne_answer", "mnemosyne_read"].includes(operation)) {
+  if (!["capabilities", "query", "query_batch", "intelligent", "reference_atlas_search", "detail", "backlinks", "hierarchy", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference", "anchor_fact_span", "create_note_for_reference", "undo_create_note_for_reference", "undo_reference_creation", "forge_begin", "forge_load", "forge_update", "forge_approve", "forge_publish", "forge_turn", "forge_translate", "forge_case", "forge_decide", "review_open", "review_load", "review_state", "conversation_agent", "follow_up", "olimpo_agents", "gaia_begin", "gaia_load", "gaia_update", "gaia_turn", "gaia_simulate", "gaia_save", "gaia_close", "agent_activation", "link_preview", "upload_note_asset", "asset_sources", "remove_rich_block", "insert_rich_block", "edit_note_content", "agent_space", "agent_instance", "agent_types", "personal_agent_permissions", "personal_agent_delete", "agent_memory", "agent_chat_begin", "agent_chat_turn", "agent_chat_decide", "mnemosyne_state", "mnemosyne_settings", "mnemosyne_dismiss", "mnemosyne_answer", "mnemosyne_read"].includes(operation)) {
     throw new NotesRequestError("Operación de notas no compatible.");
   }
   let response;
@@ -62,7 +74,7 @@ export function validateNotesResponse(value) {
   if (value.kind === "detail") {
     if (!isString(value.body) || !Array.isArray(value.body_blocks) || !Array.isArray(value.links)) throw new NotesRequestError("Detalle inválido.");
     const operational = optionalOperational(value.operational);
-    return {kind: "detail", note: validateSummary(value.note), ...(value.contains_progress == null ? {} : {contains_progress: progressItem(value.contains_progress)}), body: value.body, body_blocks: value.body_blocks.map(validateBodyBlock), links: value.links.map(validateLink), editable_properties: (value.editable_properties ?? []).map(validateEditableProperty), mutation: value.mutation === undefined ? null : validateMutationMetadata(value.mutation), ...(isText(value.managed_by) ? {managed_by: value.managed_by} : {}), ...(operational ? {operational} : {})};
+    return {kind: "detail", note: validateSummary(value.note), ...(value.contains_progress == null ? {} : {contains_progress: progressItem(value.contains_progress)}), body: value.body, editorial: validateEditorial(value.editorial), body_blocks: value.body_blocks.map(validateBodyBlock), links: value.links.map(validateLink), editable_properties: (value.editable_properties ?? []).map(validateEditableProperty), mutation: value.mutation === undefined ? null : validateMutationMetadata(value.mutation), ...(isText(value.managed_by) ? {managed_by: value.managed_by} : {}), ...(operational ? {operational} : {})};
   }
   if (value.kind === "backlinks") {
     if (!isText(value.target_id) || !Array.isArray(value.items) || !Number.isInteger(value.total) || !cursor(value.next_cursor)) throw new NotesRequestError("Enlaces entrantes inválidos.");
@@ -79,8 +91,14 @@ export function validateNotesResponse(value) {
       items: value.items.map(item => ({note: validateSummary(item.note), depth: item.depth, field: item.field}))};
   }
   if (value.kind === "mutation") {
-    if (!["fact_deleted", "note_deleted", "reference_updated", "reference_unchanged", "metadata_updated", "metadata_unchanged", "note_created_for_reference", "note_creation_undone", "reference_creation_undone"].includes(value.operation) || !isText(value.note_id) || !value.history || !isText(value.history.status)) throw new NotesRequestError("Mutación de nota inválida.");
+    if (!["fact_deleted", "note_deleted", "reference_updated", "reference_unchanged", "metadata_updated", "metadata_unchanged", "note_created_for_reference", "note_creation_undone", "reference_creation_undone", "rich_block_added", "rich_block_removed", "note_content_edited"].includes(value.operation) || !isText(value.note_id) || !value.history || !isText(value.history.status)) throw new NotesRequestError("Mutación de nota inválida.");
     const mutation = {kind: "mutation", operation: value.operation, note_id: value.note_id, history: {status: value.history.status}};
+    // A rich block's id lets the same person remove exactly that block (undo). Before #187 the
+    // client rejected these two answers although Core had already applied the change.
+    if (value.operation === "rich_block_added" || value.operation === "rich_block_removed") {
+      const blockId = value.details?.block_id;
+      return typeof blockId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(blockId) ? {...mutation, details: {block_id: blockId}} : mutation;
+    }
     if (value.operation !== "note_created_for_reference") return mutation;
     const details = value.details;
     if (details?.undo === "reference_creation") {

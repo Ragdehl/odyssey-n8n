@@ -183,3 +183,41 @@ test("a visual in a thread is drawn without creating unsafe elements and can be 
   renderThreadText(plain, "```odyssey-visual\nno es json\n```", {translate: t});
   assert.ok(visit(plain).some((node) => node.tagName === "code"));
 });
+
+test("regression REG-RICH-MUTATION-CLIENT: inserted, removed and edited content answers pass the client", async () => {
+  // Before #187 the client refused «rich_block_added»/«rich_block_removed» after Core had saved.
+  const {validateNotesResponse} = await import("../odyssey_web/notes-client.js");
+  const added = validateNotesResponse({kind: "mutation", operation: "rich_block_added", note_id: "n1", history: {status: "committed"}, details: {block_id: "b0123456789abcde"}});
+  assert.equal(added.details.block_id, "b0123456789abcde");
+  assert.equal(validateNotesResponse({kind: "mutation", operation: "rich_block_removed", note_id: "n1", history: {status: "committed"}}).operation, "rich_block_removed");
+  assert.equal(validateNotesResponse({kind: "mutation", operation: "note_content_edited", note_id: "n1", history: {status: "committed"}}).operation, "note_content_edited");
+  const note = {id: "n1", name: "Huerto", type: "project", tags: [], created_at: "2026-12-30T10:00:00Z", updated_at: "2026-12-30T10:00:00Z", properties: {}};
+  const detail = validateNotesResponse({kind: "detail", note, body: "", links: [], body_blocks: [],
+    editorial: [{key: "0123456789ab-1", kind: "text", text: "Plan."}, {key: "0123456789ac-1", kind: "visual"}]});
+  assert.deepEqual(detail.editorial, [{key: "0123456789ab-1", kind: "text", text: "Plan."}, {key: "0123456789ac-1", kind: "visual"}]);
+  assert.throws(() => validateNotesResponse({kind: "detail", note, body: "", links: [], body_blocks: [], editorial: [{key: "x", kind: "text", text: "a"}]}));
+  assert.throws(() => validateNotesResponse({kind: "detail", note, body: "", links: [], body_blocks: [], editorial: [{key: "0123456789ab-1", kind: "visual", text: "a"}]}));
+});
+
+test("#187: a Hermes answer is kept as text only in the note the person picks", async () => {
+  dom();
+  const calls = [];
+  const request = async (operation, payload) => {
+    calls.push([operation, payload]);
+    if (operation === "query") return {items: [{id: "p1", name: "Huerto"}]};
+    if (operation === "detail") return {mutation: {revision: 2, source_hash: "b".repeat(64)}};
+    return {details: {block_id: "t0123456789abcde"}};
+  };
+  const block = {kind: "text", data: {text: "Riega por la mañana."}};
+  const panel = saveToNotePanel(block, {request, translate: t, documentImpl: globalThis.document});
+  const search = visit(panel).find((node) => node.name === "note-search");
+  search.value = "huer";
+  await search.listeners.get("input")();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls.map(([operation]) => operation), ["query"]); // nothing saved by itself
+  await visit(panel).find((node) => node.textContent === "Huerto").listeners.get("click")();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const insert = calls.at(-1);
+  assert.equal(insert[0], "insert_rich_block");
+  assert.deepEqual([insert[1].note_id, insert[1].block, insert[1].expected_revision], ["p1", block, 2]);
+});

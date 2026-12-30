@@ -2033,3 +2033,55 @@ test("regression REG-PROPERTY-PROGRESS (Chromium review 28/12): a Hades row show
   assert.match(meters[0].textContent, /^33%$/);
   assert.match(meters[0].title, /33%/);
 });
+
+test("#187: editorial content reads apart from the history and is ordered and edited in edit mode", async () => {
+  const calls = [];
+  const blocks = [
+    {kind: "paragraph", segments: [{text: "Plan del huerto."}]},
+    {kind: "heading", segments: [{text: "Riego"}]},
+    {kind: "heading", segments: [{text: "Added ", target_type: null}, {text: "14-11-2026", target_type: "calendar_day", target_id: "date:2026-11-14"}]},
+    {kind: "list_item", segments: [{text: "Plantamos tomates."}], fact_locator: "r1:0", deletable: true},
+  ];
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return {
+        ...detail(payload.note_id, "Huerto", {revision: 4, source_hash: "d".repeat(64)}, blocks),
+        editorial: [{key: "aaaaaaaaaaaa-1", kind: "text", text: "Plan del huerto."}, {key: "bbbbbbbbbbbb-1", kind: "text", text: "## Riego"}],
+      };
+      if (operation === "edit_note_content") return {kind: "mutation", operation: "note_content_edited", note_id: payload.note_id};
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.target_id, items: [], total: 0};
+      return page({items: []});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "huerto"}});
+  await flush();
+  const editorialSection = mounted.elements.detail.querySelector(".note-editorial");
+  assert.match(editorialSection.textContent, /Plan del huerto\./);
+  assert.equal(editorialSection.textContent.includes("Plantamos tomates."), false);
+  assert.ok(mounted.elements.detail.querySelector(".note-history-title"));
+
+  mounted.elements.detail.querySelector(".note-edit-toggle").click();
+  const editor = mounted.elements.detail.querySelector(".note-editorial-editor");
+  assert.ok(editor);
+  assert.equal(mounted.elements.detail.querySelector(".note-editorial"), null); // shown in the editor instead
+  let rows = editor.querySelectorAll(".note-editorial-row");
+  assert.equal(rows.length, 2);
+  // Move «## Riego» up, edit the plan, add a new text.
+  rows[1].querySelectorAll("button").find((button) => button["aria-label"] === "Subir").click();
+  rows = editor.querySelectorAll(".note-editorial-row");
+  const plan = rows[1].querySelector("textarea");
+  plan.value = "Plan del huerto, revisado.";
+  plan.emit("input");
+  editor.querySelector(".note-editorial-add").click();
+  const added = editor.querySelectorAll(".note-editorial-row")[2].querySelector("textarea");
+  added.value = "Ver [[Semillas]].";
+  added.emit("input");
+  editor.querySelector(".note-editorial-save").click();
+  await flush();
+  const call = calls.find((item) => item.operation === "edit_note_content");
+  assert.deepEqual(call.payload.blocks, [{keep: "bbbbbbbbbbbb-1"}, {text: "Plan del huerto, revisado."}, {text: "Ver [[Semillas]]."}]);
+  assert.deepEqual([call.payload.note_id, call.payload.expected_revision, call.payload.expected_source_hash], ["huerto", 4, "d".repeat(64)]);
+  assert.match(call.payload.request_id, /.+/);
+});

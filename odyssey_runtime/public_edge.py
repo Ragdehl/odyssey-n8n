@@ -355,6 +355,13 @@ _FORGE_FIELDS = {
         "note_id",
         "request_id",
     ),
+    "edit_note_content": (
+        "blocks",
+        "expected_revision",
+        "expected_source_hash",
+        "note_id",
+        "request_id",
+    ),
     "agent_space": ("agent_id",),
     "agent_instance": ("agent_id", "alias", "candidates", "expected_revision", "language", "scope"),
     "agent_types": ("agent_id", "bindings", "expected_revision", "language", "prepare"),
