@@ -123,7 +123,7 @@ def blocks(content: str) -> tuple[EditorialBlock, ...]:
     flush()
     seen: dict[str, int] = {}
     result = []
-    for kind, markdown in found[:MAX_BLOCKS]:
+    for kind, markdown in found:
         digest = hashlib.sha256(markdown.encode("utf-8")).hexdigest()[:12]
         seen[digest] = seen.get(digest, 0) + 1
         result.append(EditorialBlock(f"{digest}-{seen[digest]}", kind, markdown))
@@ -149,7 +149,11 @@ def rewrite(content: str, items: Sequence[Mapping[str, Any]]) -> str:
     """
     if not isinstance(items, Sequence) or isinstance(items, str) or len(items) > MAX_BLOCKS:
         raise EditorialError("EDITORIAL_BLOCKS_INVALID")
-    current = {block.key: block for block in blocks(content)}
+    listed = blocks(content)
+    if len(listed) > MAX_BLOCKS:
+        # Never rewrite what could not all be offered for ordering: nothing is dropped.
+        raise EditorialError("EDITORIAL_TOO_LARGE")
+    current = {block.key: block for block in listed}
     used: set[str] = set()
     parts: list[str] = []
     for item in items:

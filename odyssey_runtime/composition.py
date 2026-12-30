@@ -20,7 +20,7 @@ from time import perf_counter
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-from odyssey_core import link_preview, note_assets
+from odyssey_core import editorial, link_preview, note_assets
 from odyssey_core.application import (
     ApplicationResult,
     ApplicationStatus,
@@ -9342,14 +9342,21 @@ def _notes_to_response(
             "body": value.body,
             # #187: the editorial content in order, for ordering and editing it; text blocks
             # carry their Markdown, the other blocks only their kind (shown from body_blocks).
-            "editorial": [
+            # A note with more blocks than one edit may order gets no editor (nothing dropped).
+            **(
                 {
-                    "key": block.key,
-                    "kind": block.kind,
-                    **({"text": block.markdown} if block.kind == "text" else {}),
+                    "editorial": [
+                        {
+                            "key": block.key,
+                            "kind": block.kind,
+                            **({"text": block.markdown} if block.kind == "text" else {}),
+                        }
+                        for block in value.editorial_blocks
+                    ]
                 }
-                for block in value.editorial_blocks
-            ],
+                if len(value.editorial_blocks) <= editorial.MAX_BLOCKS
+                else {}
+            ),
             "body_blocks": [
                 {
                     "kind": block.kind,

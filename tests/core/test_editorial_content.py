@@ -247,3 +247,12 @@ def test_read_notes_gives_the_agent_the_content_apart_and_bounded(tmp_path: Path
     assert note["editorial"]["truncated"] is True
     assert len(note["editorial"]["text"]) == editorial.MAX_AGENT_TEXT
     assert note["editorial"]["text"].startswith("Legacy prose.")
+
+
+def test_a_content_too_long_to_order_is_never_rewritten() -> None:
+    many = "\n\n".join(f"Párrafo {n}." for n in range(editorial.MAX_BLOCKS + 5)) + "\n"
+    listed = editorial.blocks(many)
+    assert len(listed) == editorial.MAX_BLOCKS + 5  # all listed, none cut
+    with pytest.raises(editorial.EditorialError) as raised:
+        editorial.rewrite(many, [{"keep": block.key} for block in listed[: editorial.MAX_BLOCKS]])
+    assert raised.value.code == "EDITORIAL_TOO_LARGE"
