@@ -23,6 +23,12 @@ children whose type declares a completion (the «Contains» counter): it is read
 The result is ``{"mode", "state", "value", "basis"}``. ``state`` is ``ok``, ``not_computable``
 (no base: missing values, no counted notes) or ``cycle`` (a progress that depends on itself);
 ``value`` is an integer percentage only when ``state`` is ``ok``. Nothing is invented.
+
+``ProgressReader.scope`` reuses the same declared relations to bound a note's neighbourhood (an
+agent instance's scope, #177): from a root it follows, for each note reached, the relations
+sources of its type's progress properties plus any ``also`` sources a caller adds (same shape,
+with ``on``: the type the source applies to), cuts ``exclude`` branches and stops at a limit.
+It reads only what the schema declares, never the whole graph and never a model.
 """
 
 from __future__ import annotations
@@ -242,6 +248,7 @@ class ProgressReader:
             and item.get("value_type") in _NOTE_TYPES
         ]
         self._incoming: dict[tuple[str, str], dict[str, list[str]]] | None = None
+        self._extra_incoming: dict[tuple[str, str], dict[str, list[str]]] = {}
 
     def declared(self, type_id: str) -> Sequence[str]:
         return tuple(self._definitions.get(type_id, {}))
@@ -286,6 +293,91 @@ class ProgressReader:
             self._incoming = index
         return self._incoming
 
+    def _incoming_for(self, key: tuple[str, str]) -> dict[str, list[str]]:
+        index = self._incoming_index()
+        if key in index:
+            return index[key]
+        if key not in self._extra_incoming:
+            found: dict[str, list[str]] = {}
+            for source_id in sorted(self._notes):
+                note = self._notes[source_id]
+                if note.type == key[0]:
+                    for target in _ids(note.properties.get(key[1])):
+                        found.setdefault(target, []).append(source_id)
+            self._extra_incoming[key] = found
+        return self._extra_incoming[key]
+
+    def related(self, note_id: str, source: Mapping[str, Any]) -> list[str]:
+        """The notes one declared relations source reaches from this note, in a stable order."""
+        if source["direction"] == "incoming":
+            candidates = self._incoming_for((source["type"], source["property"])).get(note_id, [])
+        else:
+            candidates = _ids(self._notes[note_id].properties.get(source["property"]))
+        found: list[str] = []
+        for related_id in candidates:
+            other = self._notes.get(related_id)
+            if other is None or other.type != source["type"] or related_id in found:
+                continue
+            if "exclude" in source and _holds(other.properties, source["exclude"]):
+                continue
+            found.append(related_id)
+        return found
+
+    def relation_sources(self, type_id: str) -> list[Mapping[str, Any]]:
+        """Every relations source the type's progress properties declare, in schema order."""
+        return [
+            source
+            for definition in self._definitions.get(type_id, {}).values()
+            if definition["constraints"]["progress"]["mode"] == "relations"
+            for source in definition["constraints"]["progress"]["sources"]
+        ]
+
+    def scope(
+        self,
+        root_id: str,
+        *,
+        also: Sequence[Mapping[str, Any]] = (),
+        exclude: Sequence[str] = (),
+        limit: int = 200,
+        depth: int = 8,
+    ) -> dict[str, Any]:
+        """The notes linked to ``root_id`` by declared relations, breadth first and bounded.
+
+        ``members`` (root excluded) are in discovery order; ``excluded`` are the ``exclude``
+        notes actually met (their branch is not followed); ``omitted`` counts the notes met
+        once ``limit`` was reached. A cycle simply meets a note already seen.
+        """
+        if root_id not in self._notes:
+            return {"state": "root_missing", "root": root_id, "members": [], "excluded": [],
+                    "omitted": 0}  # fmt: skip
+        cut = set(exclude) - {root_id}
+        seen, members, excluded, omitted = {root_id}, [], [], set()
+        frontier = [root_id]
+        for _level in range(depth):
+            following: list[str] = []
+            for note_id in frontier:
+                note_type = self._notes[note_id].type
+                sources = [*self.relation_sources(note_type),
+                           *(row for row in also if row.get("on") == note_type)]  # fmt: skip
+                for source in sources:
+                    for related_id in self.related(note_id, source):
+                        if related_id in seen:
+                            continue
+                        if related_id in cut:
+                            seen.add(related_id)
+                            excluded.append(related_id)
+                        elif len(members) >= limit:
+                            omitted.add(related_id)
+                        else:
+                            seen.add(related_id)
+                            members.append(related_id)
+                            following.append(related_id)
+            if not following:
+                break
+            frontier = following
+        return {"state": "ok", "root": root_id, "members": members, "excluded": excluded,
+                "omitted": len(omitted)}  # fmt: skip
+
     def _value(
         self, note_id: str, field_id: str, path: frozenset[tuple[str, str]]
     ) -> dict[str, Any]:
@@ -319,20 +411,12 @@ class ProgressReader:
         sources: Sequence[Mapping[str, Any]],
         path: frozenset[tuple[str, str]],
     ) -> dict[str, Any]:
-        properties = self._notes[note_id].properties
         counted: dict[str, float] = {}
         done = 0
         for source in sources:
-            if source["direction"] == "incoming":
-                related = self._incoming_index().get((source["type"], source["property"]), {})
-                candidates = related.get(note_id, [])
-            else:
-                candidates = _ids(properties.get(source["property"]))
-            for related_id in candidates:
-                other = self._notes.get(related_id)
-                if related_id in counted or other is None or other.type != source["type"]:
-                    continue
-                if "exclude" in source and _holds(other.properties, source["exclude"]):
+            for related_id in self.related(note_id, source):
+                other = self._notes[related_id]
+                if related_id in counted:
                     continue
                 if "done" in source or "completion" in source:
                     if "done" in source:

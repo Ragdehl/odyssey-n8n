@@ -106,6 +106,46 @@ def _related_to(value: Any) -> dict[str, Any]:
     return {"sections": [str(item) for item in sections], "when": when}
 
 
+_ROLE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+MAX_SCOPE_ALSO = 8
+
+
+def check_scope(scope: Any) -> dict[str, Any]:
+    """An instance scope declaration (#177): which roles may be a root and extra relations.
+
+    ``root_types``: the roles (suggested type ids, served through the person's bindings) whose
+    notes may be an instance's root. ``also``: extra relations to follow besides the progress
+    relations the NoteSchema declares, in the progress source shape plus ``on`` (the role the
+    source applies to). The declaration selects what to follow; it grants nothing.
+    """
+    if not isinstance(scope, Mapping) or set(scope) - {"root_types", "also"}:
+        raise AgentTemplateError("scope declares root_types and also")
+    roots = scope.get("root_types")
+    if (
+        not isinstance(roots, list)
+        or not roots
+        or not all(isinstance(item, str) and _ROLE.fullmatch(item) for item in roots)
+    ):
+        raise AgentTemplateError("scope root_types are role ids")
+    also = scope.get("also", [])
+    if not isinstance(also, list) or len(also) > MAX_SCOPE_ALSO:
+        raise AgentTemplateError("scope also is a short list")
+    rows = []
+    for row in also:
+        if (
+            not isinstance(row, Mapping)
+            or set(row) != {"on", "type", "property", "direction"}
+            or not all(
+                isinstance(row[key], str) and _ROLE.fullmatch(row[key])
+                for key in ("on", "type", "property")
+            )  # fmt: skip
+            or row["direction"] not in {"incoming", "outgoing"}
+        ):
+            raise AgentTemplateError("scope also rows are on, type, property and direction")
+        rows.append({key: row[key] for key in ("on", "type", "property", "direction")})
+    return {"root_types": list(dict.fromkeys(roots)), "also": rows}
+
+
 @lru_cache(maxsize=8)
 def _load(template_id: str) -> dict[str, Any]:
     if not _ID.match(template_id):
@@ -123,6 +163,8 @@ def _load(template_id: str) -> dict[str, Any]:
         {**caps.default_permissions(), **record.get("suggested_permissions", {})}
     )
     record["space"] = check_space(record.get("space", []))
+    if "scope" in record:
+        record["scope"] = check_scope(record["scope"])
     native: dict[str, Any] | None = None
     for position, item in enumerate(record.get("suggested_types", [])):
         if "properties" not in item:
@@ -184,6 +226,8 @@ def public_template(template_id: str, language: str) -> dict[str, Any]:
             }
             for item in record.get("suggested_types", [])
         ],
+        # Several instances may be activated, each with its own scope (#177).
+        "scope": {"root_types": list(record["scope"]["root_types"])} if "scope" in record else None,
     }
 
 

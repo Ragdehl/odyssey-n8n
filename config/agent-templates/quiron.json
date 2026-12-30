@@ -127,5 +127,18 @@
     {
       "id": "knowledge"
     }
-  ]
+  ],
+  "scope": {
+    "root_types": [
+      "goal"
+    ],
+    "also": [
+      {
+        "on": "knowledge",
+        "type": "knowledge",
+        "property": "prerequisites",
+        "direction": "outgoing"
+      }
+    ]
+  }
 }

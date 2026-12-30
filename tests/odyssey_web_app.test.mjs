@@ -2993,3 +2993,126 @@ test("a note's + opens a new thread whose origin is that note: text unchanged, t
   await flush();
   assert.equal(submissions.length, 1);
 });
+
+// #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
+function fakeInstancesBackend() {
+  const calls = [];
+  const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
+  const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
+    permissions: {"notes.read": {mode: "consult"}}, permission_history: [], space: []};
+  const agents = [
+    {...base, agent_id: "pa-00000000000000a1", revision: 2, scope: {root: "ga", exclude: []}, label: "Quirón · Aprender cerámica"},
+    {...base, agent_id: "pa-00000000000000b2", revision: 3, alias: "Maratón", scope: {root: "gb", exclude: []}, label: "Quirón · Maratón"},
+  ];
+  const candidates = [{id: "ga", name: "Aprender cerámica", type: "goal"}, {id: "gb", name: "Correr un maratón", type: "goal"}];
+  let draft = null;
+  const threads = [{conversation_id: "agent-pa-00000000000000a1", number: 1}, {conversation_id: "agent-pa-00000000000000a1_2", number: 2}];
+  const handle = async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "conversation_agent") return {kind: operation, conversation_id: payload.conversation_id, agent: "odyssey", draft_id: null};
+    if (operation === "olimpo_agents") return {kind: operation, agents, capabilities, templates: [{template_id: "quiron", name: "Quirón"}]};
+    if (operation === "gaia_begin") {
+      draft = {draft_id: payload.draft_id, revision: 1, state: "drafting", agent_id: null, template_id: "quiron",
+        definition: {name: "Quirón", description: "Tu guía.", mission: "Acompañar.", instructions: "Guiar.", portrait: {kind: "native", id: "quiron"}},
+        permissions: {"notes.read": {mode: "consult"}}, proposed_permissions: [], simulations: [], history: [], capabilities,
+        permissions_digest: "digest-1", autonomous: []};
+      return {kind: operation, draft, conversation_id: null, scope_candidates: candidates};
+    }
+    if (operation === "gaia_save") return {kind: operation, agent: {...base, agent_id: "pa-00000000000000c3", revision: 1}, draft: {...draft, state: "saved"}};
+    if (operation === "agent_memory") return {kind: operation, memory: {revision: 0, entries: []}};
+    if (operation === "agent_activation") return {kind: operation, agent: agents[0], granted: false, preview: []};
+    if (operation === "agent_instance") {
+      const excluded = (payload.scope?.exclude ?? []).map(id => ({id, name: id === "ga2" ? "Torno básico" : id, type: "goal"}));
+      return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates,
+        scope: {state: "ok", root: candidates[0], notes: [{id: "ga2", name: "Torno básico", type: "goal"}, {id: "k1", name: "Esmaltes", type: "knowledge"}].filter(row => !excluded.some(other => other.id === row.id)),
+          count: 2, excluded, omitted: 0}};
+    }
+    if (operation === "agent_chat_begin") {
+      const id = payload.new_thread ? "agent-pa-00000000000000a1_3" : payload.conversation_id ?? "agent-pa-00000000000000a1";
+      if (payload.new_thread) threads.push({conversation_id: id, number: 3});
+      return {kind: operation, conversation_id: id, agent: agents[0], label: agents[0].label, threads: [...threads],
+        turns: [{role: "assistant", text: "Hola, soy Quirón.", speaker_id: agents[0].agent_id}], journal: {revision: 1, proposals: [], actions: []}};
+    }
+    if (operation === "agent_chat_turn") return {kind: operation, conversation_id: payload.conversation_id, turn: {answer: "De acuerdo.", outcomes: []}, journal: {revision: 2, proposals: [], actions: []}};
+    throw new Error(`unexpected ${operation}`);
+  };
+  return {calls, handle};
+}
+
+test("Olimpo groups a template's instances under its archetype, each named by its scope, and offers another", async () => {
+  const backend = fakeInstancesBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  const group = surface.querySelectorAll(".olimpo-archetype").find(node => node.dataset.template === "quiron");
+  assert.ok(group, "the archetype groups its instances");
+  assert.match(group.querySelector(".olimpo-archetype-count").textContent, /2 acompañamientos/);
+  assert.deepEqual(group.querySelectorAll(".olimpo-instance-scope").map(node => node.textContent), ["Aprender cerámica", "Maratón"]);
+  // The template card stays: its action adds another instance.
+  group.querySelectorAll(".olimpo-card").find(card => card.dataset.agent === "quiron").querySelector(".olimpo-card-open").click();
+  await flush();
+  const action = surface.querySelector(".olimpo-sheet-action");
+  assert.equal(action.textContent, "Añadir otro Quirón");
+  action.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  // Activation: the root is a goal the person has (the first preselected) or a new one.
+  const panel = surface.querySelector(".gaia-panel");
+  const radios = panel.querySelector(".instance-scope-chooser").querySelectorAll("input");
+  assert.deepEqual(radios.map(radio => radio.dataset.root), ["ga", "gb", "new"]);
+  assert.equal(radios[0].checked, true);
+  radios[2].checked = true; radios[2].emit("change");
+  const alias = panel.querySelector(".instance-alias").querySelector("input");
+  alias.value = "Torno"; alias.emit("input");
+  panel.querySelector(".gaia-consent").querySelectorAll("input").forEach(box => { box.checked = true; });
+  panel.querySelector(".gaia-consent").querySelector(".gaia-primary").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const saved = backend.calls.find(call => call.operation === "gaia_save");
+  assert.deepEqual(saved.payload.instance, {scope: {root: null}, alias: "Torno"});
+});
+
+test("an instance's sheet shows its scope and leaves a note out by the person's gesture; its chat has several threads", async () => {
+  const backend = fakeInstancesBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const sheet = surface.querySelector(".personal-sheet");
+  assert.equal(sheet.querySelector(".olimpo-instance-scope").textContent, "Aprender cerámica");
+  const scope = sheet.querySelector(".instance-scope");
+  assert.match(scope.querySelector(".instance-scope-root").textContent, /Objetivo raíz: Aprender cerámica/);
+  scope.querySelector(".instance-exclude").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const changed = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
+  assert.deepEqual(changed.payload.scope, {root: "ga", exclude: ["ga2"]});
+  assert.equal(changed.payload.expected_revision, 2);
+  assert.equal("permissions" in changed.payload, false); // a scope never sends permissions
+  assert.match(surface.querySelector(".instance-scope-excluded").textContent, /Torno básico/);
+  // The chat names the instance and lists its threads; a new one is the person's gesture.
+  surface.querySelector(".personal-sheet").querySelector(".olimpo-sheet-action").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const chat = surface.querySelector(".agent-chat-panel");
+  assert.equal(chat.querySelector(".olimpo-instance-scope").textContent, "Aprender cerámica");
+  assert.deepEqual(chat.querySelectorAll(".agent-chat-thread").map(tab => tab.textContent), ["Conversación 1", "Conversación 2"]);
+  chat.querySelector(".agent-chat-new-thread").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(backend.calls.filter(call => call.operation === "agent_chat_begin").at(-1).payload.new_thread, true);
+  const fresh = surface.querySelector(".agent-chat-panel");
+  find(fresh, ".gaia-composer", "textarea").value = "Hola";
+  fresh.querySelector(".gaia-composer").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(backend.calls.find(call => call.operation === "agent_chat_turn").payload.conversation_id, "agent-pa-00000000000000a1_3");
+});
+
+test("a personal agent's threads are named in the feed by their instance: archetype, scope and number", async () => {
+  const thread = (id, number) => ({conversation_id: id, initial_message: "Hola, soy Quirón.", created_at: "2026-12-30T10:00:00Z", status: "completed", response_count: 1,
+    agent_thread: {agent_id: "pa-00000000000000a1", number, template_id: "quiron", label: "Quirón · Aprender cerámica"}});
+  const page = await mountApp({turns: [], conversations: [thread("agent-pa-00000000000000a1", 1), thread("agent-pa-00000000000000a1_2", 2)]});
+  page.elements.conversationFilter.value = "all"; page.elements.conversationFilter.emit("change");
+  await flush();
+  const titles = page.elements.feed.children.map(card => card.querySelector(".feed-open").textContent).sort();
+  assert.deepEqual(titles, ["Quirón · Aprender cerámica", "Quirón · Aprender cerámica · conversación 2"]);
+  assert.ok(page.elements.feed.children.every(card => card.dataset.agentId === "pa-00000000000000a1"));
+});

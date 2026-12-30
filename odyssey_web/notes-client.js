@@ -13,7 +13,7 @@ export class NotesRequestError extends Error {
 /** Request one typed Notes operation without granting browser-side semantic authority. */
 export async function requestNotes({endpoint = "/api/notes", operation, payload = {}, fetchImpl = globalThis.fetch,
   monotonicImpl = globalThis.performance?.now?.bind(globalThis.performance)}) {
-  if (!["capabilities", "query", "query_batch", "intelligent", "reference_atlas_search", "detail", "backlinks", "hierarchy", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference", "anchor_fact_span", "create_note_for_reference", "undo_create_note_for_reference", "undo_reference_creation", "forge_begin", "forge_load", "forge_update", "forge_approve", "forge_publish", "forge_turn", "forge_translate", "forge_case", "forge_decide", "review_open", "review_load", "review_state", "conversation_agent", "follow_up", "olimpo_agents", "gaia_begin", "gaia_load", "gaia_update", "gaia_turn", "gaia_simulate", "gaia_save", "gaia_close", "agent_activation", "link_preview", "upload_note_asset", "remove_rich_block", "insert_rich_block", "agent_space", "agent_types", "personal_agent_permissions", "personal_agent_delete", "agent_memory", "agent_chat_begin", "agent_chat_turn", "agent_chat_decide", "mnemosyne_state", "mnemosyne_settings", "mnemosyne_dismiss", "mnemosyne_answer", "mnemosyne_read"].includes(operation)) {
+  if (!["capabilities", "query", "query_batch", "intelligent", "reference_atlas_search", "detail", "backlinks", "hierarchy", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference", "anchor_fact_span", "create_note_for_reference", "undo_create_note_for_reference", "undo_reference_creation", "forge_begin", "forge_load", "forge_update", "forge_approve", "forge_publish", "forge_turn", "forge_translate", "forge_case", "forge_decide", "review_open", "review_load", "review_state", "conversation_agent", "follow_up", "olimpo_agents", "gaia_begin", "gaia_load", "gaia_update", "gaia_turn", "gaia_simulate", "gaia_save", "gaia_close", "agent_activation", "link_preview", "upload_note_asset", "remove_rich_block", "insert_rich_block", "agent_space", "agent_instance", "agent_types", "personal_agent_permissions", "personal_agent_delete", "agent_memory", "agent_chat_begin", "agent_chat_turn", "agent_chat_decide", "mnemosyne_state", "mnemosyne_settings", "mnemosyne_dismiss", "mnemosyne_answer", "mnemosyne_read"].includes(operation)) {
     throw new NotesRequestError("Operación de notas no compatible.");
   }
   let response;
@@ -130,6 +130,8 @@ export function validateNotesResponse(value) {
   // accepted here since 29/12; before, the browser refused them and the space never showed.
   if (value.kind === "agent_space" && isText(value.agent_id) && Array.isArray(value.sections)) return value;
   if (value.kind === "agent_types" && isText(value.agent_id) && Array.isArray(value.types)) return value;
+  // #177: an instance's alias and scope (and the notes that may be its root).
+  if (value.kind === "agent_instance" && value.agent && isText(value.agent.agent_id) && Array.isArray(value.root_types)) return value;
   if (value.kind === "agent_activation" && value.agent && isText(value.agent.agent_id)) return value;
   // Olimpo phase 3: a personal agent's own thread, its turn and the person's answer to a proposal.
   if (value.kind.startsWith("agent_chat_") && isText(value.conversation_id) && value.journal && Array.isArray(value.journal.proposals)) {

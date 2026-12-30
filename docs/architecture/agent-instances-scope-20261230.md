@@ -1,6 +1,25 @@
 # Varias instancias de un agente nativo y ámbito por referencias a notas (diagnóstico y propuesta, 30/12/2026)
 
-Estado: **propuesta, sin implementar**. Decisión conjunta con Edgar antes de cualquier cambio arquitectónico. Base: `dev` af9f81ae. No se ha hecho ninguna llamada IA.
+Estado: **implementada la propuesta A en la rama `feat/agent-instances-177-20261230`, pendiente de revisión** (sin merge ni despliegue). Base: `dev` af9f81ae. Sin llamadas IA.
+
+Decisiones de Edgar (30/12, comentario de #177):
+- propuesta A con una única raíz por instancia: una nota existente, o un objetivo nuevo propuesto en la conversación y creado solo con la confirmación de la persona (delegación existente a Hermes);
+- alias opcional, con una etiqueta de ámbito inequívoca también sin alias;
+- Olimpo agrupa las instancias por arquetipo;
+- hilos asociados a la instancia, con varios posibles;
+- arquetipo + ámbito en el chat, las propuestas y las notificaciones;
+- se siguen los prerrequisitos de los conocimientos.
+
+Lo implementado, en breve:
+- `ProgressReader.related/relation_sources/scope` (recorrido compartido con el progreso) y `NotesQueryService.reference_scope/summaries`;
+- `scope` en la plantilla (`root_types`, `also`);
+- `alias` y `scope` en el registro de la instancia (`personal_agents.set_instance`, `instance_labels`), con la operación `agent_instance` y `gaia_save.instance`;
+- espacio, contexto del turno y activación periódica filtrados por el ámbito;
+- hilos `agent-<id>` y `agent-<id>_<n>`;
+- `agent_thread` en la lista de conversaciones y `title` en el aviso push;
+- una frase del prompt del agente personal que describe `scope`.
+
+Pruebas: `tests/runtime/test_agent_instances.py` y la tabla de `tests/regression/README.md`.
 
 ## 1. Pregunta
 
@@ -150,7 +169,7 @@ El ámbito es distinto de los permisos y nunca los amplía.
 
 **Chromium:** escritorio y móvil sobre backend sintético, como en #170.
 
-## 7. Decisiones abiertas
+## 7. Decisiones abiertas (resueltas el 30/12: A, raíz única, prerrequisitos incluidos, alias opcional)
 
 1. Elegir entre A, A+C y B.
 2. Si `knowledge.prerequisites` entra en el ámbito de Quirón, mediante `also` en la plantilla.

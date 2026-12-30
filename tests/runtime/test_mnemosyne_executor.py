@@ -272,6 +272,11 @@ def test_the_push_notice_is_fixed_text_once_per_device(tmp_path: Path) -> None:
         )
     }
     assert emitter.send_agent_message(BEA.stable_user_id, "mnemosyne", "m-2", "x") == 0
+    # #177: a personal agent's notice names its instance (archetype and scope) as its title.
+    sent = emitter.send_agent_message(
+        ALEX.stable_user_id, "pa-1", "m-3", "Hola", title="Quirón · Cerámica"
+    )
+    assert sent == 2 and sender.sent[-1]["title"] == "Quirón · Cerámica"
 
 
 def test_a_delivered_message_is_announced_only_when_the_person_asked(world) -> None:

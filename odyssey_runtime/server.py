@@ -479,6 +479,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "remove_rich_block",
                         "insert_rich_block",
                         "agent_space",
+                        "agent_instance",
                         "agent_types",
                         "personal_agent_permissions",
                         "personal_agent_delete",

@@ -509,7 +509,8 @@ OLIMPO_OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"language"}),
     ),
     "gaia_simulate": (frozenset({"draft_id", "expected_revision"}), frozenset()),
-    "gaia_save": (frozenset({"draft_id", "expected_revision", "consent"}), frozenset()),
+    # #177: a native template's activation may carry the instance's alias and scope.
+    "gaia_save": (frozenset({"draft_id", "expected_revision", "consent"}), frozenset({"instance"})),
     "gaia_close": (frozenset({"draft_id", "expected_revision"}), frozenset()),
     "personal_agent_permissions": (
         frozenset({"agent_id", "expected_revision", "permissions"}),
@@ -521,10 +522,14 @@ OLIMPO_OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"expected_revision", "entry_id", "kind", "text", "status"}),
     ),
     # Olimpo phase 3: the person talks with a saved personal agent in its own thread.
-    "agent_chat_begin": (frozenset({"agent_id"}), frozenset({"language"})),
+    # #177: an instance may have several threads (``conversation_id``, or ``new_thread``).
+    "agent_chat_begin": (
+        frozenset({"agent_id"}),
+        frozenset({"language", "conversation_id", "new_thread"}),
+    ),
     "agent_chat_turn": (
         frozenset({"agent_id", "message", "request_id"}),
-        frozenset({"language"}),
+        frozenset({"language", "conversation_id"}),
     ),
     "agent_chat_decide": (
         frozenset({"agent_id", "proposal_id", "decision"}),
@@ -532,6 +537,12 @@ OLIMPO_OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     ),
     # Quirón v1 (28/12/2026): the agent's declarative space in its sheet, read only.
     "agent_space": (frozenset({"agent_id"}), frozenset()),
+    # #177: an instance's alias and scope (root note and exclusions), and the notes that may be
+    # its root (``candidates``); a scope is focus and never changes permissions.
+    "agent_instance": (
+        frozenset({"agent_id"}),
+        frozenset({"expected_revision", "alias", "scope", "candidates"}),
+    ),
     # 28/12: the note types the agent's space needs, how each is served, and (``prepare``, the
     # person's gesture) a Hefesto draft with the missing ones; ``bindings`` reuse existing types.
     "agent_types": (
@@ -2564,6 +2575,8 @@ class RuntimeComposition:
                     return self._agent_chat(actor, root, workspace, operation, dict(payload), now)
                 if operation == "agent_space":
                     return self._agent_space(actor, root, workspace, str(payload["agent_id"]))
+                if operation == "agent_instance":
+                    return self._agent_instance(root, workspace, dict(payload), now)
                 if operation == "agent_types":
                     return self._agent_types(actor, root, workspace, payload, now)
                 if operation == "agent_activation":
@@ -2615,14 +2628,14 @@ class RuntimeComposition:
         )
         # A role the person chose to serve with an existing type (``type_bindings``) reads that
         # type; a role neither present nor chosen is named missing (prepared with Hefesto).
-        bindings = dict(agent.get("type_bindings") or {})
-
-        def served(role: str) -> str | None:
-            # The person's choice wins over a native type with the role's id added later.
-            bound = bindings.get(role)
-            if bound in schema_types:
-                return bound
-            return role if role in schema_types else None
+        served = _role_server(agent, schema_types)
+        # #177: an instance with a scope shows only its root and the notes linked to it.
+        scope = self._instance_scope(agent)
+        in_scope = (
+            None
+            if scope is None
+            else [*([scope["root"]] if scope.get("root") is not None else []), *scope["members"]]
+        )
 
         sections: list[dict[str, object]] = []
         for section in agent.get("space") or []:
@@ -2639,6 +2652,13 @@ class RuntimeComposition:
                         served(role) not in (None, role) for role in section["types"]
                     )
                     for type_id in present:
+                        if in_scope is not None:
+                            items.extend(
+                                _summary_to_response(item)
+                                for item in in_scope
+                                if item.type == type_id
+                            )
+                            continue
                         page = self.notes_service.query(
                             mode="feed",
                             filters=[ContextFilter("type", "eq", type_id)],
@@ -2677,8 +2697,9 @@ class RuntimeComposition:
                             "target_date": item.target_date,
                             "overdue": item.overdue,
                         }
-                        for item in [*listing.overdue, *listing.open][:30]
-                    ]
+                        for item in [*listing.overdue, *listing.open]
+                        if in_scope is None or item.note_id in {note.id for note in in_scope}
+                    ][:30]  # fmt: skip
                 elif section["kind"] == "reminders":
                     out["items"] = [
                         {key: row.get(key) for key in ("id", "text", "next_fire_at", "status")}
@@ -2707,7 +2728,174 @@ class RuntimeComposition:
                 out["reason"] = str(error)[:120]
             sections.append(out)
         self._relate_space_sections(agent.get("space") or [], sections, schema_types)
-        return {"kind": "agent_space", "agent_id": agent_id, "sections": sections}
+        result: dict[str, object] = {
+            "kind": "agent_space",
+            "agent_id": agent_id,
+            "sections": sections,
+        }
+        if scope is not None:
+            result["scope"] = _scope_view(scope)
+        return result
+
+    # Instances and their scope (#177) -------------------------------------------------------
+
+    def _attach_agent_threads(self, root: Path, conversations: Sequence[dict[str, Any]]) -> None:
+        """Name each personal agent's thread by its instance (#177): archetype and scope."""
+        refs = {
+            id(item): ref
+            for item in conversations
+            if (ref := agent_chat.thread_ref(item.get("conversation_id"))) is not None
+        }
+        if not refs:
+            return
+        try:
+            agents = {
+                a["agent_id"]: a for a in personal_agents.list_agents(root, self.queue_workspace)
+            }
+        except personal_agents.PersonalAgentError:
+            return
+        language = (LocalConversationStore.load_interface_language(root) or "es")[:2]
+        labels = self._instance_labels(list(agents.values()), language)
+        for item in conversations:
+            ref = refs.get(id(item))
+            if ref is None or ref[0] not in agents:
+                continue
+            item["agent_thread"] = {
+                "agent_id": ref[0],
+                "number": ref[1],
+                "template_id": agents[ref[0]].get("template_id"),
+                "label": labels.get(ref[0], ""),
+            }
+
+    def _scope_also(self, agent: Mapping[str, Any]) -> list[dict[str, str]]:
+        """The template's extra relations, its roles read through the person's bindings."""
+        declared = _template_scope(agent)
+        if declared is None:
+            return []
+        served = _role_server(agent, self._schema_types())
+        rows = []
+        for row in declared["also"]:
+            on, kind = served(row["on"]), served(row["type"])
+            if on is not None and kind is not None:
+                rows.append({**row, "on": on, "type": kind})
+        return rows
+
+    def _instance_scope(self, agent: Mapping[str, Any]) -> dict[str, Any] | None:
+        """None without a scope (the whole account, as before #177); else root and members.
+
+        Core reads it on every use from the NoteSchema's declared relations (nothing stored).
+        """
+        scope = agent.get("scope")
+        if scope is None:
+            return None
+        if scope.get("root") is None or self.notes_service is None:
+            state = "pending" if scope.get("root") is None else "unavailable"
+            return {"state": state, "root": None, "members": [], "excluded": [], "omitted": 0}
+        return self.notes_service.reference_scope(
+            scope["root"],
+            also=self._scope_also(agent),
+            exclude=scope.get("exclude") or [],
+            limit=SCOPE_LIMIT,
+        )
+
+    def _root_types(self, agent: Mapping[str, Any]) -> list[str]:
+        declared = _template_scope(agent)
+        if declared is None:
+            return []
+        served = _role_server(agent, self._schema_types())
+        return list(dict.fromkeys(t for t in map(served, declared["root_types"]) if t))
+
+    def _check_scope_root(self, agent: Mapping[str, Any], scope: Mapping[str, Any] | None) -> None:
+        """A chosen root exists and is a note of a type the template accepts as root."""
+        if scope is None or scope.get("root") is None:
+            if scope is not None and not self._root_types(agent):
+                raise ValueError("this agent has no scope")
+            return
+        if self.notes_service is None:
+            raise ValueError("Notes service is unavailable")
+        found = self.notes_service.summaries([scope["root"]]).get(scope["root"])
+        if found is None:
+            raise ValueError("the scope root is not an available note")
+        if found.type not in self._root_types(agent):
+            raise ValueError("the scope root is not of a type this agent follows")
+
+    def _instance_labels(
+        self, agents: Sequence[Mapping[str, Any]], language: str
+    ) -> dict[str, str]:
+        roots = [a["scope"]["root"] for a in agents if (a.get("scope") or {}).get("root")]
+        names: dict[str, str] = {}
+        if roots and self.notes_service is not None:
+            try:
+                found = self.notes_service.summaries(list(dict.fromkeys(roots)))
+                names = {note_id: item.name for note_id, item in found.items()}
+            except Exception:  # noqa: BLE001 - a label without its root's name is still distinct
+                names = {}
+        return personal_agents.instance_labels(agents, names, language)
+
+    def _agent_label(self, root: Path, workspace: str, agent_id: str) -> str:
+        agents = personal_agents.list_agents(root, workspace)
+        language = (LocalConversationStore.load_interface_language(root) or "es")[:2]
+        return self._instance_labels(agents, language).get(agent_id, "")
+
+    def _agent_instance(
+        self, root: Path, workspace: str, payload: Mapping[str, Any], now: str
+    ) -> dict[str, object]:
+        """Read or set one instance's alias and scope; ``candidates`` lists possible roots."""
+        agent_id = str(payload["agent_id"])
+        agent = personal_agents.get_agent(root, workspace, agent_id)
+        changes = {key: payload[key] for key in ("alias", "scope") if key in payload}
+        if changes:
+            checked = personal_agents.check_instance(**changes)
+            if "scope" in checked:
+                self._check_scope_root(agent, checked["scope"])
+            agent = personal_agents.set_instance(
+                root, workspace, agent_id, payload.get("expected_revision"), now=now, **changes
+            )
+        result: dict[str, object] = {
+            "kind": "agent_instance",
+            "agent": personal_agents.public_agent(agent),
+            "label": self._agent_label(root, workspace, agent_id),
+            "root_types": self._root_types(agent),
+        }
+        scope = self._instance_scope(agent)
+        result["scope"] = _scope_view(scope) if scope is not None else None
+        if payload.get("candidates") is True:
+            result["candidates"] = self._scope_candidates(agent)
+        return result
+
+    def _scope_candidates(self, agent: Mapping[str, Any]) -> list[dict[str, object]]:
+        """The person's notes that may be this instance's root, newest first (a read)."""
+        if self.notes_service is None:
+            raise ValueError("Notes service is unavailable")
+        rows: list[dict[str, object]] = []
+        for type_id in self._root_types(agent):
+            page = self.notes_service.query(
+                mode="feed",
+                filters=[ContextFilter("type", "eq", type_id)],
+                sort="updated_desc",
+                page_size=40,
+            )
+            rows.extend({"id": i.id, "name": i.name, "type": i.type} for i in page.items)
+        return rows
+
+    def _scope_context(self, agent: Mapping[str, Any]) -> dict[str, Any] | None:
+        """What the agent receives of its scope (only with ``notes.read``; see turn_context)."""
+        if agent["permissions"].get("notes.read", {}).get("mode", "off") == "off":
+            return None
+        scope = self._instance_scope(agent)
+        if scope is None:
+            return None
+        view = _scope_view(scope, SCOPE_CONTEXT_NOTES)
+        return {key: view[key] for key in ("state", "root", "notes", "excluded", "omitted")}
+
+    def _agent_threads(self, root: Path, agent_id: str) -> list[dict[str, object]]:
+        """The instance's existing threads, by number (#177)."""
+        rows = []
+        for index in range(1, agent_chat.MAX_THREADS + 1):
+            conversation_id = agent_chat.thread_id(agent_id, index)
+            if LocalConversationStore(root, conversation_id)._main_directory().exists():
+                rows.append({"conversation_id": conversation_id, "number": index})
+        return rows
 
     def _relate_space_sections(
         self,
@@ -2754,13 +2942,11 @@ class RuntimeComposition:
             shown = list(out.get("items") or [])
             items = shown
             if config["kind"] == "schedule" and items:
-                # Calendar rows carry no properties: read those notes' current summaries.
-                page = self.notes_service.query(
-                    mode="snapshot",
-                    snapshot_ids=[str(item["note_id"]) for item in items][:64],
-                    page_size=64,
-                )
-                properties = {item.id: _summary_to_response(item) for item in page.items}
+                # Calendar rows carry no properties: read those notes' current summaries (one
+                # grounded read; a 64-row page exceeded the query limit of 40 and failed the
+                # whole space whenever the plan had a row, found 30/12 while testing #177).
+                found = self.notes_service.summaries([str(item["note_id"]) for item in items])
+                properties = {key: _summary_to_response(item) for key, item in found.items()}
                 items = [{**item, **properties.get(str(item["note_id"]), {})} for item in items]
             others = [
                 item
@@ -3158,8 +3344,9 @@ class RuntimeComposition:
             if emitter is not None and (self.account_actor is None or actor == self.account_actor):
                 try:
                     emitter.send_agent_message(
-                        actor, agent_chat.speaker_id(agent_id), request_id, result["answer"]
-                    )
+                        actor, agent_chat.speaker_id(agent_id), request_id, result["answer"],
+                        title=self._agent_label(root, workspace, agent_id) or None,
+                    )  # fmt: skip
                 except Exception:  # noqa: BLE001 - a push failure never undoes the message
                     outcome["push"] = "failed"
         return outcome
@@ -3514,6 +3701,7 @@ class RuntimeComposition:
         language: str,
         clock: Mapping[str, str],
         trigger: Mapping[str, Any] | None = None,
+        conversation_id: str | None = None,
     ) -> tuple[dict[str, Any], Any, list[dict[str, Any]] | None]:
         """One personal-agent turn's context, reader and own reminders (chat or scheduled)."""
         agent_id = agent["agent_id"]
@@ -3549,7 +3737,7 @@ class RuntimeComposition:
             if grants.get("memory.own", {}).get("mode", "off") != "off"
             else {"entries": []},
             journal=journal,
-            history=agent_chat.history(root, agent_id, journal),
+            history=agent_chat.history(root, agent_id, journal, conversation_id),
             reminders=reminders,
             message=message,
             language=language,
@@ -3557,6 +3745,7 @@ class RuntimeComposition:
             local_date=clock["date"],
             own_reminders=own_reminders,
             delegation_status=self._delegation_status(root, journal),
+            scope=self._scope_context(agent),
         )
         reader = None
         if grants.get("notes.read", {}).get("mode", "off") != "off":
@@ -3582,19 +3771,31 @@ class RuntimeComposition:
         )[:2]
         clock = _current_time()
         if operation == "agent_chat_begin":
-            conversation_id = agent_chat.ensure_thread(root, agent, now=now, language=language)
+            requested = payload.get("conversation_id")
+            if payload.get("new_thread") is True:
+                if requested is not None:
+                    raise ValueError("agent chat payload is invalid")
+                numbers = [row["number"] for row in self._agent_threads(root, agent_id)]
+                requested = agent_chat.thread_id(agent_id, max(numbers, default=0) + 1)
+            elif payload.get("new_thread") not in (None, False):
+                raise ValueError("agent chat payload is invalid")
+            conversation_id = agent_chat.ensure_thread(
+                root, agent, now=now, language=language, conversation_id=requested
+            )
             journal = agent_chat.load_journal(root, workspace, agent_id)
             page = LocalConversationStore(root, conversation_id).load_main_page(limit=50)
             return {
                 "kind": operation,
                 "conversation_id": conversation_id,
                 "agent": personal_agents.public_agent(agent),
+                "label": self._agent_label(root, workspace, agent_id),
+                "threads": self._agent_threads(root, agent_id),
                 "turns": [
                     {key: turn.get(key) for key in ("role", "text", "speaker_id", "request_id")}
                     for turn in page["turns"]
                     if turn.get("role") in {"user", "assistant"}
                 ],
-                "journal": agent_chat.public_journal(journal),
+                "journal": agent_chat.public_journal(journal, conversation_id),
             }
         if operation == "agent_chat_decide":
             decided = agent_chat.decide_proposal(
@@ -3608,19 +3809,25 @@ class RuntimeComposition:
                 local_date=clock["date"],
                 execute_reminder=self._agent_reminder_executor(actor_id, agent_id),
             )
-            return {"kind": operation, "conversation_id": agent_chat.thread_id(agent_id), **decided}
+            thread = decided["proposal"].get("thread_id") or agent_chat.thread_id(agent_id)
+            decided["journal"] = agent_chat.public_journal(
+                agent_chat.load_journal(root, workspace, agent_id), thread
+            )
+            return {"kind": operation, "conversation_id": thread, **decided}
         message, request_id = payload["message"], payload["request_id"]
         if not agent_chat.valid_turn_payload(message, request_id):
             raise ValueError("agent turn payload is invalid")
         if self.personal_agent_responder is None:
             raise ValueError("personal agents are unavailable")
-        agent_chat.ensure_thread(root, agent, now=now, language=language)
+        conversation_id = agent_chat.ensure_thread(
+            root, agent, now=now, language=language, conversation_id=payload.get("conversation_id")
+        )
         journal = agent_chat.load_journal(root, workspace, agent_id)
         result = journal["turns"].get(request_id)
         if result is None:
             context, reader, own_reminders = self._personal_turn_context(
                 actor_id, root, workspace, agent, journal, message=message,
-                language=language, clock=clock,
+                language=language, clock=clock, conversation_id=conversation_id,
             )  # fmt: skip
             response = (
                 self.personal_agent_responder.respond(context, reader)
@@ -3642,13 +3849,14 @@ class RuntimeComposition:
                 reads=reader.calls if reader is not None else (),
                 own_reminders=own_reminders or (),
                 consult_iris=self._agent_iris_consultant(actor_id),
+                conversation_id=conversation_id,
             )
         return {
             "kind": operation,
-            "conversation_id": agent_chat.thread_id(agent_id),
+            "conversation_id": conversation_id,
             "turn": result,
             "journal": agent_chat.public_journal(
-                agent_chat.load_journal(root, workspace, agent_id)
+                agent_chat.load_journal(root, workspace, agent_id), conversation_id
             ),
         }
 
@@ -3697,9 +3905,17 @@ class RuntimeComposition:
     ) -> dict[str, object]:
         pa = personal_agents
         if operation == "olimpo_agents":
+            agents = pa.list_agents(root, workspace)
+            labels = self._instance_labels(
+                agents, (LocalConversationStore.load_interface_language(root) or "es")[:2]
+            )
             return {
                 "kind": operation,
-                "agents": [pa.public_agent(item) for item in pa.list_agents(root, workspace)],
+                # #177: each instance with its label («Quirón · its scope»), distinct.
+                "agents": [
+                    {**pa.public_agent(item), "label": labels.get(item["agent_id"], "")}
+                    for item in agents
+                ],
                 "capabilities": agent_capabilities.catalogue(),
                 # Native templates the person can activate (Quirón v1); showing creates nothing.
                 "templates": [
@@ -3782,11 +3998,15 @@ class RuntimeComposition:
                 if payload.get("template_id")
                 else pa.ensure_thread(root, draft_id, now=now, language=language)
             )
-            return {
+            result: dict[str, object] = {
                 "kind": operation,
                 "draft": _gaia_view(draft),
                 "conversation_id": conversation_id,
             }
+            if payload.get("template_id") and _template_scope(draft) is not None:
+                # #177: what may be the new instance's root, read before anything is saved.
+                result["scope_candidates"] = self._scope_candidates(draft)
+            return result
         if operation == "gaia_load":
             draft = pa.load_draft(root, workspace, draft_id)
         elif operation == "gaia_update":
@@ -3804,6 +4024,20 @@ class RuntimeComposition:
         elif operation == "gaia_close":
             draft = pa.close_draft(root, workspace, draft_id, payload["expected_revision"], now=now)
         elif operation == "gaia_save":
+            instance = payload.get("instance")
+            if instance is not None:
+                # #177: a native template's activation with its alias and scope, checked before
+                # anything is saved; the consent covers the permissions only.
+                draft = pa.load_draft(root, workspace, draft_id)
+                if not isinstance(instance, dict) or not draft.get("template_id"):
+                    raise ValueError("instance settings apply to a native template's activation")
+                checked = pa.check_instance(
+                    **{k: instance[k] for k in ("alias", "scope") if k in instance}
+                )
+                if set(instance) - {"alias", "scope"}:
+                    raise ValueError("instance settings are alias and scope")
+                if "scope" in checked:
+                    self._check_scope_root({"template_id": draft["template_id"]}, checked["scope"])
             agent = pa.save_draft(
                 root,
                 workspace,
@@ -3812,6 +4046,11 @@ class RuntimeComposition:
                 now=now,
                 consent=payload["consent"],
             )
+            if instance:
+                agent = pa.set_instance(
+                    root, workspace, agent["agent_id"], agent["revision"], now=now,
+                    **{k: instance[k] for k in ("alias", "scope") if k in instance},
+                )  # fmt: skip
             return {
                 "kind": operation,
                 "agent": pa.public_agent(agent),
@@ -6443,6 +6682,7 @@ class RuntimeComposition:
                 if isinstance(inputs, Mapping) and not item.get("archived"):
                     follow_ups.append((item, {**inputs, "status": item.get("status")}))
             self._attach_follow_up(actor, state_root, follow_ups)
+            self._attach_agent_threads(state_root, conversations)
             for item in conversations:
                 pending = item.pop("_pending_request", None)
                 if not isinstance(pending, Mapping) or self.operation_queue is None:
@@ -8321,6 +8561,55 @@ def _unique_note_filters(filters: Sequence[object]) -> tuple[object, ...]:
 
 def _forge_now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+SCOPE_LIMIT = 200
+SCOPE_CONTEXT_NOTES = 80
+
+
+def _role_server(
+    agent: Mapping[str, Any], schema_types: Mapping[str, Any]
+) -> Callable[[str], str | None]:
+    """The type that serves a role of the agent's template: the person's binding, else the
+    native type of that id, else none (28/12; shared by the space and the scope since #177)."""
+    bindings = dict(agent.get("type_bindings") or {})
+
+    def served(role: str) -> str | None:
+        # The person's choice wins over a native type with the role's id added later.
+        bound = bindings.get(role)
+        if bound in schema_types:
+            return bound
+        return role if role in schema_types else None
+
+    return served
+
+
+def _template_scope(agent: Mapping[str, Any]) -> dict[str, Any] | None:
+    template_id = agent.get("template_id")
+    if not template_id:
+        return None
+    try:
+        return agent_templates.get(template_id).get("scope")
+    except agent_templates.AgentTemplateError:
+        return None
+
+
+def _scope_view(scope: Mapping[str, Any], limit: int | None = None) -> dict[str, Any]:
+    """An instance scope as the sheet and the agent see it: names and types, not contents."""
+
+    def row(item: Any) -> dict[str, Any]:
+        return {"id": item.id, "name": item.name, "type": item.type}
+
+    members = list(scope.get("members") or [])
+    shown = members if limit is None else members[:limit]
+    return {
+        "state": scope["state"],
+        "root": row(scope["root"]) if scope.get("root") is not None else None,
+        "notes": [row(item) for item in shown],
+        "count": len(members),
+        "excluded": [row(item) for item in scope.get("excluded") or []],
+        "omitted": int(scope.get("omitted") or 0) + len(members) - len(shown),
+    }
 
 
 def _gaia_view(draft: Mapping[str, Any]) -> dict[str, Any]:

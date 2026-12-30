@@ -480,7 +480,12 @@ function renderFeed(conversations, {scrollToBottom = false} = {}) {
     const open = document.createElement("button");
     open.type = "button";
     open.className = "feed-open";
-    open.textContent = review ? reviewTitle(review, t) : item.initial_message || item.latest_message || t("feed.new");
+    // #177: a personal agent's thread is named by its instance (archetype and scope).
+    const agentThread = item.agent_thread && typeof item.agent_thread.label === "string" && item.agent_thread.label ? item.agent_thread : null;
+    if (agentThread) card.dataset.agentId = agentThread.agent_id;
+    open.textContent = review ? reviewTitle(review, t)
+      : agentThread ? (agentThread.number > 1 ? t("feed.agentThread", {label: agentThread.label, number: agentThread.number}) : agentThread.label)
+      : item.initial_message || item.latest_message || t("feed.new");
     open.addEventListener("click", () => { void displayConversation(item.conversation_id); });
     const active = ["pending", "queued", "preparing", "prepared", "executing", "running", "in_progress"].includes(item.status);
     // The technical state stays as text (and in the request journey); only the follow-up is drawn.
@@ -879,9 +884,11 @@ async function displayConversation(requestedId, {focusRequestId = null} = {}) {
     return;
   }
   // A personal agent's thread opens its chat in Olimpo (phase 3), never Hermes' composer.
-  if (typeof requestedId === "string" && /^agent-pa-[a-z0-9][a-z0-9-]{1,60}$/.test(requestedId)) {
+  // #177: ``agent-<id>_<n>`` is the same instance's n-th thread.
+  const agentThread = typeof requestedId === "string" ? /^agent-(pa-[a-z0-9][a-z0-9-]{1,60})(?:_([2-9]|[1-4][0-9]|50))?$/.exec(requestedId) : null;
+  if (agentThread) {
     selectSurface("olimpo");
-    await openPersonalChat(olimpoSurface, document, {agentId: requestedId.slice(6), request: olimpoRequest});
+    await openPersonalChat(olimpoSurface, document, {agentId: agentThread[1], conversationId: requestedId, request: olimpoRequest});
     return;
   }
   const before = conversationLoadVersion;

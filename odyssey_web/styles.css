@@ -1721,3 +1721,24 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .progress-meter.is-compact { flex: none; margin-inline-start: .5rem; font-size: .75em; white-space: nowrap; }
 .progress-meter.is-compact .progress-meter-track { width: 3.5rem; }
 .progress-meter.is-not_computable, .progress-meter.is-cycle { opacity: .7; font-style: italic; }
+
+/* Several instances of a native agent and their scope (#177, 30/12/2026). */
+.olimpo-archetype { margin: .75rem 0 1rem; }
+.olimpo-archetype-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; margin-bottom: .5rem; }
+.olimpo-archetype-head h3 { margin: 0; font-size: 1rem; }
+.olimpo-archetype-count { color: var(--muted); font-size: .85rem; }
+.olimpo-instance-scope { color: var(--accent-strong); font-weight: 600; overflow-wrap: anywhere; margin: .15rem 0; }
+.instance-scope { display: grid; gap: .6rem; min-width: 0; }
+.instance-scope-chooser { border: 1px solid var(--border); border-radius: .6rem; padding: .6rem .75rem; margin: 0; min-width: 0; }
+.instance-root-heading { margin: .4rem 0 .2rem; color: var(--muted); font-size: .85rem; }
+.instance-root-option { display: flex; gap: .5rem; align-items: flex-start; padding: .35rem 0; overflow-wrap: anywhere; }
+.instance-root-option input { margin-top: .2rem; flex: none; }
+.instance-scope-notes, .instance-scope-excluded { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.instance-scope-notes li, .instance-scope-excluded li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem; overflow-wrap: anywhere; }
+.instance-scope-notes li span, .instance-scope-excluded li span { flex: 1 1 10rem; min-width: 0; }
+.instance-alias-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; }
+.instance-alias-row .gaia-field { flex: 1 1 12rem; min-width: 0; }
+.instance-change summary { cursor: pointer; color: var(--accent-strong); padding: .3rem 0; }
+.agent-chat-threads { display: flex; flex-wrap: wrap; gap: .4rem; margin: .25rem 0 .5rem; }
+.agent-chat-thread { border: 1px solid var(--border); border-radius: 999px; background: var(--control); color: var(--control-ink); padding: .3rem .75rem; min-height: 2.25rem; }
+.agent-chat-thread[aria-current="true"] { background: var(--accent); border-color: var(--accent-strong); }

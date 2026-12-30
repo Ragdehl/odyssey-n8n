@@ -194,9 +194,8 @@ def test_relations_are_structural_in_either_direction_and_count_what_they_leave_
     the other; a section is filtered against what the sections it names show."""
 
     class Notes:
-        def query(self, **kwargs):
-            assert kwargs["mode"] == "snapshot"
-
+        def summaries(self, note_ids):
+            # One grounded read without a page limit (REG-AGENT-SPACE-PLAN, 30/12).
             class Item:
                 def __init__(self, note_id, properties):
                     self.id, self.name, self.type, self.tags = note_id, note_id, "task", ()
@@ -204,7 +203,7 @@ def test_relations_are_structural_in_either_direction_and_count_what_they_leave_
                     self.properties = properties
 
             rows = {"t1": {"project": "rag"}, "t2": {}, "t3": {}}
-            return type("Page", (), {"items": [Item(i, rows[i]) for i in kwargs["snapshot_ids"]]})
+            return {i: Item(i, rows[i]) for i in note_ids}
 
     runtime = RuntimeComposition.__new__(RuntimeComposition)
     object.__setattr__(runtime, "notes_service", Notes())

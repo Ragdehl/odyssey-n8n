@@ -1356,6 +1356,45 @@ class NotesQueryService:
 
         return value
 
+    def summaries(self, note_ids: Sequence[str]) -> dict[str, NoteSummary]:
+        """The current summaries of these notes (those that exist), from one grounded snapshot."""
+        notes = self._grounded_vault_notes()
+        return {note_id: notes[note_id].summary for note_id in note_ids if note_id in notes}
+
+    def reference_scope(
+        self,
+        root_id: str,
+        *,
+        also: Sequence[Mapping[str, Any]] = (),
+        exclude: Sequence[str] = (),
+        limit: int = 200,
+    ) -> dict[str, Any]:
+        """A root note and the notes its declared relations reach (``ProgressReader.scope``).
+
+        One grounded snapshot; ``root`` and ``members`` are current summaries with their computed
+        progress. Nothing is stored: the scope follows the notes as they are now.
+        """
+        notes = self._grounded_vault_notes()
+        reader = property_progress.ProgressReader(
+            self.schema, {key: item.summary for key, item in notes.items()}
+        )
+        found = reader.scope(root_id, also=also, exclude=exclude, limit=limit)
+
+        def summary(note_id: str) -> NoteSummary:
+            current = notes[note_id].summary
+            return (
+                replace(current, progress=reader.for_note(note_id))
+                if reader.declared(current.type)
+                else current
+            )
+
+        return {
+            **found,
+            "root": summary(root_id) if found["state"] == "ok" else None,
+            "members": [summary(note_id) for note_id in found["members"]],
+            "excluded": [summary(note_id) for note_id in found["excluded"]],
+        }
+
     def _with_progress(
         self, summaries: Sequence[NoteSummary], grounded: Any
     ) -> tuple[NoteSummary, ...]:
