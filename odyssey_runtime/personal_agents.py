@@ -737,16 +737,40 @@ _SCOPE_WORDS = {
 }
 
 
-def instance_labels(
+def presented(agent: Mapping[str, Any], language: str) -> dict[str, Any]:
+    """The agent as the page shows it: a template's name and description in ``language``.
+
+    Only for display (#177 review, 30/12): an instance stores the texts of the language it was
+    activated in, and the model keeps receiving them unchanged. A text the person edited is not
+    one of the template's and stays as the person wrote it.
+    """
+    template_id = agent.get("template_id")
+    if not template_id:
+        return dict(agent)
+    try:
+        record = agent_templates.get(template_id)
+        shown = agent_templates.definition(template_id, language)
+    except agent_templates.AgentTemplateError:
+        return dict(agent)
+    result = dict(agent)
+    for key in ("name", "description"):
+        if any(agent.get(key) == texts.get(key) for texts in record["definitions"].values()):
+            result[key] = shown[key]
+    return result
+
+
+def instance_names(
     agents: Sequence[Mapping[str, Any]], root_names: Mapping[str, str], language: str
-) -> dict[str, str]:
-    """«Name · scope» for each agent, distinct among the person's agents (#177).
+) -> dict[str, dict[str, str]]:
+    """«Name · scope» for each agent, distinct among the person's agents (#177), and its scope
+    part alone (``scope_label``), so a page need not take the label apart.
 
     The scope part is the alias, else the root note's name, else whether the instance has no
-    scope (the whole account) or still has to choose its root. Two equal labels get a number.
+    scope (the whole account) or still has to choose its root. Two equal labels get a number,
+    which the scope part carries too. Names are shown in ``language`` (see ``presented``).
     """
     words = _SCOPE_WORDS.get(language[:2], _SCOPE_WORDS["en"])
-    labels: dict[str, str] = {}
+    names: dict[str, dict[str, str]] = {}
     for agent in agents:
         scope = agent.get("scope")
         if agent.get("alias"):
@@ -757,15 +781,29 @@ def instance_labels(
             part = root_names[scope["root"]]
         else:
             part = words["pending"]
-        name = str(agent.get("name") or "")
-        labels[str(agent["agent_id"])] = f"{name} · {part}" if part else name
+        name = str(presented(agent, language).get("name") or "")
+        names[str(agent["agent_id"])] = {"name": name, "part": part}
+    result: dict[str, dict[str, str]] = {}
     counts: dict[str, int] = {}
     for agent in sorted(agents, key=lambda item: (str(item.get("created_at")), item["agent_id"])):
-        label = labels[agent["agent_id"]]
-        counts[label] = counts.get(label, 0) + 1
-        if counts[label] > 1:
-            labels[agent["agent_id"]] = f"{label} ({counts[label]})"
-    return labels
+        entry = names[str(agent["agent_id"])]
+        base = f"{entry['name']} · {entry['part']}" if entry["part"] else entry["name"]
+        counts[base] = counts.get(base, 0) + 1
+        suffix = f" ({counts[base]})" if counts[base] > 1 else ""
+        result[str(agent["agent_id"])] = {
+            "label": base + suffix,
+            "scope_label": (entry["part"] + suffix) if entry["part"] else suffix.strip(),
+        }
+    return result
+
+
+def instance_labels(
+    agents: Sequence[Mapping[str, Any]], root_names: Mapping[str, str], language: str
+) -> dict[str, str]:
+    """The label alone of each agent (see ``instance_names``)."""
+    return {
+        key: value["label"] for key, value in instance_names(agents, root_names, language).items()
+    }
 
 
 def delete_agent(

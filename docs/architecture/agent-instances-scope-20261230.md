@@ -21,6 +21,14 @@ Lo implementado, en breve:
 
 Pruebas: `tests/runtime/test_agent_instances.py` y la tabla de `tests/regression/README.md`.
 
+Revisión crítica (30/12, segundo commit de la rama):
+- un fallo de lectura del ámbito lo deja «no disponible», sin romper el chat ni el espacio;
+- las etiquetas solo leen las notas raíz, por el índice (`NotesQueryService.summaries` reutiliza `_grounded_notes_by_id`, como `reference_summaries`);
+- el borrador de una plantilla toma el idioma de la página, y la plantilla se muestra en ese idioma solo para la presentación (`personal_agents.presented`);
+- el servidor envía `scope_label` aparte de `label`.
+
+El recorrido del ámbito sigue leyendo la bóveda entera, una vez por espacio, turno o activación, igual que las consultas de feed existentes.
+
 ## 1. Pregunta
 
 ¿Puede una persona tener varias instancias de un agente nativo, por ejemplo un Quirón por cada objetivo de aprendizaje? Cada instancia tendría:

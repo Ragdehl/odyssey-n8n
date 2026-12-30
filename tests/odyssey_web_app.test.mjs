@@ -2995,7 +2995,7 @@ test("a note's + opens a new thread whose origin is that note: text unchanged, t
 });
 
 // #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
-function fakeInstancesBackend() {
+function fakeInstancesBackend({unavailable = false} = {}) {
   const calls = [];
   const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
   const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
@@ -3023,6 +3023,8 @@ function fakeInstancesBackend() {
     if (operation === "agent_activation") return {kind: operation, agent: agents[0], granted: false, preview: []};
     if (operation === "agent_instance") {
       const excluded = (payload.scope?.exclude ?? []).map(id => ({id, name: id === "ga2" ? "Torno básico" : id, type: "goal"}));
+      if (unavailable) return {kind: operation, agent: agents[0], label: agents[0].label, scope_label: "Aprender cerámica", root_types: ["goal"], candidates,
+        scope: {state: "unavailable", root: candidates[0], notes: [], count: 0, excluded: [], omitted: 0}};
       return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates,
         scope: {state: "ok", root: candidates[0], notes: [{id: "ga2", name: "Torno básico", type: "goal"}, {id: "k1", name: "Esmaltes", type: "knowledge"}].filter(row => !excluded.some(other => other.id === row.id)),
           count: 2, excluded, omitted: 0}};
@@ -3115,4 +3117,32 @@ test("a personal agent's threads are named in the feed by their instance: archet
   const titles = page.elements.feed.children.map(card => card.querySelector(".feed-open").textContent).sort();
   assert.deepEqual(titles, ["Quirón · Aprender cerámica", "Quirón · Aprender cerámica · conversación 2"]);
   assert.ok(page.elements.feed.children.every(card => card.dataset.agentId === "pa-00000000000000a1"));
+});
+
+test("an instance whose scope cannot be read says so and offers nothing that would replace its root; Olimpo sends the page language", async () => {
+  // REG-AGENT-SCOPE-UNREADABLE and REG-AGENT-NAME-LANGUAGE (#177 review, 30/12).
+  const backend = fakeInstancesBackend({unavailable: true});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
+  assert.equal(scope.dataset.state, "unavailable");
+  assert.match(scope.querySelector(".instance-scope-state").textContent, /No se puede leer el ámbito ahora/);
+  assert.equal(scope.querySelector(".instance-save"), null);
+  assert.equal(scope.querySelector(".instance-exclude"), null);
+  for (const operation of ["olimpo_agents", "agent_instance"]) {
+    assert.ok(backend.calls.filter(call => call.operation === operation).every(call => typeof call.payload.language === "string" && call.payload.language.length === 2), operation);
+  }
+});
+
+test("the scope part comes from the server's scope_label when it sends one", async () => {
+  const {instanceScopeText} = await import("../odyssey_web/notes.js");
+  // The label need not start with the stored name (a template's name shown in the page's language).
+  assert.equal(instanceScopeText({name: "Chiron", label: "Quirón · Aprender cerámica", scope_label: "Aprender cerámica"}), "Aprender cerámica");
+  assert.equal(instanceScopeText({name: "Quirón", label: "Quirón · Maratón (2)", scope_label: "Maratón (2)"}), "Maratón (2)");
+  assert.equal(instanceScopeText({name: "Quirón", label: "Quirón · Aprender cerámica"}), "Aprender cerámica");
+  assert.equal(instanceScopeText({name: "Mi agente", label: "Mi agente", scope_label: ""}), "");
 });

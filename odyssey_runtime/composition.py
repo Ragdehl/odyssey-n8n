@@ -497,8 +497,8 @@ class NotesTelemetryError(RuntimeError):
 
 # Olimpo phase 2 operations: (required fields, optional fields), checked exactly.
 OLIMPO_OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    "olimpo_agents": (frozenset(), frozenset()),
-    "gaia_begin": (frozenset({"draft_id"}), frozenset({"agent_id", "template_id"})),
+    "olimpo_agents": (frozenset(), frozenset({"language"})),
+    "gaia_begin": (frozenset({"draft_id"}), frozenset({"agent_id", "template_id", "language"})),
     "gaia_load": (frozenset({"draft_id"}), frozenset()),
     "gaia_update": (
         frozenset({"draft_id", "expected_revision"}),
@@ -541,7 +541,7 @@ OLIMPO_OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     # its root (``candidates``); a scope is focus and never changes permissions.
     "agent_instance": (
         frozenset({"agent_id"}),
-        frozenset({"expected_revision", "alias", "scope", "candidates"}),
+        frozenset({"expected_revision", "alias", "scope", "candidates", "language"}),
     ),
     # 28/12: the note types the agent's space needs, how each is served, and (``prepare``, the
     # person's gesture) a Hefesto draft with the missing ones; ``bindings`` reuse existing types.
@@ -2636,6 +2636,7 @@ class RuntimeComposition:
             if scope is None
             else [*([scope["root"]] if scope.get("root") is not None else []), *scope["members"]]
         )
+        scope_unreadable = scope is not None and scope["state"] == "unavailable"
 
         sections: list[dict[str, object]] = []
         for section in agent.get("space") or []:
@@ -2644,6 +2645,8 @@ class RuntimeComposition:
                 if section["kind"] == "notes":
                     if self.notes_service is None:
                         raise ValueError("Notes service is unavailable")
+                    if scope_unreadable:
+                        raise ValueError("the scope cannot be read now")
                     items: list[dict[str, object]] = []
                     present = list(
                         dict.fromkeys(t for t in map(served, section["types"]) if t is not None)
@@ -2682,6 +2685,8 @@ class RuntimeComposition:
                 elif section["kind"] == "schedule":
                     if self.calendar_service is None:
                         raise ValueError("Calendar service is unavailable")
+                    if scope_unreadable:
+                        raise ValueError("the scope cannot be read now")
                     clock = _current_time()
                     listing = self.calendar_service.actionable(
                         datetime.fromisoformat(clock["timestamp"]), clock["timezone"]
@@ -2754,8 +2759,7 @@ class RuntimeComposition:
             }
         except personal_agents.PersonalAgentError:
             return
-        language = (LocalConversationStore.load_interface_language(root) or "es")[:2]
-        labels = self._instance_labels(list(agents.values()), language)
+        labels = self._instance_names(list(agents.values()), _display_language(root, None))
         for item in conversations:
             ref = refs.get(id(item))
             if ref is None or ref[0] not in agents:
@@ -2764,7 +2768,7 @@ class RuntimeComposition:
                 "agent_id": ref[0],
                 "number": ref[1],
                 "template_id": agents[ref[0]].get("template_id"),
-                "label": labels.get(ref[0], ""),
+                **labels.get(ref[0], {"label": "", "scope_label": ""}),
             }
 
     def _scope_also(self, agent: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -2791,12 +2795,23 @@ class RuntimeComposition:
         if scope.get("root") is None or self.notes_service is None:
             state = "pending" if scope.get("root") is None else "unavailable"
             return {"state": state, "root": None, "members": [], "excluded": [], "omitted": 0}
-        return self.notes_service.reference_scope(
-            scope["root"],
-            also=self._scope_also(agent),
-            exclude=scope.get("exclude") or [],
-            limit=SCOPE_LIMIT,
-        )
+        try:
+            return self.notes_service.reference_scope(
+                scope["root"],
+                also=self._scope_also(agent),
+                exclude=scope.get("exclude") or [],
+                limit=SCOPE_LIMIT,
+            )
+        except (NotesQueryError, OSError):
+            # The scope is read from the whole vault: a note that cannot be read now makes it
+            # unavailable, never the chat or the space (#177 review). The stored root is kept and
+            # still named when its own note can be read (only that note is read for it).
+            try:
+                root_note = self.notes_service.summaries([scope["root"]]).get(scope["root"])
+            except (NotesQueryError, OSError):
+                root_note = None
+            return {"state": "unavailable", "root": root_note, "members": [], "excluded": [],
+                    "omitted": 0}  # fmt: skip
 
     def _root_types(self, agent: Mapping[str, Any]) -> list[str]:
         declared = _template_scope(agent)
@@ -2819,9 +2834,10 @@ class RuntimeComposition:
         if found.type not in self._root_types(agent):
             raise ValueError("the scope root is not of a type this agent follows")
 
-    def _instance_labels(
+    def _instance_names(
         self, agents: Sequence[Mapping[str, Any]], language: str
-    ) -> dict[str, str]:
+    ) -> dict[str, dict[str, str]]:
+        """Each instance's label and scope part; only the roots' own notes are read for it."""
         roots = [a["scope"]["root"] for a in agents if (a.get("scope") or {}).get("root")]
         names: dict[str, str] = {}
         if roots and self.notes_service is not None:
@@ -2830,12 +2846,14 @@ class RuntimeComposition:
                 names = {note_id: item.name for note_id, item in found.items()}
             except Exception:  # noqa: BLE001 - a label without its root's name is still distinct
                 names = {}
-        return personal_agents.instance_labels(agents, names, language)
+        return personal_agents.instance_names(agents, names, language)
 
-    def _agent_label(self, root: Path, workspace: str, agent_id: str) -> str:
+    def _agent_names(
+        self, root: Path, workspace: str, agent_id: str, language: str | None = None
+    ) -> dict[str, str]:
         agents = personal_agents.list_agents(root, workspace)
-        language = (LocalConversationStore.load_interface_language(root) or "es")[:2]
-        return self._instance_labels(agents, language).get(agent_id, "")
+        found = self._instance_names(agents, _display_language(root, language))
+        return found.get(agent_id, {"label": "", "scope_label": ""})
 
     def _agent_instance(
         self, root: Path, workspace: str, payload: Mapping[str, Any], now: str
@@ -2851,10 +2869,11 @@ class RuntimeComposition:
             agent = personal_agents.set_instance(
                 root, workspace, agent_id, payload.get("expected_revision"), now=now, **changes
             )
+        language = _display_language(root, payload.get("language"))
         result: dict[str, object] = {
             "kind": "agent_instance",
-            "agent": personal_agents.public_agent(agent),
-            "label": self._agent_label(root, workspace, agent_id),
+            "agent": personal_agents.public_agent(personal_agents.presented(agent, language)),
+            **self._agent_names(root, workspace, agent_id, language),
             "root_types": self._root_types(agent),
         }
         scope = self._instance_scope(agent)
@@ -3345,7 +3364,7 @@ class RuntimeComposition:
                 try:
                     emitter.send_agent_message(
                         actor, agent_chat.speaker_id(agent_id), request_id, result["answer"],
-                        title=self._agent_label(root, workspace, agent_id) or None,
+                        title=self._agent_names(root, workspace, agent_id)["label"] or None,
                     )  # fmt: skip
                 except Exception:  # noqa: BLE001 - a push failure never undoes the message
                     outcome["push"] = "failed"
@@ -3787,8 +3806,12 @@ class RuntimeComposition:
             return {
                 "kind": operation,
                 "conversation_id": conversation_id,
-                "agent": personal_agents.public_agent(agent),
-                "label": self._agent_label(root, workspace, agent_id),
+                "agent": personal_agents.public_agent(
+                    personal_agents.presented(
+                        agent, _display_language(root, payload.get("language"))
+                    )
+                ),
+                **self._agent_names(root, workspace, agent_id, payload.get("language")),
                 "threads": self._agent_threads(root, agent_id),
                 "turns": [
                     {key: turn.get(key) for key in ("role", "text", "speaker_id", "request_id")}
@@ -3906,23 +3929,20 @@ class RuntimeComposition:
         pa = personal_agents
         if operation == "olimpo_agents":
             agents = pa.list_agents(root, workspace)
-            labels = self._instance_labels(
-                agents, (LocalConversationStore.load_interface_language(root) or "es")[:2]
-            )
+            language = _display_language(root, payload.get("language"))
+            labels = self._instance_names(agents, language)
             return {
                 "kind": operation,
-                # #177: each instance with its label («Quirón · its scope»), distinct.
+                # #177: each instance with its label («Quirón · its scope»), distinct, and its
+                # template's texts in the page's language (display only).
                 "agents": [
-                    {**pa.public_agent(item), "label": labels.get(item["agent_id"], "")}
+                    {**pa.public_agent(pa.presented(item, language)), **labels[item["agent_id"]]}
                     for item in agents
                 ],
                 "capabilities": agent_capabilities.catalogue(),
                 # Native templates the person can activate (Quirón v1); showing creates nothing.
                 "templates": [
-                    agent_templates.public_template(
-                        template_id,
-                        LocalConversationStore.load_interface_language(root) or "es",
-                    )
+                    agent_templates.public_template(template_id, language)
                     for template_id in agent_templates.template_ids()
                 ],
             }
@@ -3981,7 +4001,9 @@ class RuntimeComposition:
             return {"kind": operation, "memory": memory}
         draft_id = str(payload["draft_id"])
         if operation == "gaia_begin":
-            language = LocalConversationStore.load_interface_language(root) or "en"
+            # The page's language, else the saved preference, else Spanish (#177 review: an
+            # unset preference made a template's draft, and so its instance, English).
+            language = _display_language(root, payload.get("language"))
             draft = pa.begin_draft(
                 root,
                 workspace,
@@ -8565,6 +8587,14 @@ def _forge_now() -> str:
 
 SCOPE_LIMIT = 200
 SCOPE_CONTEXT_NOTES = 80
+_DISPLAY_LANGUAGES = ("es", "ca", "fr", "en")
+
+
+def _display_language(root: Path, requested: object) -> str:
+    """The page's language when it sends one, else the person's saved choice, else Spanish."""
+    if isinstance(requested, str) and requested[:2] in _DISPLAY_LANGUAGES:
+        return requested[:2]
+    return (LocalConversationStore.load_interface_language(root) or "es")[:2]
 
 
 def _role_server(

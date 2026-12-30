@@ -315,8 +315,8 @@ _FORGE_FIELDS = {
     "follow_up": ("conversation_id", "state"),
     # Olimpo phase 2: personal agents, Gaia's drafts and agent memory; the runtime checks each
     # payload exactly.
-    "olimpo_agents": (),
-    "gaia_begin": ("agent_id", "draft_id", "template_id"),
+    "olimpo_agents": ("language",),
+    "gaia_begin": ("agent_id", "draft_id", "language", "template_id"),
     "gaia_load": ("draft_id",),
     "gaia_update": ("definition", "draft_id", "expected_revision", "permissions"),
     "gaia_turn": ("draft_id", "expected_revision", "language", "message", "request_id"),
@@ -341,7 +341,7 @@ _FORGE_FIELDS = {
         "request_id",
     ),
     "agent_space": ("agent_id",),
-    "agent_instance": ("agent_id", "alias", "candidates", "expected_revision", "scope"),
+    "agent_instance": ("agent_id", "alias", "candidates", "expected_revision", "language", "scope"),
     "agent_types": ("agent_id", "bindings", "expected_revision", "language", "prepare"),
     "personal_agent_permissions": ("agent_id", "consent", "expected_revision", "permissions"),
     "personal_agent_delete": ("agent_id", "expected_revision"),

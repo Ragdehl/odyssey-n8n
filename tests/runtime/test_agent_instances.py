@@ -339,7 +339,7 @@ def test_an_instance_may_have_several_threads_each_named_by_its_instance(world) 
     }
     assert named[f"agent-{agent_id}_2"] == {
         "agent_id": agent_id, "number": 2, "template_id": "quiron",
-        "label": f"{agent['name']} · Aprender cerámica",
+        "label": f"{agent['name']} · Aprender cerámica", "scope_label": "Aprender cerámica",
     }  # fmt: skip
     assert named[f"agent-{other['agent_id']}"]["label"] == f"{agent['name']} · Correr un maratón"
 
@@ -422,3 +422,80 @@ def test_the_plan_relates_its_calendar_rows_without_failing_the_space(world) -> 
     plan = next(section for section in space["sections"] if section["id"] == "plan")
     assert "unavailable" not in plan
     assert [item["note_id"] for item in plan["items"]] == ["t1"]  # the root's task; the rest is out
+
+
+def test_a_note_that_cannot_be_read_leaves_the_scope_unavailable_not_the_chat(world) -> None:
+    """REG-AGENT-SCOPE-UNREADABLE (#177 review, 30/12): the scope is read from the whole vault,
+    and one invalid note elsewhere made the instance's chat turn and its space fail."""
+    runtime = world["runtime"]
+    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "ga", "exclude": ["k1"]}})
+    agent_id = agent["agent_id"]
+    (world["tmp_path"] / "vault" / "broken.md").write_text("---\nid: broken\n---\nsin tipo\n")
+    # The turn goes on; the agent is told the scope cannot be read now, with its root named.
+    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id, message="hola",
+        request_id="agent-turn-u1")  # fmt: skip
+    scope = world["contexts"][-1]["scope"]
+    assert scope["state"] == "unavailable" and scope["root"]["id"] == "ga" and scope["notes"] == []
+    # The space says which sections cannot be shown; the others are still there.
+    space = _op(runtime, ALEX, "agent_space", agent_id=agent_id)
+    by_id = {section["id"]: section for section in space["sections"]}
+    assert space["scope"]["state"] == "unavailable"
+    assert all(by_id[key].get("unavailable") for key in ("goals", "knowledge"))
+    assert not by_id["progress"].get("unavailable") and not by_id["reviews"].get("unavailable")
+    # The label still names the root (only the root's own note is read for it) and the stored
+    # scope is untouched.
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id)
+    assert shown["scope"]["state"] == "unavailable"
+    assert shown["scope_label"] == "Aprender cerámica"
+    assert shown["agent"]["scope"] == {"root": "ga", "exclude": ["k1"]}
+
+
+def test_labels_read_only_the_roots_notes(world, monkeypatch) -> None:
+    """REG-AGENT-LABEL-READS (#177 review, 30/12): naming instances read and validated the whole
+    vault on every conversation list, Olimpo opening, chat and push (~0.4 s per 1500 notes on
+    the Raspberry). Labels read only the roots' notes, through the index."""
+    runtime = world["runtime"]
+    first = _activate(runtime, "gaia-q1", {"scope": {"root": "ga"}})
+    _activate(runtime, "gaia-q2", {"scope": {"root": "gb"}, "alias": "Maratón"})
+    _op(runtime, ALEX, "agent_chat_begin", agent_id=first["agent_id"])
+
+    def whole_vault():
+        raise AssertionError("labels must not read the whole vault")
+
+    monkeypatch.setattr(runtime.notes_service, "_grounded_vault_notes", whole_vault)
+    agents = _op(runtime, ALEX, "olimpo_agents")["agents"]
+    assert sorted((item["label"], item["scope_label"]) for item in agents) == [
+        ("Quirón · Aprender cerámica", "Aprender cerámica"),
+        ("Quirón · Maratón", "Maratón"),
+    ]
+    threads = [item["agent_thread"] for item in runtime.list_conversations(_actor())
+               if "agent_thread" in item]  # fmt: skip
+    assert [row["label"] for row in threads] == ["Quirón · Aprender cerámica"]
+
+
+def test_a_template_name_follows_the_page_language_without_changing_the_agent(world) -> None:
+    """REG-AGENT-NAME-LANGUAGE (#177 review, 30/12): with no saved interface language, a
+    template's draft took the English texts («Chiron»), which stayed in the instance. The draft
+    now takes the page's language (else Spanish); an older instance is shown in the page's
+    language without changing its record; a text the person edited stays theirs."""
+    runtime = world["runtime"]
+    plain = _activate(runtime, "gaia-q1", {"scope": {"root": "ga"}})
+    assert plain["name"] == "Quirón"
+    english = _op(runtime, ALEX, "gaia_begin", draft_id="gaia-en", template_id="quiron",
+                  language="en")["draft"]  # fmt: skip
+    assert english["definition"]["name"] == "Chiron"
+    consent = {"accepted": True, "permissions_digest": english["permissions_digest"],
+               "autonomous": english["autonomous"]}  # fmt: skip
+    older = _op(runtime, ALEX, "gaia_save", draft_id="gaia-en", consent=consent,
+                expected_revision=english["revision"])["agent"]  # fmt: skip
+    shown = {item["agent_id"]: item for item in
+             _op(runtime, ALEX, "olimpo_agents", language="es")["agents"]}  # fmt: skip
+    assert shown[older["agent_id"]]["name"] == "Quirón"
+    assert shown[older["agent_id"]]["label"] == "Quirón · toda la cuenta"
+    assert personal_agents.get_agent(_root(world), "vault", older["agent_id"])["name"] == "Chiron"
+    chat = _op(runtime, ALEX, "agent_chat_begin", agent_id=older["agent_id"], language="en")
+    assert chat["agent"]["name"] == "Chiron" and chat["scope_label"] == "whole account"
+    edited = {**personal_agents.get_agent(_root(world), "vault", older["agent_id"]),
+              "name": "Mi guía", "description": "Mía"}  # fmt: skip
+    assert personal_agents.presented(edited, "es")["name"] == "Mi guía"
+    assert personal_agents.presented(edited, "es")["description"] == "Mía"

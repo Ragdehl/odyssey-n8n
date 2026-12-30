@@ -987,6 +987,38 @@ def _editable_property(
     return result
 
 
+def _note_summary(note: Note) -> NoteSummary:
+    """A note's summary as the grounded reads build it (shared since #177)."""
+    note_id = str(note.metadata["id"])
+    return NoteSummary(
+        note_id,
+        str(note.metadata["name"]),
+        str(note.metadata["type"]),
+        tuple(note.metadata.get("tags", [])),
+        str(note.metadata["created_at"]),
+        str(note.metadata["updated_at"]),
+        {
+            key: value
+            for key, value in note.metadata.items()
+            if key
+            not in {
+                "id",
+                "name",
+                "type",
+                "created_at",
+                "updated_at",
+                "created_by",
+                "updated_by",
+                "revision",
+                "schema_version",
+                "deleted",
+                "aliases",
+                "tags",
+            }
+        },
+    )
+
+
 class NotesQueryService:
     """Serve bounded Notes projections while retaining Markdown as the only read authority."""
 
@@ -1357,9 +1389,19 @@ class NotesQueryService:
         return value
 
     def summaries(self, note_ids: Sequence[str]) -> dict[str, NoteSummary]:
-        """The current summaries of these notes (those that exist), from one grounded snapshot."""
-        notes = self._grounded_vault_notes()
-        return {note_id: notes[note_id].summary for note_id in note_ids if note_id in notes}
+        """The current summaries of these notes (those that exist and are not deleted).
+
+        Only these notes are read, through the index as ``reference_summaries`` does; a note
+        elsewhere in the vault that cannot be read does not affect them (#177 review, 30/12).
+        """
+        ids = [item for item in dict.fromkeys(note_ids) if isinstance(item, str) and item]
+        if not ids:
+            return {}
+        result: dict[str, NoteSummary] = {}
+        for _path, note, _hash in self._grounded_notes_by_id(ids):
+            if note.metadata.get("deleted") is not True:
+                result[str(note.metadata["id"])] = _note_summary(note)
+        return result
 
     def reference_scope(
         self,
@@ -1969,33 +2011,7 @@ class NotesQueryService:
             if note_id in result:
                 raise NotesQueryError("Duplicate canonical note identity")
             result[note_id] = _GroundedNote(
-                NoteSummary(
-                    note_id,
-                    str(note.metadata["name"]),
-                    str(note.metadata["type"]),
-                    tuple(note.metadata.get("tags", [])),
-                    str(note.metadata["created_at"]),
-                    str(note.metadata["updated_at"]),
-                    {
-                        key: value
-                        for key, value in note.metadata.items()
-                        if key
-                        not in {
-                            "id",
-                            "name",
-                            "type",
-                            "created_at",
-                            "updated_at",
-                            "created_by",
-                            "updated_by",
-                            "revision",
-                            "schema_version",
-                            "deleted",
-                            "aliases",
-                            "tags",
-                        }
-                    },
-                ),
+                _note_summary(note),
                 path,
                 hashlib.sha256(raw.encode()).hexdigest(),
                 note.content,

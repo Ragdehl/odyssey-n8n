@@ -4832,9 +4832,17 @@ function instancesOf(archetype) {
 
 /** The scope part of an instance's label («Quirón · Aprender cerámica» → «Aprender cerámica»). */
 export function instanceScopeText(agent) {
+  // The server names the scope part (#177 review); older answers carry only the label.
+  if (typeof agent?.scope_label === "string") return agent.scope_label;
   const label = typeof agent?.label === "string" ? agent.label : "";
   const prefix = `${agent?.name ?? ""} · `;
   return label.startsWith(prefix) ? label.slice(prefix.length) : "";
+}
+
+/** The page's language, as the agent chat already sends it (Olimpo shows texts in it). */
+function pageLanguage() {
+  const lang = globalThis.document?.documentElement?.lang;
+  return typeof lang === "string" && lang ? lang.slice(0, 2) : "es";
 }
 
 /** The archetypes Olimpo offers: the server's templates when known, presented by the registry. */
@@ -5014,7 +5022,7 @@ async function loadPersonalAgents(rerender) {
   if (olimpoPersonal.loading || !olimpoPersonal.request) return;
   olimpoPersonal.loading = true;
   try {
-    const result = await olimpoCall("olimpo_agents", {});
+    const result = await olimpoCall("olimpo_agents", {language: pageLanguage()});
     olimpoPersonal.agents = result.agents;
     olimpoPersonal.capabilities = result.capabilities;
     olimpoPersonal.templates = Array.isArray(result.templates) ? result.templates : null;
@@ -5506,7 +5514,10 @@ function instanceSection(agent, view, documentImpl, save) {
     button.addEventListener("click", () => saveScope({root: chosen, exclude: scope?.root && chosen === scope.root.id ? scope.excluded.map((row) => row.id) : []}));
     return button;
   };
-  if (!scope || scope.state !== "ok") {
+  if (scope?.state === "unavailable") {
+    // The scope cannot be read now: say so and offer nothing that would replace the root.
+    block.append(element(documentImpl, "p", "instance-scope-state", t("instance.unavailable", {name: agent.name})));
+  } else if (!scope || scope.state !== "ok") {
     const key = !scope ? "instance.whole" : scope.state === "pending" ? "instance.pending" : "instance.missing";
     block.append(element(documentImpl, "p", "instance-scope-state", t(key, {name: agent.name})), chooser(), saveButton());
   } else {
@@ -5785,7 +5796,7 @@ export async function ensurePersonalAgents(request) {
   if (typeof request === "function") olimpoPersonal.request = request;
   if (olimpoPersonal.agents !== null || !olimpoPersonal.request) return olimpoPersonal.agents;
   try {
-    const result = await olimpoCall("olimpo_agents", {});
+    const result = await olimpoCall("olimpo_agents", {language: pageLanguage()});
     olimpoPersonal.agents = result.agents ?? [];
     olimpoPersonal.capabilities = result.capabilities ?? olimpoPersonal.capabilities;
     olimpoPersonal.templates = Array.isArray(result.templates) ? result.templates : olimpoPersonal.templates;
@@ -5804,7 +5815,7 @@ export async function openPersonalChat(surface, documentImpl = globalThis.docume
     const result = await olimpoCall("agent_chat_begin", {agent_id: agentId, language,
       ...(conversationId ? {conversation_id: conversationId} : {}), ...(newThread ? {new_thread: true} : {})});
     Object.assign(openAgentChat, {agent: result.agent, turns: result.turns ?? [], journal: result.journal,
-      conversationId: result.conversation_id, threads: result.threads ?? [], label: result.label || result.agent?.name || ""});
+      conversationId: result.conversation_id, threads: result.threads ?? [], label: result.label || result.agent?.name || "", scopeLabel: result.scope_label});
   } catch {
     openAgentChat = null;
     olimpoPersonal.notice = t("agentChat.error");
@@ -5839,7 +5850,7 @@ function agentChatPanel(state, documentImpl, rerender, onBack) {
   const head = element(documentImpl, "header", "gaia-head");
   const avatar = personalPortrait(agent, documentImpl); avatar.classList.add("agent-chat-avatar");
   const titles = element(documentImpl, "div", "agent-chat-titles");
-  const scopeText = instanceScopeText({...agent, label: state.label});
+  const scopeText = instanceScopeText({...agent, label: state.label, scope_label: state.scopeLabel});
   titles.append(element(documentImpl, "h2", "", agent.name),
     ...(scopeText ? [element(documentImpl, "p", "olimpo-instance-scope", scopeText)] : []),
     element(documentImpl, "p", "olimpo-sheet-role", agent.description || ""));
@@ -5901,7 +5912,7 @@ function agentChatPanel(state, documentImpl, rerender, onBack) {
         try {
           const decided = await olimpoCall("agent_chat_decide", {agent_id: agent.agent_id, proposal_id: proposal.proposal_id, decision,
             language: documentImpl.documentElement?.lang || "es"});
-          const fresh = await olimpoCall("agent_chat_begin", {agent_id: agent.agent_id, ...(state.conversationId ? {conversation_id: state.conversationId} : {})});
+          const fresh = await olimpoCall("agent_chat_begin", {agent_id: agent.agent_id, language: pageLanguage(), ...(state.conversationId ? {conversation_id: state.conversationId} : {})});
           state.turns = fresh.turns ?? state.turns; state.journal = fresh.journal;
           // Confirmed: the chat sends the approved text to the new conversation (once, by its ID).
           if (decided?.delegation) documentImpl.dispatchEvent?.(new CustomEvent("odyssey:delegate-to-odyssey", {detail: decided.delegation}));
@@ -5972,7 +5983,7 @@ export async function openGaiaDraft(surface, documentImpl = globalThis.document,
   try {
     const result = draftId
       ? await olimpoCall("gaia_load", {draft_id: id})
-      : await olimpoCall("gaia_begin", {draft_id: id, ...(agentId ? {agent_id: agentId} : {}), ...(templateId ? {template_id: templateId} : {})});
+      : await olimpoCall("gaia_begin", {draft_id: id, language: pageLanguage(), ...(agentId ? {agent_id: agentId} : {}), ...(templateId ? {template_id: templateId} : {})});
     openGaia.draft = result.draft;
     if (Array.isArray(result.scope_candidates)) {
       // #177: the first goal the person has is preselected; «a new goal» is always offered.
@@ -6061,14 +6072,14 @@ export function renderOlimpo(surface, documentImpl = globalThis.document, {reque
       if (!personalActivation.has(agent.agent_id)) { personalActivation.set(agent.agent_id, null); void reloadActivation(); }
       // #177: a native template's instance shows and edits its scope and alias.
       const reloadInstance = async () => {
-        try { personalInstance.set(agent.agent_id, await olimpoCall("agent_instance", {agent_id: agent.agent_id, candidates: true})); }
+        try { personalInstance.set(agent.agent_id, await olimpoCall("agent_instance", {agent_id: agent.agent_id, candidates: true, language: pageLanguage()})); }
         catch { personalInstance.set(agent.agent_id, null); }
         rerender();
       };
       const saveInstance = async (changes) => {
         try {
-          const result = await olimpoCall("agent_instance", {agent_id: agent.agent_id, expected_revision: agent.revision, candidates: true, ...changes});
-          Object.assign(agent, result.agent, {label: result.label});
+          const result = await olimpoCall("agent_instance", {agent_id: agent.agent_id, expected_revision: agent.revision, candidates: true, language: pageLanguage(), ...changes});
+          Object.assign(agent, result.agent, {label: result.label, scope_label: result.scope_label});
           if (!("alias" in result.agent)) delete agent.alias;
           personalInstance.set(agent.agent_id, result);
           personalSpace.delete(agent.agent_id);
