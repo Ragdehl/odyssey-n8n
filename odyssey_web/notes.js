@@ -5072,7 +5072,10 @@ function scopeChooser(documentImpl, {name, candidates, current, onChange, legend
     if (detail) label.append(element(documentImpl, "small", "instance-root-detail", detail));
     return label;
   };
-  if (candidates.length) {
+  if (candidates === null) {
+    // They cannot be listed now: never «you have no goals» (#191 final review).
+    block.append(element(documentImpl, "p", "gaia-hint instance-candidates-unavailable", t("instance.candidatesUnavailable")));
+  } else if (candidates.length) {
     block.append(element(documentImpl, "p", "instance-root-heading", t("instance.rootExisting")));
     for (const row of candidates) block.append(option(row.id, row.name));
   } else block.append(element(documentImpl, "p", "gaia-hint", t("instance.noCandidates")));
@@ -5335,7 +5338,7 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
   // #177: a native template's instance chooses its root and, optionally, an alias.
   if (nativeTemplate && state.scope && editable) {
     const scope = element(documentImpl, "section", "instance-scope");
-    scope.append(scopeChooser(documentImpl, {name: draft.definition.name, candidates: state.scope.candidates ?? [],
+    scope.append(scopeChooser(documentImpl, {name: draft.definition.name, candidates: state.scope.candidates === null ? null : state.scope.candidates ?? [],
       current: state.scope.root ?? null, onChange: (root) => { state.scope.root = root; }}));
     if (state.scope.unreadable) scope.append(element(documentImpl, "p", "gaia-hint instance-unreadable", t("instance.unreadable", {count: state.scope.unreadable})));
     scope.append(aliasField(documentImpl, state.scope.alias, (value) => { state.scope.alias = value; }).wrap);
@@ -5507,7 +5510,7 @@ function instanceSection(agent, view, documentImpl, save) {
   block.dataset.state = view.scope?.state ?? "whole";
   const scope = view.scope;
   let chosen = scope?.root?.id ?? null;
-  const chooser = () => scopeChooser(documentImpl, {name: agent.name, candidates: view.candidates ?? [], current: chosen,
+  const chooser = () => scopeChooser(documentImpl, {name: agent.name, candidates: view.candidates === null ? null : view.candidates ?? [], current: chosen,
     onChange: (root) => { chosen = root; }, legend: false});
   const saveScope = (next) => void save({scope: next});
   // The exclusions the person saved, not only those met this time: a note left out that is not
@@ -6004,9 +6007,11 @@ export async function openGaiaDraft(surface, documentImpl = globalThis.document,
       ? await olimpoCall("gaia_load", {draft_id: id})
       : await olimpoCall("gaia_begin", {draft_id: id, language: pageLanguage(), ...(agentId ? {agent_id: agentId} : {}), ...(templateId ? {template_id: templateId} : {})});
     openGaia.draft = result.draft;
-    if (Array.isArray(result.scope_candidates)) {
+    if (Array.isArray(result.scope_candidates) || (result.scope_candidates === null && "scope_candidates" in result)) {
       // #177: the first goal the person has is preselected; «a new goal» is always offered.
-      openGaia.scope = {candidates: result.scope_candidates, root: result.scope_candidates[0]?.id ?? null, alias: "",
+      // null: the goals cannot be listed now (said so; the root can be chosen later).
+      const listed = result.scope_candidates;
+      openGaia.scope = {candidates: listed, root: listed?.[0]?.id ?? null, alias: "",
         unreadable: result.scope_candidates_unreadable ?? 0};
     }
   } catch {

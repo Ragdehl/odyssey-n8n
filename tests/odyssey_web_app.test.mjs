@@ -2995,7 +2995,7 @@ test("a note's + opens a new thread whose origin is that note: text unchanged, t
 });
 
 // #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
-function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = []} = {}) {
+function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false} = {}) {
   const calls = [];
   const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
   const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
@@ -3030,7 +3030,7 @@ function fakeInstancesBackend({unavailable = false, rootUnreadable = false, stor
         candidates: [candidates[1]], candidates_unreadable: 1,
         scope: {state: "root_unreadable", root: null, notes: [], count: 0, excluded: [], omitted: 0}};
       if (payload.scope) agents[0].scope = payload.scope;
-      return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates,
+      return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates: unlisted ? null : candidates,
         scope: {state: "ok", root: candidates[0], notes: [{id: "ga2", name: "Torno básico", type: "goal"}, {id: "k1", name: "Esmaltes", type: "knowledge"}].filter(row => !excluded.some(other => other.id === row.id)),
           count: 2, excluded, omitted: 0}};
     }
@@ -3234,4 +3234,42 @@ test("a root note that cannot be read can be replaced from the sheet; unreadable
   const saved = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
   assert.deepEqual(saved.payload.scope, {root: "gb", exclude: []});
   assert.equal("permissions" in saved.payload, false);
+});
+
+test("root candidates that cannot be listed are said so, never «you have no goals»", async () => {
+  // #191 final review: without the index the chooser said the person had no goals.
+  const backend = fakeInstancesBackend({unlisted: true});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const change = surface.querySelector(".personal-sheet").querySelector(".instance-change");
+  assert.match(change.querySelector(".instance-candidates-unavailable").textContent, /No se pueden listar tus objetivos ahora/);
+  assert.doesNotMatch(change.textContent, /Aún no tienes objetivos/);
+});
+
+test("a pick among agents sharing a name holds only for that mention: cleared, the next one asks again", async () => {
+  // #191 final review: the earlier pick was reused for a later «@Quirón …» without asking.
+  const backend = fakeInstancesBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle},
+    requestProductResult: async () => { throw new Error("Hermes must not receive «@Quirón»"); }});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  page.elements.form.append(page.elements.input);
+  page.elements.input.value = "@Quirón hola";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  page.elements.form.querySelector(".mention-hint").querySelectorAll(".mention-option")[1].click();
+  assert.equal(page.elements.form.querySelector(".mention-personal").dataset.agent, "pa-00000000000000b2");
+  // The person clears the composer, then writes to «@Quirón» again: they are asked again.
+  page.elements.input.value = "";
+  page.elements.input.emit("input");
+  page.elements.input.value = "@Quirón otra cosa";
+  page.elements.input.emit("input");
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(page.elements.form.querySelector(".mention-hint").dataset.kind, "choose");
+  assert.equal(backend.calls.some(call => call.operation.startsWith("agent_chat")), false);
 });

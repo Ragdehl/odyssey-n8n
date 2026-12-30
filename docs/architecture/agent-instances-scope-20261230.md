@@ -32,7 +32,10 @@ El recorrido del ámbito sigue leyendo la bóveda entera, una vez por espacio, t
 Revisión del PR #191 (30/12):
 - una mención compartida por varios agentes propios espera a que la persona elija entre las sugerencias;
 - las exclusiones guardadas se conservan;
-- las notas ilegibles se dejan fuera del ámbito y de los candidatos de raíz, y se cuentan (estado `root_unreadable` si la ilegible es la raíz).
+- las notas ilegibles se dejan fuera de los candidatos de raíz y se cuentan;
+- en el ámbito, si la ilegible es la raíz el estado es `root_unreadable` y se puede elegir otra; cualquier otra nota ilegible deja el ámbito «no disponible», para no dar un progreso incompleto como completo;
+- sin índice, el ámbito queda «no disponible» y los candidatos «no se pueden listar»;
+- la instancia elegida en una mención ambigua vale solo mientras la mención la nombra.
 
 ## 1. Pregunta
 

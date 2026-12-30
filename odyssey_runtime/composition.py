@@ -2808,13 +2808,14 @@ class RuntimeComposition:
         except (NotesQueryError, OSError):
             # The scope is read from the whole vault: a note that cannot be read now makes it
             # unavailable, never the chat or the space (#177 review). The stored root is kept and
-            # still named when its own note can be read (only that note is read for it).
+            # still named when its own note can be read (only that note is read for it). Only
+            # reference_scope says root_unreadable, when it knows the root is the unreadable
+            # note: a failure here never offers to replace the root (#191 final review).
             try:
                 root_note = self.notes_service.summaries([scope["root"]]).get(scope["root"])
             except (NotesQueryError, OSError):
                 root_note = None
-            state = "unavailable" if root_note is not None else "root_unreadable"
-            return {"state": state, "root": root_note, "members": [], "excluded": [],
+            return {"state": "unavailable", "root": root_note, "members": [], "excluded": [],
                     "omitted": 0}  # fmt: skip
 
     def _root_types(self, agent: Mapping[str, Any]) -> list[str]:
@@ -2886,18 +2887,22 @@ class RuntimeComposition:
             result["candidates"], result["candidates_unreadable"] = self._scope_candidates(agent)
         return result
 
-    def _scope_candidates(self, agent: Mapping[str, Any]) -> tuple[list[dict[str, object]], int]:
+    def _scope_candidates(
+        self, agent: Mapping[str, Any]
+    ) -> tuple[list[dict[str, object]] | None, int]:
         """The person's notes that may be this instance's root, newest first, and how many could
-        not be read now (left out: an invalid note never blocks activating or changing a root)."""
+        not be read now (left out: an invalid note never blocks activating or changing a root).
+        ``None`` when they cannot be listed at all (no index): the page says so, rather than
+        that the person has none (#191 final review)."""
         if self.notes_service is None:
-            return [], 0
+            return None, 0
         rows: list[dict[str, object]] = []
         unreadable = 0
         for type_id in self._root_types(agent):
             try:
                 items, skipped = self.notes_service.readable_of_type(type_id, 40)
             except (NotesQueryError, OSError):
-                continue
+                return None, 0
             unreadable += skipped
             rows.extend({"id": i.id, "name": i.name, "type": i.type} for i in items)
         return rows, unreadable

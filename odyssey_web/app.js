@@ -262,6 +262,9 @@ function paintMentionHint() {
     ...suggestPersonalAgents(input.value).map(agent => ({id: agent.agent_id, name: agent.label || agent.name, handle: agent.name.replace(/\s+/g, ""), personal: true, avatar: () => createPersonalAvatar(agent, document)})),
   ] : [];
   const personal = mentionsApply() && parseAgentMention(input.value).kind === "unknown" ? personalAgentMention(input.value, undefined, chosenPersonalAgent) : null;
+  // A pick holds only while the mention still names that agent (#191 final review): editing the
+  // mention away, clearing the composer or sending forgets it.
+  if (chosenPersonalAgent && personal?.agent?.agent_id !== chosenPersonalAgent) chosenPersonalAgent = null;
   // A name several of the person's agents share: they choose which one, among the same options.
   const choices = !suggestions.length && personal?.ambiguous ? personal.ambiguous.map(agent => ({id: agent.agent_id, name: agent.label || agent.name,
     handle: agent.name.replace(/\s+/g, ""), personal: true, keep: personal.request, avatar: () => createPersonalAvatar(agent, document)})) : [];
@@ -2736,6 +2739,7 @@ form.addEventListener("submit", (event) => {
   // «@Name» of one of the person's own agents: the message goes to that agent's own thread
   // (Olimpo phase 3). Hermes' routing and prompt do not change.
   const personal = mention.kind === "unknown" && mentionsApply() ? personalAgentMention(input.value, undefined, chosenPersonalAgent) : null;
+  if (!personal?.ambiguous) chosenPersonalAgent = null; // any send forgets the pick
   if (personal?.ambiguous) {
     // Not sent until the person picks which of their agents with that name (nothing is lost).
     paintMentionHint();

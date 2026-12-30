@@ -1448,15 +1448,18 @@ class NotesQueryService:
         """A root note and the notes its declared relations reach (``ProgressReader.scope``).
 
         One grounded snapshot; ``root`` and ``members`` are current summaries with their computed
-        progress. Nothing is stored: the scope follows the notes as they are now. A note that
-        cannot be read now is left out of the traversal and counted (``unreadable``); when it is
-        the root itself the state is ``root_unreadable``, so the person can choose another.
+        progress. Nothing is stored: the scope follows the notes as they are now. When the root
+        itself cannot be read the state is ``root_unreadable``, so the person can choose another.
+        Any other note that cannot be read fails the read (``NotesQueryError``): a scope or a
+        progress computed without it would look complete when it is not (#191 final review).
         """
         skipped: list[tuple[str | None, str]] = []
         notes = self._grounded_vault_notes(skipped)
         if root_id not in notes and skipped and self._is_unreadable(root_id, skipped):
             return {"state": "root_unreadable", "root": None, "members": [], "excluded": [],
                     "omitted": 0, "unreadable": len(skipped)}  # fmt: skip
+        if skipped:
+            raise NotesQueryError("Canonical note is unavailable or invalid")
         reader = property_progress.ProgressReader(
             self.schema, {key: item.summary for key, item in notes.items()}
         )
@@ -1475,7 +1478,7 @@ class NotesQueryService:
             "root": summary(root_id) if found["state"] == "ok" else None,
             "members": [summary(note_id) for note_id in found["members"]],
             "excluded": [summary(note_id) for note_id in found["excluded"]],
-            "unreadable": len(skipped),
+            "unreadable": 0,
         }
 
     def _is_unreadable(self, note_id: str, skipped: Sequence[tuple[str | None, str]]) -> bool:
@@ -1491,8 +1494,10 @@ class NotesQueryService:
                 row = connection.execute(
                     "SELECT path FROM notes WHERE id = ?", (note_id,)
                 ).fetchone()
-        except sqlite3.Error:
-            return False
+        except sqlite3.Error as error:
+            # Without the index it cannot be known which note the root was: the read fails, and
+            # the scope is unavailable (never offered for replacement on a guess).
+            raise NotesQueryError("Notes index is unavailable") from error
         return row is not None and any(path == row[0] for named, path in skipped if named is None)
 
     def _with_progress(
