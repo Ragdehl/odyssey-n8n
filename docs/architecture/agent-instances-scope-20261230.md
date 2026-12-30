@@ -1,0 +1,158 @@
+# Varias instancias de un agente nativo y ámbito por referencias a notas (diagnóstico y propuesta, 30/12/2026)
+
+Estado: **propuesta, sin implementar**. Decisión conjunta con Edgar antes de cualquier cambio arquitectónico. Base: `dev` af9f81ae. No se ha hecho ninguna llamada IA.
+
+## 1. Pregunta
+
+¿Puede una persona tener varias instancias de un agente nativo, por ejemplo un Quirón por cada objetivo de aprendizaje? Cada instancia tendría:
+- un alias opcional;
+- memoria, conversación y seguimiento propios;
+- un ámbito definido por un objetivo raíz, con sus subobjetivos y conocimientos descubiertos por enlaces pertinentes, sin recorrer todo el grafo y sin seguir objetivos ajenos.
+
+El ámbito es distinto de los permisos y nunca los amplía.
+
+## 2. Diagnóstico del código (qué existe y qué falta)
+
+### 2.1 Ya es por instancia (clave `agent_id`); no hace falta duplicar nada
+
+| Pieza | Dónde | Clave |
+|---|---|---|
+| Registro del agente (definición, permisos, consentimiento, historial, activación, `type_bindings`) | `odyssey_runtime/personal_agents.py` (`_agent_path`) | `personal-agents/<ws>/agents/<agent_id>.json` |
+| Memoria propia | `odyssey_runtime/agent_memory.py` (`_path`) | `agent-memory/<ws>/<agent_id>.json` |
+| Conversación | `odyssey_runtime/agent_chat.py` (`thread_id`) | hilo `agent-<agent_id>` |
+| Diario de acciones y propuestas, límites diarios por capacidad | `agent_chat.py` (`_journal_path`, `used_today`) | `agent-actions/<ws>/<agent_id>.json` |
+| Recordatorios propios | `composition._agent_own_reminders` | `created_by` = agente |
+| Activación periódica | `agent_activation.activation_key` y el ejecutor de `composition.py`, que recorre `list_agents` | `activation:<agent_id>:<instante>` |
+| Borrado | `personal_agents.delete_agent` | solo memoria y diario de esa instancia; las notas no se tocan |
+
+### 2.2 Lo que impide hoy varias instancias
+
+- `personal_agents.begin_draft` rechaza una segunda activación con «this native agent is already active» cuando ya existe un agente con el mismo `template_id`. Es la **única** restricción del servidor.
+- En la web (`odyssey_web/notes.js`):
+  - `PERSONAL_AGENTS` fija `quiron` en el código;
+  - Olimpo oculta la tarjeta de la plantilla en cuanto existe una instancia;
+  - sin embargo, `olimpo_agents` ya devuelve `templates` desde el servidor.
+
+### 2.3 Lo que no existe: el ámbito
+
+- **Espacio del agente** (`composition._agent_space`):
+  - cada sección `notes` lista **todas** las notas del tipo (feed, hasta 40);
+  - `_relate_space_sections` solo filtra a un salto entre secciones (`related_to`).
+  - No hay raíz, ni exclusiones, ni cierre acotado.
+- **Contexto del turno** (`agent_chat.turn_context`): recibe la ficha, los permisos, la memoria y el historial, pero ninguna noción de foco. Las lecturas (`notes.read`) buscan en toda la cuenta.
+- **Alias:** no existe. El nombre de una plantilla nativa es fijo desde #170, porque la definición se muestra en solo lectura.
+
+### 2.4 Lo reutilizable para el ámbito
+
+- **Relaciones pertinentes declaradas en el NoteSchema canónico**, en `constraints.progress.sources` (`odyssey_core/property_progress.py`):
+  - `goal.goal_progress`: `task` por `tasks` (saliente) y `goal` por `parent_goal` (entrante, recursivo a través de su propio progreso);
+  - `goal.knowledge_progress`: `knowledge` por `goals` (entrante).
+- `ProgressReader` ya recorre esas fuentes de forma determinista, con índice de entrantes y detección de ciclos.
+- `knowledge.prerequisites` (de conocimiento a conocimiento) no forma parte del progreso.
+
+## 3. Propuesta mínima recomendada (A)
+
+### 3.1 Instancias
+
+- Quitar la restricción de unicidad de `begin_draft`:
+  - cada activación crea un `agent_id` nuevo, con su propio consentimiento explícito de permisos;
+  - una instancia nueva no hereda los permisos de otra.
+- Añadir un campo opcional `alias` (≤ 40 caracteres) en el registro, con un setter que siga el patrón existente (`set_activation`, `set_type_bindings`: revisión e idempotencia).
+  - La ficha muestra «Quirón · <alias>».
+  - La definición sigue fija.
+
+### 3.2 Ámbito (dato de la instancia, no permiso)
+
+```json
+"scope": {"root": "<note_id>", "exclude": ["<note_id>", ...]}
+```
+
+- **Cierre determinista** (Core, sin IA), calculado al leer y nunca almacenado:
+  1. se parte de `root`;
+  2. se siguen las relaciones que el **NoteSchema ya declara** en las fuentes de progreso por relaciones del tipo de la raíz, recursivamente por las fuentes que son a su vez `progress`;
+  3. se cortan las ramas de `exclude`;
+  4. se limita a N notas, informando de lo omitido.
+- **Función de recorrido:** se extrae de `ProgressReader` y la comparten el progreso y el ámbito (refactor, no copia).
+- **Plantilla:** solo declara qué tipos admite como raíz, `"scope": {"root_types": ["goal"]}`, y opcionalmente relaciones extra (`"also": [{"type": "knowledge", "property": "prerequisites", "direction": "outgoing"}]`), con la misma forma de fuente.
+  - Nada específico de Quirón en el código.
+- **Objetivos ajenos:**
+  - un objetivo que no cuelga de la raíz no entra en el ámbito;
+  - uno que sí cuelga se puede excluir con `exclude`;
+  - una nota compartida entre dos raíces aparece en las dos instancias (es la misma nota de la persona).
+- **Espacio:** con `scope`, las secciones `notes` y `schedule` muestran solo notas del cierre.
+  - `related_to` sigue igual.
+  - Sin `scope`, todo funciona como hoy.
+- **Contexto del turno y de la activación periódica:**
+  - se añade `scope` (raíz y notas del cierre, acotadas) **solo si la instancia tiene `notes.read`**;
+  - sin ese permiso, el agente no recibe contenido de notas por el ámbito;
+  - las lecturas siguen gobernadas por `notes.read`;
+  - el ámbito orienta el seguimiento y no restringe ni amplía el acceso.
+- **Estados de aprendizaje y plan:**
+  - `knowledge_state` y el progreso son propiedades de las notas, compartidas y correctas, porque son el conocimiento de la persona;
+  - el plan (sección `schedule`) y la memoria de progreso son de cada instancia.
+
+### 3.3 UX
+
+- **Olimpo:**
+  - las tarjetas de plantilla salen de `templates` del servidor (se elimina `PERSONAL_AGENTS` fijo en la web);
+  - la tarjeta sigue disponible tras activar, con la acción «Añadir otra instancia»;
+  - cada instancia muestra su alias.
+- **Activación:**
+  - la ficha fija y los permisos con consentimiento, como hoy;
+  - un paso «Objetivo raíz» para elegir un objetivo existente (lista de notas del tipo raíz) o definir uno nuevo;
+  - el alias es opcional.
+- **Objetivo raíz nuevo:** se crea por la ruta existente de creación de nota confirmada por la persona. El agente no escribe notas.
+- **Configuración de la instancia:** cambiar raíz, exclusiones y alias. La actividad periódica se configura por instancia, como hoy.
+
+### 3.4 Migración
+
+- Una instancia existente sin `scope` conserva su comportamiento actual (toda la cuenta) y sus datos: memoria, hilo, diario y activación siguen por `agent_id`, sin reescribir nada.
+- La ficha ofrece una vez «Elegir objetivo raíz». No se infiere ninguna raíz automáticamente.
+
+## 4. Alternativas
+
+| | Idea | A favor | En contra |
+|---|---|---|---|
+| **A (recomendada)** | Ámbito como foco: raíz, cierre por relaciones del NoteSchema y exclusiones. Lecturas según `notes.read` | Reutiliza progreso, espacio y permisos; determinista; cambio pequeño; migración nula | No aísla lecturas: el agente puede mencionar notas fuera del ámbito si las busca |
+| B | Ámbito también como restricción de lectura (herramientas limitadas al cierre) | Aislamiento fuerte entre instancias | Rompe «conectar lo que ya sabes o has vivido»; filtros en cada herramienta de lectura; riesgo de contexto pobre |
+| C | Ámbito decidido por la IA en cada turno (memoria o propuestas) | Flexible, encuentra relaciones no declaradas | No determinista; sin garantía de exclusión; tentación de validadores. Encaja solo como complemento: el agente **propone** añadir una nota y la persona confirma |
+| D | Espacio o workspace separado por instancia | Aislamiento total | Duplica notas y estructuras; descartada |
+
+## 5. Riesgos
+
+- **Carga agregada:** N instancias multiplican los recordatorios y las activaciones permitidos, porque los límites son por instancia. Cada instancia exige su propio consentimiento, sin ampliación implícita. La UX debe mostrar cuántas instancias activas hay. No se propone un tope nuevo ni un gate.
+- **Grafo mal enlazado:** subobjetivos sin `parent_goal` quedan fuera del ámbito. Se mitiga con la propuesta confirmada de la alternativa C y mostrando las notas omitidas.
+- **Ámbitos solapados:** dos instancias pueden comentar la misma nota compartida. Es aceptable y explicable.
+- **Identidad visual:** varias tarjetas con el mismo retrato. El alias es obligatorio de facto cuando hay más de una instancia (propuesta de UX, no validación).
+- **Cumplimiento del foco:** que el modelo respete el foco es semántico; se evalúa con regresión live autorizada, no con un validador.
+
+## 6. Pruebas
+
+**Offline (runtime):**
+- segunda activación de la misma plantilla;
+- aislamiento de hilo, memoria, diario y claves de activación;
+- cierre del ámbito: recursión, ciclos, exclusiones, límite, raíz ausente o de tipo no admitido;
+- espacio filtrado;
+- `notes.read` desactivado implica ningún contenido por ámbito;
+- fijar ámbito o alias no altera permisos, consentimiento ni historial;
+- una instancia heredada sin `scope` se ve igual que hoy;
+- borrar una instancia no afecta a otra.
+
+**Offline (web):**
+- plantillas desde el servidor;
+- «Añadir otra instancia»;
+- alias;
+- selector de raíz.
+
+**Regresión sintética:**
+- dos objetivos de aprendizaje independientes; la instancia A no sigue los objetivos de B (consecuencias, no frases);
+- live solo con presupuesto autorizado.
+
+**Chromium:** escritorio y móvil sobre backend sintético, como en #170.
+
+## 7. Decisiones abiertas
+
+1. Elegir entre A, A+C y B.
+2. Si `knowledge.prerequisites` entra en el ámbito de Quirón, mediante `also` en la plantilla.
+3. Si se permite una raíz múltiple por instancia o solo una.
+4. Si con varias instancias el alias es opcional o se pide.
