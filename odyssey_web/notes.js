@@ -4785,8 +4785,8 @@ export const NATIVE_AGENTS = Object.freeze([
   {id: "mnemosyne", portrait: "mnemosyne", icon: "info", speaker: "mnemosyne", panel: "mnemosyne"},
 ].map(Object.freeze));
 
-// Native templates of personal agents (Quirón v1, 28/12/2026): the person activates one through
-// Gaia's draft and explicit consent; it then runs on the generic personal-agent engine.
+// Native templates of personal agents (Quirón v1, 28/12/2026): activate from its fixed profile
+// and explicit permissions consent; it then runs on the generic personal-agent engine.
 export const PERSONAL_AGENTS = Object.freeze([
   {id: "quiron", portrait: "quiron", icon: "info", personal: true, template: "quiron"},
 ].map(Object.freeze));
@@ -5052,11 +5052,18 @@ function decisionText(row) {
 /** Gaia's panel: her chat thread beside the agent's live profile, permissions, simulation and consent. */
 function gaiaPanel(state, documentImpl, rerender, onBack) {
   const draft = state.draft;
+  const nativeTemplate = Boolean(draft.template_id);
   const panel = element(documentImpl, "article", "gaia-panel");
   panel.dataset.draftId = draft.draft_id;
+  if (nativeTemplate) panel.dataset.nativeTemplate = draft.template_id;
   const head = element(documentImpl, "header", "gaia-head");
-  head.append(createSpeakerAvatarFor("gaia", documentImpl), element(documentImpl, "h2", "",
-    draft.agent_id ? t("gaia.editTitle", {name: draft.definition.name}) : t("gaia.title")));
+  if (nativeTemplate) {
+    head.append(element(documentImpl, "h2", "", t("agentTemplate.activateTitle", {name: draft.definition.name})));
+    head.append(element(documentImpl, "p", "gaia-hint", t("agentTemplate.activateHint")));
+  } else {
+    head.append(createSpeakerAvatarFor("gaia", documentImpl), element(documentImpl, "h2", "",
+      draft.agent_id ? t("gaia.editTitle", {name: draft.definition.name}) : t("gaia.title")));
+  }
   const editable = draft.state === "drafting";
   const call = async (operation, payload, after) => {
     state.error = null; state.sending = true; rerender();
@@ -5071,8 +5078,9 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
     }
   };
 
-  // The conversation with Gaia (also persisted as the thread gaia-<draft>).
-  const chat = element(documentImpl, "section", "gaia-chat");
+  // Only personal-agent creation and editing use Gaia's conversation.
+  const chat = nativeTemplate ? null : element(documentImpl, "section", "gaia-chat");
+  if (chat) {
   chat.setAttribute("role", "log");
   chat.setAttribute("aria-live", "polite");
   const bubble = (role, text) => {
@@ -5101,6 +5109,7 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
     });
     chat.append(form);
   }
+  }
 
   // The agent's profile as it stands: the person's own edits are the source of truth.
   const sheet = element(documentImpl, "section", "gaia-sheet");
@@ -5114,7 +5123,12 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
     mission: field(documentImpl, "mission", draft.definition.mission, {multiline: true, max: 600}),
     instructions: field(documentImpl, "instructions", draft.definition.instructions, {multiline: true, max: 4000}),
   };
-  sheet.append(fields.name.wrap);
+  if (nativeTemplate) {
+    for (const key of ["name", "description", "mission", "instructions"]) {
+      sheet.append(element(documentImpl, "h4", "gaia-field-label", t(`gaia.field.${key}`)));
+      sheet.append(element(documentImpl, "p", "agent-template-definition", draft.definition[key]));
+    }
+  } else sheet.append(fields.name.wrap);
   const suggestions = (draft.name_suggestions ?? []).filter(Boolean);
   if (suggestions.length && editable) {
     const chips = element(documentImpl, "div", "gaia-suggestions");
@@ -5127,7 +5141,7 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
     }
     sheet.append(chips);
   }
-  sheet.append(fields.description.wrap, fields.mission.wrap, fields.instructions.wrap);
+  if (!nativeTemplate) sheet.append(fields.description.wrap, fields.mission.wrap, fields.instructions.wrap);
   const accentWrap = element(documentImpl, "label", "gaia-field");
   accentWrap.append(element(documentImpl, "span", "gaia-field-label", t("gaia.portrait")));
   const accent = element(documentImpl, "select", "gaia-accent");
@@ -5136,17 +5150,17 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
   }
   accent.value = draft.definition.portrait?.accent ?? "sage";
   accentWrap.append(accent, element(documentImpl, "small", "gaia-hint", t("gaia.portrait.hint")));
-  sheet.append(accentWrap);
+  if (!nativeTemplate) sheet.append(accentWrap);
   const saveSheet = element(documentImpl, "button", "gaia-secondary", t("gaia.saveSheet"));
   saveSheet.type = "button"; saveSheet.disabled = !editable || Boolean(state.sending);
   saveSheet.addEventListener("click", () => void call("gaia_update", {definition: {
     name: fields.name.input.value, description: fields.description.input.value, mission: fields.mission.input.value,
     instructions: fields.instructions.input.value, portrait: {kind: "placeholder", accent: accent.value}}}));
-  sheet.append(saveSheet);
+  if (!nativeTemplate) sheet.append(saveSheet);
 
   // Permissions: all off by default; Gaia's proposals are only suggestions the person applies.
   const permissions = element(documentImpl, "section", "gaia-permissions");
-  permissions.append(element(documentImpl, "h3", "", t("gaia.permissions")), element(documentImpl, "p", "gaia-hint", t("gaia.permissions.hint")));
+  permissions.append(element(documentImpl, "h3", "", t("gaia.permissions")), element(documentImpl, "p", "gaia-hint", t(nativeTemplate ? "agentTemplate.permissionsHint" : "gaia.permissions.hint")));
   const proposals = new Map((draft.proposed_permissions ?? []).map((item) => [item.capability_id, item]));
   const selects = new Map();
   const limits = new Map();
@@ -5236,7 +5250,7 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
       check(t("gaia.consentAutonomous", {name: draft.definition.name || "…", capability: capabilityName(id),
         count: draft.permissions[id]?.limits?.max_per_day ?? "—"}), `autonomous:${id}`);
     }
-    const save = element(documentImpl, "button", "gaia-primary", t("gaia.saveAgent"));
+    const save = element(documentImpl, "button", "gaia-primary", nativeTemplate ? t("agentTemplate.activate", {name: draft.definition.name}) : t("gaia.saveAgent"));
     save.type = "button"; save.disabled = Boolean(state.sending);
     save.addEventListener("click", () => {
       if (!draft.definition.name) { state.error = t("gaia.needName"); rerender(); return; }
@@ -5251,7 +5265,8 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
   }
   sheet.append(permissions, simulation, consent);
   const body = element(documentImpl, "div", "gaia-body");
-  body.append(chat, sheet);
+  if (chat) body.append(chat);
+  body.append(sheet);
   panel.append(backButton(documentImpl, onBack), head, body);
   return panel;
 }

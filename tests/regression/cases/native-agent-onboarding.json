@@ -1,0 +1,18 @@
+{
+  "schema_file": null,
+  "executor": "tests/odyssey_web_app.test.mjs: native template activation keeps its definition fixed, asks consent for permissions and leaves Gaia for custom agents",
+  "cases": [
+    {
+      "id": "REG-ONBOARD-NATIVE-TEMPLATE",
+      "kind": "technical",
+      "origin": "issue #170: selecting a predefined native agent without enabling it opened Gaia's designer",
+      "synthetic_agent": {
+        "template_id": "learning-guide",
+        "definition": "fixed by the native template",
+        "portrait": "native",
+        "permissions": ["propose", "autonomous"]
+      },
+      "oracle": "The native template opens a fixed-definition permission review directly, preserves its native portrait, creates no Gaia conversation, saves nothing before explicit consent to the displayed permissions, retains existing activation behavior, and custom-agent creation still opens Gaia."
+    }
+  ]
+}

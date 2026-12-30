@@ -2387,6 +2387,49 @@ test("Olimpo shows the native agents read-only, Quirón as a personal template a
   assert.match(quiron.querySelector(".olimpo-badge").textContent, /Personal/);
 });
 
+test("native template activation keeps its definition fixed, asks consent for permissions and leaves Gaia for custom agents", async () => {
+  const backend = fakeOlimpoBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-card").find(card => card.dataset.agent === "quiron").querySelector(".olimpo-card-open").click();
+  surface.querySelector(".olimpo-sheet-action").click();
+  await flush(); await flush();
+  const activation = surface.querySelector(".gaia-panel");
+  assert.equal(activation.dataset.nativeTemplate, "quiron");
+  assert.equal(surface.querySelector(".gaia-chat"), null);
+  assert.equal(surface.querySelector(".gaia-composer"), null);
+  assert.match(activation.textContent, /Acompañar el aprendizaje definido por la persona/);
+  assert.match(activation.textContent, /No redefinir esta misión/);
+  assert.equal(surface.querySelector(".agent-template-definition")?.textContent, "Quirón");
+  assert.ok(surface.querySelector("img").src.endsWith("/portraits/quiron.webp"));
+  assert.equal(activation.querySelectorAll(".gaia-permission").length, 3);
+  assert.equal(activation.querySelectorAll(".gaia-permission").find(row => row.dataset.capability === "reminders.create").querySelector("select").value, "propose");
+  assert.equal(backend.calls.filter(call => call.operation === "gaia_save").length, 0);
+  const activate = activation.querySelector(".gaia-primary");
+  assert.equal(activate.textContent, "Activar Quirón");
+  activate.click();
+  await flush();
+  assert.equal(backend.calls.filter(call => call.operation === "gaia_save").length, 0);
+  const consentView = surface.querySelector(".gaia-panel");
+  consentView.querySelector(".gaia-consent").querySelectorAll("input").forEach(box => { box.checked = true; });
+  consentView.querySelector(".gaia-primary").click();
+  await flush(); await flush();
+  const saved = backend.calls.find(call => call.operation === "gaia_save");
+  assert.ok(saved, JSON.stringify(backend.calls.map(call => call.operation)));
+  assert.equal(saved.payload.consent.accepted, true);
+  assert.equal(saved.payload.consent.permissions_digest, "digest-1");
+  assert.equal(backend.calls.some(call => call.operation === "gaia_turn"), false);
+
+  surface.querySelector(".olimpo-sheet-back").click();
+  await flush();
+  surface.querySelector(".olimpo-new").click();
+  await flush(); await flush();
+  assert.ok(surface.querySelector(".gaia-chat"));
+  assert.ok(surface.querySelector(".gaia-composer"));
+});
+
 function fakeOlimpoBackend() {
   // In-memory stand-in for the runtime's Olimpo operations; the digest is opaque to the page.
   const calls = [];
@@ -2408,7 +2451,17 @@ function fakeOlimpoBackend() {
     calls.push({operation, payload});
     if (operation === "conversation_agent") return {kind: "conversation_agent", conversation_id: payload.conversation_id, agent: "odyssey", draft_id: null};
     if (operation === "olimpo_agents") return {kind: operation, agents, capabilities};
-    if (operation === "gaia_begin") { draft = {draft_id: payload.draft_id, revision: 1, state: "drafting", agent_id: null, definition: {name: "", description: "", mission: "", instructions: "", portrait: {kind: "placeholder", accent: "sage"}}, permissions: off(), proposed_permissions: [], simulations: [], history: []}; return {kind: operation, draft: view(), conversation_id: `gaia-${payload.draft_id}`}; }
+    if (operation === "gaia_begin") {
+      const native = payload.template_id === "quiron";
+      draft = {draft_id: payload.draft_id, revision: 1, state: "drafting", agent_id: null,
+        ...(native ? {template_id: "quiron"} : {}),
+        definition: native
+          ? {name: "Quirón", description: "Tu guía de aprendizaje.", mission: "Acompañar el aprendizaje definido por la persona.", instructions: "No redefinir esta misión.", portrait: {kind: "native", id: "quiron"}}
+          : {name: "", description: "", mission: "", instructions: "", portrait: {kind: "placeholder", accent: "sage"}},
+        permissions: off(), proposed_permissions: [], simulations: [], history: []};
+      if (native) draft.permissions["reminders.create"] = {mode: "propose"};
+      return {kind: operation, draft: view(), conversation_id: native ? null : `gaia-${payload.draft_id}`};
+    }
     if (payload.expected_revision !== undefined && draft && operation.startsWith("gaia_") && payload.expected_revision !== draft.revision) throw new Error("stale");
     if (operation === "gaia_turn") {
       draft.history.push({role: "user", text: payload.message}, {role: "assistant", text: "Te propongo a Euterpe."});
@@ -2424,7 +2477,7 @@ function fakeOlimpoBackend() {
     }
     if (operation === "gaia_save") {
       if (payload.consent.permissions_digest !== `digest-${draft.revision}` || payload.consent.accepted !== true) throw new Error("consent");
-      const agent = {agent_id: "pa-0123456789abcdef", revision: 1, ...draft.definition, permissions: draft.permissions, consent: payload.consent, permission_history: [{at: "2026-12-23T10:00:00Z", by: "user", via: "gaia", changes: [{capability_id: "reminders.create"}]}]};
+      const agent = {agent_id: "pa-0123456789abcdef", revision: 1, ...draft.definition, ...(draft.template_id ? {template_id: draft.template_id} : {}), permissions: draft.permissions, consent: payload.consent, permission_history: [{at: "2026-12-23T10:00:00Z", by: "user", via: draft.template_id ? "sheet" : "gaia", changes: [{capability_id: "reminders.create"}]}]};
       agents = [agent]; draft.state = "saved"; draft.revision += 1;
       return {kind: operation, agent, draft: view()};
     }

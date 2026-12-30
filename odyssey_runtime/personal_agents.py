@@ -413,7 +413,7 @@ def save_draft(
                 {
                     "at": now,
                     "by": "user",
-                    "via": "gaia",
+                    "via": "sheet" if record.get("template_id") else "gaia",
                     "changes": _changes(previous_permissions, record["permissions"]),
                 }
             ]
