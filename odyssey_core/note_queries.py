@@ -1019,6 +1019,11 @@ def _note_summary(note: Note) -> NoteSummary:
     )
 
 
+def _metadata_ids(value: Any) -> list[str]:
+    items = value if isinstance(value, list) else [value]
+    return [item for item in items if isinstance(item, str) and item]
+
+
 class _IndexedGraph(Mapping[str, NoteSummary]):
     """The notes one bounded read reaches, each grounded from Markdown on first use (#177).
 
@@ -1115,8 +1120,13 @@ class _IndexedGraph(Mapping[str, NoteSummary]):
                 self.unreadable.add(note_id)
                 return None
             if raw is not None:
-                return self._ground(note_id, raw, source_hash)
-            self.stale.add(note_id)  # the index is behind: moved or removed
+                try:
+                    here = parse_note(raw).metadata.get("id") == note_id
+                except ValueError:  # NoteFormatError included: _ground records it unreadable
+                    here = True
+                if here:
+                    return self._ground(note_id, raw, source_hash)
+            self.stale.add(note_id)  # the index is behind: moved, removed or replaced
         elsewhere = self._files_not_indexed().get(note_id)
         if elsewhere is None:
             return None  # not in the vault now (never was, removed, or soft-deleted)
@@ -1159,7 +1169,9 @@ class _IndexedGraph(Mapping[str, NoteSummary]):
         return sum(1 for value in self._found.values() if value is not None)
 
     def incoming(self, type_id: str, field: str, note_id: str) -> list[str]:
-        return [
+        """The notes whose ``field`` named ``note_id`` when indexed, and the valid notes the index
+        does not list yet that name it now (read from their Markdown)."""
+        indexed = [
             str(row[0])
             for row in self._query(
                 "SELECT p.note_id FROM properties p JOIN notes n ON n.id = p.note_id "
@@ -1167,6 +1179,15 @@ class _IndexedGraph(Mapping[str, NoteSummary]):
                 (field, note_id, type_id),
             )
         ]
+        newer = sorted(
+            other_id
+            for other_id, (_path, _raw, note) in self._files_not_indexed().items()
+            if note is not None
+            and note.metadata.get("deleted") is not True
+            and note.metadata.get("type") == type_id
+            and note_id in _metadata_ids(note.metadata.get(field))
+        )
+        return [*indexed, *(other_id for other_id in newer if other_id not in indexed)]
 
     def unreadable_type(self, note_id: str) -> str | None:
         self.get(note_id)
@@ -1599,6 +1620,13 @@ class NotesQueryService:
             if current is not None and current.type == type_id:
                 found.append(current)
         return found, unreadable
+
+    def current_notes(self, note_ids: Sequence[str]) -> dict[str, NoteSummary | None]:
+        """Each note as it is now, read as ``reference_scope`` reads it (by its index row, or
+        found by id among the files the index does not list): None when it is not there or
+        cannot be read. One note never affects another's result."""
+        with _IndexedGraph(self) as graph:
+            return {note_id: graph.get(note_id) for note_id in dict.fromkeys(note_ids)}
 
     def reference_scope(
         self,

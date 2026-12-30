@@ -45,7 +45,7 @@ Principio de lectura del ámbito (acordado por Edgar el 30/12, tras R1–R3 de l
   - el progreso que depende de ella es `unknown` (`ProgressReader`, igual que `cycle`), nunca un valor calculado con el resto;
   - el índice puede ir por detrás del Markdown; entonces el ámbito lee las notas como están ahora:
     - una nota cambiada se lee en su estado actual, y una relación entrante que su Markdown ya no contiene no se sigue;
-    - una nota que el índice no tiene en su ruta (nueva, movida o borrada desde el último refresco) se busca por id solo entre los archivos que el índice no lista, una vez y solo cuando hace falta; una movida se encuentra en su ruta nueva y una eliminada no cuenta;
+    - los archivos que el índice no lista (notas nuevas, movidas o borradas desde el último refresco) se leen una vez por lectura: una nota nueva que enlaza con el ámbito se alcanza, una movida (también si su ruta antigua tiene ahora otra nota) se encuentra en su ruta nueva, y una eliminada no cuenta;
     - en todos esos casos se cuenta `stale` y el ámbito es `partial` hasta que el índice se reconcilia;
   - una nota excluida que después no se puede leer sigue excluida, no aparece como ilegible;
   - límite: si una nota ya indexada se edita fuera de Odyssey para enlazar con el ámbito, la relación nueva aparece cuando se reconcilia el índice (la misma frescura que los feeds).
@@ -58,7 +58,8 @@ Principio de lectura del ámbito (acordado por Edgar el 30/12, tras R1–R3 de l
   - la segunda lectura de la raíz en `_instance_scope`;
   - los estados `root_unreadable` y `root_missing` del ámbito.
 - **Sin cambios:** `ProgressReader` sin grafo (navegador de notas, progreso de Quirón) mantiene su semántica.
-- **Medido con fixture sintética en la Raspberry** (árbol de 30 notas, mediana de 7 lecturas): 87 → 13 ms con 300 notas y 432 → 21 ms con 1500. El resultado coincide con la lectura completa (miembros, exclusiones y progreso) en el árbol y en la fixture con ciclo: 0 diferencias.
+- Las etiquetas y la comprobación de la raíz leen las raíces igual que el ámbito (`NotesQueryService.current_notes`): una raíz movida conserva su nombre y se puede guardar.
+- **Medido con fixture sintética en la Raspberry** (árbol de 30 notas, mediana de 7 lecturas): 87 → 21 ms con 300 notas y 432 → 55 ms con 1500, incluido el listado de archivos para encontrar las notas aún no indexadas. El resultado coincide con la lectura completa (miembros, exclusiones y progreso) en el árbol y en la fixture con ciclo: 0 diferencias.
 - **Fuera de alcance:** el bloqueo global preexistente por una nota inválida (indexación, feeds y Hades fallan de forma cerrada) queda registrado aparte como issue de Core.
 
 ## 1. Pregunta

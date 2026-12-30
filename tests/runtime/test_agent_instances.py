@@ -747,6 +747,30 @@ def test_the_scope_follows_the_current_markdown_when_the_index_is_behind(world) 
     assert _scope(runtime, on_ga)["state"] == "partial"
 
 
+def test_a_new_note_and_a_replaced_path_are_read_as_they_are_now(world) -> None:
+    """Second focused review (6fcd4792): a note written outside Odyssey since the refresh and
+    linked to a reached note is reached (the scope says it may be behind); a note whose indexed
+    path now holds another note is found at its new path, and labels and root checks read the
+    roots as the scope does (a moved root keeps its name and can be saved)."""
+    runtime = world["runtime"]
+    vault = world["tmp_path"] / "vault"
+    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})
+    _write_note(vault, "knowledge/kn.md", "kn", "Hidratación", "", type="knowledge",
+                goals=["gb"], knowledge_state="understood")  # fmt: skip
+    scope = _scope(runtime, agent["agent_id"])
+    assert "kn" in [row["id"] for row in scope["notes"]] and scope["state"] == "partial"
+    # «gb» moves to another path and its old path now holds another goal.
+    (vault / "goals" / "gb.md").rename(vault / "goals" / "maraton.md")
+    _write_note(vault, "goals/gb.md", "gz", "Otro objetivo", "", type="goal")
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"])
+    assert shown["scope"]["root"]["id"] == "gb" and shown["scope"]["state"] == "partial"
+    assert shown["scope_label"] == "Correr un maratón"
+    saved = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"],
+                expected_revision=shown["agent"]["revision"],
+                scope={"root": "gb", "exclude": ["kb"]})  # fmt: skip
+    assert saved["agent"]["scope"] == {"root": "gb", "exclude": ["kb"]}
+
+
 def test_an_excluded_note_that_cannot_be_read_stays_excluded(world) -> None:
     """Focused review of c44f8d53 (4, 5): a note the person left out and that later cannot be
     read is not reported as unreadable (its branch is not followed either way); a note whose
@@ -767,15 +791,14 @@ def test_an_excluded_note_that_cannot_be_read_stays_excluded(world) -> None:
 
 def test_a_scope_traversal_reads_only_what_it_reaches(world, monkeypatch) -> None:
     """Performance and boundedness: following a scope never reads the whole vault (it read and
-    validated every note, ~0.43 s per 1500 notes on the Raspberry: #190)."""
+    validated every note, ~0.43 s per 1500 notes on the Raspberry: #190). It lists the files
+    once, to find notes the index does not know yet, and reads only the notes it reaches."""
     runtime = world["runtime"]
     agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})["agent_id"]
     read: list[str] = []
     repository = runtime.notes_service.repository
     original = repository.read_text
     monkeypatch.setattr(repository, "read_text", lambda path: read.append(path) or original(path))
-    monkeypatch.setattr(repository, "list_markdown_paths",
-                        lambda: pytest.fail("the scope listed the whole vault"))  # fmt: skip
     scope = _scope(runtime, agent_id)
     assert scope["state"] == "ok"
     assert {row["id"] for row in scope["notes"]} == {"ks", "kb"}
