@@ -289,8 +289,44 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def thread_id(agent_id: str) -> str:
-    return f"{THREAD_PREFIX}{agent_id}"
+MAX_THREADS = 50
+
+
+def thread_id(agent_id: str, index: int | None = None) -> str:
+    """The instance's first thread is ``agent-<id>``; more are ``agent-<id>_<n>`` (#177).
+
+    ``_`` never occurs in an agent id, so a thread names exactly one instance.
+    """
+    if index is None or index == 1:
+        return f"{THREAD_PREFIX}{agent_id}"
+    if type(index) is not int or not 2 <= index <= MAX_THREADS:
+        raise AgentChatError("thread number is invalid")
+    return f"{THREAD_PREFIX}{agent_id}_{index}"
+
+
+def thread_ref(conversation_id: Any) -> tuple[str, int] | None:
+    """The instance and the thread number a conversation id names, if it is an agent thread."""
+    if not isinstance(conversation_id, str) or not conversation_id.startswith(THREAD_PREFIX):
+        return None
+    rest = conversation_id[len(THREAD_PREFIX) :]
+    agent_id, _sep, number = rest.partition("_")
+    if not _ID.fullmatch(agent_id):
+        return None
+    if not _sep:
+        return agent_id, 1
+    if not number.isdigit() or number.startswith("0") or not 2 <= int(number) <= MAX_THREADS:
+        return None
+    return agent_id, int(number)
+
+
+def own_thread(agent_id: str, conversation_id: Any) -> str:
+    """The conversation id if it is one of this instance's threads, else its first thread."""
+    if conversation_id is None:
+        return thread_id(agent_id)
+    ref = thread_ref(conversation_id)
+    if ref is None or ref[0] != agent_id:
+        raise AgentChatError("the thread is not this agent's")
+    return thread_id(agent_id, ref[1])
 
 
 def speaker_id(agent_id: str) -> str:
@@ -299,10 +335,8 @@ def speaker_id(agent_id: str) -> str:
 
 
 def agent_id_of(conversation_id: str) -> str | None:
-    if not conversation_id.startswith(THREAD_PREFIX):
-        return None
-    candidate = conversation_id[len(THREAD_PREFIX) :]
-    return candidate if _ID.fullmatch(candidate) else None
+    ref = thread_ref(conversation_id)
+    return ref[0] if ref is not None else None
 
 
 def _journal_path(root: Path, workspace: str, agent_id: str) -> Path:
@@ -359,10 +393,20 @@ def used_today(journal: Mapping[str, Any], capability_id: str, local_date: str) 
     )
 
 
-def public_journal(journal: Mapping[str, Any]) -> dict[str, Any]:
+def public_journal(
+    journal: Mapping[str, Any], conversation_id: str | None = None
+) -> dict[str, Any]:
+    """The sheet's view; with a thread, only the proposals made in that thread (a proposal
+    from before #177 belongs to the instance's first thread)."""
+    first = thread_id(str(journal["agent_id"]))
     return {
         "revision": journal["revision"],
-        "proposals": [row for row in journal["proposals"] if row["status"] == "pending"],
+        "proposals": [
+            row
+            for row in journal["proposals"]
+            if row["status"] == "pending"
+            and (conversation_id is None or row.get("thread_id", first) == conversation_id)
+        ],
         "actions": list(journal["actions"][-50:]),
         "visuals": list(journal.get("visuals", ())[-3:]),
     }
@@ -371,9 +415,16 @@ def public_journal(journal: Mapping[str, Any]) -> dict[str, Any]:
 # Thread -------------------------------------------------------------------------------------
 
 
-def ensure_thread(root: Path, agent: Mapping[str, Any], *, now: str, language: str) -> str:
-    """Create the agent's thread once with a fixed welcome built from its sheet (no AI)."""
-    conversation_id = thread_id(agent["agent_id"])
+def ensure_thread(
+    root: Path,
+    agent: Mapping[str, Any],
+    *,
+    now: str,
+    language: str,
+    conversation_id: str | None = None,
+) -> str:
+    """Create one of the agent's threads once with a fixed welcome from its sheet (no AI)."""
+    conversation_id = own_thread(agent["agent_id"], conversation_id)
     store = LocalConversationStore(root, conversation_id)
     if store._main_directory().exists():
         return conversation_id
@@ -399,7 +450,10 @@ _HISTORY_BYTES = 12000
 
 
 def history(
-    root: Path, agent_id: str, journal: Mapping[str, Any] | None = None
+    root: Path,
+    agent_id: str,
+    journal: Mapping[str, Any] | None = None,
+    conversation_id: str | None = None,
 ) -> list[dict[str, str]]:
     """The thread's newest turns as the agent said them.
 
@@ -409,7 +463,7 @@ def history(
     fixed line read as its own speech led it to deny a grant it had (pilot of 24/12).
     """
     try:
-        turns = LocalConversationStore(root, thread_id(agent_id)).load_main_page(
+        turns = LocalConversationStore(root, own_thread(agent_id, conversation_id)).load_main_page(
             limit=_HISTORY_TURNS
         )["turns"]
     except ConversationError:
@@ -440,9 +494,16 @@ def history(
 
 
 def _append(
-    root: Path, agent_id: str, *, request_id: str, message: str | None, answer: str, now: str
+    root: Path,
+    agent_id: str,
+    *,
+    request_id: str,
+    message: str | None,
+    answer: str,
+    now: str,
+    conversation_id: str | None = None,
 ) -> None:
-    store = LocalConversationStore(root, thread_id(agent_id))
+    store = LocalConversationStore(root, own_thread(agent_id, conversation_id))
     if message is not None and store._find_committed_turn(request_id, "user") is None:
         store.append_turn(request_id=request_id, role="user", text=message, created_at=now)
     if store._find_committed_turn(request_id, "assistant") is None:
@@ -533,8 +594,13 @@ def turn_context(
     clock: Mapping[str, str],
     local_date: str,
     delegation_status: Mapping[str, str] | None = None,
+    scope: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """What the agent receives: its sheet, its grants as Core will decide them, its memory."""
+    """What the agent receives: its sheet, its grants as Core will decide them, its memory.
+
+    ``scope`` (#177): the instance's root and the notes Core found linked to it. It reaches the
+    agent only with ``notes.read``: a scope is focus, never a way to read notes.
+    """
     permissions = caps.effective_permissions(agent["permissions"])
     grants = []
     for capability_id, grant in permissions.items():
@@ -575,6 +641,8 @@ def turn_context(
             if row.get("status") == "active"
         ]
     context["can_read_notes"] = permissions.get("notes.read", {}).get("mode", "off") != "off"
+    if scope is not None and context["can_read_notes"]:
+        context["scope"] = dict(scope)
     return context
 
 
@@ -941,16 +1009,22 @@ def apply_turn(
     own_reminders: Sequence[Mapping[str, Any]] = (),
     consult_iris: IrisConsultant | None = None,
     silent_ok: bool = False,
+    conversation_id: str | None = None,
 ) -> dict[str, Any]:
     """Decide and apply what the agent asked for, trace it, and append the turn to its thread.
+
+    ``conversation_id``: which of the instance's threads (its first one by default); the
+    proposals made in this turn are answered in that thread.
 
     ``silent_ok`` (a scheduled turn): an answer with nothing to say and nothing asked is kept in
     the journal as ``silent`` and adds nothing to the thread.
     """
     agent_id = agent["agent_id"]
+    thread = own_thread(agent_id, conversation_id)
     journal = load_journal(root, workspace, agent_id)
     if request_id in journal["turns"]:
         return journal["turns"][request_id]  # a turn sent twice is answered once
+    known = {row["proposal_id"] for row in journal["proposals"]}
     permissions = agent["permissions"]
     lines: list[str] = []
     outcomes: list[dict[str, Any]] = []
@@ -1084,7 +1158,7 @@ def apply_turn(
                         current["revision"],
                         kind=row.get("kind"),
                         text=row.get("text"),
-                        source={"conversation_id": thread_id(agent_id), "request_id": request_id},
+                        source={"conversation_id": thread, "request_id": request_id},
                         now=now,
                     )
                     outcome = {
@@ -1097,6 +1171,9 @@ def apply_turn(
                     outcome = {**base, "outcome": "not_applied"}
             outcomes.append(outcome)
             journal["actions"].append(outcome)
+    for row in journal["proposals"]:
+        if row["proposal_id"] not in known:
+            row["thread_id"] = thread
     answer = str(response.get("answer") or "").strip()
     joined = "\n\n".join(part for part in (answer, "\n".join(lines)) if part)
     if silent_ok and not joined and not outcomes:
@@ -1125,7 +1202,10 @@ def apply_turn(
         for stale in list(journal["turns"])[: len(journal["turns"]) - _JOURNAL_LIMIT]:
             journal["turns"].pop(stale)
     _save_journal(root, workspace, journal)
-    _append(root, agent_id, request_id=request_id, message=message, answer=text, now=now)
+    _append(
+        root, agent_id, request_id=request_id, message=message, answer=text, now=now,
+        conversation_id=thread,
+    )  # fmt: skip
     return result
 
 
@@ -1513,8 +1593,9 @@ def decide_proposal(
         journal["actions"].append(outcome)
         _save_journal(root, workspace, journal)
         _append(
-            root, agent_id, request_id=f"confirm-{proposal_id}", message=None, answer=line, now=now
-        )
+            root, agent_id, request_id=f"confirm-{proposal_id}", message=None, answer=line,
+            now=now, conversation_id=proposal.get("thread_id"),
+        )  # fmt: skip
         return {
             "proposal": proposal,
             "journal": public_journal(journal),
@@ -1562,7 +1643,10 @@ def decide_proposal(
     proposal["decided_at"] = now
     journal["actions"].append(outcome)
     _save_journal(root, workspace, journal)
-    _append(root, agent_id, request_id=f"confirm-{proposal_id}", message=None, answer=line, now=now)
+    _append(
+        root, agent_id, request_id=f"confirm-{proposal_id}", message=None, answer=line, now=now,
+        conversation_id=proposal.get("thread_id"),
+    )  # fmt: skip
     return {"proposal": proposal, "journal": public_journal(journal), "delegation": None}
 
 

@@ -12,7 +12,9 @@ self.addEventListener("push", (event) => {
   try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
   if (data.kind === "agent_message" && data.agent_id && data.message_id) {
     // An agent's new message (Mnemósine, 26/12): fixed text only; opening the app shows it.
-    event.waitUntil(self.registration.showNotification("Odyssey", {
+    // #177: a personal agent's notice names its instance («Quirón · its scope»).
+    const title = typeof data.title === "string" && data.title ? data.title.slice(0, 80) : "Odyssey";
+    event.waitUntil(self.registration.showNotification(title, {
       body: data.body || "",
       tag: `agent|${data.agent_id}|${data.message_id}`,
       data: {agent_id: data.agent_id, message_id: data.message_id},

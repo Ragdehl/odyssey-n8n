@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -184,8 +184,8 @@ def begin_draft(
             permissions = agent_templates.permissions(template_id)
         except agent_templates.AgentTemplateError as error:
             raise PersonalAgentError(str(error)) from error
-        if any(item.get("template_id") == template_id for item in list_agents(root, workspace)):
-            raise PersonalAgentError("this native agent is already active")
+        # Several instances of one template may be active (#177): each activation saves a new
+        # agent with its own consent, memory, thread, journal and scope; none inherits another's.
     if agent_id is not None:
         agent = get_agent(root, workspace, agent_id)
         definition = {key: agent[key] for key in definition}
@@ -658,6 +658,171 @@ def set_type_bindings(
     return agent
 
 
+MAX_ALIAS = 40
+MAX_SCOPE_EXCLUDE = 50
+_NOTE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+_UNSET: Any = object()
+
+
+def check_instance(alias: Any = _UNSET, scope: Any = _UNSET) -> dict[str, Any]:
+    """The shape of an instance's alias and scope (#177); the caller checks the notes exist.
+
+    ``alias``: an optional label of at most 40 characters (``None`` or empty removes it).
+    ``scope``: ``None`` (no scope: the whole account, as before #177) or ``{"root", "exclude"}``
+    with ``root`` a note id or ``None`` (to be chosen) and ``exclude`` note ids cut from it.
+    """
+    out: dict[str, Any] = {}
+    if alias is not _UNSET:
+        if alias is not None and not isinstance(alias, str):
+            raise PersonalAgentError("the alias is text")
+        cleaned = " ".join((alias or "").split())
+        if len(cleaned) > MAX_ALIAS:
+            raise PersonalAgentError("the alias is at most 40 characters")
+        out["alias"] = cleaned or None
+    if scope is not _UNSET:
+        if scope is not None:
+            if not isinstance(scope, dict) or not set(scope) <= {"root", "exclude"}:
+                raise PersonalAgentError("the scope names a root and exclusions")
+            root_id, exclude = scope.get("root"), scope.get("exclude", [])
+            if root_id is not None and not (isinstance(root_id, str) and _NOTE_ID.match(root_id)):
+                raise PersonalAgentError("the scope root is a note id")
+            if (
+                not isinstance(exclude, list)
+                or len(exclude) > MAX_SCOPE_EXCLUDE
+                or not all(isinstance(item, str) and _NOTE_ID.match(item) for item in exclude)
+            ):
+                raise PersonalAgentError("scope exclusions are note ids")
+            scope = {
+                "root": root_id,
+                "exclude": [i for i in dict.fromkeys(exclude) if i != root_id],
+            }
+        out["scope"] = scope
+    return out
+
+
+def set_instance(
+    root: Path,
+    workspace: str,
+    agent_id: str,
+    expected_revision: Any,
+    *,
+    now: str,
+    alias: Any = _UNSET,
+    scope: Any = _UNSET,
+) -> dict[str, Any]:
+    """Store the person's alias and scope for one instance; permissions and consent stay as
+    they are (a scope is focus, never access)."""
+    agent = get_agent(root, workspace, agent_id)
+    if type(expected_revision) is not int or agent["revision"] != expected_revision:
+        raise StaleRevisionError("stale agent revision")
+    changes = check_instance(alias, scope)
+    if all(agent.get(key) == value for key, value in changes.items()):
+        return agent
+    for key, value in changes.items():
+        if value is None:
+            agent.pop(key, None)
+        else:
+            agent[key] = value
+    agent["revision"] = int(agent["revision"]) + 1
+    agent["updated_at"] = now
+    _write(_agent_path(root, workspace, agent_id), agent)
+    return agent
+
+
+_SCOPE_WORDS = {
+    "es": {
+        "whole": "toda la cuenta",
+        "pending": "ámbito por definir",
+        "unavailable": "raíz no disponible",
+    },
+    "ca": {
+        "whole": "tot el compte",
+        "pending": "àmbit per definir",
+        "unavailable": "arrel no disponible",
+    },
+    "fr": {
+        "whole": "tout le compte",
+        "pending": "périmètre à définir",
+        "unavailable": "racine indisponible",
+    },
+    "en": {
+        "whole": "whole account",
+        "pending": "scope to choose",
+        "unavailable": "root unavailable",
+    },
+}
+
+
+def presented(agent: Mapping[str, Any], language: str) -> dict[str, Any]:
+    """The agent as the page shows it: a template's name and description in ``language``.
+
+    Only for display (#177 review, 30/12): an instance stores the texts of the language it was
+    activated in, and the model keeps receiving them unchanged. A text the person edited is not
+    one of the template's and stays as the person wrote it.
+    """
+    template_id = agent.get("template_id")
+    if not template_id:
+        return dict(agent)
+    try:
+        record = agent_templates.get(template_id)
+        shown = agent_templates.definition(template_id, language)
+    except agent_templates.AgentTemplateError:
+        return dict(agent)
+    result = dict(agent)
+    for key in ("name", "description"):
+        if any(agent.get(key) == texts.get(key) for texts in record["definitions"].values()):
+            result[key] = shown[key]
+    return result
+
+
+def instance_names(
+    agents: Sequence[Mapping[str, Any]], root_names: Mapping[str, str], language: str
+) -> dict[str, dict[str, str]]:
+    """«Name · scope» for each agent, distinct among the person's agents (#177), and its scope
+    part alone (``scope_label``), so a page need not take the label apart.
+
+    The scope part is the alias, else the root note's name, else whether the instance has no
+    scope (the whole account) or still has to choose its root. Two equal labels get a number,
+    which the scope part carries too. Names are shown in ``language`` (see ``presented``).
+    """
+    words = _SCOPE_WORDS.get(language[:2], _SCOPE_WORDS["en"])
+    names: dict[str, dict[str, str]] = {}
+    for agent in agents:
+        scope = agent.get("scope")
+        if agent.get("alias"):
+            part = str(agent["alias"])
+        elif scope is None:
+            part = words["whole"] if agent.get("template_id") else ""
+        elif scope.get("root") is None:
+            part = words["pending"]
+        else:
+            # A root that cannot be read now is said so, never «to choose» (#191).
+            part = root_names.get(scope["root"]) or words["unavailable"]
+        name = str(presented(agent, language).get("name") or "")
+        names[str(agent["agent_id"])] = {"name": name, "part": part}
+    result: dict[str, dict[str, str]] = {}
+    counts: dict[str, int] = {}
+    for agent in sorted(agents, key=lambda item: (str(item.get("created_at")), item["agent_id"])):
+        entry = names[str(agent["agent_id"])]
+        base = f"{entry['name']} · {entry['part']}" if entry["part"] else entry["name"]
+        counts[base] = counts.get(base, 0) + 1
+        suffix = f" ({counts[base]})" if counts[base] > 1 else ""
+        result[str(agent["agent_id"])] = {
+            "label": base + suffix,
+            "scope_label": (entry["part"] + suffix) if entry["part"] else suffix.strip(),
+        }
+    return result
+
+
+def instance_labels(
+    agents: Sequence[Mapping[str, Any]], root_names: Mapping[str, str], language: str
+) -> dict[str, str]:
+    """The label alone of each agent (see ``instance_names``)."""
+    return {
+        key: value["label"] for key, value in instance_names(agents, root_names, language).items()
+    }
+
+
 def delete_agent(
     root: Path, workspace: str, agent_id: str, expected_revision: Any
 ) -> dict[str, Any]:
@@ -685,6 +850,8 @@ def public_agent(agent: Mapping[str, Any]) -> dict[str, Any]:
             "instructions",
             "portrait",
             "template_id",
+            "alias",
+            "scope",
             "space",
             "permissions",
             "activation",

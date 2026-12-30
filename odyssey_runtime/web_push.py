@@ -40,6 +40,7 @@ PUSH_SERVICE_HOSTS = (
 MAX_SUBSCRIPTIONS_PER_ACTOR = 10
 MAX_ATTEMPTS = 3
 MAX_BODY_CHARS = 240
+MAX_TITLE_CHARS = 80
 
 
 class PushError(ValueError):
@@ -379,11 +380,14 @@ class WebPushEmitter:
         # RFC 8030 Topic: up to 32 URL-safe characters; a newer message for the same fire replaces.
         return hashlib.sha256(f"{fire['reminder_id']}|{fire['key']}".encode()).hexdigest()[:32]
 
-    def send_agent_message(self, actor: str, agent_id: str, message_id: str, text: str) -> int:
+    def send_agent_message(
+        self, actor: str, agent_id: str, message_id: str, text: str, *, title: str | None = None
+    ) -> int:
         """Announce an agent's new message to this person's devices, once per device.
 
         The payload is fixed text and ids (never the message), the dedup key is the message id,
         and the same retry and retirement rules as reminders apply. Returns how many were sent.
+        ``title`` names the instance that speaks («Quirón · its scope», #177).
         """
         now = self.clock()
         workspace = self.service.workspace
@@ -395,6 +399,7 @@ class WebPushEmitter:
                 "agent_id": agent_id,
                 "message_id": message_id,
                 "body": text[:MAX_BODY_CHARS],
+                **({"title": title[:MAX_TITLE_CHARS]} if title else {}),
             },
             ensure_ascii=False,
         ).encode()

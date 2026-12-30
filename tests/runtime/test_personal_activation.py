@@ -159,6 +159,14 @@ def test_the_tick_visits_only_listed_accounts_and_revoking_the_grant_stops_it(wo
     ]
 
 
+SCOPE_SENTENCE = (
+    "`scope`: solo si la persona te dio un ámbito, su nota raíz (`root`, null si aún no la ha "
+    "elegido) y las notas que Odyssey encontró enlazadas a ella (`notes`, con `excluded` las que "
+    "la persona dejó fuera y `omitted` cuántas no caben); acompáñala en ese ámbito y no sigas lo "
+    "que queda fuera, aunque puedas leerlo. "
+)
+
+
 def test_the_chat_prompt_is_unchanged_and_a_scheduled_turn_swaps_only_one_sentence() -> None:
     prompts = ROOT / "odyssey_runtime" / "prompts"
     chat = (prompts / "personal-agent.txt").read_text(encoding="utf-8")
@@ -167,7 +175,10 @@ def test_the_chat_prompt_is_unchanged_and_a_scheduled_turn_swaps_only_one_senten
         cwd=ROOT, capture_output=True, text=True, check=False,
     )  # fmt: skip
     if committed.returncode == 0:
-        assert chat == committed.stdout  # the validated chat contract, byte for byte
+        # The validated chat contract, byte for byte, plus only the #177 scope sentence (added
+        # 30/12; its semantic check is a pending live regression, REG-AGENT-SCOPE).
+        assert chat.count(SCOPE_SENTENCE) == 1
+        assert chat.replace(SCOPE_SENTENCE, "") == committed.stdout
     scheduled = agent_chat.activation_prompt(chat)
     assert agent_chat._CHAT_ONLY not in scheduled and "callar es un resultado válido" in scheduled
     assert (

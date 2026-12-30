@@ -987,6 +987,164 @@ def _editable_property(
     return result
 
 
+def _note_summary(note: Note) -> NoteSummary:
+    """A note's summary as the grounded reads build it (shared since #177)."""
+    note_id = str(note.metadata["id"])
+    return NoteSummary(
+        note_id,
+        str(note.metadata["name"]),
+        str(note.metadata["type"]),
+        tuple(note.metadata.get("tags", [])),
+        str(note.metadata["created_at"]),
+        str(note.metadata["updated_at"]),
+        {
+            key: value
+            for key, value in note.metadata.items()
+            if key
+            not in {
+                "id",
+                "name",
+                "type",
+                "created_at",
+                "updated_at",
+                "created_by",
+                "updated_by",
+                "revision",
+                "schema_version",
+                "deleted",
+                "aliases",
+                "tags",
+            }
+        },
+    )
+
+
+class _IndexedGraph(Mapping[str, NoteSummary]):
+    """The notes one bounded read reaches, each grounded from Markdown on first use (#177).
+
+    The notes index, which Core alone reconciles with the vault, is the graph: a note is located
+    by its index row and read from its Markdown, as ``NotesQueryService._grounded_notes_by_id``
+    does, and ``incoming`` gives the notes whose note-valued property named a note when indexed.
+    A note that is not reached is never read, so it cannot affect the read. Each reached note is
+    checked against its file: one that is there but cannot be read or validated is
+    ``unreadable`` (reason ``invalid``); one whose file is gone or now holds another note is
+    ``unreadable`` (reason ``index_behind``), both with the name and type the index recorded; one
+    changed or deleted since it was indexed is read as it is now and counted in ``stale``. A
+    note the index does not have is not there for the read until Core reconciles the index.
+    The index markers are checked once.
+    """
+
+    def __init__(self, service: NotesQueryService) -> None:
+        self._service = service
+        self._found: dict[str, NoteSummary | None] = {}
+        self._indexed: dict[str, tuple[str, str]] = {}
+        self.unreadable: dict[str, str] = {}
+        self.stale: set[str] = set()
+        self._db: sqlite3.Connection | None = None
+
+    def __enter__(self) -> _IndexedGraph:
+        index_path = getattr(self._service.context_index, "path", None)
+        if index_path is None:
+            raise NotesQueryError("Notes index is unavailable")
+        try:
+            self._db = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
+            markers = dict(self._db.execute("SELECT key, value FROM metadata"))
+        except sqlite3.Error as error:
+            self.__exit__()
+            raise NotesQueryError("Notes index is unavailable") from error
+        if any(markers.get(key) != value for key, value in CONTEXT_INDEX_MARKERS.items()):
+            self.__exit__()
+            raise NotesQueryError("Notes index requires rebuild")
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        if self._db is not None:
+            self._db.close()
+            self._db = None
+
+    def _query(self, sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        assert self._db is not None
+        try:
+            return list(self._db.execute(sql, args))
+        except sqlite3.Error as error:
+            raise NotesQueryError("Notes index is unavailable") from error
+
+    def _load(self, note_id: str) -> NoteSummary | None:
+        rows = self._query(
+            "SELECT path, type, primary_name, source_hash FROM notes WHERE id = ?", (note_id,)
+        )
+        if not rows:
+            return None
+        path, type_id, name, source_hash = rows[0]
+        self._indexed[note_id] = (str(name), str(type_id))
+        try:
+            raw = self._service.repository.read_text(path)
+        except NoteUnavailableError:
+            self.unreadable[note_id] = "index_behind"  # gone from its indexed path
+            return None
+        except (OSError, ValueError):
+            self.unreadable[note_id] = "invalid"
+            return None
+        try:
+            note = parse_note(raw)
+            validate_note(note, self._service.schema)
+        except (NoteFormatError, NoteValidationError, ValueError):
+            self.unreadable[note_id] = "invalid"
+            return None
+        if note.metadata.get("id") != note_id:
+            self.unreadable[note_id] = "index_behind"  # the path now holds another note
+            return None
+        if hashlib.sha256(raw.encode("utf-8")).hexdigest() != source_hash:
+            self.stale.add(note_id)
+        if note.metadata.get("deleted") is True:
+            return None
+        return _note_summary(note)
+
+    def get(self, note_id: str, default: Any = None) -> Any:  # type: ignore[override]
+        if note_id not in self._found:
+            self._found[note_id] = self._load(note_id)
+        found = self._found[note_id]
+        return default if found is None else found
+
+    def __getitem__(self, note_id: str) -> NoteSummary:
+        found = self.get(note_id)
+        if found is None:
+            raise KeyError(note_id)
+        return found
+
+    def __iter__(self) -> Any:
+        return iter([key for key, value in self._found.items() if value is not None])
+
+    def __len__(self) -> int:
+        return sum(1 for value in self._found.values() if value is not None)
+
+    def incoming(self, type_id: str, field: str, note_id: str) -> list[str]:
+        return [
+            str(row[0])
+            for row in self._query(
+                "SELECT p.note_id FROM properties p JOIN notes n ON n.id = p.note_id "
+                "WHERE p.field = ? AND p.value = ? AND n.type = ? ORDER BY p.note_id",
+                (field, note_id, type_id),
+            )
+        ]
+
+    def unreadable_type(self, note_id: str) -> str | None:
+        self.get(note_id)
+        known = self._indexed.get(note_id)
+        return known[1] if known is not None and note_id in self.unreadable else None
+
+    def reference(self, note_id: str) -> dict[str, str] | None:
+        """What the index last recorded of a note: its id, name and type (no contents)."""
+        self.get(note_id)
+        if note_id not in self._indexed:
+            return None
+        name, type_id = self._indexed[note_id]
+        found = {"id": note_id, "name": name, "type": type_id}
+        return (
+            {**found, "reason": self.unreadable[note_id]} if note_id in self.unreadable else found
+        )
+
+
 class NotesQueryService:
     """Serve bounded Notes projections while retaining Markdown as the only read authority."""
 
@@ -1355,6 +1513,114 @@ class NotesQueryService:
             return result["value"] if result["state"] == "ok" else None
 
         return value
+
+    def summaries(self, note_ids: Sequence[str]) -> dict[str, NoteSummary]:
+        """The current summaries of these notes (those that exist and are not deleted).
+
+        Only these notes are read, through the index as ``reference_summaries`` does; a note
+        elsewhere in the vault that cannot be read does not affect them (#177 review, 30/12).
+        """
+        ids = [item for item in dict.fromkeys(note_ids) if isinstance(item, str) and item]
+        if not ids:
+            return {}
+        result: dict[str, NoteSummary] = {}
+        for _path, note, _hash in self._grounded_notes_by_id(ids):
+            if note.metadata.get("deleted") is not True:
+                result[str(note.metadata["id"])] = _note_summary(note)
+        return result
+
+    def readable_of_type(self, type_id: str, limit: int = 40) -> tuple[list[NoteSummary], int]:
+        """Notes of one type, most recently updated first, and how many could not be read.
+
+        Each note is read on its own through the index (as ``summaries``): one that cannot be
+        read now is left out and counted instead of failing the list (#177: the roots a person
+        may choose; an invalid goal must not block choosing another one).
+        """
+        index_path = getattr(self.context_index, "path", None)
+        if index_path is None:
+            raise NotesQueryError("Notes index is unavailable")
+        try:
+            with sqlite3.connect(f"file:{index_path}?mode=ro", uri=True) as connection:
+                ids = [
+                    str(row[0])
+                    for row in connection.execute(
+                        "SELECT n.id FROM notes n JOIN note_projection p ON p.note_id = n.id "
+                        "WHERE n.type = ? ORDER BY p.updated_at DESC, n.id LIMIT ?",
+                        (type_id, max(1, min(int(limit), 200))),
+                    )
+                ]
+        except sqlite3.Error as error:
+            raise NotesQueryError("Notes index is unavailable") from error
+        found: list[NoteSummary] = []
+        unreadable = 0
+        for note_id in ids:
+            try:
+                current = self.summaries([note_id]).get(note_id)
+            except NotesQueryError:
+                unreadable += 1
+                continue
+            if current is not None and current.type == type_id:
+                found.append(current)
+        return found, unreadable
+
+    def scope_notes(self, note_ids: Sequence[str]) -> dict[str, NoteSummary | None]:
+        """Notes as ``reference_scope`` reads them (index row checked against Markdown), for a
+        scope's labels and root check: None when one cannot be read now. One note never affects
+        another's result; nothing outside these notes is read."""
+        with _IndexedGraph(self) as graph:
+            return {note_id: graph.get(note_id) for note_id in dict.fromkeys(note_ids)}
+
+    def reference_scope(
+        self,
+        root_id: str,
+        *,
+        also: Sequence[Mapping[str, Any]] = (),
+        exclude: Sequence[str] = (),
+        limit: int = 200,
+    ) -> dict[str, Any]:
+        """A root note and the notes its declared relations reach (``ProgressReader.scope``).
+
+        A bounded read (#177): only the notes reached are read, each from Markdown through the
+        notes index (as ``_grounded_notes_by_id``), and the notes naming one come from the
+        index's relations; a note the scope does not reach never affects it. ``root``,
+        ``members`` and ``excluded`` are current summaries with their computed progress.
+
+        States: ``ok``; ``partial`` when linked notes cannot be read now (``unreadable``, with
+        the name and type the index last recorded and a ``reason``: ``invalid`` or
+        ``index_behind``) or changed since they were indexed (``stale``), and the progress
+        depending on an unreadable note is ``unknown``; ``root_unavailable`` with a ``reason``
+        (``missing``, ``invalid``, ``index_behind``) when the root itself cannot be read. An
+        index that cannot be read raises ``NotesQueryError``. Reconciling the index with the
+        vault is Core's (refresh after writes, at start, ``index_reconciliation_required``).
+        """
+        with _IndexedGraph(self) as graph:
+            if graph.get(root_id) is None:
+                reason = graph.unreadable.get(root_id, "missing")
+                return {"state": "root_unavailable", "reason": reason, "root": None,
+                        "root_ref": graph.reference(root_id), "members": [], "excluded": [],
+                        "omitted": 0, "unreadable": [], "stale": 0}  # fmt: skip
+            reader = property_progress.ProgressReader(self.schema, graph, graph)
+            found = reader.scope(root_id, also=also, exclude=exclude, limit=limit)
+
+            def summary(note_id: str) -> NoteSummary:
+                current = graph[note_id]
+                return (
+                    replace(current, progress=reader.for_note(note_id))
+                    if reader.declared(current.type)
+                    else current
+                )
+
+            result = {
+                **found,
+                "root": summary(root_id),
+                "members": [summary(note_id) for note_id in found["members"]],
+                "excluded": [summary(note_id) for note_id in found["excluded"]],
+                "unreadable": [graph.reference(note_id) for note_id in found["unreadable"]],
+                "stale": len(graph.stale),
+            }
+            if graph.stale:
+                result["state"] = "partial"
+            return result
 
     def _with_progress(
         self, summaries: Sequence[NoteSummary], grounded: Any
@@ -1930,33 +2196,7 @@ class NotesQueryService:
             if note_id in result:
                 raise NotesQueryError("Duplicate canonical note identity")
             result[note_id] = _GroundedNote(
-                NoteSummary(
-                    note_id,
-                    str(note.metadata["name"]),
-                    str(note.metadata["type"]),
-                    tuple(note.metadata.get("tags", [])),
-                    str(note.metadata["created_at"]),
-                    str(note.metadata["updated_at"]),
-                    {
-                        key: value
-                        for key, value in note.metadata.items()
-                        if key
-                        not in {
-                            "id",
-                            "name",
-                            "type",
-                            "created_at",
-                            "updated_at",
-                            "created_by",
-                            "updated_by",
-                            "revision",
-                            "schema_version",
-                            "deleted",
-                            "aliases",
-                            "tags",
-                        }
-                    },
-                ),
+                _note_summary(note),
                 path,
                 hashlib.sha256(raw.encode()).hexdigest(),
                 note.content,

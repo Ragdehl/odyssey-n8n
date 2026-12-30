@@ -2993,3 +2993,321 @@ test("a note's + opens a new thread whose origin is that note: text unchanged, t
   await flush();
   assert.equal(submissions.length, 1);
 });
+
+// #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
+function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false, rootReason = "invalid"} = {}) {
+  const calls = [];
+  const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
+  const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
+    permissions: {"notes.read": {mode: "consult"}}, permission_history: [], space: []};
+  const agents = [
+    {...base, agent_id: "pa-00000000000000a1", revision: 2, scope: {root: "ga", exclude: [...storedExclude]}, label: "Quirón · Aprender cerámica", scope_label: "Aprender cerámica"},
+    {...base, agent_id: "pa-00000000000000b2", revision: 3, alias: "Maratón", scope: {root: "gb", exclude: []}, label: "Quirón · Maratón"},
+  ];
+  const candidates = [{id: "ga", name: "Aprender cerámica", type: "goal"}, {id: "gb", name: "Correr un maratón", type: "goal"}];
+  let draft = null;
+  const threads = [{conversation_id: "agent-pa-00000000000000a1", number: 1}, {conversation_id: "agent-pa-00000000000000a1_2", number: 2}];
+  const handle = async ({operation, payload}) => {
+    calls.push({operation, payload});
+    if (operation === "conversation_agent") return {kind: operation, conversation_id: payload.conversation_id, agent: "odyssey", draft_id: null};
+    if (operation === "olimpo_agents") return {kind: operation, agents, capabilities, templates: [{template_id: "quiron", name: "Quirón"}]};
+    if (operation === "gaia_begin") {
+      draft = {draft_id: payload.draft_id, revision: 1, state: "drafting", agent_id: null, template_id: "quiron",
+        definition: {name: "Quirón", description: "Tu guía.", mission: "Acompañar.", instructions: "Guiar.", portrait: {kind: "native", id: "quiron"}},
+        permissions: {"notes.read": {mode: "consult"}}, proposed_permissions: [], simulations: [], history: [], capabilities,
+        permissions_digest: "digest-1", autonomous: []};
+      return {kind: operation, draft, conversation_id: null, scope_candidates: candidates};
+    }
+    if (operation === "gaia_save") return {kind: operation, agent: {...base, agent_id: "pa-00000000000000c3", revision: 1}, draft: {...draft, state: "saved"}};
+    if (operation === "agent_memory") return {kind: operation, memory: {revision: 0, entries: []}};
+    if (operation === "agent_activation") return {kind: operation, agent: agents[0], granted: false, preview: []};
+    if (operation === "agent_instance") {
+      // As the server: only the excluded notes the traversal meets now (ga2 and k1 are linked).
+      const excluded = (payload.scope?.exclude ?? []).filter(id => ["ga2", "k1"].includes(id)).map(id => ({id, name: id === "ga2" ? "Torno básico" : id, type: "goal"}));
+      if (unavailable) return {kind: operation, agent: agents[0], label: agents[0].label, scope_label: "Aprender cerámica", root_types: ["goal"], candidates,
+        scope: {state: "unavailable", root: null, notes: [], count: 0, excluded: [], omitted: 0, unreadable: [], stale: 0}};
+      if (rootUnreadable && !payload.scope) return {kind: operation, agent: agents[0], label: agents[0].label, scope_label: "Aprender cerámica", root_types: ["goal"],
+        candidates: [candidates[1]], candidates_unreadable: 1,
+        scope: {state: "root_unavailable", reason: rootReason, root: null, root_ref: {id: "ga", name: "Aprender cerámica", type: "goal"},
+          notes: [], count: 0, excluded: [], omitted: 0, unreadable: [], stale: 0}};
+      if (payload.scope) agents[0].scope = payload.scope;
+      return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates: unlisted ? null : candidates,
+        scope: {state: partial ? "partial" : "ok", root: candidates[0], notes: [{id: "ga2", name: "Torno básico", type: "goal"}, {id: "k1", name: "Esmaltes", type: "knowledge"}].filter(row => !excluded.some(other => other.id === row.id)),
+          count: 2, excluded, omitted: 0, unreadable: partial ? [{id: "t1", name: "Apuntarse al taller", type: "task"}] : [], stale: 0}};
+    }
+    if (operation === "agent_chat_begin") {
+      const id = payload.new_thread ? "agent-pa-00000000000000a1_3" : payload.conversation_id ?? "agent-pa-00000000000000a1";
+      if (payload.new_thread) threads.push({conversation_id: id, number: 3});
+      return {kind: operation, conversation_id: id, agent: agents[0], label: agents[0].label, threads: [...threads],
+        turns: [{role: "assistant", text: "Hola, soy Quirón.", speaker_id: agents[0].agent_id}], journal: {revision: 1, proposals: [], actions: []}};
+    }
+    if (operation === "agent_chat_turn") return {kind: operation, conversation_id: payload.conversation_id, turn: {answer: "De acuerdo.", outcomes: []}, journal: {revision: 2, proposals: [], actions: []}};
+    throw new Error(`unexpected ${operation}`);
+  };
+  return {calls, handle};
+}
+
+test("Olimpo groups a template's instances under its archetype, each named by its scope, and offers another", async () => {
+  const backend = fakeInstancesBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  const group = surface.querySelectorAll(".olimpo-archetype").find(node => node.dataset.template === "quiron");
+  assert.ok(group, "the archetype groups its instances");
+  assert.match(group.querySelector(".olimpo-archetype-count").textContent, /2 acompañamientos/);
+  assert.deepEqual(group.querySelectorAll(".olimpo-instance-scope").map(node => node.textContent), ["Aprender cerámica", "Maratón"]);
+  // The template card stays: its action adds another instance.
+  group.querySelectorAll(".olimpo-card").find(card => card.dataset.agent === "quiron").querySelector(".olimpo-card-open").click();
+  await flush();
+  const action = surface.querySelector(".olimpo-sheet-action");
+  assert.equal(action.textContent, "Añadir otro Quirón");
+  action.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  // Activation: the root is a goal the person has (the first preselected) or a new one.
+  const panel = surface.querySelector(".gaia-panel");
+  const radios = panel.querySelector(".instance-scope-chooser").querySelectorAll("input");
+  assert.deepEqual(radios.map(radio => radio.dataset.root), ["ga", "gb", "new"]);
+  assert.equal(radios[0].checked, true);
+  radios[2].checked = true; radios[2].emit("change");
+  const alias = panel.querySelector(".instance-alias").querySelector("input");
+  alias.value = "Torno"; alias.emit("input");
+  panel.querySelector(".gaia-consent").querySelectorAll("input").forEach(box => { box.checked = true; });
+  panel.querySelector(".gaia-consent").querySelector(".gaia-primary").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const saved = backend.calls.find(call => call.operation === "gaia_save");
+  assert.deepEqual(saved.payload.instance, {scope: {root: null}, alias: "Torno"});
+});
+
+test("an instance's sheet shows its scope and leaves a note out by the person's gesture; its chat has several threads", async () => {
+  const backend = fakeInstancesBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const sheet = surface.querySelector(".personal-sheet");
+  assert.equal(sheet.querySelector(".olimpo-instance-scope").textContent, "Aprender cerámica");
+  const scope = sheet.querySelector(".instance-scope");
+  assert.match(scope.querySelector(".instance-scope-root").textContent, /Objetivo raíz: Aprender cerámica/);
+  scope.querySelector(".instance-exclude").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const changed = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
+  assert.deepEqual(changed.payload.scope, {root: "ga", exclude: ["ga2"]});
+  assert.equal(changed.payload.expected_revision, 2);
+  assert.equal("permissions" in changed.payload, false); // a scope never sends permissions
+  assert.match(surface.querySelector(".instance-scope-excluded").textContent, /Torno básico/);
+  // The chat names the instance and lists its threads; a new one is the person's gesture.
+  surface.querySelector(".personal-sheet").querySelector(".olimpo-sheet-action").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const chat = surface.querySelector(".agent-chat-panel");
+  assert.equal(chat.querySelector(".olimpo-instance-scope").textContent, "Aprender cerámica");
+  assert.deepEqual(chat.querySelectorAll(".agent-chat-thread").map(tab => tab.textContent), ["Conversación 1", "Conversación 2"]);
+  chat.querySelector(".agent-chat-new-thread").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(backend.calls.filter(call => call.operation === "agent_chat_begin").at(-1).payload.new_thread, true);
+  const fresh = surface.querySelector(".agent-chat-panel");
+  find(fresh, ".gaia-composer", "textarea").value = "Hola";
+  fresh.querySelector(".gaia-composer").emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(backend.calls.find(call => call.operation === "agent_chat_turn").payload.conversation_id, "agent-pa-00000000000000a1_3");
+});
+
+test("a personal agent's threads are named in the feed by their instance: archetype, scope and number", async () => {
+  const thread = (id, number) => ({conversation_id: id, initial_message: "Hola, soy Quirón.", created_at: "2026-12-30T10:00:00Z", status: "completed", response_count: 1,
+    agent_thread: {agent_id: "pa-00000000000000a1", number, template_id: "quiron", label: "Quirón · Aprender cerámica"}});
+  const page = await mountApp({turns: [], conversations: [thread("agent-pa-00000000000000a1", 1), thread("agent-pa-00000000000000a1_2", 2)]});
+  page.elements.conversationFilter.value = "all"; page.elements.conversationFilter.emit("change");
+  await flush();
+  const titles = page.elements.feed.children.map(card => card.querySelector(".feed-open").textContent).sort();
+  assert.deepEqual(titles, ["Quirón · Aprender cerámica", "Quirón · Aprender cerámica · conversación 2"]);
+  assert.ok(page.elements.feed.children.every(card => card.dataset.agentId === "pa-00000000000000a1"));
+});
+
+test("an instance whose scope cannot be read says so and offers nothing that would replace its root; Olimpo sends the page language", async () => {
+  // REG-AGENT-SCOPE-UNREADABLE and REG-AGENT-NAME-LANGUAGE (#177 review, 30/12).
+  const backend = fakeInstancesBackend({unavailable: true});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
+  assert.equal(scope.dataset.state, "unavailable");
+  assert.match(scope.querySelector(".instance-scope-state").textContent, /No se puede leer el ámbito ahora/);
+  assert.equal(scope.querySelector(".instance-save"), null);
+  assert.equal(scope.querySelector(".instance-exclude"), null);
+  for (const operation of ["olimpo_agents", "agent_instance"]) {
+    assert.ok(backend.calls.filter(call => call.operation === operation).every(call => typeof call.payload.language === "string" && call.payload.language.length === 2), operation);
+  }
+});
+
+test("the scope part comes from the server's scope_label when it sends one", async () => {
+  const {instanceScopeText} = await import("../odyssey_web/notes.js");
+  // The label need not start with the stored name (a template's name shown in the page's language).
+  assert.equal(instanceScopeText({name: "Chiron", label: "Quirón · Aprender cerámica", scope_label: "Aprender cerámica"}), "Aprender cerámica");
+  assert.equal(instanceScopeText({name: "Quirón", label: "Quirón · Maratón (2)", scope_label: "Maratón (2)"}), "Maratón (2)");
+  assert.equal(instanceScopeText({name: "Quirón", label: "Quirón · Aprender cerámica"}), "Aprender cerámica");
+  assert.equal(instanceScopeText({name: "Mi agente", label: "Mi agente", scope_label: ""}), "");
+});
+
+test("«@Name» shared by several of the person's agents waits for an explicit choice among them; nothing is chosen for the person", async () => {
+  // #177 review B1: with two Quirón instances «@Quirón …» reached neither (and went to Hermes).
+  const backend = fakeInstancesBackend();
+  let productCalls = 0;
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle},
+    requestProductResult: async () => { productCalls += 1; throw new Error("Hermes must not receive «@Quirón»"); }});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  page.elements.form.append(page.elements.input);
+  // The suggestions name each instance by its label.
+  page.elements.input.value = "@Qui";
+  page.elements.input.emit("input");
+  const suggested = page.elements.form.querySelectorAll(".mention-option").filter(option => option.dataset.personal === "true");
+  assert.deepEqual(suggested.map(option => option.textContent), ["Quirón · Aprender cerámica", "Quirón · Maratón"]);
+  // Typed in full, the message is not sent: the person is asked which one, and keeps the text.
+  page.elements.input.value = "@Quirón ¿qué me toca hoy?";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(backend.calls.some(call => call.operation.startsWith("agent_chat")), false);
+  assert.equal(productCalls, 0);
+  assert.equal(page.elements.input.value, "@Quirón ¿qué me toca hoy?");
+  const hint = page.elements.form.querySelector(".mention-hint");
+  assert.equal(hint.dataset.kind, "choose");
+  assert.match(hint.textContent, /Tienes varios Quirón/);
+  const options = hint.querySelectorAll(".mention-option");
+  assert.deepEqual(options.map(option => option.dataset.agent), ["pa-00000000000000a1", "pa-00000000000000b2"]);
+  options[1].click();
+  assert.equal(page.elements.input.value, "@Quirón ¿qué me toca hoy?");
+  assert.equal(page.elements.form.querySelector(".mention-personal").dataset.agent, "pa-00000000000000b2");
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(backend.calls.find(call => call.operation === "agent_chat_begin").payload.agent_id, "pa-00000000000000b2");
+  assert.equal(productCalls, 0);
+});
+
+test("«@Name» resolution: one agent by its name; several only by the person's explicit choice", () => {
+  const agents = [{agent_id: "pa-1", name: "Quirón"}, {agent_id: "pa-2", name: "Quirón"}, {agent_id: "pa-3", name: "Clío"}];
+  assert.deepEqual(personalAgentMention("@Clio hola", agents), {agent: agents[2], request: "hola"});
+  assert.deepEqual(personalAgentMention("@quiron hola", agents), {ambiguous: [agents[0], agents[1]], request: "hola"});
+  assert.deepEqual(personalAgentMention("@quiron hola", agents, "pa-2"), {agent: agents[1], request: "hola"});
+  // A choice that is not one of those agents settles nothing.
+  assert.deepEqual(personalAgentMention("@quiron hola", agents, "pa-3"), {ambiguous: [agents[0], agents[1]], request: "hola"});
+});
+
+test("an instance's exclusions are kept as saved, also those not linked now; a gesture changes only its own note", async () => {
+  // #177 review B2: «kgone» was left out earlier and is not linked to the goal now.
+  const backend = fakeInstancesBackend({storedExclude: ["kgone"]});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  surface.querySelector(".personal-sheet").querySelector(".instance-exclude").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const left = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
+  assert.deepEqual(left.payload.scope, {root: "ga", exclude: ["kgone", "ga2"]});
+  surface.querySelector(".personal-sheet").querySelector(".instance-include").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const back = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
+  assert.deepEqual(back.payload.scope, {root: "ga", exclude: ["kgone"]});
+});
+
+test("a root note that cannot be read can be replaced from the sheet; unreadable candidates are counted, not shown", async () => {
+  // #177 review B4: the person corrects the root; memory and threads are the server's and stay.
+  const backend = fakeInstancesBackend({rootUnreadable: true});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
+  assert.match(scope.querySelector(".instance-scope-state").textContent, /La nota raíz no se puede leer ahora/);
+  assert.match(scope.querySelector(".instance-unreadable").textContent, /1 notas no se pueden leer/);
+  // Nothing is replaced until the person saves: the chooser offers the readable goals.
+  assert.equal(backend.calls.some(call => call.operation === "agent_instance" && call.payload.scope), false);
+  const radio = scope.querySelectorAll("input").find(input => input.dataset.root === "gb");
+  radio.checked = true; radio.emit("change");
+  scope.querySelector(".instance-save").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const saved = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
+  assert.deepEqual(saved.payload.scope, {root: "gb", exclude: []});
+  assert.equal("permissions" in saved.payload, false);
+});
+
+test("a root the index places where it no longer is says the index is behind, and another may be chosen", async () => {
+  // #191 option A: Core reconciles the index; until then the sheet says so and offers a choice.
+  const backend = fakeInstancesBackend({rootUnreadable: true, rootReason: "index_behind"});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
+  assert.match(scope.querySelector(".instance-scope-state").textContent, /volverá al reconciliarse el índice/);
+  assert.ok(scope.querySelector(".instance-scope-chooser"));
+  // Nothing preselected; saving without a pick never stores «a new goal» nor drops exclusions.
+  assert.equal(scope.querySelectorAll("input").some(input => input.checked), false);
+  scope.querySelector(".instance-save").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(backend.calls.some(call => call.operation === "agent_instance" && call.payload.scope), false);
+});
+
+test("a partial scope names the linked notes that cannot be read and keeps following the rest", async () => {
+  // #191: an unreadable task is named (as the index recorded it), never silently left out.
+  const backend = fakeInstancesBackend({partial: true});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
+  assert.match(scope.querySelector(".instance-scope-root").textContent, /Aprender cerámica/);
+  assert.deepEqual(scope.querySelector(".instance-scope-notes").querySelectorAll("li").map(item => item.dataset.noteId), ["ga2", "k1"]);
+  assert.match(scope.querySelector(".instance-unreadable").textContent, /1 notas enlazadas no se pueden leer ahora; el progreso que depende de ellas es desconocido/);
+  assert.deepEqual(scope.querySelector(".instance-scope-unreadable").querySelectorAll("li").map(item => item.textContent), ["Apuntarse al taller"]);
+});
+
+test("root candidates that cannot be listed are said so, never «you have no goals»", async () => {
+  // #191 final review: without the index the chooser said the person had no goals.
+  const backend = fakeInstancesBackend({unlisted: true});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const change = surface.querySelector(".personal-sheet").querySelector(".instance-change");
+  assert.match(change.querySelector(".instance-candidates-unavailable").textContent, /No se pueden listar tus objetivos ahora/);
+  assert.doesNotMatch(change.textContent, /Aún no tienes objetivos/);
+});
+
+test("a pick among agents sharing a name holds only for that mention: cleared, the next one asks again", async () => {
+  // #191 final review: the earlier pick was reused for a later «@Quirón …» without asking.
+  const backend = fakeInstancesBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle},
+    requestProductResult: async () => { throw new Error("Hermes must not receive «@Quirón»"); }});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  page.elements.form.append(page.elements.input);
+  page.elements.input.value = "@Quirón hola";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  page.elements.form.querySelector(".mention-hint").querySelectorAll(".mention-option")[1].click();
+  assert.equal(page.elements.form.querySelector(".mention-personal").dataset.agent, "pa-00000000000000b2");
+  // The person clears the composer, then writes to «@Quirón» again: they are asked again.
+  page.elements.input.value = "";
+  page.elements.input.emit("input");
+  page.elements.input.value = "@Quirón otra cosa";
+  page.elements.input.emit("input");
+  page.elements.form.emit("submit", {preventDefault() {}});
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(page.elements.form.querySelector(".mention-hint").dataset.kind, "choose");
+  assert.equal(backend.calls.some(call => call.operation.startsWith("agent_chat")), false);
+});

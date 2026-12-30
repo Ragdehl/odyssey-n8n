@@ -73,8 +73,10 @@ def test_activating_a_template_needs_consent_and_grants_nothing_before(tmp_path)
         "progress",
     ]
     assert executed == [] and _vault_digest(tmp_path) == before  # no note, no type published
-    with pytest.raises(Exception, match="already active"):
-        _op(runtime, ALEX, "gaia_begin", draft_id="gaia-quiron-2", template_id="quiron")
+    # #177: a second activation is a second instance with its own consent, never a copy.
+    second = _op(runtime, ALEX, "gaia_begin", draft_id="gaia-quiron-2", template_id="quiron")
+    assert second["draft"]["template_id"] == "quiron"
+    assert "agent_id" not in second["draft"] or second["draft"]["agent_id"] is None
     # Another account activates its own instance; nothing is shared.
     assert _op(runtime, BEA, "olimpo_agents")["agents"] == []
     other = _op(runtime, BEA, "gaia_begin", draft_id="gaia-quiron", template_id="quiron")

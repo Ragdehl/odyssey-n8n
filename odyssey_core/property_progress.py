@@ -23,6 +23,12 @@ children whose type declares a completion (the «Contains» counter): it is read
 The result is ``{"mode", "state", "value", "basis"}``. ``state`` is ``ok``, ``not_computable``
 (no base: missing values, no counted notes) or ``cycle`` (a progress that depends on itself);
 ``value`` is an integer percentage only when ``state`` is ``ok``. Nothing is invented.
+
+``ProgressReader.scope`` reuses the same declared relations to bound a note's neighbourhood (an
+agent instance's scope, #177): from a root it follows, for each note reached, the relations
+sources of its type's progress properties plus any ``also`` sources a caller adds (same shape,
+with ``on``: the type the source applies to), cuts ``exclude`` branches and stops at a limit.
+It reads only what the schema declares, never the whole graph and never a model.
 """
 
 from __future__ import annotations
@@ -215,10 +221,19 @@ class ProgressReader:
 
     ``notes`` maps a stable note id to an object with ``type`` and ``properties`` (Core's
     grounded summaries). The reverse relation index is built once, on first use.
+
+    ``graph`` (optional, #177) reads only what is reached instead: ``notes`` is then looked up
+    note by note, ``graph.incoming(type, property, note_id)`` gives the notes whose property
+    names that note (the notes index), and ``graph.unreadable_type(note_id)`` the type a known
+    note had when it was indexed if it cannot be read now. A relation that reaches such a note
+    makes the progress depending on it ``unknown`` (never computed from the readable rest).
     """
 
-    def __init__(self, schema: Mapping[str, Any], notes: Mapping[str, Any]) -> None:
+    def __init__(
+        self, schema: Mapping[str, Any], notes: Mapping[str, Any], graph: Any = None
+    ) -> None:
         self._notes = notes
+        self._graph = graph
         self._definitions = {
             row["id"]: {
                 item["id"]: item
@@ -242,6 +257,7 @@ class ProgressReader:
             and item.get("value_type") in _NOTE_TYPES
         ]
         self._incoming: dict[tuple[str, str], dict[str, list[str]]] | None = None
+        self._extra_incoming: dict[tuple[str, str], dict[str, list[str]]] = {}
 
     def declared(self, type_id: str) -> Sequence[str]:
         return tuple(self._definitions.get(type_id, {}))
@@ -286,6 +302,124 @@ class ProgressReader:
             self._incoming = index
         return self._incoming
 
+    def _incoming_for(self, key: tuple[str, str]) -> dict[str, list[str]]:
+        if self._graph is not None:  # read on demand, once per relation and note
+            if key not in self._extra_incoming:
+                self._extra_incoming[key] = _GraphIncoming(self._graph, key)
+            return self._extra_incoming[key]
+        index = self._incoming_index()
+        if key in index:
+            return index[key]
+        if key not in self._extra_incoming:
+            found: dict[str, list[str]] = {}
+            for source_id in sorted(self._notes):
+                note = self._notes[source_id]
+                if note.type == key[0]:
+                    for target in _ids(note.properties.get(key[1])):
+                        found.setdefault(target, []).append(source_id)
+            self._extra_incoming[key] = found
+        return self._extra_incoming[key]
+
+    def related(self, note_id: str, source: Mapping[str, Any]) -> list[str]:
+        """The notes one declared relations source reaches from this note, in a stable order."""
+        if source["direction"] == "incoming":
+            candidates = self._incoming_for((source["type"], source["property"])).get(note_id, [])
+        else:
+            candidates = _ids(self._notes[note_id].properties.get(source["property"]))
+        found: list[str] = []
+        for related_id in candidates:
+            other = self._notes.get(related_id)
+            if other is None or other.type != source["type"] or related_id in found:
+                continue
+            if (
+                self._graph is not None
+                and source["direction"] == "incoming"
+                and note_id not in _ids(other.properties.get(source["property"]))
+            ):
+                continue  # indexed relation the note's current Markdown no longer holds
+            if "exclude" in source and _holds(other.properties, source["exclude"]):
+                continue
+            found.append(related_id)
+        return found
+
+    def unreadable_related(self, note_id: str, source: Mapping[str, Any]) -> list[str]:
+        """The notes this source names that are known (indexed with the source's type) but cannot
+        be read now; always empty without a ``graph``."""
+        if self._graph is None:
+            return []
+        if source["direction"] == "incoming":
+            candidates = self._incoming_for((source["type"], source["property"])).get(note_id, [])
+        else:
+            candidates = _ids(self._notes[note_id].properties.get(source["property"]))
+        return [
+            related_id
+            for related_id in dict.fromkeys(candidates)
+            if self._notes.get(related_id) is None
+            and self._graph.unreadable_type(related_id) == source["type"]
+        ]
+
+    def relation_sources(self, type_id: str) -> list[Mapping[str, Any]]:
+        """Every relations source the type's progress properties declare, in schema order."""
+        return [
+            source
+            for definition in self._definitions.get(type_id, {}).values()
+            if definition["constraints"]["progress"]["mode"] == "relations"
+            for source in definition["constraints"]["progress"]["sources"]
+        ]
+
+    def scope(
+        self,
+        root_id: str,
+        *,
+        also: Sequence[Mapping[str, Any]] = (),
+        exclude: Sequence[str] = (),
+        limit: int = 200,
+        depth: int = 8,
+    ) -> dict[str, Any]:
+        """The notes linked to ``root_id`` by declared relations, breadth first and bounded.
+
+        ``members`` (root excluded) are in discovery order; ``excluded`` are the ``exclude``
+        notes actually met (their branch is not followed); ``omitted`` counts the notes met
+        once ``limit`` was reached; ``unreadable`` are linked notes known but not readable now
+        (their branch cannot be followed: the state is then ``partial``). A cycle simply meets a
+        note already seen.
+        """
+        if self._notes.get(root_id) is None:
+            return {"state": "root_missing", "root": root_id, "members": [], "excluded": [],
+                    "omitted": 0, "unreadable": []}  # fmt: skip
+        cut = set(exclude) - {root_id}
+        seen, members, excluded, omitted = {root_id}, [], [], set()
+        unreadable: list[str] = []
+        frontier = [root_id]
+        for _level in range(depth):
+            following: list[str] = []
+            for note_id in frontier:
+                note_type = self._notes[note_id].type
+                sources = [*self.relation_sources(note_type),
+                           *(row for row in also if row.get("on") == note_type)]  # fmt: skip
+                for source in sources:
+                    for related_id in self.unreadable_related(note_id, source):
+                        if related_id not in seen and related_id not in cut:
+                            seen.add(related_id)
+                            unreadable.append(related_id)
+                    for related_id in self.related(note_id, source):
+                        if related_id in seen:
+                            continue
+                        if related_id in cut:
+                            seen.add(related_id)
+                            excluded.append(related_id)
+                        elif len(members) >= limit:
+                            omitted.add(related_id)
+                        else:
+                            seen.add(related_id)
+                            members.append(related_id)
+                            following.append(related_id)
+            if not following:
+                break
+            frontier = following
+        return {"state": "partial" if unreadable else "ok", "root": root_id, "members": members,
+                "excluded": excluded, "omitted": len(omitted), "unreadable": unreadable}  # fmt: skip
+
     def _value(
         self, note_id: str, field_id: str, path: frozenset[tuple[str, str]]
     ) -> dict[str, Any]:
@@ -319,20 +453,14 @@ class ProgressReader:
         sources: Sequence[Mapping[str, Any]],
         path: frozenset[tuple[str, str]],
     ) -> dict[str, Any]:
-        properties = self._notes[note_id].properties
         counted: dict[str, float] = {}
         done = 0
         for source in sources:
-            if source["direction"] == "incoming":
-                related = self._incoming_index().get((source["type"], source["property"]), {})
-                candidates = related.get(note_id, [])
-            else:
-                candidates = _ids(properties.get(source["property"]))
-            for related_id in candidates:
-                other = self._notes.get(related_id)
-                if related_id in counted or other is None or other.type != source["type"]:
-                    continue
-                if "exclude" in source and _holds(other.properties, source["exclude"]):
+            if self.unreadable_related(note_id, source):
+                return _result(mode, "unknown")  # a counted note cannot be read now
+            for related_id in self.related(note_id, source):
+                other = self._notes[related_id]
+                if related_id in counted:
                     continue
                 if "done" in source or "completion" in source:
                     if "done" in source:
@@ -351,11 +479,24 @@ class ProgressReader:
                 if (related_id, source["progress"]) in path:
                     return _result(mode, "cycle")
                 child = self._value(related_id, source["progress"], path)
-                if child["state"] == "cycle":
-                    return _result(mode, "cycle")
+                if child["state"] in {"cycle", "unknown"}:
+                    return _result(mode, child["state"])
                 if child["state"] == "ok":
                     counted[related_id] = min(child["value"], 100) / 100
         if not counted:
             return _result(mode, "not_computable", counted=0)
         percent = int(round_half_away(100 * sum(counted.values()) / len(counted)))
         return _result(mode, "ok", percent, counted=len(counted), done=done)
+
+
+class _GraphIncoming(dict):
+    """``{note_id: [source ids]}`` for one incoming relation, read from the graph on demand."""
+
+    def __init__(self, graph: Any, key: tuple[str, str]) -> None:
+        super().__init__()
+        self._graph, self._key = graph, key
+
+    def get(self, note_id: str, default: Any = None) -> list[str]:  # type: ignore[override]
+        if note_id not in self:
+            self[note_id] = list(self._graph.incoming(self._key[0], self._key[1], note_id))
+        return dict.get(self, note_id, default)

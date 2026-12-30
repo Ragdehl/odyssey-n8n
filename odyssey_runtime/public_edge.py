@@ -315,13 +315,13 @@ _FORGE_FIELDS = {
     "follow_up": ("conversation_id", "state"),
     # Olimpo phase 2: personal agents, Gaia's drafts and agent memory; the runtime checks each
     # payload exactly.
-    "olimpo_agents": (),
-    "gaia_begin": ("agent_id", "draft_id", "template_id"),
+    "olimpo_agents": ("language",),
+    "gaia_begin": ("agent_id", "draft_id", "language", "template_id"),
     "gaia_load": ("draft_id",),
     "gaia_update": ("definition", "draft_id", "expected_revision", "permissions"),
     "gaia_turn": ("draft_id", "expected_revision", "language", "message", "request_id"),
     "gaia_simulate": ("draft_id", "expected_revision"),
-    "gaia_save": ("consent", "draft_id", "expected_revision"),
+    "gaia_save": ("consent", "draft_id", "expected_revision", "instance"),
     "gaia_close": ("draft_id", "expected_revision"),
     "agent_activation": ("activation", "agent_id", "expected_revision"),
     "link_preview": ("url",),
@@ -341,6 +341,7 @@ _FORGE_FIELDS = {
         "request_id",
     ),
     "agent_space": ("agent_id",),
+    "agent_instance": ("agent_id", "alias", "candidates", "expected_revision", "language", "scope"),
     "agent_types": ("agent_id", "bindings", "expected_revision", "language", "prepare"),
     "personal_agent_permissions": ("agent_id", "consent", "expected_revision", "permissions"),
     "personal_agent_delete": ("agent_id", "expected_revision"),
@@ -354,8 +355,8 @@ _FORGE_FIELDS = {
         "text",
     ),
     # Olimpo phase 3: talking with a saved personal agent; the runtime checks each payload.
-    "agent_chat_begin": ("agent_id", "language"),
-    "agent_chat_turn": ("agent_id", "language", "message", "request_id"),
+    "agent_chat_begin": ("agent_id", "conversation_id", "language", "new_thread"),
+    "agent_chat_turn": ("agent_id", "conversation_id", "language", "message", "request_id"),
     "agent_chat_decide": ("agent_id", "decision", "language", "proposal_id"),
     # Mnemósine (26/12/2026): the person's own companion; the runtime checks each payload.
     "mnemosyne_state": (),
