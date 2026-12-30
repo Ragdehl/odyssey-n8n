@@ -15,9 +15,11 @@ Autorización de Edgar (30/12): MVP de fotos desde cámara o galería en el comp
    - después, recibo durable de la cola → turno del usuario.
 
    El texto del mensaje no cambia y ningún modelo ve la foto.
-3. **Facts.** Core envuelve la ejecución en cola del mensaje en `fact_attachments(...)` (`odyssey_core/atomic_facts.py`). Cada fact que escribe ese mensaje termina con `![foto](assets/<nombre>)`.
-   - No hay decisión semántica: la foto acompaña a todo lo que el mensaje registra.
-   - Un mensaje que no escribe facts (READ, aclaración) deja la foto solo en el chat.
+3. **Facts** (corregido tras la validación móvil, ver más abajo).
+   - El agente único sabe que el mensaje trae fotos (`foto1`, `foto2`…), pero no su contenido.
+   - En cada fact de su plan indica en `attachments` las fotos de las que trata ese fact.
+   - Core escribe `![foto](assets/<nombre>)` solo en esos facts y nunca copia la foto al resto.
+   - Un mensaje que no escribe facts (READ, aclaración), o cuyos facts no tratan de la foto, la deja solo en el chat.
    - Borrar el fact quita su referencia.
 4. **Visualización.**
    - El chat muestra las fotos bajo el texto del turno de usuario, también tras recargar.
@@ -66,6 +68,46 @@ Además haría falta una implementación de `AssetStore` sobre esa raíz, con un
 - El backup restic de `/data/odyssey-dev` incluye la bóveda entera, con `assets/`.
 - Borrar un fact o una nota quita la referencia; el archivo se queda, porque otras referencias pueden usarlo.
 - **Pendiente:** no hay recolección de fotos huérfanas, las elegidas y retiradas antes de enviar o las que solo aparecen en el chat. La cuota acota su crecimiento.
+
+## Correcciones de la validación móvil (30/12/2026)
+
+Edgar autorizó corregir dos observaciones de la prueba en el móvil. Se reproducen con datos sintéticos; la traza de DEV solo se leyó para el diagnóstico y no se copia aquí.
+
+**1. La foto aparecía en el fact principal y en un fact derivado.**
+- Una visita con foto creaba también la nota de un lugar nuevo, con su fact de identidad (`only_if_new`).
+- Core envolvía la ejecución del mensaje en `fact_attachments(...)` y pegaba la foto a **todos** los facts.
+- Ahora decide el plan, por significado, y Core solo traduce:
+  - el agente recibe un `core_context` `message_photos` (mismo mecanismo que la creación confirmada de referencias) con los identificadores de las fotos y ninguna descripción;
+  - `submit_plan.facts[].attachments` dice qué fotos pertenecen a cada fact;
+  - el adaptador (`AgentWritePlanner._with_photos`) añade la referencia solo a esos facts. Ignora cualquier identificador que no sea una foto de este mensaje, porque es una comprobación técnica y no semántica.
+- La lista de fotos se guarda en la preparación durable (`attachments`), así que una unidad que se ejecuta tras un reinicio encuentra la misma foto.
+- Desaparece `fact_attachments`; `atomic_facts.photo_reference(nombre)` escribe la referencia y valida el nombre.
+- **Copia física única**, comprobada en el test: los bytes se guardan una sola vez, por hash, al subirlos. Un fact solo contiene la referencia y no se copia ningún archivo.
+
+**2. Un texto breve con foto terminaba en una aclaración.**
+- Traza de DEV, solo leída:
+  - el agente único recibió únicamente el texto, sin ninguna señal de la foto;
+  - pidió aclarar si había que proponer o registrar;
+  - después Apolo (`apolo.outcome`) redactó esa pregunta.
+- La intención no se perdía en ningún clasificador: el planner no sabía que la foto formaba parte del mensaje.
+- Con la corrección 1, el agente sabe que el texto acompaña a unas fotos («un texto breve puede nombrar lo que muestran»). Es una orientación, sin regla por frase y sin análisis visual.
+- **Efecto semántico no evaluado:** necesita llamadas live, que no están autorizadas. Los tests offline comprueban solo el contrato:
+  - con foto, el agente recibe el contexto;
+  - sin foto, la entrada no cambia.
+- Caso para la batería: REG-PHOTOS-188-FACT, live pendiente.
+
+**Cadena histórica (`chain`).** No tiene ninguna etapa que elija el fact de una foto: las fotos se quedan en el chat.
+
+### Apolo hoy (auditoría, sin retirar nada)
+
+| Responsabilidad | Modo agente único (DEV) | Cadena histórica |
+|---|---|---|
+| Revisión WRITE antes del commit (`apolo_review_write`) | Retirada desde el 18/12 (adaptador `None`) | Activa |
+| Redactar aclaraciones y resultados no completados (`apolo.outcome`, `speaker_id: apolo`) | **Activa**: reformula la pregunta o el resultado que decidió el agente o Core | Activa |
+| Respuesta READ | La redacta el agente; viaja en el campo heredado `action.apolo` | Apolo (`apolo_answer`) |
+| Confirmación de una escritura completada | Frase del agente (`write_confirmations`) | Apolo |
+
+En la conversación, la aclaración aparece con la identidad de Apolo aunque quien decidió preguntar fue el agente único. Cambiarlo, o retirar `apolo.outcome`, es una decisión aparte.
 
 ## Fuera del MVP
 

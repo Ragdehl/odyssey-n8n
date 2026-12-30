@@ -396,8 +396,15 @@ textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; b
 .photo-preview.is-uploading img { opacity: .5; }
 .photo-remove { position: absolute; top: .15rem; right: .15rem; min-height: 1.9rem; width: 1.9rem; padding: 0; border-radius: 50%; background: rgba(23, 32, 51, .72); color: #fff; font-size: 1.1rem; line-height: 1; }
 .photo-status { margin: 0; color: #8a4b12; font-size: .8rem; }
-.photo-controls { grid-column: 1 / -1; order: 2; display: flex; gap: .4rem; }
-.photo-pick { min-height: 2.4rem; padding: .4rem .7rem; background: transparent; color: inherit; border: 1px solid currentColor; opacity: .85; font-weight: 600; font-size: .85rem; }
+.photo-controls { grid-column: 1 / -1; order: 2; position: relative; display: flex; gap: .4rem; }
+.photo-controls[hidden] { display: none; }
+.attach-toggle { display: inline-grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; border-radius: 50%; background: transparent; color: inherit; border: 1px solid currentColor; opacity: .85; }
+.attach-toggle[aria-expanded="true"] { opacity: 1; }
+.attach-toggle:focus-visible, .attach-menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.attach-icon { width: 1.3rem; height: 1.3rem; }
+.attach-menu { position: absolute; bottom: calc(100% + .35rem); left: 0; z-index: 20; display: grid; gap: .35rem; min-width: 12rem; padding: .5rem; border-radius: .75rem; background: var(--surface); color: var(--ink); box-shadow: 0 .4rem 1.4rem rgb(0 0 0 / 22%); }
+.attach-menu[hidden] { display: none; }
+.photo-pick { min-height: 2.75rem; padding: .4rem .75rem; border-radius: .5rem; background: var(--control); color: var(--control-ink); text-align: left; font-weight: 600; font-size: .9rem; }
 .message-photos { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
 .photo { display: block; max-width: 100%; border-radius: .6rem; background: #eef0f5; }
 .message-photo { width: min(100%, 11rem); max-height: 14rem; object-fit: cover; }

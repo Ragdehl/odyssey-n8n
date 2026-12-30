@@ -27,7 +27,7 @@ from odyssey_core.application import (
     allocate_request_id,
     execute_request,
 )
-from odyssey_core.atomic_facts import fact_attachments, parse_atomic_facts
+from odyssey_core.atomic_facts import parse_atomic_facts
 from odyssey_core.calendar_queries import (
     CalendarDayView,
     CalendarMonth,
@@ -1112,11 +1112,9 @@ class RuntimeComposition:
                     ),
                 }
                 core_kwargs["before_effect"] = before_effect
-                # Photos sent with the message travel with every fact it records (#188).
-                with fact_attachments(receipt.get("attachments") or ()):
-                    result = self.core_execute(
-                        receipt["message"], unit_request_id, actor, None, **core_kwargs
-                    )
+                result = self.core_execute(
+                    receipt["message"], unit_request_id, actor, None, **core_kwargs
+                )
                 result = self._complete_execution(result, started, started)
                 result = _present_read_visualizations(
                     result,
@@ -7714,8 +7712,12 @@ def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComp
                     confirmed_reference=receipt["confirmed_reference"],
                 )
             else:
+                # Photos sent with the message (#188): the planner knows they are there and
+                # chooses the facts they belong to; no model sees their content.
                 prepared = planner.prepare_request(
-                    receipt["message"], receipt["conversation_context"]
+                    receipt["message"],
+                    receipt["conversation_context"],
+                    attachments=tuple(receipt.get("attachments") or ()),
                 )
         except Exception as error:
             prepared = None

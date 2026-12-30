@@ -372,8 +372,12 @@ class SequentialWritePlanner:
         conversation_context: Sequence[Mapping[str, str]] = (),
         *,
         resolve_instructions: bool = False,
+        attachments: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Prepare autonomous units before Atlas, retaining the original Orfeo decision.
+
+        ``attachments`` (photos sent with the message, #188) are not offered to this historical
+        chain: none of its stages chooses the fact a photo belongs to, so they stay in the chat.
 
         The returned payload contains no resolved note IDs or knowledge retrieved from the vault.
         Units that require a prior execution result remain deferred; no result is invented.
