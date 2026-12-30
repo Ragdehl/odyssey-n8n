@@ -578,3 +578,38 @@ def test_a_root_whose_front_matter_cannot_be_parsed_is_named_unreadable(world) -
     (world["tmp_path"] / "vault" / "stray.md").write_text("no front matter at all\n")
     shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"])
     assert shown["scope"]["state"] == "ok" and shown["scope"]["unreadable"] == 1
+
+
+def test_an_unreadable_plan_row_marks_the_plan_unavailable_not_the_space(world) -> None:
+    """REG-AGENT-SPACE-PLAN-ROW (#191 review P3, 30/12): relating the plan's calendar rows reads
+    their notes outside the per-section handling, so one row whose note could not be read failed
+    the whole space of an instance without scope (the whole account, as before #177). Now the
+    plan says it cannot be shown, with the reason, and the other sections stay."""
+
+    class Row:
+        def __init__(self, note_id: str) -> None:
+            self.note_id, self.note_type, self.name, self.status = (
+                note_id,
+                "task",
+                note_id,
+                "pending",
+            )
+            self.deadline = self.target_date = None
+            self.overdue = False
+
+    class Calendar:
+        def actionable(self, *_args):
+            return type("Listing", (), {"overdue": [], "open": [Row("t1")]})()
+
+    runtime = world["runtime"]
+    runtime.calendar_service = Calendar()
+    agent = _activate(runtime, "gaia-q1")  # no scope: the whole account
+    _break_note(world, "t1")
+    space = _op(runtime, ALEX, "agent_space", agent_id=agent["agent_id"])
+    by_id = {section["id"]: section for section in space["sections"]}
+    assert by_id["plan"]["unavailable"] is True and by_id["plan"]["reason"]
+    assert "items" not in by_id["plan"]
+    # The notes sections of an instance without scope read the existing feed, which already says
+    # per section that it cannot load; sections that do not read notes stay.
+    assert by_id["goals"]["unavailable"] is True
+    assert not by_id["progress"].get("unavailable") and not by_id["reviews"].get("unavailable")

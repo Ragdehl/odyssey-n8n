@@ -2969,7 +2969,15 @@ class RuntimeComposition:
                 # Calendar rows carry no properties: read those notes' current summaries (one
                 # grounded read; a 64-row page exceeded the query limit of 40 and failed the
                 # whole space whenever the plan had a row, found 30/12 while testing #177).
-                found = self.notes_service.summaries([str(item["note_id"]) for item in items])
+                try:
+                    found = self.notes_service.summaries([str(item["note_id"]) for item in items])
+                except (NotesQueryError, OSError) as error:
+                    # A row's note cannot be read now: this section says so, as a section that
+                    # fails to load does, instead of failing the whole space (#191 review, P3).
+                    out.pop("items", None)
+                    out["unavailable"] = True
+                    out["reason"] = str(error)[:120]
+                    continue
                 properties = {key: _summary_to_response(item) for key, item in found.items()}
                 items = [{**item, **properties.get(str(item["note_id"]), {})} for item in items]
             others = [
