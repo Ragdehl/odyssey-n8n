@@ -519,9 +519,35 @@ export function messagePhotos(names, {documentImpl = globalThis.document, alt = 
   return strip;
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ATTACH_SOURCES = Object.freeze([
+  {key: "camera", accept: "image/*", capture: true},
+  {key: "gallery", accept: "image/*", capture: false},
+]);
+
+/** A paperclip, drawn inline (the page's CSP allows no external image for it). */
+function attachIcon(documentImpl) {
+  if (typeof documentImpl.createElementNS !== "function") return null;
+  const svg = documentImpl.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("class", "attach-icon");
+  const path = documentImpl.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M20.5 11.6 12.3 19.8a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.9");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  return svg;
+}
+
 /**
- * The composer's photo controls: «camera» and «gallery» buttons and a tray of previews, each
- * with a remove button. ``upload(file)`` stores one photo and resolves to its name.
+ * The composer's photo controls: one attach icon whose menu offers the camera and the gallery,
+ * and a tray of previews, each with a remove button. ``upload(file)`` stores one photo and
+ * resolves to its name.
  */
 export function photoComposer({upload, translate = (key) => key, documentImpl = globalThis.document, onChange = () => {}} = {}) {
   const items = [];
@@ -585,23 +611,51 @@ export function photoComposer({upload, translate = (key) => key, documentImpl = 
     }
   };
 
-  const picker = (key, capture) => {
+  // One attach control (#188 feedback): an icon that opens a small menu of sources. A future
+  // source (documents) is one more entry in ATTACH_SOURCES.
+  const toggle = documentImpl.createElement("button");
+  toggle.type = "button";
+  toggle.className = "attach-toggle";
+  toggle.setAttribute("aria-label", translate("attach.label"));
+  toggle.title = translate("attach.label");
+  toggle.setAttribute("aria-haspopup", "true");
+  toggle.setAttribute("aria-expanded", "false");
+  const icon = attachIcon(documentImpl);
+  if (icon) toggle.append(icon);
+  const menu = documentImpl.createElement("div");
+  menu.className = "attach-menu";
+  menu.setAttribute("role", "group");
+  menu.setAttribute("aria-label", translate("attach.menu"));
+  menu.hidden = true;
+  const setOpen = (open) => {
+    menu.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) [...(menu.children ?? [])].find((node) => node.tagName?.toLowerCase() === "button")?.focus?.();
+  };
+  toggle.addEventListener("click", () => setOpen(menu.hidden));
+  controls.addEventListener?.("keydown", (event) => {
+    if (event.key === "Escape" && !menu.hidden) { setOpen(false); toggle.focus?.(); }
+  });
+  controls.addEventListener?.("focusout", (event) => {
+    if (event.relatedTarget && !controls.contains?.(event.relatedTarget)) setOpen(false);
+  });
+  const fields = [];
+  for (const source of ATTACH_SOURCES) {
     const field = documentImpl.createElement("input");
     field.type = "file";
-    field.accept = "image/*";
+    field.accept = source.accept;
     field.hidden = true;
-    if (capture) field.setAttribute("capture", "environment"); else field.multiple = true;
+    if (source.capture) field.setAttribute("capture", "environment"); else field.multiple = true;
     field.addEventListener("change", () => { void add(field.files); field.value = ""; });
-    const button = documentImpl.createElement("button");
-    button.type = "button";
-    button.className = `photo-pick photo-${key}`;
-    button.textContent = translate(`photo.${key}`);
-    button.setAttribute("aria-label", translate(`photo.${key}Label`));
-    button.addEventListener("click", () => field.click());
-    controls.append(button, field);
-  };
-  picker("camera", true);
-  picker("gallery", false);
+    const item = documentImpl.createElement("button");
+    item.type = "button";
+    item.className = `photo-pick photo-${source.key}`;
+    item.textContent = translate(`photo.${source.key}Label`);
+    item.addEventListener("click", () => { setOpen(false); field.click(); });
+    menu.append(item);
+    fields.push(field);
+  }
+  controls.append(toggle, menu, ...fields);
 
   return {
     controls, tray, status, add,

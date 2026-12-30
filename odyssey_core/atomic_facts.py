@@ -5,9 +5,6 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 
@@ -25,29 +22,18 @@ _LEVEL_ONE_HEADING = re.compile(r"^# .+$", re.MULTILINE)
 
 
 _ASSET_NAME = re.compile(r"[0-9a-f]{24}\.webp")
-# Photos sent with the message being executed (#188). Set by the runtime around one queued
-# execution; every fact Core renders for that message carries a reference to each photo, so the
-# photo travels with what the message recorded. The bytes are stored once (by content name).
-_FACT_ATTACHMENTS: ContextVar[tuple[str, ...]] = ContextVar("fact_attachments", default=())
 
 
-@contextmanager
-def fact_attachments(names: Sequence[str]) -> Iterator[None]:
-    """Attach these stored photos to every fact rendered inside the block."""
-    names = tuple(names)
-    if any(not isinstance(name, str) or _ASSET_NAME.fullmatch(name) is None for name in names):
-        raise ValueError("fact attachments must be stored photo names")
-    token = _FACT_ATTACHMENTS.set(names)
-    try:
-        yield
-    finally:
-        _FACT_ATTACHMENTS.reset(token)
+def photo_reference(name: str) -> str:
+    """The Markdown that shows one stored photo inside a fact (#188).
 
-
-def _with_attachments(text: str) -> str:
-    names = _FACT_ATTACHMENTS.get()
-    present = [name for name in names if f"(assets/{name})" not in text]
-    return " ".join([text, *(f"![foto](assets/{name})" for name in present)])
+    Which fact a photo belongs to is decided by the planner (by meaning, #188 feedback of
+    30/12/2026): Core only writes the reference for the facts the plan names, never for every
+    fact of the message. The bytes are stored once, under this content name.
+    """
+    if not isinstance(name, str) or _ASSET_NAME.fullmatch(name) is None:
+        raise ValueError("a fact photo must be a stored photo name")
+    return f"![foto](assets/{name})"
 
 
 class AtomicFactError(ValueError):
@@ -362,8 +348,7 @@ def _fact_blocks(
             not isinstance(reference, FactReference) for reference in fact_references
         ):
             raise AtomicFactError("Atomic fact references must be ordered FactReference tuples")
-        rendered = _with_attachments(text.strip())
-        block = f"- {rendered}\n  <!-- odyssey:fact request={request_id} ordinal={ordinal} -->"
+        block = f"- {text.strip()}\n  <!-- odyssey:fact request={request_id} ordinal={ordinal} -->"
         metadata = _render_references(fact_references)
         blocks.append(block + (f"\n{metadata}" if metadata else ""))
     return tuple(blocks)

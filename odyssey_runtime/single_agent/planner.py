@@ -21,7 +21,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
-from odyssey_core.atomic_facts import FactReference
+from odyssey_core.atomic_facts import FactReference, photo_reference
 from odyssey_core.observability import (
     OperationalOutcome,
     OperationalSpan,
@@ -106,6 +106,26 @@ def _compact_result(value: Any) -> Any:
     return out
 
 
+def _photos_context(photos: Sequence[str]) -> str | None:
+    """Tell the agent that the message carries photos, and nothing about their content (#188)."""
+    if not photos:
+        return None
+    return json.dumps(
+        {
+            "core_event": "message_photos",
+            "photos": [f"foto{index}" for index in range(1, len(photos) + 1)],
+            "instruction": "The person attached these photos to this message. You cannot see "
+            "their content: never describe, infer or invent it. The text and the photos are one "
+            "message, so a short text may name or caption what the photos show; interpret the "
+            "request with that in mind. In each fact you record, set attachments to the photos "
+            "that fact is about, and leave it empty for a fact that only follows from the "
+            "message, such as one describing the identity of another note. A photo that no fact "
+            "is about stays in the conversation.",
+        },
+        ensure_ascii=False,
+    )
+
+
 class AgentWritePlanner(SequentialWritePlanner):
     """Same constructor and queue-facing methods as SequentialWritePlanner."""
 
@@ -121,11 +141,13 @@ class AgentWritePlanner(SequentialWritePlanner):
         *,
         resolve_instructions: bool = False,
         confirmed_reference: Mapping[str, Any] | None = None,
+        attachments: Sequence[str] = (),
     ) -> dict[str, Any]:
         if confirmed_reference is not None:
             return self._prepare_confirmed_reference(
                 user_request, conversation_context, confirmed_reference
             )
+        photos = tuple(attachments)
         self._begin_plan(user_request, conversation_context)
         agent = self._new_agent()
         key = uuid.uuid4().hex
@@ -141,7 +163,11 @@ class AgentWritePlanner(SequentialWritePlanner):
             type(self)._sessions().popitem(last=False)
         agent.observer = partial(self._observe_agent, "prepare")
         result = self._invoke(
-            "single_agent.prepare", agent.run, user_request, list(conversation_context)
+            "single_agent.prepare",
+            agent.run,
+            user_request,
+            list(conversation_context),
+            *([_photos_context(photos)] if photos else []),
         )
         session["phases"].append(_phase("prepare", result))
         plan = result.get("plan") if result.get("outcome") == "accepted" else None
@@ -179,6 +205,8 @@ class AgentWritePlanner(SequentialWritePlanner):
             "agent_session": key,
             "agent_status": status,
             "agent_plan": plan,
+            # Durable, so a unit executed after a restart still finds which photo is «foto1».
+            **({"attachments": list(photos)} if photos else {}),
         }
 
     def _prepare_confirmed_reference(
@@ -434,6 +462,7 @@ class AgentWritePlanner(SequentialWritePlanner):
             if self.prepared_execution is not None and len(self.prepared_execution) >= 4
             else ()
         )
+        self._message_photos = tuple(_preparation.get("attachments") or ())
         session = type(self)._sessions().get(_preparation["agent_session"])
         if session is None:
             # The live session was lost (restart or eviction): execute from the durable plan; a
@@ -1126,7 +1155,10 @@ class AgentWritePlanner(SequentialWritePlanner):
             lowered = lower_write_proposal(
                 bindings=bindings,
                 fact_result={
-                    "fact": {"destination": primary["destination"], "text": primary["text"]}
+                    "fact": {
+                        "destination": primary["destination"],
+                        "text": self._with_photos(primary),
+                    }
                     if primary
                     else None
                 },
@@ -1140,7 +1172,7 @@ class AgentWritePlanner(SequentialWritePlanner):
                 implicit_fact_references=implicit(primary) if primary else (),
                 additional_fact_results=[
                     {
-                        "fact": {"destination": row["destination"], "text": row["text"]},
+                        "fact": {"destination": row["destination"], "text": self._with_photos(row)},
                         "owner_destinations": (),
                         "owner_facts": (),
                         "calendar_date": row["calendar_date"],
@@ -1169,6 +1201,21 @@ class AgentWritePlanner(SequentialWritePlanner):
                 "WRITE_HAS_NO_MATERIAL_EFFECT", plan.get("clarification") or plan["explanation"]
             )
         return RequestPlan(tuple(actions), tuple(dict.fromkeys(limitations)))
+
+    def _with_photos(self, row: Mapping[str, Any]) -> str:
+        """The fact's text with the photos the plan assigned to it (#188).
+
+        The agent names photos by their order in the message («foto1», «foto2»…); Core writes
+        the stored photo for each name it knows and ignores any other. A fact the plan gives no
+        photo keeps its text alone, so a photo is not copied to facts derived from the message.
+        """
+        photos = getattr(self, "_message_photos", ())
+        chosen = []
+        for handle in row.get("attachments") or ():
+            match = re.fullmatch(r"foto([1-9][0-9]?)", handle) if isinstance(handle, str) else None
+            if match and int(match.group(1)) <= len(photos):
+                chosen.append(photos[int(match.group(1)) - 1])
+        return " ".join([row["text"], *(photo_reference(name) for name in dict.fromkeys(chosen))])
 
     def _unit_references(
         self,

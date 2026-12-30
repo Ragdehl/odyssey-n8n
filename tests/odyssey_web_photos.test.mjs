@@ -27,10 +27,24 @@ globalThis.URL.revokeObjectURL = () => {};
 test("photos are previewed, removed and sent by stable name, at most four", async () => {
   let uploads = 0;
   const picker = photoComposer({documentImpl, translate: (key) => uiText(key), upload: async () => name(++uploads)});
-  const buttons = picker.controls.children.filter((node) => node.tagName === "button");
-  assert.deepEqual(buttons.map((node) => node.textContent), ["Cámara", "Galería"]);
+  // One attach icon; its menu offers the camera and the gallery (#188 feedback).
+  const [toggle, menu] = picker.controls.children;
+  assert.equal(toggle.className, "attach-toggle");
+  assert.equal(toggle.attributes["aria-label"], "Adjuntar");
+  assert.equal(toggle.attributes["aria-haspopup"], "true");
+  assert.equal(menu.hidden, true);
+  toggle.click();
+  assert.equal(menu.hidden, false);
+  assert.equal(toggle.attributes["aria-expanded"], "true");
+  assert.deepEqual(menu.children.map((node) => node.textContent), ["Hacer una foto", "Elegir fotos de la galería"]);
   const camera = picker.controls.children.find((node) => node.tagName === "input" && node.attributes.capture === "environment");
   assert.equal(camera.accept, "image/*");
+  let opened = 0;
+  camera.click = () => { opened += 1; };
+  menu.children[0].click();
+  assert.equal(opened, 1);
+  assert.equal(menu.hidden, true);
+  assert.equal(toggle.attributes["aria-expanded"], "false");
   await picker.add([{type: "image/jpeg"}, {type: "image/png"}]);
   assert.deepEqual(picker.names(), [name(1), name(2)]);
   assert.equal(picker.tray.hidden, false);

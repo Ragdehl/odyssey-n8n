@@ -19,8 +19,8 @@ import pytest
 
 from odyssey_core import note_assets
 from odyssey_core.atomic_facts import (
-    fact_attachments,
     parse_atomic_facts,
+    photo_reference,
     remove_atomic_fact,
     render_atomic_facts,
 )
@@ -106,20 +106,20 @@ def test_the_store_never_reads_a_link_or_a_name_outside_its_folder(tmp_path) -> 
 # --- facts -------------------------------------------------------------------------------------
 
 
-def test_facts_written_for_a_message_carry_its_photos_and_lose_them_with_the_fact() -> None:
+def test_a_fact_shows_a_photo_by_its_stored_name_and_loses_it_with_the_fact() -> None:
+    """Which fact carries a photo is the planner's choice (test_hermes_photos_facts.py)."""
     name = "e" * 24 + ".webp"
-    with fact_attachments([name]):
-        body = render_atomic_facts(("Plantamos el huerto nuevo.",), "r1", (0,), NOW)
+    text = "Plantamos el huerto nuevo. " + photo_reference(name)
+    body = render_atomic_facts((text,), "r1", (0,), NOW)
     assert f"Plantamos el huerto nuevo. ![foto](assets/{name})" in body
     # Search sees the fact text and the word «foto», never the file name.
     assert name not in searchable_text(body)
-    # Outside that message, facts are rendered as before.
+    # Core adds no photo by itself to a fact.
     assert "assets/" not in render_atomic_facts(("Regamos.",), "r2", (0,), NOW)
     fact = parse_atomic_facts(body)[0]
     assert "assets/" not in remove_atomic_fact(body, fact)
     with pytest.raises(ValueError):
-        with fact_attachments(["../note.md"]):
-            pass
+        photo_reference("../note.md")
 
 
 # --- runtime -----------------------------------------------------------------------------------
@@ -138,7 +138,8 @@ def test_photos_travel_on_the_receipt_the_user_turn_and_the_facts(tmp_path) -> N
     assert receipts[0]["attachments"] == [stored.name]
     # The person's text is unchanged: the photo is not described to any model.
     assert receipts[0]["message"] == "Hoy hemos plantado el huerto."
-    assert f"![foto](assets/{stored.name})" in seen[0]
+    # Core no longer copies the photo into every fact it renders (#188 feedback).
+    assert "assets/" not in seen[0]
     root = runtime.conversation_root_resolver.resolve(USER_A)
     turn = LocalConversationStore(root, "t1").load_main_page()["turns"][0]
     assert turn["role"] == "user" and turn["attachments"] == [stored.name]
@@ -239,10 +240,13 @@ def test_a_fact_with_a_photo_and_the_photo_share_one_vault_history_commit(tmp_pa
     stored = note_assets.store(repository.root, "image/jpeg", _photo())  # sent before the request
     recorder = GitHistoryRecorder(repository.root)
     snapshot = recorder.begin("r1")
-    with fact_attachments([stored.name]):
-        body = append_atomic_facts(
-            repository.read_text("huerto.md"), ("Plantamos tomates.",), "r1", (0,), NOW
-        )
+    body = append_atomic_facts(
+        repository.read_text("huerto.md"),
+        ("Plantamos tomates. " + photo_reference(stored.name),),
+        "r1",
+        (0,),
+        NOW,
+    )
     repository.replace_text("huerto.md", body)
     result = recorder.record(
         request_id="r1",

@@ -244,8 +244,9 @@ SUBMIT_PLAN_PARAMETERS: dict[str, Any] = {
                     "calendar_date": _nullable("string"),
                     "only_if_new": {"type": "boolean"},
                     "text": {"type": "string"},
+                    "attachments": _STR_LIST,
                 },
-                "required": ["destination", "calendar_date", "only_if_new", "text"],
+                "required": ["destination", "calendar_date", "only_if_new", "text", "attachments"],
             },
         },
         "properties": {
