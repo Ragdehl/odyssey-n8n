@@ -508,6 +508,7 @@ def _validate_turn(turn: Any) -> None:
         "feedback_report_original",
         "presentations",
         "addressed_agent",
+        "attachments",
     }
     if (
         not isinstance(turn, dict)
@@ -520,6 +521,7 @@ def _validate_turn(turn: Any) -> None:
         raise ConversationError("conversation turn is invalid")
     _validate_speaker_id(turn.get("speaker_id"), turn["role"])
     _validate_addressed_agent(turn.get("addressed_agent"), turn["role"])
+    _validate_attachments(turn.get("attachments"), turn["role"])
     feedback_report = turn.get("feedback_report")
     if feedback_report is not None and (
         turn["role"] != "assistant"
@@ -987,6 +989,25 @@ def _validate_addressed_agent(value: Any, role: str) -> None:
         return
     if role != "user" or not isinstance(value, str) or _SAFE_ID.fullmatch(value) is None:
         raise ConversationError("turn addressed agent is invalid")
+
+
+_ATTACHMENT_NAME = re.compile(r"[0-9a-f]{24}\.webp")
+
+
+def _validate_attachments(value: Any, role: str) -> None:
+    """Photos sent with a user turn (#188): stored asset names only, at most four."""
+    if value is None:
+        return
+    if (
+        role != "user"
+        or not isinstance(value, list)
+        or not 1 <= len(value) <= 4
+        or len(set(value)) != len(value)
+        or any(
+            not isinstance(item, str) or _ATTACHMENT_NAME.fullmatch(item) is None for item in value
+        )
+    ):
+        raise ConversationError("turn attachments are invalid")
 
 
 def _validate_speaker_id(value: Any, role: str) -> None:

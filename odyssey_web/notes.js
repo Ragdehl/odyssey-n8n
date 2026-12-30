@@ -4,7 +4,7 @@ import {createIcon} from "./icons.js";
 import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "./speaker-identities.js";
 import {uiPropertyLabel, uiText as t} from "./ui-text.js";
 import {renderInsightsChart} from "./insights-chart.js";
-import {renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} from "./rich-content.js";
+import {appendTextWithPhotos, renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} from "./rich-content.js";
 import {renderVisual} from "./visual.js";
 import {mnemosynePanel} from "./mnemosyne.js";
 
@@ -3010,7 +3010,7 @@ export function appendFactPresentation(parent, block, {
         interactive ? () => navigate(segment.target_id, segment.target_type) : null,
         {tagName: interactive ? "a" : "span", className,
           href: interactive ? `#note-${encodeURIComponent(segment.target_id)}` : null}));
-    } else parent.append(document.createTextNode(segment.text));
+    } else appendTextWithPhotos(parent, segment.text, document);
   }
   function referenceChip(container, entry) {
     const {reference, members} = entry;
@@ -3710,7 +3710,7 @@ export function appendReferenceSegments(parent, segments, {
     const type = typeof segment?.target_type === "string" ? segment.target_type : "";
     const pending = segment?.status === "pending";
     if ((!targetId && !pending) || !type) {
-      parent.append(documentImpl.createTextNode(text));
+      appendTextWithPhotos(parent, text, documentImpl);
       continue;
     }
     const chip = createReferenceChip({

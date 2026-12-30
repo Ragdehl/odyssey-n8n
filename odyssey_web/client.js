@@ -744,6 +744,8 @@ export async function requestProductResult({
         ...(submission.addressedAgent ? {addressed_agent: submission.addressedAgent} : {}),
         // The note a thread was opened from with its «+»: explicit, authorized destination context.
         ...(submission.originNoteId ? {origin_note_id: submission.originNoteId} : {}),
+        // Photos sent with the message (#188): names of photos already stored for this account.
+        ...(submission.attachments?.length ? {attachments: submission.attachments} : {}),
       }),
       signal: controller.signal,
     });

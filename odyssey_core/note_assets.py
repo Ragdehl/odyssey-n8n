@@ -12,10 +12,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import os
 import re
+import shutil
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 # The runtime accepts request bodies up to 1 MiB, so an upload (base64) stays under ~700 KB;
 # the page shrinks larger photos before sending them. Bounds are not raised here.
@@ -23,6 +26,12 @@ MAX_UPLOAD_BYTES = 700_000
 MAX_STORED_BYTES = 1_500_000
 MAX_DIMENSION = 2048
 ASSET_NAME = re.compile(r"[0-9a-f]{24}\.(?:webp|svg)")
+# Photos sent with a Hermes message (#188): at most this many per message.
+MAX_ATTACHMENTS = 4
+# Storage guards (#188): an upload is refused, never stored partially, when the account's assets
+# would pass this size or the filesystem holding them would keep less than this free space.
+DEFAULT_QUOTA_BYTES = 200 * 1024 * 1024
+DEFAULT_MIN_FREE_BYTES = 512 * 1024 * 1024
 _RASTER_TYPES = frozenset({"image/png", "image/jpeg", "image/webp", "image/gif"})
 _SVG_NS = "http://www.w3.org/2000/svg"
 _SVG_ELEMENTS = frozenset(
@@ -59,6 +68,83 @@ class StoredAsset:
     name: str
     media_type: str
     size: int
+
+
+class AssetStore(Protocol):
+    """Where an account's asset bytes live, by stable content name (#188).
+
+    The name is the hash of the stored bytes, so one file is stored once whatever references it
+    (a chat turn, a fact, a note block). ``LocalAssetStore`` keeps them in the vault's
+    ``assets/`` folder, which the vault's Git history and backups already carry (undo and
+    restore). Another implementation (an external disk, S3 or similar) must keep the same names
+    and give the same guarantees, including its own backup.
+    """
+
+    def put(self, name: str, body: bytes) -> None: ...
+
+    def get(self, name: str) -> bytes | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class LocalAssetStore:
+    """Assets in ``<vault>/assets/``, written atomically, with size and free-space guards."""
+
+    vault_root: Path
+    quota_bytes: int = DEFAULT_QUOTA_BYTES
+    min_free_bytes: int = DEFAULT_MIN_FREE_BYTES
+
+    @property
+    def folder(self) -> Path:
+        return Path(self.vault_root) / "assets"
+
+    def _used(self) -> int:
+        try:
+            return sum(entry.stat().st_size for entry in os.scandir(self.folder) if entry.is_file())
+        except FileNotFoundError:
+            return 0
+
+    def put(self, name: str, body: bytes) -> None:
+        target = self.folder / name
+        if target.is_file():
+            return  # the same bytes are already stored: one copy, shared references
+        if self._used() + len(body) > self.quota_bytes:
+            raise NoteAssetError("ASSET_QUOTA_EXCEEDED")
+        if shutil.disk_usage(self.vault_root).free - len(body) < self.min_free_bytes:
+            raise NoteAssetError("ASSET_STORAGE_FULL")
+        self.folder.mkdir(mode=0o750, exist_ok=True)
+        temporary = self.folder / f".{name}.tmp"
+        temporary.write_bytes(body)
+        temporary.replace(target)
+
+    def get(self, name: str) -> bytes | None:
+        path = self.folder / name
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_STORED_BYTES:
+                return None
+            return path.read_bytes()
+        except OSError:
+            return None
+
+
+def _env_bytes(name: str, default: int) -> int:
+    try:
+        value = int(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def asset_store(vault_root: str | Path) -> AssetStore:
+    """The account's asset store (local today; the guards come from the environment)."""
+    return LocalAssetStore(
+        Path(vault_root),
+        _env_bytes("ODYSSEY_ASSETS_QUOTA_BYTES", DEFAULT_QUOTA_BYTES),
+        _env_bytes("ODYSSEY_ASSETS_MIN_FREE_BYTES", DEFAULT_MIN_FREE_BYTES),
+    )
+
+
+def is_asset_name(name: object) -> bool:
+    return isinstance(name, str) and ASSET_NAME.fullmatch(name) is not None
 
 
 def _decode(data_base64: str) -> bytes:
@@ -184,26 +270,16 @@ def store(vault_root: str | Path, media_type: str, data_base64: str) -> StoredAs
     if len(body) > MAX_STORED_BYTES:
         raise NoteAssetError("ASSET_TOO_LARGE")
     name = f"{hashlib.sha256(body).hexdigest()[:24]}.{extension}"
-    folder = Path(vault_root) / "assets"
-    folder.mkdir(mode=0o750, exist_ok=True)
-    target = folder / name
-    if not target.exists():
-        temporary = folder / f".{name}.tmp"
-        temporary.write_bytes(body)
-        temporary.replace(target)
+    asset_store(vault_root).put(name, body)
     return StoredAsset(name, stored_type, len(body))
 
 
 def data_url(vault_root: str | Path, name: object) -> str | None:
     """The stored asset as a ``data:`` URL for the page, or None if it is not a stored asset."""
-    if not isinstance(name, str) or not ASSET_NAME.fullmatch(name):
+    if not is_asset_name(name):
         return None
-    path = Path(vault_root) / "assets" / name
-    try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_STORED_BYTES:
-            return None
-        body = path.read_bytes()
-    except OSError:
+    body = asset_store(vault_root).get(str(name))
+    if body is None:
         return None
     media_type = "image/svg+xml" if name.endswith(".svg") else "image/webp"
     return f"data:{media_type};base64,{base64.b64encode(body).decode('ascii')}"

@@ -33,6 +33,7 @@ from .serialization import operational_to_response
 
 MAX_REQUEST_BYTES = 1_048_576
 _REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
+_ATTACHMENT_PATTERN = re.compile(r"[0-9a-f]{24}\.webp")
 _JSON_HTML_ESCAPES = str.maketrans(
     {
         "&": "\\u0026",
@@ -476,6 +477,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "agent_activation",
                         "link_preview",
                         "upload_note_asset",
+                        "asset_sources",
                         "remove_rich_block",
                         "insert_rich_block",
                         "agent_space",
@@ -547,6 +549,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     "conversation_id",
                     "addressed_agent",
                     "origin_note_id",
+                    "attachments",
                     "authenticated_actor",
                     "external_principal",
                 }
@@ -583,6 +586,17 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     or conversation_id is None
                 ):
                     raise ValueError("origin_note_id must be a safe identifier in a conversation")
+                attachments = payload.get("attachments")
+                if "attachments" in payload and (
+                    not isinstance(attachments, list)
+                    or not 1 <= len(attachments) <= 4
+                    or any(
+                        not isinstance(item, str) or _ATTACHMENT_PATTERN.fullmatch(item) is None
+                        for item in attachments
+                    )
+                    or conversation_id is None
+                ):
+                    raise ValueError("attachments must be stored photo names in a conversation")
                 actor_payload = payload.get("authenticated_actor")
                 authenticated_actor = (
                     None
@@ -610,6 +624,8 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                     **({"addressed_agent": addressed_agent} if addressed_agent is not None else {}),
                     # Only a thread opened from a note's «+» adds its origin note.
                     **({"origin_note_id": origin_note_id} if origin_note_id is not None else {}),
+                    # Only a message with photos adds them (#188): stored asset names.
+                    **({"attachments": attachments} if attachments is not None else {}),
                 )
                 identity_projector = getattr(runtime, "project_identity_presentation", None)
                 if callable(identity_projector):

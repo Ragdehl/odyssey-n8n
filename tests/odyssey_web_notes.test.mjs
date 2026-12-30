@@ -248,7 +248,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true, options = {}}
     .replace('import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "./speaker-identities.js";', "const {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} = globalThis.__odysseyTestSpeakers;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestChart;")
     .replace('import {mnemosynePanel} from "./mnemosyne.js";', "const {mnemosynePanel} = globalThis.__odysseyTestMnemosyne;")
-    .replace('import {renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} from "./rich-content.js";', "const {renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} = globalThis.__odysseyTestRich;")
+    .replace('import {appendTextWithPhotos, renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} from "./rich-content.js";', "const {appendTextWithPhotos, renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} = globalThis.__odysseyTestRich;")
     .replace('import {renderVisual} from "./visual.js";', "const {renderVisual} = globalThis.__odysseyTestVisual;")
     .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;")
     .replace("function humanFormat(field) {", "const humanFormat = globalThis.__odysseyTestHumanFormat = function humanFormat(field) {");
