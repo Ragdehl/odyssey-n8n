@@ -1023,18 +1023,23 @@ class _IndexedGraph(Mapping[str, NoteSummary]):
     """The notes one bounded read reaches, each grounded from Markdown on first use (#177).
 
     A note is located through the notes index and read from Markdown, as
-    ``NotesQueryService._grounded_notes_by_id`` does: a note that is not reached is never
-    read, so it cannot affect the read. One whose file is there but cannot be read or
-    validated now is recorded in ``unreadable`` with the name and type the index last recorded;
-    one whose Markdown changed since it was indexed is still read, and one whose file is gone is
-    not there: both are counted in ``stale`` (the index is behind until reconciled). ``incoming`` gives the notes whose note-valued property names a note, from
-    the index's relation projection. The index markers are checked once.
+    ``NotesQueryService._grounded_notes_by_id`` does: a note that is not reached is never read,
+    so it cannot affect the read. A note the index does not know at its recorded path (created,
+    moved or soft-deleted since) is looked for, by id, only among the Markdown files the index
+    does not list, once and only when needed; found there, it is read from there and counted in
+    ``stale`` (the index is behind until reconciled), and an indexed note found nowhere was
+    removed (also ``stale``). One whose file is there but cannot be read or validated is
+    recorded in ``unreadable`` with the name and type it is known by. A note changed since it
+    was indexed is read in its current state and counted in ``stale``. ``incoming`` gives the
+    notes whose note-valued property named a note when indexed. The index markers are checked
+    once.
     """
 
     def __init__(self, service: NotesQueryService) -> None:
         self._service = service
         self._found: dict[str, NoteSummary | None] = {}
         self._indexed: dict[str, tuple[str, str]] = {}
+        self._unindexed: dict[str, tuple[str, str, Note | None]] | None = None
         self.unreadable: set[str] = set()
         self.stale: set[str] = set()
         self._db: sqlite3.Connection | None = None
@@ -1066,28 +1071,64 @@ class _IndexedGraph(Mapping[str, NoteSummary]):
         except sqlite3.Error as error:
             raise NotesQueryError("Notes index is unavailable") from error
 
+    def _files_not_indexed(self) -> dict[str, tuple[str, str, Note | None]]:
+        """``id -> (path, raw, note or None if invalid)`` of the Markdown files the index does
+        not list; read once, only when a reached note is not where the index says."""
+        if self._unindexed is None:
+            listed = {str(row[0]) for row in self._query("SELECT path FROM notes", ())}
+            found: dict[str, tuple[str, str, Note | None]] = {}
+            for path in self._service.repository.list_markdown_paths():
+                if path in listed:
+                    continue
+                try:
+                    raw = self._service.repository.read_text(path)
+                    note = parse_note(raw)
+                except (OSError, NoteFormatError, ValueError):
+                    continue  # no identity to read: it cannot be a reached note
+                note_id = note.metadata.get("id")
+                if not isinstance(note_id, str) or note_id in found:
+                    continue
+                try:
+                    validate_note(note, self._service.schema)
+                except NoteValidationError:
+                    found[note_id] = (path, raw, None)
+                    known = (note.metadata.get("name"), note.metadata.get("type"))
+                    if all(isinstance(item, str) for item in known):
+                        self._indexed.setdefault(note_id, (str(known[0]), str(known[1])))
+                    continue
+                found[note_id] = (path, raw, note)
+            self._unindexed = found
+        return self._unindexed
+
     def _load(self, note_id: str) -> NoteSummary | None:
         rows = self._query(
             "SELECT path, type, primary_name, source_hash FROM notes WHERE id = ?", (note_id,)
         )
-        if not rows:
-            return None
-        path, type_id, name, source_hash = rows[0]
-        self._indexed[note_id] = (str(name), str(type_id))
-        try:
-            raw = self._service.repository.read_text(path)
-        except NoteUnavailableError:
-            # The indexed file is gone (removed or moved outside Odyssey): the note is not
-            # there now, and the index is behind until it is reconciled.
+        if rows:
+            path, type_id, name, source_hash = rows[0]
+            self._indexed[note_id] = (str(name), str(type_id))
+            try:
+                raw = self._service.repository.read_text(path)
+            except NoteUnavailableError:
+                raw = None  # gone from its indexed path: looked for below
+            except (OSError, ValueError):
+                self.unreadable.add(note_id)
+                return None
+            if raw is not None:
+                return self._ground(note_id, raw, source_hash)
+            self.stale.add(note_id)  # the index is behind: moved or removed
+        elsewhere = self._files_not_indexed().get(note_id)
+        if elsewhere is None:
+            return None  # not in the vault now (never was, removed, or soft-deleted)
+        if rows or elsewhere[2] is None or elsewhere[2].metadata.get("deleted") is not True:
             self.stale.add(note_id)
-            return None
-        except OSError:
-            self.unreadable.add(note_id)
-            return None
+        return self._ground(note_id, elsewhere[1], None)
+
+    def _ground(self, note_id: str, raw: str, source_hash: str | None) -> NoteSummary | None:
         try:
             note = parse_note(raw)
             validate_note(note, self._service.schema)
-        except (NoteFormatError, NoteValidationError):
+        except (NoteFormatError, NoteValidationError, ValueError):
             self.unreadable.add(note_id)
             return None
         if note.metadata.get("id") != note_id:
@@ -1095,21 +1136,9 @@ class _IndexedGraph(Mapping[str, NoteSummary]):
             return None
         if note.metadata.get("deleted") is True:
             return None
-        if hashlib.sha256(raw.encode("utf-8")).hexdigest() != source_hash:
+        if source_hash is not None and hashlib.sha256(raw.encode()).hexdigest() != source_hash:
             self.stale.add(note_id)
         return _note_summary(note)
-
-    def adopt_unindexed(self, note_id: str) -> None:
-        """A note not indexed yet (created since the last refresh), located as the by-id read
-        does; a note that cannot be read is recorded as unreadable."""
-        try:
-            found = self._service._grounded_notes_by_id([note_id])
-        except NotesQueryError:
-            self.unreadable.add(note_id)
-            return
-        for _path, note, _hash in found:
-            if note.metadata.get("deleted") is not True:
-                self._found[note_id] = _note_summary(note)
 
     def get(self, note_id: str, default: Any = None) -> Any:  # type: ignore[override]
         if note_id not in self._found:
@@ -1141,7 +1170,8 @@ class _IndexedGraph(Mapping[str, NoteSummary]):
 
     def unreadable_type(self, note_id: str) -> str | None:
         self.get(note_id)
-        return self._indexed[note_id][1] if note_id in self.unreadable else None
+        known = self._indexed.get(note_id)
+        return known[1] if known is not None and note_id in self.unreadable else None
 
     def reference(self, note_id: str) -> dict[str, str] | None:
         """What the index last recorded of a note: its id, name and type (no contents)."""
@@ -1592,8 +1622,6 @@ class NotesQueryService:
         itself cannot be read. An index that cannot be read raises ``NotesQueryError``.
         """
         with _IndexedGraph(self) as graph:
-            if graph.get(root_id) is None and graph.reference(root_id) is None:
-                graph.adopt_unindexed(root_id)  # not indexed yet (created since the refresh)
             if graph.get(root_id) is None:
                 reason = "unreadable" if root_id in graph.unreadable else "missing"
                 return {"state": "root_unavailable", "reason": reason, "root": None,

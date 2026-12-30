@@ -709,6 +709,62 @@ def test_a_note_changed_since_it_was_indexed_says_the_scope_may_be_behind(world)
     assert _scope(runtime, agent_id)["state"] == "ok"
 
 
+def test_the_scope_follows_the_current_markdown_when_the_index_is_behind(world) -> None:
+    """Focused review of c44f8d53 (1-3, 6): with the index behind the Markdown, the scope reads
+    the notes as they are now. A relation the note no longer holds is not followed; a moved note
+    is found at its new path (never taken for removed); a note created since the refresh is
+    reached; a removed one is not counted. The scope says it may be behind (partial, stale)."""
+    runtime = world["runtime"]
+    vault = world["tmp_path"] / "vault"
+    on_gb = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})["agent_id"]
+    on_ga = _activate(runtime, "gaia-q2", {"scope": {"root": "ga"}})["agent_id"]
+    # (1) «kb» now serves «ga» only: «gb» no longer reaches it.
+    _write_note(vault, "knowledge/kb.md", "kb", "Ritmos de carrera", "", type="knowledge",
+                goals=["ga"], knowledge_state="learning")  # fmt: skip
+    scope = _scope(runtime, on_gb)
+    assert [row["id"] for row in scope["notes"]] == ["ks"]
+    assert scope["state"] == "partial" and scope["stale"] == 1
+    # (2) the root moved outside Odyssey: found at its new path, not «missing».
+    (vault / "goals" / "gb.md").rename(vault / "goals" / "maraton.md")
+    scope = _scope(runtime, on_gb)
+    assert scope["state"] == "partial" and scope["root"]["id"] == "gb"
+    # (3) a task created since the refresh and named by the goal is reached and counted.
+    _write_note(vault, "tasks/t2.md", "t2", "Comprar barro", "", type="task", status="completed")
+    _write_note(vault, "goals/ga.md", "ga", "Aprender cerámica", "", type="goal",
+                tasks=["t1", "t2"])  # fmt: skip
+    scope = _scope(runtime, on_ga)
+    assert "t2" in [row["id"] for row in scope["notes"]] and scope["state"] == "partial"
+    space = _op(runtime, ALEX, "agent_space", agent_id=on_ga)
+    goal = next(item for section in space["sections"] for item in section.get("items") or []
+                if item["id"] == "ga")  # fmt: skip
+    assert goal["progress"]["goal_progress"]["value"] == 50  # t1 pending, t2 completed
+    # (6) a task removed outside Odyssey is not counted (it is in no file of the vault now).
+    (vault / "tasks" / "t1.md").unlink()
+    space = _op(runtime, ALEX, "agent_space", agent_id=on_ga)
+    goal = next(item for section in space["sections"] for item in section.get("items") or []
+                if item["id"] == "ga")  # fmt: skip
+    assert goal["progress"]["goal_progress"]["value"] == 100
+    assert _scope(runtime, on_ga)["state"] == "partial"
+
+
+def test_an_excluded_note_that_cannot_be_read_stays_excluded(world) -> None:
+    """Focused review of c44f8d53 (4, 5): a note the person left out and that later cannot be
+    read is not reported as unreadable (its branch is not followed either way); a note whose
+    front matter cannot be parsed never fails the scope."""
+    runtime = world["runtime"]
+    agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "ga", "exclude": ["k1"]}})[
+        "agent_id"
+    ]
+    (world["tmp_path"] / "vault" / "knowledge" / "k1.md").write_text("---\nid: [unclosed\n---\n")
+    scope = _scope(runtime, agent_id)
+    assert scope["state"] == "ok" and scope["unreadable"] == []
+    _break_note(world, "ga2")
+    (world["tmp_path"] / "vault" / "goals" / "ga2.md").write_text("---\n: : :\n---\nx\n")
+    scope = _scope(runtime, agent_id)
+    assert scope["state"] == "partial"
+    assert [row["id"] for row in scope["unreadable"]] == ["ga2"]
+
+
 def test_a_scope_traversal_reads_only_what_it_reaches(world, monkeypatch) -> None:
     """Performance and boundedness: following a scope never reads the whole vault (it read and
     validated every note, ~0.43 s per 1500 notes on the Raspberry: #190)."""

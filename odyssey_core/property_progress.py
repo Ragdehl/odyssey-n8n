@@ -331,6 +331,12 @@ class ProgressReader:
             other = self._notes.get(related_id)
             if other is None or other.type != source["type"] or related_id in found:
                 continue
+            if (
+                self._graph is not None
+                and source["direction"] == "incoming"
+                and note_id not in _ids(other.properties.get(source["property"]))
+            ):
+                continue  # indexed relation the note's current Markdown no longer holds
             if "exclude" in source and _holds(other.properties, source["exclude"]):
                 continue
             found.append(related_id)
@@ -393,7 +399,7 @@ class ProgressReader:
                            *(row for row in also if row.get("on") == note_type)]  # fmt: skip
                 for source in sources:
                     for related_id in self.unreadable_related(note_id, source):
-                        if related_id not in seen:
+                        if related_id not in seen and related_id not in cut:
                             seen.add(related_id)
                             unreadable.append(related_id)
                     for related_id in self.related(note_id, source):

@@ -43,7 +43,12 @@ Principio de lectura del ámbito (acordado por Edgar el 30/12, tras R1–R3 de l
 - **`partial`:**
   - una nota alcanzada cuyo archivo existe pero no se puede leer o validar aparece en `unreadable` con el nombre y el tipo que registró el índice;
   - el progreso que depende de ella es `unknown` (`ProgressReader`, igual que `cycle`), nunca un valor calculado con el resto;
-  - una nota cambiada desde que se indexó se lee en su estado actual, y una cuyo archivo ya no está no se muestra; ambas se cuentan en `stale` hasta que el índice se reconcilia.
+  - el índice puede ir por detrás del Markdown; entonces el ámbito lee las notas como están ahora:
+    - una nota cambiada se lee en su estado actual, y una relación entrante que su Markdown ya no contiene no se sigue;
+    - una nota que el índice no tiene en su ruta (nueva, movida o borrada desde el último refresco) se busca por id solo entre los archivos que el índice no lista, una vez y solo cuando hace falta; una movida se encuentra en su ruta nueva y una eliminada no cuenta;
+    - en todos esos casos se cuenta `stale` y el ámbito es `partial` hasta que el índice se reconcilia;
+  - una nota excluida que después no se puede leer sigue excluida, no aparece como ilegible;
+  - límite: si una nota ya indexada se edita fuera de Odyssey para enlazar con el ámbito, la relación nueva aparece cuando se reconcilia el índice (la misma frescura que los feeds).
 - **`unavailable`**: solo si el propio índice no se puede leer. No se ofrece reemplazar la raíz.
 - **Lo que no se infiere:** no se usa el contenido de una nota rota ni se suponen relaciones guardadas solo en ella.
 - **Retirado:**
