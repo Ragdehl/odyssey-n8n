@@ -1452,9 +1452,9 @@ class NotesQueryService:
         cannot be read now is left out of the traversal and counted (``unreadable``); when it is
         the root itself the state is ``root_unreadable``, so the person can choose another.
         """
-        skipped: list[str | None] = []
+        skipped: list[tuple[str | None, str]] = []
         notes = self._grounded_vault_notes(skipped)
-        if root_id not in notes and root_id in skipped:
+        if root_id not in notes and skipped and self._is_unreadable(root_id, skipped):
             return {"state": "root_unreadable", "root": None, "members": [], "excluded": [],
                     "omitted": 0, "unreadable": len(skipped)}  # fmt: skip
         reader = property_progress.ProgressReader(
@@ -1477,6 +1477,23 @@ class NotesQueryService:
             "excluded": [summary(note_id) for note_id in found["excluded"]],
             "unreadable": len(skipped),
         }
+
+    def _is_unreadable(self, note_id: str, skipped: Sequence[tuple[str | None, str]]) -> bool:
+        """Whether a note left out as unreadable is this one: by the id its front matter still
+        names, else by the path the index recorded for it (front matter that cannot be parsed)."""
+        if any(named == note_id for named, _path in skipped):
+            return True
+        index_path = getattr(self.context_index, "path", None)
+        if index_path is None:
+            return False
+        try:
+            with sqlite3.connect(f"file:{index_path}?mode=ro", uri=True) as connection:
+                row = connection.execute(
+                    "SELECT path FROM notes WHERE id = ?", (note_id,)
+                ).fetchone()
+        except sqlite3.Error:
+            return False
+        return row is not None and any(path == row[0] for named, path in skipped if named is None)
 
     def _with_progress(
         self, summaries: Sequence[NoteSummary], grounded: Any
@@ -2037,12 +2054,12 @@ class NotesQueryService:
         return digester.hexdigest(), notes
 
     def _grounded_vault_notes(
-        self, unreadable: list[str | None] | None = None
+        self, unreadable: list[tuple[str | None, str]] | None = None
     ) -> dict[str, _GroundedNote]:
         """Read every active canonical note for one current link-resolution boundary.
 
         With ``unreadable`` (a list), a note that cannot be read or validated is left out and
-        recorded there (its id when its front matter names one, else ``None``) instead of
+        recorded there as (its id when its front matter names one, else ``None``; its path) instead of
         failing the read: only for a bounded focus such as an instance scope (#177 review).
         """
         result: dict[str, _GroundedNote] = {}
@@ -2053,7 +2070,7 @@ class NotesQueryService:
             except (NoteUnavailableError, NoteFormatError) as error:
                 if unreadable is None:
                     raise NotesQueryError("Canonical note is unavailable or invalid") from error
-                unreadable.append(None)
+                unreadable.append((None, path))
                 continue
             try:
                 validate_note(note, self.schema)
@@ -2061,7 +2078,7 @@ class NotesQueryService:
                 if unreadable is None:
                     raise NotesQueryError("Canonical note is unavailable or invalid") from error
                 named = note.metadata.get("id")
-                unreadable.append(named if isinstance(named, str) else None)
+                unreadable.append((named if isinstance(named, str) else None, path))
                 continue
             if note.metadata.get("deleted") is True:
                 continue

@@ -560,3 +560,21 @@ def test_an_unreadable_root_can_be_replaced_keeping_memory_threads_and_exclusion
     assert [row["number"] for row in _op(runtime, ALEX, "agent_chat_begin",
                                          agent_id=agent_id)["threads"]] == [1]  # fmt: skip
     assert changed["agent"]["permissions"] == agent["permissions"]
+
+
+def test_a_root_whose_front_matter_cannot_be_parsed_is_named_unreadable(world) -> None:
+    """Short review of 9df9413f: a root with front matter that cannot be parsed (no id to read)
+    is still recognised as the root, by the path the index recorded, so the sheet offers to
+    choose another root."""
+    runtime = world["runtime"]
+    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})
+    path = next(p for p, nid, *_ in NOTES if nid == "gb")
+    (world["tmp_path"] / "vault" / path).write_text("no front matter at all\n")
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"])
+    assert shown["scope"]["state"] == "root_unreadable"
+    # Another unparsable note, not the root, leaves the root's scope readable.
+    (world["tmp_path"] / "vault" / path).unlink()
+    _write_note(world["tmp_path"] / "vault", path, "gb", "Correr un maratón", "", type="goal")
+    (world["tmp_path"] / "vault" / "stray.md").write_text("no front matter at all\n")
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"])
+    assert shown["scope"]["state"] == "ok" and shown["scope"]["unreadable"] == 1
