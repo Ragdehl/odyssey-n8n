@@ -1112,6 +1112,7 @@ async function renderConversation(requestedId) {
       appendDetailButton(message, turn.request_detail);
       if (!automaticWelcome) attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status, isFailureCode(turn.text) ? turn.text.trim() : null)});
       appendNoteSetAffordance(message, turn.note_result_snapshot);
+      appendSaveAnswer(message, turn.speaker_id, turn.status);
       const sourceTurn = (data.turns ?? []).find(item => item.role === "user" && item.request_id === turn.request_id);
       if (sourceTurn?.saved_result?.product_reason === "CANCELLED_NO_EFFECTS") {
         renderCancelledEditResend(turn.request_id, requestedId, message);
@@ -1715,6 +1716,7 @@ async function loadOlderConversation() {
         appendDetailButton(message, turn.request_detail);
         attachJourney(message, turn.request_id, turn.request_detail, {snapshot: turn.note_result_snapshot, terminal: journeyTerminalForStatus(turn.status, isFailureCode(turn.text) ? turn.text.trim() : null)});
         appendNoteSetAffordance(message, turn.note_result_snapshot);
+        appendSaveAnswer(message, turn.speaker_id, turn.status);
       }
     }
     // A review's case card stays at the start of its thread.
@@ -2136,6 +2138,21 @@ function appendNoteEffectGroups(article, notes, options = {}) {
   }
 }
 
+// #187: an answer Hermes gave from the notes may be kept in one note's editorial content. The
+// person picks the note and confirms, exactly as for Iris charts; nothing is saved by itself.
+const SAVABLE_ANSWER_SPEAKERS = new Set(["atlas", "apolo"]);
+function appendSaveAnswer(article, speakerId, status) {
+  if (status !== "completed" || !SAVABLE_ANSWER_SPEAKERS.has(speakerId) || article.querySelector(".rich-save-answer")) return;
+  const text = article.querySelector(".message-text")?.textContent?.trim();
+  if (!text || text.length > 8000) return;
+  const save = saveToNoteButton({kind: "text", data: {text}}, {translate: t, documentImpl: document,
+    request: (operation, payload) => requestNotes({endpoint: notesEndpoint, operation, payload})});
+  save.classList.add("rich-save-answer");
+  const toggle = save.querySelector(".rich-save-toggle");
+  if (toggle) toggle.textContent = t("richSave.text");
+  article.append(save);
+}
+
 function appendNoteSetAffordance(article, snapshot) {
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
       !Array.isArray(snapshot.note_ids) || !Number.isInteger(snapshot.total) ||
@@ -2476,6 +2493,7 @@ function renderProductResult(result, threadId = conversationId, {journey = null,
     renderJourneyRecord(journeyRecord);
   }
   appendNoteSetAffordance(message, result.note_result_snapshot);
+  appendSaveAnswer(message, result.speaker_id, result.status);
   appendClarificationCard(message, result.clarification);
   const mode = result.thread_mode ?? progress?.thread_mode ?? threadStates.get(threadId)?.mode ?? "unknown";
   const terminal = result.kind === "clarification" || result.status === "needs_attention"

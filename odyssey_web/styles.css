@@ -1775,3 +1775,20 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .agent-thread-extras:empty { display: none; }
 .message .speaker-avatar.agent-chat-bubble-avatar { width: 2rem; height: 2rem; flex: 0 0 2rem; }
 
+
+/* #187: a note's editorial content apart from its history of facts, and its editor. */
+.note-editorial { display: grid; gap: .55rem; padding-bottom: .9rem; margin-bottom: .9rem; border-bottom: 1px solid var(--border, rgb(127 127 127 / 25%)); }
+.note-editorial > :first-child { margin-top: 0; }
+.note-history-title { margin: .2rem 0 .4rem; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+.note-editorial-editor { display: grid; gap: .6rem; margin: .8rem 0; padding: .8rem; border: 1px solid var(--border, rgb(127 127 127 / 30%)); border-radius: .8rem; }
+.note-editorial-editor h3 { margin: 0; }
+.note-editorial-hint, .note-editorial-status { margin: 0; font-size: .85rem; opacity: .8; }
+.note-editorial-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.note-editorial-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: start; padding: .5rem; border-radius: .6rem; background: rgb(127 127 127 / 8%); }
+.note-editorial-row > :not(.note-editorial-controls) { grid-column: 1; min-width: 0; }
+.note-editorial-text { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.note-editorial-kind { margin: 0; font-size: .8rem; font-weight: 700; opacity: .75; }
+.note-editorial-controls { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: .25rem; }
+.note-editorial-controls button:disabled { opacity: .35; }
+.note-editorial-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+:root .note-metadata-editor .note-editorial-text { min-height: 4.5rem; max-height: 22rem; height: auto; padding: .45rem .55rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--page); box-shadow: none; line-height: 1.45; }

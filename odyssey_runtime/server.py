@@ -480,6 +480,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "asset_sources",
                         "remove_rich_block",
                         "insert_rich_block",
+                        "edit_note_content",
                         "agent_space",
                         "agent_instance",
                         "agent_types",

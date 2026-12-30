@@ -20,7 +20,7 @@ from time import perf_counter
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-from odyssey_core import link_preview, note_assets
+from odyssey_core import editorial, link_preview, note_assets
 from odyssey_core.application import (
     ApplicationResult,
     ApplicationStatus,
@@ -5895,6 +5895,7 @@ class RuntimeComposition:
             "undo_create_note_for_reference",
             "insert_rich_block",
             "remove_rich_block",
+            "edit_note_content",
         }:
             if self.direct_notes_mutations is None or self.notes_mutation_actor is None:
                 raise ValueError("Notes mutation service is unavailable")
@@ -6068,6 +6069,19 @@ class RuntimeComposition:
                             raise ValueError("Notes rich block payload is invalid")
                         result = self.direct_notes_mutations.insert_rich_block(
                             **common, block=payload["block"]
+                        )
+                    elif operation == "edit_note_content":
+                        # #187: order and edit the editorial content; the history never changes.
+                        if set(payload) != {
+                            "note_id",
+                            "blocks",
+                            "expected_revision",
+                            "expected_source_hash",
+                            "request_id",
+                        } or not isinstance(payload.get("blocks"), list):
+                            raise ValueError("Notes content payload is invalid")
+                        result = self.direct_notes_mutations.edit_note_content(
+                            **common, blocks=payload["blocks"]
                         )
                     elif operation == "remove_rich_block":
                         if set(payload) != {
@@ -9326,6 +9340,23 @@ def _notes_to_response(
                 else {}
             ),
             "body": value.body,
+            # #187: the editorial content in order, for ordering and editing it; text blocks
+            # carry their Markdown, the other blocks only their kind (shown from body_blocks).
+            # A note with more blocks than one edit may order gets no editor (nothing dropped).
+            **(
+                {
+                    "editorial": [
+                        {
+                            "key": block.key,
+                            "kind": block.kind,
+                            **({"text": block.markdown} if block.kind == "text" else {}),
+                        }
+                        for block in value.editorial_blocks
+                    ]
+                }
+                if len(value.editorial_blocks) <= editorial.MAX_BLOCKS
+                else {}
+            ),
             "body_blocks": [
                 {
                     "kind": block.kind,

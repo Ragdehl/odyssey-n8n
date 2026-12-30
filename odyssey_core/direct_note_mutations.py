@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 from uuid import uuid4
 
-from odyssey_core import property_progress, rich_blocks, visual_spec
+from odyssey_core import editorial, property_progress, rich_blocks, visual_spec
 from odyssey_core.atomic_facts import (
     AtomicFactError,
     FactReference,
@@ -194,6 +194,16 @@ def rich_block_markdown(block: Mapping[str, Any], request_id: str) -> tuple[str,
         if len(payload) > 200_000 or "```" in payload:
             raise DirectNoteMutationError("RICH_BLOCK_INVALID")
         return f"```{_RICH_KINDS[kind]}\n{payload}\n```", block_id
+    if kind == "text":
+        # Text the person chose to keep in the note's editorial content (#187), for example an
+        # answer Hermes gave: Markdown text only, never facts, fences or level-one headings.
+        if set(data) != {"text"}:
+            raise DirectNoteMutationError("RICH_BLOCK_INVALID")
+        try:
+            text = editorial.checked_text(data["text"])
+        except editorial.EditorialError as error:
+            raise DirectNoteMutationError("RICH_BLOCK_INVALID") from error
+        return text, "t" + hashlib.sha256(request_id.encode("utf-8")).hexdigest()[:15]
     if kind == "image":
         asset, alt = data.get("asset"), data.get("alt", "")
         if (
@@ -916,10 +926,11 @@ class DirectNoteMutationService:
         actor: ActorInput,
         now: str,
     ) -> DirectNoteMutationResult:
-        """Append one block the person composed (card, visual, Iris snapshot, image, code).
+        """Add one block the person composed (text, card, visual, Iris snapshot, image, code).
 
         The block is written exactly as given after checking its technical shape; nothing is
-        fetched, completed or rephrased. Facts, links and properties stay as they are. The
+        fetched, completed or rephrased. It goes at the end of the note's editorial content,
+        before the history of facts (#187). Facts, links and properties stay as they are. The
         returned ``block_id`` lets the same person remove exactly this block (undo).
         """
         path, note, source_hash = self._load_current(
@@ -928,9 +939,7 @@ class DirectNoteMutationService:
         text, block_id = rich_block_markdown(block, request_id)
         if _rich_block_span(note.content, block_id) is not None:
             raise DirectNoteMutationError("RICH_BLOCK_EXISTS")
-        stripped = note.content.rstrip("\n")
-        trailing = note.content[len(stripped) :]
-        body = f"{stripped}\n\n{text}{trailing}" if stripped.strip() else f"{text}{trailing}"
+        body = editorial.append_block(note.content, text)
         result = self._persist_fact_body(
             path=path,
             note_id=note_id,
@@ -981,6 +990,45 @@ class DirectNoteMutationService:
             now=now,
         )
         return replace(result, operation="rich_block_removed", details={"block_id": block_id})
+
+    def edit_note_content(
+        self,
+        *,
+        note_id: str,
+        blocks: Sequence[Mapping[str, Any]],
+        expected_revision: int,
+        expected_source_hash: str,
+        request_id: str,
+        actor: ActorInput,
+        now: str,
+    ) -> DirectNoteMutationResult:
+        """Order and edit the note's editorial content; its history of facts never changes.
+
+        ``blocks`` is the new content in order: ``{"keep": key}`` for an existing block (kept
+        byte for byte) or ``{"text": markdown}`` for new or edited text (#187). One exact,
+        revision-checked change, in the vault history like every other edit.
+        """
+        path, note, source_hash = self._load_current(
+            note_id, expected_revision, expected_source_hash
+        )
+        try:
+            body = editorial.rewrite(note.content, blocks)
+        except editorial.EditorialError as error:
+            raise DirectNoteMutationError(error.code) from error
+        if body == note.content:
+            raise DirectNoteMutationError("EDITORIAL_UNCHANGED")
+        result = self._persist_fact_body(
+            path=path,
+            note_id=note_id,
+            content=note.content,
+            body=body,
+            expected_revision=expected_revision,
+            source_hash=source_hash,
+            request_id=request_id,
+            actor=actor,
+            now=now,
+        )
+        return replace(result, operation="note_content_edited")
 
     def _persist_fact_body(
         self,

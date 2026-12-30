@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
-from odyssey_core import property_progress, rich_blocks
+from odyssey_core import editorial, property_progress, rich_blocks
 from odyssey_core.atomic_facts import (
     AtomicFact,
     AtomicFactError,
@@ -187,6 +187,8 @@ class NoteDetail:
     editable_properties: tuple[Mapping[str, Any], ...] = ()
     # Done over done-or-open direct hierarchy children (the «Contains» counter), from Core.
     contains_progress: Mapping[str, Any] | None = None
+    # The editorial content in order, from the canonical Markdown (#187).
+    editorial_blocks: tuple[editorial.EditorialBlock, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1782,6 +1784,7 @@ class NotesQueryService:
                 property_progress.ProgressReader(
                     self.schema, {key: item.summary for key, item in notes.items()}
                 ).contained(note_id),
+                editorial.blocks(current.body),
             )
         return results
 

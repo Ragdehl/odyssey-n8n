@@ -1672,15 +1672,17 @@ export function mountNotes(root, {
     const body = document.createElement("article");
     body.className = "note-body";
     const timeline = createFactTimeline(body, open);
+    const contentEditor = metadataForm && value.mutation && Array.isArray(value.editorial)
+      ? editorialEditor(value, (blocks, editorStatus) => saveEditorial(value, blocks, editorStatus)) : null;
     renderBody(body, value.body_blocks, open, metadataForm && value.mutation
       ? (locator, control) => void deleteFact(value, locator, control)
       : null, timeline, value.mutation
       ? (locator, reference, control, factText) => void editFactReference(value, locator, reference, control, factText)
       : null, Boolean(metadataForm), !metadataForm && value.mutation
       ? (blockId, control) => void removeRichBlock(value, blockId, control)
-      : null);
+      : null, Boolean(contentEditor));
     if (metadataForm) {
-      metadataForm.append(...[header, hierarchyPath, controls, properties, referencedBy, tags, body].filter(Boolean));
+      metadataForm.append(...[header, hierarchyPath, controls, properties, referencedBy, tags, contentEditor, body].filter(Boolean));
       detail.replaceChildren(metadataForm);
       metadataForm.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -1758,6 +1760,21 @@ export function mountNotes(root, {
       status.textContent = t("richAdd.added");
     } catch (error) {
       status.textContent = /ASSET_|RICH_BLOCK_INVALID/.test(String(error?.message)) ? t("richAdd.invalid") : mutationErrorMessage(error);
+    }
+  }
+
+  async function saveEditorial(value, blocks, editorStatus) {
+    try {
+      await requestNotes({endpoint, operation: "edit_note_content", payload: {
+        note_id: value.note.id, blocks, expected_revision: value.mutation.revision,
+        expected_source_hash: value.mutation.source_hash, request_id: mutationRequestId(),
+      }});
+      invalidateNoteData();
+      await open(value.note.id, {history: false});
+      status.textContent = t("editorial.saved");
+    } catch (error) {
+      editorStatus.textContent = /EDITORIAL_UNCHANGED/.test(String(error?.message)) ? t("editorial.unchanged")
+        : /EDITORIAL_TEXT_INVALID/.test(String(error?.message)) ? t("editorial.invalid") : mutationErrorMessage(error);
     }
   }
 
@@ -2856,6 +2873,10 @@ function createFactTimeline(parent, open) {
   const groups = new Map();
   const root = document.createElement("section");
   root.className = "note-timeline";
+  root.setAttribute("aria-label", t("editorial.history"));
+  const title = document.createElement("h3");
+  title.className = "note-history-title";
+  title.textContent = t("editorial.history");
   return {
     ensure(segments, recordedDate = null) {
       parent.querySelector(".note-empty-body")?.remove();
@@ -2892,13 +2913,14 @@ function createFactTimeline(parent, open) {
         }
         nodes.push(groups.get(groupKey).section);
       }
-      root.replaceChildren(...nodes);
+      // With editorial content above, the history is named so the two read apart (#187).
+      root.replaceChildren(...(parent.querySelector?.(".note-editorial") ? [title] : []), ...nodes);
       return group;
     },
   };
 }
 
-function renderBody(parent, blocks, open, removeFact = null, timeline = null, editReference = null, editing = false, removeRich = null) {
+function renderBody(parent, blocks, open, removeFact = null, timeline = null, editReference = null, editing = false, removeRich = null, hideEditorial = false) {
   if (!blocks.length) {
     const empty = document.createElement("p");
     empty.className = "note-empty-body";
@@ -2908,13 +2930,30 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
   }
   let list = null;
   let captureHeading = null;
+  // #187: what comes before the history (first capture heading or first fact) is the note's
+  // editorial content, shown in its own section; in edit mode the content editor replaces it.
+  let inHistory = false;
+  let editorialHost = null;
+  const host = () => {
+    if (inHistory) return parent;
+    if (!editorialHost) {
+      editorialHost = document.createElement("section");
+      editorialHost.className = "note-editorial";
+      editorialHost.setAttribute("aria-label", t("editorial.title"));
+      parent.append(editorialHost);
+    }
+    return editorialHost;
+  };
   for (const block of blocks) {
     if (block.kind === "heading" && captureDate(block.segments)) {
+      inHistory = true;
       captureHeading = block.segments;
       timeline.ensure(captureHeading);
       list = null;
       continue;
     }
+    if (block.kind === "list_item" && block.fact_locator) inHistory = true;
+    if (!inHistory && hideEditorial) continue; // shown in the content editor instead
     if (block.kind === "list_item") {
       if (captureHeading) {
         const group = timeline.ensure(captureHeading);
@@ -2936,7 +2975,7 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
       }
       if (!list) {
         list = document.createElement("ul");
-        parent.append(list);
+        host().append(list);
       }
       const item = document.createElement("li");
       if (removeFact && block.deletable) {
@@ -2965,14 +3004,109 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
         const remove = iconButton("trash", t("richAdd.remove"), () => removeRich(block.data.block_id, remove));
         remove.className = "note-rich-remove note-danger-button";
         holder.append(rich, remove);
-        parent.append(holder);
-      } else parent.append(rich);
+        host().append(holder);
+      } else host().append(rich);
       continue;
     }
     const element = document.createElement(block.kind === "heading" ? "h3" : "p");
     appendBodySegments(element, block.segments, open);
-    parent.append(element);
+    host().append(element);
   }
+}
+
+/**
+ * The note's editorial content as an ordered list to edit (#187), inside the note's own edit
+ * mode: text blocks are edited in place, every block can move or go, and new text can be added.
+ * Rich blocks keep their exact Markdown (Core keeps them by key); facts are never listed here.
+ */
+function editorialEditor(value, save) {
+  const section = document.createElement("section");
+  section.className = "note-editorial-editor";
+  section.setAttribute("aria-label", t("editorial.title"));
+  const title = document.createElement("h3");
+  title.textContent = t("editorial.title");
+  const hint = document.createElement("p");
+  hint.className = "note-editorial-hint";
+  hint.textContent = t("editorial.hint");
+  const previews = [];
+  let history = false;
+  for (const block of value.body_blocks ?? []) {
+    if ((block.kind === "heading" && captureDate(block.segments)) || (block.kind === "list_item" && block.fact_locator)) history = true;
+    if (!history && ["image", "code", "link_card", "visual", "iris_snapshot"].includes(block.kind)) previews.push(block);
+  }
+  let richIndex = 0;
+  const rows = (value.editorial ?? []).map((block) => ({
+    key: block.key, kind: block.kind, text: block.text ?? "", original: block.text ?? null,
+    preview: block.kind === "text" ? null : previews[richIndex++] ?? null,
+  }));
+  const list = document.createElement("ol");
+  list.className = "note-editorial-list";
+  const status = document.createElement("p");
+  status.className = "note-editorial-status";
+  status.setAttribute("role", "status");
+  const move = (index, step) => {
+    const [row] = rows.splice(index, 1);
+    rows.splice(index + step, 0, row);
+    paint(index + step);
+  };
+  const paint = (focusIndex = null) => {
+    list.replaceChildren(...rows.map((row, index) => {
+      const item = document.createElement("li");
+      item.className = "note-editorial-row";
+      item.dataset.kind = row.kind;
+      if (row.kind === "text") {
+        const area = document.createElement("textarea");
+        area.className = "note-editorial-text";
+        // Rows follow the text, wrapped at a phone's width, so nothing is hidden while editing.
+        const fit = () => { area.rows = Math.min(14, Math.max(3, row.text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 34)), 0))); };
+        area.value = row.text;
+        fit();
+        area.setAttribute("aria-label", t("editorial.textLabel", {number: index + 1}));
+        area.addEventListener("input", () => { row.text = area.value; fit(); });
+        item.append(area);
+      } else {
+        const shown = row.preview ? renderRichBlock(row.preview, {translate: t}) : null;
+        const label = document.createElement("p");
+        label.className = "note-editorial-kind";
+        label.textContent = t(`editorial.kind.${row.kind}`);
+        item.append(...[label, shown].filter(Boolean));
+      }
+      const controls = document.createElement("div");
+      controls.className = "note-editorial-controls";
+      const up = iconButton("chevron-up", t("editorial.up"), () => move(index, -1));
+      const down = iconButton("chevron-down", t("editorial.down"), () => move(index, 1));
+      const remove = iconButton("trash", t("editorial.remove"), () => { rows.splice(index, 1); paint(); });
+      up.disabled = index === 0;
+      down.disabled = index === rows.length - 1;
+      remove.classList?.add?.("note-danger-button");
+      controls.append(up, down, remove);
+      item.append(controls);
+      return item;
+    }));
+    if (focusIndex !== null) list.children?.[focusIndex]?.querySelector?.("textarea, button")?.focus?.();
+  };
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "note-editorial-add";
+  add.textContent = t("editorial.addText");
+  add.addEventListener("click", () => { rows.push({key: null, kind: "text", text: "", original: null, preview: null}); paint(rows.length - 1); });
+  const submit = document.createElement("button");
+  submit.type = "button";
+  submit.className = "note-editorial-save";
+  submit.textContent = t("editorial.save");
+  submit.addEventListener("click", async () => {
+    const blocks = rows
+      .filter((row) => row.kind !== "text" || row.text.trim())
+      .map((row) => (row.key && (row.kind !== "text" || row.text === row.original) ? {keep: row.key} : {text: row.text}));
+    submit.disabled = true;
+    try { await save(blocks, status); } finally { submit.disabled = false; }
+  });
+  const actions = document.createElement("div");
+  actions.className = "note-editorial-actions";
+  actions.append(add, submit);
+  paint();
+  section.append(title, hint, list, actions, status);
+  return section;
 }
 /** Render one canonical fact with occurrence-scoped collection membership.
  * Only explicit groups are mutable; an unplaced pending mention remains a safe fallback.
