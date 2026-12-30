@@ -434,3 +434,186 @@ export function saveToNoteButton(block, options = {}) {
   wrap.append(toggle);
   return wrap;
 }
+
+// --- Photos in Hermes messages (#188) ---------------------------------------------------------
+//
+// Kept in this module (already served) so no new public route is needed: pick from the camera or the gallery, see them before sending,
+// remove any, and show them in the thread and inside the facts they were recorded with.
+//
+// A photo is uploaded once when picked (the page shrinks it; Core re-encodes it to WebP without
+// metadata and stores it by the hash of its bytes), so only its stable name travels with the
+// message. Removing a photo before sending only drops that name. Sources are read in batches
+// through the notes endpoint and cached for the page.
+
+export const MAX_PHOTOS = 4;
+const PHOTO_NAME = /^[0-9a-f]{24}\.webp$/;
+const INLINE_PHOTO = /!\[([^\]\n]{0,300})\]\(assets\/([0-9a-f]{24}\.webp)\)/g;
+
+let fetchSources = null;
+const sources = new Map();
+const waiting = new Map();
+let scheduled = false;
+
+/** How the page reads stored photos: ``fetcher(names)`` resolves to ``{name: src}``. */
+export function configurePhotoSources(fetcher) {
+  fetchSources = typeof fetcher === "function" ? fetcher : null;
+}
+
+function flush() {
+  scheduled = false;
+  const names = [...waiting.keys()].filter(name => !sources.has(name)).slice(0, 16);
+  if (!names.length || !fetchSources) return;
+  const pending = new Map(names.map(name => [name, waiting.get(name)]));
+  for (const name of names) waiting.delete(name);
+  Promise.resolve(fetchSources(names)).then((found) => {
+    for (const [name, images] of pending) {
+      const src = found?.[name];
+      if (typeof src !== "string" || !src.startsWith("data:image/")) continue;
+      sources.set(name, src);
+      for (const image of images) image.src = src;
+    }
+  }, () => {}).finally(() => { if (waiting.size) schedule(); });
+}
+
+function schedule() {
+  if (scheduled) return;
+  scheduled = true;
+  queueMicrotask(flush);
+}
+
+/** One stored photo as an image whose source is read when needed. */
+export function photoElement(name, {alt = "", documentImpl = globalThis.document, className = "photo"} = {}) {
+  const image = documentImpl.createElement("img");
+  image.className = className;
+  image.alt = alt;
+  image.loading = "lazy";
+  image.decoding = "async";
+  image.dataset.asset = name;
+  if (sources.has(name)) image.src = sources.get(name);
+  else {
+    waiting.set(name, [...(waiting.get(name) ?? []), image]);
+    schedule();
+  }
+  return image;
+}
+
+/** Text that may carry ``![alt](assets/<photo>)`` (a fact with its photos): text and images. */
+export function appendTextWithPhotos(parent, text, documentImpl = globalThis.document) {
+  const value = String(text ?? "");
+  let last = 0;
+  for (const match of value.matchAll(INLINE_PHOTO)) {
+    if (match.index > last) parent.append(documentImpl.createTextNode(value.slice(last, match.index)));
+    parent.append(photoElement(match[2], {alt: match[1], documentImpl, className: "photo photo-inline"}));
+    last = match.index + match[0].length;
+  }
+  if (last < value.length) parent.append(documentImpl.createTextNode(value.slice(last)));
+}
+
+/** The photos sent with a message, under its text. */
+export function messagePhotos(names, {documentImpl = globalThis.document, alt = ""} = {}) {
+  const valid = (Array.isArray(names) ? names : []).filter(name => typeof name === "string" && PHOTO_NAME.test(name));
+  if (!valid.length) return null;
+  const strip = documentImpl.createElement("div");
+  strip.className = "message-photos";
+  for (const name of valid) strip.append(photoElement(name, {alt, documentImpl, className: "photo message-photo"}));
+  return strip;
+}
+
+/**
+ * The composer's photo controls: «camera» and «gallery» buttons and a tray of previews, each
+ * with a remove button. ``upload(file)`` stores one photo and resolves to its name.
+ */
+export function photoComposer({upload, translate = (key) => key, documentImpl = globalThis.document, onChange = () => {}} = {}) {
+  const items = [];
+  const controls = documentImpl.createElement("div");
+  controls.className = "photo-controls";
+  const tray = documentImpl.createElement("div");
+  tray.className = "photo-tray";
+  tray.hidden = true;
+  const status = documentImpl.createElement("p");
+  status.className = "photo-status";
+  status.setAttribute("role", "status");
+  status.hidden = true;
+
+  const say = (key) => { status.textContent = key ? translate(key) : ""; status.hidden = !key; };
+  const paint = () => {
+    tray.replaceChildren();
+    for (const item of items) {
+      const cell = documentImpl.createElement("figure");
+      cell.className = "photo-preview" + (item.name ? "" : " is-uploading");
+      if (item.name) cell.dataset.asset = item.name;
+      const image = documentImpl.createElement("img");
+      image.alt = translate("photo.alt");
+      if (item.preview) image.src = item.preview;
+      const remove = documentImpl.createElement("button");
+      remove.type = "button";
+      remove.className = "photo-remove";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", translate("photo.remove"));
+      remove.title = translate("photo.remove");
+      remove.addEventListener("click", () => {
+        const index = items.indexOf(item);
+        if (index >= 0) items.splice(index, 1);
+        if (item.preview?.startsWith("blob:")) globalThis.URL?.revokeObjectURL?.(item.preview);
+        say("");
+        paint();
+      });
+      cell.append(image, remove);
+      tray.append(cell);
+    }
+    tray.hidden = !items.length;
+    onChange(items.length);
+  };
+
+  const add = async (files) => {
+    for (const file of [...(files ?? [])]) {
+      if (items.length >= MAX_PHOTOS) { say("photo.limit"); break; }
+      if (!/^image\//.test(String(file?.type || ""))) { say("photo.unsupported"); continue; }
+      const item = {name: null, preview: globalThis.URL?.createObjectURL?.(file) ?? ""};
+      items.push(item);
+      paint();
+      try {
+        item.name = await upload(file);
+        if (!PHOTO_NAME.test(String(item.name))) throw new Error("ASSET_INVALID");
+        if (items.includes(item) && items.some(other => other !== item && other.name === item.name)) items.splice(items.indexOf(item), 1);
+      } catch {
+        const index = items.indexOf(item);
+        if (index >= 0) items.splice(index, 1);
+        say("photo.failed");
+      }
+      paint();
+    }
+  };
+
+  const picker = (key, capture) => {
+    const field = documentImpl.createElement("input");
+    field.type = "file";
+    field.accept = "image/*";
+    field.hidden = true;
+    if (capture) field.setAttribute("capture", "environment"); else field.multiple = true;
+    field.addEventListener("change", () => { void add(field.files); field.value = ""; });
+    const button = documentImpl.createElement("button");
+    button.type = "button";
+    button.className = `photo-pick photo-${key}`;
+    button.textContent = translate(`photo.${key}`);
+    button.setAttribute("aria-label", translate(`photo.${key}Label`));
+    button.addEventListener("click", () => field.click());
+    controls.append(button, field);
+  };
+  picker("camera", true);
+  picker("gallery", false);
+
+  return {
+    controls, tray, status, add,
+    /** Names of the photos ready to send, in the order they were picked. */
+    names: () => items.filter(item => item.name).map(item => item.name),
+    busy: () => items.some(item => !item.name),
+    count: () => items.length,
+    say,
+    clear() {
+      for (const item of items.splice(0)) if (item.preview?.startsWith("blob:")) globalThis.URL?.revokeObjectURL?.(item.preview);
+      say("");
+      paint();
+    },
+  };
+}

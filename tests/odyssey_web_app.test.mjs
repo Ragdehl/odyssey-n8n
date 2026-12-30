@@ -468,7 +468,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestInsightsChart;")
     .replace('import {renderAthenaDemos} from "./insights-chart.js";', "const {renderAthenaDemos} = globalThis.__odysseyTestAthenaDemos;")
-    .replace('import {renderRichBlock, renderThreadText, saveToNoteButton} from "./rich-content.js";', "const {renderRichBlock, renderThreadText, saveToNoteButton} = globalThis.__odysseyTestRichContent;")
+    .replace('import {configurePhotoSources, messagePhotos, photoComposer, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";', "const {configurePhotoSources, messagePhotos, photoComposer, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} = globalThis.__odysseyTestRichContent;")
     .replace('import {mountInsights} from "./insights.js";', "const {mountInsights} = globalThis.__odysseyTestInsights;")
     .replace('import {createIcon} from "./icons.js";', "const {createIcon} = globalThis.__odysseyTestIcons;")
     .replace('import {createSpeakerAvatarFor, medalUrl, parseAgentMention, speakerIdentity, suggestAgents} from "./speaker-identities.js";', "const {createSpeakerAvatarFor, medalUrl, parseAgentMention, speakerIdentity, suggestAgents} = globalThis.__odysseyTestSpeakerIdentities;")

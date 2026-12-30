@@ -13,7 +13,7 @@ export class NotesRequestError extends Error {
 /** Request one typed Notes operation without granting browser-side semantic authority. */
 export async function requestNotes({endpoint = "/api/notes", operation, payload = {}, fetchImpl = globalThis.fetch,
   monotonicImpl = globalThis.performance?.now?.bind(globalThis.performance)}) {
-  if (!["capabilities", "query", "query_batch", "intelligent", "reference_atlas_search", "detail", "backlinks", "hierarchy", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference", "anchor_fact_span", "create_note_for_reference", "undo_create_note_for_reference", "undo_reference_creation", "forge_begin", "forge_load", "forge_update", "forge_approve", "forge_publish", "forge_turn", "forge_translate", "forge_case", "forge_decide", "review_open", "review_load", "review_state", "conversation_agent", "follow_up", "olimpo_agents", "gaia_begin", "gaia_load", "gaia_update", "gaia_turn", "gaia_simulate", "gaia_save", "gaia_close", "agent_activation", "link_preview", "upload_note_asset", "remove_rich_block", "insert_rich_block", "agent_space", "agent_instance", "agent_types", "personal_agent_permissions", "personal_agent_delete", "agent_memory", "agent_chat_begin", "agent_chat_turn", "agent_chat_decide", "mnemosyne_state", "mnemosyne_settings", "mnemosyne_dismiss", "mnemosyne_answer", "mnemosyne_read"].includes(operation)) {
+  if (!["capabilities", "query", "query_batch", "intelligent", "reference_atlas_search", "detail", "backlinks", "hierarchy", "delete_fact", "delete_note", "edit_metadata", "update_fact_reference", "anchor_fact_span", "create_note_for_reference", "undo_create_note_for_reference", "undo_reference_creation", "forge_begin", "forge_load", "forge_update", "forge_approve", "forge_publish", "forge_turn", "forge_translate", "forge_case", "forge_decide", "review_open", "review_load", "review_state", "conversation_agent", "follow_up", "olimpo_agents", "gaia_begin", "gaia_load", "gaia_update", "gaia_turn", "gaia_simulate", "gaia_save", "gaia_close", "agent_activation", "link_preview", "upload_note_asset", "asset_sources", "remove_rich_block", "insert_rich_block", "agent_space", "agent_instance", "agent_types", "personal_agent_permissions", "personal_agent_delete", "agent_memory", "agent_chat_begin", "agent_chat_turn", "agent_chat_decide", "mnemosyne_state", "mnemosyne_settings", "mnemosyne_dismiss", "mnemosyne_answer", "mnemosyne_read"].includes(operation)) {
     throw new NotesRequestError("Operación de notas no compatible.");
   }
   let response;
@@ -149,6 +149,13 @@ export function validateNotesResponse(value) {
   if (value.kind === "mnemosyne_answer" && isText(value.conversation_id) && value.response && typeof value.response === "object") return value;
   if (value.kind === "forge_translate" && value.draft && typeof value.draft === "object") return value;
   if (value.kind === "forge_turn" && typeof value.assistant_text === "string" && value.draft && typeof value.draft === "object") return value;
+  // A stored image and a link preview (rich note content). Until 30/12 the browser refused both
+  // shapes, so adding an image or a link card failed after the runtime had answered (#188).
+  if (value.kind === "note_asset" && /^[0-9a-f]{24}\.(?:webp|svg)$/.test(String(value.asset)) && isText(value.media_type) && Number.isInteger(value.size)) return value;
+  if (value.kind === "link_preview" && typeof value.available === "boolean") return value;
+  // #188: stored photos as page sources, by their stable names.
+  if (value.kind === "asset_sources" && value.sources && typeof value.sources === "object" && !Array.isArray(value.sources) &&
+      Object.entries(value.sources).every(([name, src]) => /^[0-9a-f]{24}\.(?:webp|svg)$/.test(name) && typeof src === "string" && src.startsWith("data:image/"))) return value;
   throw new NotesRequestError("Respuesta de notas no compatible.");
 }
 

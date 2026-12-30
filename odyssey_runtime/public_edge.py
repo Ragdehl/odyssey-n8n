@@ -72,6 +72,7 @@ _CONTENT_TYPES = {
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 # The native agents' portraits (22/12/2026): the same shape as the public generic route.
 _PORTRAIT_ASSET = re.compile(r"portraits/[a-z0-9-]{1,64}\.webp")
+_ATTACHMENT = re.compile(r"[0-9a-f]{24}\.webp")
 _LANGUAGES = ("es", "ca", "fr", "en")
 _JS_WS = (
     "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
@@ -119,12 +120,24 @@ def validate_product_request(body: Mapping[str, Any]) -> dict[str, Any]:
     addressed_agent = body.get("addressed_agent", MISSING)
     # Optional note the thread was opened from with a note's «+» (22/12/2026).
     origin_note_id = body.get("origin_note_id", MISSING)
+    # Optional photos sent with the message (#188): names of stored assets, at most four.
+    attachments = body.get("attachments", MISSING)
     if not (
         _safe_id(request_id)
         and _safe_id(conversation_id)
         and request
         and (addressed_agent is MISSING or _safe_id(addressed_agent))
         and (origin_note_id is MISSING or _safe_id(origin_note_id))
+        and (
+            attachments is MISSING
+            or (
+                isinstance(attachments, list)
+                and 1 <= len(attachments) <= 4
+                and all(
+                    isinstance(item, str) and _ATTACHMENT.fullmatch(item) for item in attachments
+                )
+            )
+        )
     ):
         return {
             "valid": False,
@@ -141,6 +154,7 @@ def validate_product_request(body: Mapping[str, Any]) -> dict[str, Any]:
         "conversation_id": conversation_id,
         **({} if addressed_agent is MISSING else {"addressed_agent": addressed_agent}),
         **({} if origin_note_id is MISSING else {"origin_note_id": origin_note_id}),
+        **({} if attachments is MISSING else {"attachments": list(attachments)}),
     }
 
 
@@ -326,6 +340,7 @@ _FORGE_FIELDS = {
     "agent_activation": ("activation", "agent_id", "expected_revision"),
     "link_preview": ("url",),
     "upload_note_asset": ("data_base64", "media_type"),
+    "asset_sources": ("assets",),
     "remove_rich_block": (
         "block_id",
         "expected_revision",
@@ -1038,6 +1053,7 @@ def handle_api(
             **(
                 {"origin_note_id": checked["origin_note_id"]} if "origin_note_id" in checked else {}
             ),
+            **({"attachments": checked["attachments"]} if "attachments" in checked else {}),
         }
         try:
             status, result = post("/execute", payload, 120)

@@ -187,11 +187,19 @@ const CATALOG = Object.freeze({
 
 export function uiText(key, values = {}, documentImpl = globalThis.document) {
   const language = documentImpl?.documentElement?.lang;
-  const template = INSTANCE_CATALOG[language]?.[key] ?? CATALOG[language]?.[key] ?? MNEMOSYNE_CATALOG[language]?.[key] ?? EXTRA_CATALOG[language]?.[key] ?? REDESIGN_CATALOG[language]?.[key] ?? SHEET_CATALOG[language]?.[key] ?? GAIA_CATALOG[language]?.[key] ?? INSTANCE_CATALOG.es[key] ?? CATALOG.es[key] ?? MNEMOSYNE_CATALOG.es[key] ?? EXTRA_CATALOG.es[key] ?? REDESIGN_CATALOG.es[key] ?? SHEET_CATALOG.es[key] ?? GAIA_CATALOG.es[key] ?? key;
+  const template = PHOTO_CATALOG[language]?.[key] ?? INSTANCE_CATALOG[language]?.[key] ?? CATALOG[language]?.[key] ?? MNEMOSYNE_CATALOG[language]?.[key] ?? EXTRA_CATALOG[language]?.[key] ?? REDESIGN_CATALOG[language]?.[key] ?? SHEET_CATALOG[language]?.[key] ?? GAIA_CATALOG[language]?.[key] ?? PHOTO_CATALOG.es[key] ?? INSTANCE_CATALOG.es[key] ?? CATALOG.es[key] ?? MNEMOSYNE_CATALOG.es[key] ?? EXTRA_CATALOG.es[key] ?? REDESIGN_CATALOG.es[key] ?? SHEET_CATALOG.es[key] ?? GAIA_CATALOG.es[key] ?? key;
   return template.replace(/\{([a-zA-Z0-9_]+)\}/gu, (_match, name) => String(values[name] ?? ""));
 }
 
 export function uiCatalog(language) { return CATALOG[language] ?? CATALOG.es; }
+
+// Photos in Hermes messages (#188, 30/12/2026).
+const PHOTO_CATALOG = Object.freeze({
+  es: {"photo.camera": "Cámara", "photo.cameraLabel": "Hacer una foto", "photo.gallery": "Galería", "photo.galleryLabel": "Elegir fotos de la galería", "photo.remove": "Quitar esta foto", "photo.alt": "Foto enviada", "photo.limit": "Como máximo 4 fotos por mensaje.", "photo.unsupported": "Solo se pueden enviar imágenes.", "photo.failed": "No se ha podido guardar la foto. Prueba con otra o más tarde.", "photo.onlyHermes": "Las fotos solo se pueden enviar a Hermes por ahora. Quítalas para enviar este mensaje.", "photo.uploading": "Espera a que terminen de guardarse las fotos."},
+  ca: {"photo.camera": "Càmera", "photo.cameraLabel": "Fer una foto", "photo.gallery": "Galeria", "photo.galleryLabel": "Triar fotos de la galeria", "photo.remove": "Treure aquesta foto", "photo.alt": "Foto enviada", "photo.limit": "Com a màxim 4 fotos per missatge.", "photo.unsupported": "Només es poden enviar imatges.", "photo.failed": "No s'ha pogut desar la foto. Prova amb una altra o més tard.", "photo.onlyHermes": "Per ara les fotos només es poden enviar a Hermes. Treu-les per enviar aquest missatge.", "photo.uploading": "Espera que s'acabin de desar les fotos."},
+  fr: {"photo.camera": "Appareil photo", "photo.cameraLabel": "Prendre une photo", "photo.gallery": "Galerie", "photo.galleryLabel": "Choisir des photos dans la galerie", "photo.remove": "Retirer cette photo", "photo.alt": "Photo envoyée", "photo.limit": "4 photos au maximum par message.", "photo.unsupported": "Seules les images peuvent être envoyées.", "photo.failed": "La photo n'a pas pu être enregistrée. Essayez-en une autre ou plus tard.", "photo.onlyHermes": "Pour l'instant, les photos ne peuvent être envoyées qu'à Hermès. Retirez-les pour envoyer ce message.", "photo.uploading": "Attendez que les photos soient enregistrées."},
+  en: {"photo.camera": "Camera", "photo.cameraLabel": "Take a photo", "photo.gallery": "Gallery", "photo.galleryLabel": "Choose photos from the gallery", "photo.remove": "Remove this photo", "photo.alt": "Photo sent", "photo.limit": "At most 4 photos per message.", "photo.unsupported": "Only images can be sent.", "photo.failed": "The photo could not be saved. Try another one or later.", "photo.onlyHermes": "For now photos can only be sent to Hermes. Remove them to send this message.", "photo.uploading": "Wait until the photos are saved."},
+});
 
 // Several instances of a native agent and their scope (#177, 30/12/2026).
 const INSTANCE_CATALOG = Object.freeze({

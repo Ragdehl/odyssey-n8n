@@ -27,6 +27,7 @@ from .conversations import (
     _timestamp,
     _validate_actor,
     _validate_addressed_agent,
+    _validate_attachments,
     _validate_id,
     _validate_speaker_id,
     _validate_turn,
@@ -609,6 +610,7 @@ class LocalConversationStore:
         feedback_report: str | None = None,
         presentations: list[dict[str, Any]] | None = None,
         addressed_agent: str | None = None,
+        attachments: list[str] | None = None,
     ) -> dict[str, Any]:
         """Append one turn using a constant-time operational request-id lookup."""
         _validate_id(request_id, "request_id")
@@ -623,6 +625,7 @@ class LocalConversationStore:
             raise ConversationError("turn is invalid")
         _validate_speaker_id(speaker_id, role)
         _validate_addressed_agent(addressed_agent, role)
+        _validate_attachments(attachments, role)
         if feedback_report is not None and (
             role != "assistant"
             or not isinstance(feedback_report, str)
@@ -645,6 +648,8 @@ class LocalConversationStore:
             candidate["presentations"] = presentations
         if addressed_agent is not None:
             candidate["addressed_agent"] = addressed_agent
+        if attachments is not None:
+            candidate["attachments"] = list(attachments)
         _validate_turn(candidate)
         # Inspector detail is optional telemetry. Keep its existing safe projection when valid,
         # but never let a bad/mismatched detail object veto the visible product turn.
@@ -663,6 +668,7 @@ class LocalConversationStore:
                 or ("status" in existing and existing["status"] != status)
                 or existing.get("speaker_id") != speaker_id
                 or existing.get("addressed_agent") != addressed_agent
+                or existing.get("attachments") != attachments
                 or existing.get("feedback_report_original", existing.get("feedback_report"))
                 != feedback_report
                 or _original_presentations(existing.get("presentations"))
@@ -687,6 +693,7 @@ class LocalConversationStore:
                     != (snapshot.to_payload() if snapshot else None)
                     or committed.get("speaker_id") != speaker_id
                     or committed.get("addressed_agent") != addressed_agent
+                    or committed.get("attachments") != attachments
                     or committed.get("feedback_report_original", committed.get("feedback_report"))
                     != feedback_report
                     or _original_presentations(committed.get("presentations"))
@@ -726,6 +733,8 @@ class LocalConversationStore:
             turn["presentations"] = presentations
         if addressed_agent is not None:
             turn["addressed_agent"] = addressed_agent
+        if attachments is not None:
+            turn["attachments"] = list(attachments)
         chunk["turns"].append(turn)
         self._write(target, chunk)
         # The manifest is the visibility/commit point. Chunk and idempotency records
@@ -743,6 +752,7 @@ class LocalConversationStore:
             feedback_report_original=feedback_report,
             presentations=presentations,
             addressed_agent=addressed_agent,
+            attachments=attachments,
         )
         if chunks and target.name == chunks[-1]["name"]:
             chunks[-1]["count"] += 1
@@ -946,6 +956,7 @@ class LocalConversationStore:
                 feedback_report_original=turn.get("feedback_report_original"),
                 presentations=turn.get("presentations"),
                 addressed_agent=turn.get("addressed_agent"),
+                attachments=turn.get("attachments"),
                 root=staging,
             )
         self._write(
@@ -1086,6 +1097,7 @@ class LocalConversationStore:
                 "feedback_report_original",
                 "presentations",
                 "addressed_agent",
+                "attachments",
             }
             or entry.get("request_id") != request_id
             or entry.get("role") != role
@@ -1115,6 +1127,7 @@ class LocalConversationStore:
             "feedback_report_original",
             "presentations",
             "addressed_agent",
+            "attachments",
         ):
             if entry.get(key) is not None:
                 candidate[key] = entry[key]
@@ -1142,6 +1155,7 @@ class LocalConversationStore:
         feedback_report_original: str | None = None,
         presentations: list[dict[str, Any]] | None = None,
         addressed_agent: str | None = None,
+        attachments: list[str] | None = None,
         root: Path | None = None,
     ) -> None:
         self._write(
@@ -1162,6 +1176,7 @@ class LocalConversationStore:
                 ),
                 **({"presentations": presentations} if presentations is not None else {}),
                 **({"addressed_agent": addressed_agent} if addressed_agent is not None else {}),
+                **({"attachments": list(attachments)} if attachments is not None else {}),
             },
         )
 

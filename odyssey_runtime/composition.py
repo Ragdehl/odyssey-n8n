@@ -27,7 +27,7 @@ from odyssey_core.application import (
     allocate_request_id,
     execute_request,
 )
-from odyssey_core.atomic_facts import parse_atomic_facts
+from odyssey_core.atomic_facts import fact_attachments, parse_atomic_facts
 from odyssey_core.calendar_queries import (
     CalendarDayView,
     CalendarMonth,
@@ -648,6 +648,7 @@ class RuntimeComposition:
         addressed_agent: str | None = None,
         origin_note_id: str | None = None,
         confirmed_reference: Mapping[str, Any] | None = None,
+        attachments: Sequence[str] = (),
     ) -> dict[str, object]:
         """Execute one delivery once and replay a durable completed mutation result.
 
@@ -673,6 +674,7 @@ class RuntimeComposition:
             if origin_note_id is not None
             else None
         )
+        attachments = self._checked_attachments(attachments, conversation_id)
         store: LocalDeliveryResultStore | None = None
         fingerprint: str | None = None
         if request_id is not None:
@@ -722,6 +724,7 @@ class RuntimeComposition:
                     authenticated_actor is not None or external_principal is not None,
                     addressed_agent=addressed_agent,
                     origin_note=origin_note,
+                    attachments=attachments,
                 )
             with self._execute_lock, clarification_store.locked():
                 if store is not None and fingerprint is not None:
@@ -748,6 +751,7 @@ class RuntimeComposition:
                 authenticated_actor is not None or external_principal is not None,
                 addressed_agent=addressed_agent,
                 origin_note=origin_note,
+                attachments=attachments,
             )
         with (
             self._execute_lock,
@@ -793,6 +797,7 @@ class RuntimeComposition:
         addressed_agent: str | None = None,
         origin_note: Mapping[str, str] | None = None,
         confirmed_reference: Mapping[str, Any] | None = None,
+        attachments: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Use request threads to prepare and consume durable FIFO work; no separate broker."""
         queue = self.operation_queue
@@ -861,6 +866,7 @@ class RuntimeComposition:
                         "clock": clock,
                         **({"addressed_agent": addressed_agent} if addressed_agent else {}),
                         **({"origin_note_id": origin_note["note_id"]} if origin_note else {}),
+                        **({"attachments": list(attachments)} if attachments else {}),
                         **(
                             {
                                 "confirmed_reference": {
@@ -881,6 +887,7 @@ class RuntimeComposition:
                         text=message,
                         created_at=receipt["clock"]["timestamp"],
                         addressed_agent=receipt.get("addressed_agent"),
+                        attachments=receipt.get("attachments") or None,
                     )
                     if receipt.get("addressed_agent") == conversation_agents.ODYSSEY:
                         # «@Hermes» takes the conversation back from another agent, exactly as
@@ -968,6 +975,7 @@ class RuntimeComposition:
                                     text=receipt["message"],
                                     created_at=receipt["clock"]["timestamp"],
                                     addressed_agent=receipt.get("addressed_agent"),
+                                    attachments=receipt.get("attachments") or None,
                                 )
                         prepared, evidence = self.prepare_queued(receipt)
                         if preparation_id in self._queue_timings:
@@ -1104,9 +1112,11 @@ class RuntimeComposition:
                     ),
                 }
                 core_kwargs["before_effect"] = before_effect
-                result = self.core_execute(
-                    receipt["message"], unit_request_id, actor, None, **core_kwargs
-                )
+                # Photos sent with the message travel with every fact it records (#188).
+                with fact_attachments(receipt.get("attachments") or ()):
+                    result = self.core_execute(
+                        receipt["message"], unit_request_id, actor, None, **core_kwargs
+                    )
                 result = self._complete_execution(result, started, started)
                 result = _present_read_visualizations(
                     result,
@@ -4550,6 +4560,34 @@ class RuntimeComposition:
         except (OSError, ValueError) as error:
             raise DirectNoteMutationError("UNDO_UNAVAILABLE") from error
 
+    def _checked_attachments(
+        self, attachments: Sequence[str], conversation_id: str | None
+    ) -> tuple[str, ...]:
+        """Photos sent with a message (#188): stored photos of this account, at most
+        ``MAX_ATTACHMENTS``, in a queued conversation. Only their names travel."""
+        names = tuple(dict.fromkeys(attachments))
+        if not names:
+            return ()
+        root = (
+            self.direct_notes_mutations.repository.root
+            if self.direct_notes_mutations is not None
+            else None
+        )
+        if (
+            len(names) > note_assets.MAX_ATTACHMENTS
+            or self.operation_queue is None
+            or conversation_id is None
+            or root is None
+            or any(
+                not note_assets.is_asset_name(name)
+                or not name.endswith(".webp")
+                or note_assets.asset_store(root).get(name) is None
+                for name in names
+            )
+        ):
+            raise ValueError("attachments must be photos stored for this account")
+        return names
+
     def _origin_note(self, note_id: str, conversation_id: str | None) -> dict[str, str]:
         """The note a thread is opened from: an active note this person can open, or refused.
 
@@ -6056,6 +6094,27 @@ class RuntimeComposition:
                         payload["url"], self.direct_notes_mutations.repository.root
                     ),
                 }
+        if operation == "asset_sources":
+            # #188: the stored photos a chat turn or a fact names, as sources for the page. Only
+            # this account's stored asset names are resolved; nothing else is read.
+            names = payload.get("assets")
+            if (
+                self.direct_notes_mutations is None
+                or set(payload) != {"assets"}
+                or not isinstance(names, list)
+                or not 1 <= len(names) <= 16
+                or any(not note_assets.is_asset_name(name) for name in names)
+            ):
+                raise ValueError("Notes asset sources payload is invalid")
+            root = self.direct_notes_mutations.repository.root
+            return {
+                "kind": "asset_sources",
+                "sources": {
+                    name: source
+                    for name in dict.fromkeys(names)
+                    if (source := note_assets.data_url(root, name)) is not None
+                },
+            }
         if operation == "upload_note_asset":
             # Quirón v1 (28/12/2026): an image or SVG the person adds to their own notes. It is
             # stored by content hash in the account's vault; inserting it is a separate, exact

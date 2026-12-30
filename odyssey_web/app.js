@@ -14,7 +14,7 @@ import {mountCalendar} from "./calendar.js";
 import {createPushControl, createReminderPanel, mountReminderNotifier, reminderPropertyValue, requestReminders} from "./reminders.js";
 import {mountInsights} from "./insights.js";
 import {renderInsightsChart} from "./insights-chart.js";
-import {renderRichBlock, renderThreadText, saveToNoteButton} from "./rich-content.js";
+import {configurePhotoSources, messagePhotos, photoComposer, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";
 import {renderAthenaDemos} from "./insights-chart.js";
 import {createIcon} from "./icons.js";
 import {createReviewCard, isReviewThread, reviewTitle} from "./notes.js";
@@ -47,6 +47,18 @@ const archiveDialogCancel = document.querySelector("#conversation-archive-cancel
 const archiveDialogConfirm = document.querySelector("#conversation-archive-confirm");
 const conversationEndpoint = document.querySelector('meta[name="odyssey-conversation-endpoint"]')?.content ?? "/api/conversation";
 const notesEndpoint = document.querySelector('meta[name="odyssey-notes-endpoint"]')?.content ?? "/api/notes";
+// Photos in Hermes messages (#188): sources are read in batches through the notes endpoint.
+configurePhotoSources(async (names) =>
+  (await requestNotes({endpoint: notesEndpoint, operation: "asset_sources", payload: {assets: names}}))?.sources ?? {});
+const photoPicker = photoComposer({
+  translate: t,
+  async upload(file) {
+    const stored = await requestNotes({endpoint: notesEndpoint, operation: "upload_note_asset", payload: await uploadPayload(file)});
+    return stored?.asset;
+  },
+});
+form.prepend(photoPicker.tray, photoPicker.status);
+sendButton.before(photoPicker.controls);
 
 const ATHENA_WELCOME_CONVERSATION_ID = "athena-welcome-v1";
 const chatSurface = document.querySelector("#chat-surface");
@@ -1025,6 +1037,7 @@ async function renderConversation(requestedId) {
       ? appendPresentationMessages(turn.presentations, requestedId, turn.request_id, turn.status)
       : appendMessage(turn.role === "assistant" ? "odyssey" : "user", historicalTurnText(turn), turn.status, {
         conversationId: requestedId, requestId: turn.request_id, speakerId: turn.speaker_id, addressedAgent: turn.addressed_agent,
+        attachments: turn.attachments,
       });
     if (turn.role === "user" && typeof turn.request_id === "string") {
       userMessages.set(turn.request_id, message);
@@ -1323,7 +1336,7 @@ function setMessageSpeaker(message, speakerId = null) {
   if (name) name.textContent = identity.name;
 }
 
-function appendMessage(role, message, status = "", {prepend = false, scroll = true, conversationId: threadId = null, requestId = null, speakerId = null, addressedAgent = null} = {}) {
+function appendMessage(role, message, status = "", {prepend = false, scroll = true, conversationId: threadId = null, requestId = null, speakerId = null, addressedAgent = null, attachments = null} = {}) {
   const article = document.createElement("article");
   article.className = "message message-" + role;
   if (threadId) article.dataset.conversationId = threadId;
@@ -1356,6 +1369,8 @@ function appendMessage(role, message, status = "", {prepend = false, scroll = tr
     header.append(chip);
   }
   article.append(header, body);
+  const photos = role === "user" ? messagePhotos(attachments, {alt: t("photo.alt")}) : null;
+  if (photos) article.append(photos);
   if (status === "partial") {
     const notice = document.createElement("p");
     notice.className = "partial-notice";
@@ -2534,7 +2549,7 @@ async function sendSubmission(submission, isRetry = false, activeRecoveryControl
     });
   }
   renderFeed(feedConversations);
-  if (!isRetry && isVisibleThread()) appendMessage("user", submission.request, "", {conversationId: targetConversationId, requestId: submission.requestId, addressedAgent: submission.addressedAgent});
+  if (!isRetry && isVisibleThread()) appendMessage("user", submission.request, "", {conversationId: targetConversationId, requestId: submission.requestId, addressedAgent: submission.addressedAgent, attachments: submission.attachments});
   const loading = isVisibleThread() ? appendLoading(targetConversationId, submission.requestId) : null;
   setBusy(true);
   try {
@@ -2726,6 +2741,8 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   // A Forge thread talks to Hefesto directly; any other conversation reaches Odyssey first,
   // whose plan keeps the turn with Hefesto, hands it over or brings it back.
+  if (photoPicker.count() && isHefestoThread(conversationId)) { photoPicker.say("photo.onlyHermes"); return; }
+  if (photoPicker.busy()) { photoPicker.say("photo.uploading"); return; }
   if (isHefestoThread(conversationId)) {
     void hefestoThread?.send(input.value);
     return;
@@ -2746,6 +2763,7 @@ form.addEventListener("submit", (event) => {
     input.focus();
     return;
   }
+  if (personal && photoPicker.count()) { photoPicker.say("photo.onlyHermes"); return; }
   if (personal) {
     if (!personal.request) { input.focus(); return; }
     input.value = "";
@@ -2762,6 +2780,8 @@ form.addEventListener("submit", (event) => {
       (chatView === "thread" && conversationId ? conversationId : createConversationId(globalThis.crypto));
     submission = createSubmission(mention.kind === "agent" ? mention.request : input.value, globalThis.crypto, targetConversationId);
     if (mention.kind === "agent") submission.addressedAgent = mention.agent;
+    const photoNames = photoPicker.names();
+    if (photoNames.length) submission.attachments = photoNames;
     if (editing) {
       resendDraft = null;
       conversationId = targetConversationId;
@@ -2777,6 +2797,7 @@ form.addEventListener("submit", (event) => {
   }
   input.value = "";
   mentionHint?.remove();
+  photoPicker.clear();
   void sendSubmission(submission);
 });
 
