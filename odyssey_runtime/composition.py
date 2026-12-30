@@ -2891,7 +2891,41 @@ class RuntimeComposition:
         result["scope"] = _scope_view(scope) if scope is not None else None
         if payload.get("candidates") is True:
             result["candidates"], result["candidates_unreadable"] = self._scope_candidates(agent)
+            # #190: a root still to choose is offered the goal this instance's confirmed request
+            # had Hermes create (a recorded effect, never inferred); the person decides.
+            listed = result["candidates"]
+            stored = agent.get("scope")
+            if listed and stored is not None and stored.get("root") is None:
+                created = self._delegated_created_notes(root, workspace, agent_id)
+                result["suggested_root"] = next(
+                    (row for note_id in created for row in listed if row["id"] == note_id), None
+                )
         return result
+
+    @staticmethod
+    def _delegated_created_notes(root: Path, workspace: str, agent_id: str) -> list[str]:
+        """Notes created in the conversations this instance's accepted requests opened, newest
+        first: read from each turn's recorded effects (``note_result_snapshot``), no AI."""
+        journal = agent_chat.load_journal(root, workspace, agent_id)
+        created: list[str] = []
+        for row in reversed(journal["proposals"]):
+            conversation_id = row.get("conversation_id")
+            if row.get("kind") != "delegation" or row.get("status") != "accepted":
+                continue
+            if not isinstance(conversation_id, str):
+                continue
+            try:
+                turns = LocalConversationStore(root, conversation_id).load_main_page(limit=20)
+            except ConversationError:
+                continue
+            for turn in reversed(turns["turns"]):
+                snapshot = turn.get("note_result_snapshot")
+                if turn.get("role") != "assistant" or not isinstance(snapshot, dict):
+                    continue
+                for note in snapshot.get("notes") or ():
+                    if note.get("change") == "created" and note.get("note_id") not in created:
+                        created.append(note["note_id"])
+        return created
 
     def _scope_candidates(
         self, agent: Mapping[str, Any]
@@ -3393,6 +3427,7 @@ class RuntimeComposition:
                     emitter.send_agent_message(
                         actor, agent_chat.speaker_id(agent_id), request_id, result["answer"],
                         title=self._agent_names(root, workspace, agent_id)["label"] or None,
+                        conversation_id=agent_chat.thread_id(agent_id),
                     )  # fmt: skip
                 except Exception:  # noqa: BLE001 - a push failure never undoes the message
                     outcome["push"] = "failed"
@@ -3424,7 +3459,7 @@ class RuntimeComposition:
         if emitter is None or (self.account_actor is not None and actor != self.account_actor):
             return None
         return lambda message_id, text: emitter.send_agent_message(
-            actor, mnemosyne.AGENT_ID, message_id, text
+            actor, mnemosyne.AGENT_ID, message_id, text, conversation_id=mnemosyne.THREAD_ID
         )
 
     def _mnemosyne_operation(
@@ -3813,9 +3848,9 @@ class RuntimeComposition:
         """Talk with a saved personal agent; Core decides and applies what it asks for."""
         agent = personal_agents.get_agent(root, workspace, str(payload["agent_id"]))
         agent_id = agent["agent_id"]
-        language = str(
-            payload.get("language") or LocalConversationStore.load_interface_language(root) or "en"
-        )[:2]
+        # The page's language, else the person's saved one, else Spanish (#190: never English
+        # by default, which the person did not choose).
+        language = _display_language(root, payload.get("language"))
         clock = _current_time()
         if operation == "agent_chat_begin":
             requested = payload.get("conversation_id")
@@ -3963,8 +3998,13 @@ class RuntimeComposition:
                 "kind": operation,
                 # #177: each instance with its label («Quirón · its scope»), distinct, and its
                 # template's texts in the page's language (display only).
+                # #190: and its threads, which open in the ordinary chat.
                 "agents": [
-                    {**pa.public_agent(pa.presented(item, language)), **labels[item["agent_id"]]}
+                    {
+                        **pa.public_agent(pa.presented(item, language)),
+                        **labels[item["agent_id"]],
+                        "threads": self._agent_threads(root, item["agent_id"]),
+                    }
                     for item in agents
                 ],
                 "capabilities": agent_capabilities.catalogue(),

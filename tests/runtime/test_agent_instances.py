@@ -375,8 +375,10 @@ def test_a_scheduled_turn_follows_the_instance_scope_and_its_notice_names_it(wor
     notices, seen = [], []
 
     class Emitter:
-        def send_agent_message(self, actor, agent_id, message_id, text, *, title=None):
-            notices.append((agent_id, title))
+        def send_agent_message(
+            self, actor, agent_id, message_id, text, *, title=None, conversation_id=None
+        ):
+            notices.append((agent_id, title, conversation_id))
             return 1
 
     def speaks(context, reader=None):
@@ -392,7 +394,10 @@ def test_a_scheduled_turn_follows_the_instance_scope_and_its_notice_names_it(wor
     assert outcome["outcome"] == "message"
     assert seen[0]["scope"]["root"]["id"] == "gb"
     assert {n["id"] for n in seen[0]["scope"]["notes"]} == {"ks", "kb"}
-    assert notices == [(agent["agent_id"], f"{agent['name']} · Correr un maratón")]
+    # #190: the notice names the thread the message is in, which a tap opens.
+    assert notices == [
+        (agent["agent_id"], f"{agent['name']} · Correr un maratón", f"agent-{agent['agent_id']}")
+    ]
 
 
 def test_the_plan_relates_its_calendar_rows_without_failing_the_space(world) -> None:

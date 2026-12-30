@@ -4791,7 +4791,6 @@ export const PERSONAL_AGENTS = Object.freeze([
   {id: "quiron", portrait: "quiron", icon: "info", personal: true, template: "quiron"},
 ].map(Object.freeze));
 
-const OLIMPO_AGENTS = [...NATIVE_AGENTS, ...PERSONAL_AGENTS];
 
 /** What the sheet can offer for an agent: a direct thread, its realm, or nothing yet. */
 export function olimpoAction(agent) {
@@ -4823,7 +4822,17 @@ function portraitFigure(agent, documentImpl) {
   return figure;
 }
 
-function agentName(agent) { return t(`olimpo.agent.${agent.id}.name`); }
+// A template the server serves without an entry in this registry is shown with the server's own
+// name and description (#190): a new template appears in Olimpo without changing the page.
+const hasText = (key) => t(key) !== key;
+function agentName(agent) {
+  const key = `olimpo.agent.${agent.id}.name`;
+  return !hasText(key) && agent.served ? agent.served.name : t(key);
+}
+function agentRole(agent) {
+  const key = `olimpo.agent.${agent.id}.role`;
+  return !hasText(key) && agent.served ? agent.served.description : t(key);
+}
 
 /** The person's instances of a native template (#177: several may be active). */
 function instancesOf(archetype) {
@@ -4845,13 +4854,21 @@ function pageLanguage() {
   return typeof lang === "string" && lang ? lang.slice(0, 2) : "es";
 }
 
-/** The archetypes Olimpo offers: the server's templates when known, presented by the registry. */
+/** The archetypes Olimpo offers: the server's templates when known (each presented by the
+ * registry when it has an entry, else by the server's texts and portrait); the registry until then. */
 function offeredArchetypes() {
   const served = olimpoPersonal.templates;
-  return PERSONAL_AGENTS.filter((agent) => !Array.isArray(served) || served.some((item) => item.template_id === agent.template));
+  if (!Array.isArray(served)) return PERSONAL_AGENTS;
+  return served.map((template) => {
+    const known = PERSONAL_AGENTS.find((agent) => agent.template === template.template_id);
+    const portrait = template.portrait?.kind === "native" ? template.portrait.id : null;
+    return Object.freeze({...(known ?? {id: template.template_id, portrait, icon: "info", personal: true, template: template.template_id}), served: template});
+  });
 }
 
-function agentCard(agent, documentImpl, onOpen) {
+function olimpoAgents() { return [...NATIVE_AGENTS, ...offeredArchetypes()]; }
+
+function agentCard(agent, documentImpl, onOpen, count = 0) {
   const card = documentImpl.createElement("article");
   card.className = "olimpo-card";
   card.dataset.agent = agent.id;
@@ -4860,8 +4877,11 @@ function agentCard(agent, documentImpl, onOpen) {
   badge.textContent = t(agent.soon ? "olimpo.soonBadge" : agent.personal ? "olimpo.personalBadge" : "olimpo.native");
   const label = documentImpl.createElement("div"); label.className = "olimpo-label";
   const name = documentImpl.createElement("h3"); name.textContent = agentName(agent);
-  const role = documentImpl.createElement("p"); role.textContent = t(`olimpo.agent.${agent.id}.role`);
+  const role = documentImpl.createElement("p"); role.textContent = agentRole(agent);
   label.append(name, role);
+  // #190: one portrait per template; its instances live inside its sheet, counted here.
+  if (count) label.append(element(documentImpl, "span", "olimpo-card-count",
+    count === 1 ? t("olimpo.archetype.countOne") : t("olimpo.archetype.count", {count})));
   // An optional longer description is the card's tooltip and accessible text.
   const descriptionKey = `olimpo.agent.${agent.id}.description`;
   const description = t(descriptionKey);
@@ -4901,7 +4921,7 @@ function sheetSection(documentImpl, titleKey, content, kind) {
 }
 
 /** Generic, read-only agent sheet: works for native and (future) personal agents alike. */
-function agentSheet(agent, documentImpl, onBack, rerender = () => {}) {
+function agentSheet(agent, documentImpl, onBack, rerender = () => {}, onOpenInstance = null) {
   const sheet = documentImpl.createElement("article");
   sheet.className = "olimpo-sheet"; sheet.dataset.agent = agent.id;
   const back = documentImpl.createElement("button");
@@ -4914,7 +4934,7 @@ function agentSheet(agent, documentImpl, onBack, rerender = () => {}) {
   const portrait = portraitFigure(agent, documentImpl); portrait.classList.add("olimpo-sheet-portrait");
   const titles = documentImpl.createElement("div"); titles.className = "olimpo-sheet-titles";
   const name = documentImpl.createElement("h2"); name.textContent = agentName(agent);
-  const role = documentImpl.createElement("p"); role.className = "olimpo-sheet-role"; role.textContent = t(`olimpo.agent.${agent.id}.role`);
+  const role = documentImpl.createElement("p"); role.className = "olimpo-sheet-role"; role.textContent = agentRole(agent);
   const badge = documentImpl.createElement("span"); badge.className = "olimpo-sheet-badge";
   badge.textContent = t(agent.soon ? "olimpo.soonBadge" : agent.personal ? "olimpo.personalBadge" : "olimpo.native");
   titles.append(badge, name, role);
@@ -4934,11 +4954,14 @@ function agentSheet(agent, documentImpl, onBack, rerender = () => {}) {
     button.append(label);
     button.addEventListener("click", () => documentImpl.dispatchEvent(new CustomEvent("odyssey:olimpo-action", {detail: {...action}})));
   }
-  titles.append(button);
+  const instances = agent.template ? instancesOf(agent) : [];
+  // #190: with instances, «add another» sits at the end of their list, inside this sheet.
+  if (!instances.length) titles.append(button);
   head.append(portrait, titles);
   const can = sheetList(documentImpl, `olimpo.sheet.${agent.id}.can`);
   const notYet = documentImpl.createElement("p"); notYet.textContent = t("olimpo.sheet.notYet");
   const body = [
+    instances.length ? instanceList(instances, documentImpl, onOpenInstance, button) : null,
     agent.panel === "mnemosyne" ? mnemosynePanel(documentImpl, {request: olimpoPersonal.request, rerender, devicePush: olimpoPersonal.devicePush}) : null,
     sheetSection(documentImpl, "olimpo.sheet.odyssey", t(`olimpo.sheet.${agent.id}.about`), "odyssey"),
     sheetSection(documentImpl, "olimpo.sheet.memory", t(`olimpo.sheet.${agent.id}.memory`), "memory"),
@@ -4950,12 +4973,38 @@ function agentSheet(agent, documentImpl, onBack, rerender = () => {}) {
   return sheet;
 }
 
+/** #190: a template's instances, compact (portrait, alias or scope, description), each opening
+ * its own sheet; the template's action adds another. */
+function instanceList(instances, documentImpl, onOpen, addButton) {
+  const block = element(documentImpl, "section", "olimpo-sheet-section olimpo-instances");
+  block.dataset.section = "instances";
+  block.append(element(documentImpl, "h3", "", t("olimpo.instances")));
+  const list = element(documentImpl, "ul", "olimpo-instance-list");
+  for (const agent of instances) {
+    const item = element(documentImpl, "li", "");
+    const row = element(documentImpl, "button", "olimpo-instance-row"); row.type = "button";
+    row.dataset.agentId = agent.agent_id;
+    const avatar = personalPortrait(agent, documentImpl); avatar.classList.add("olimpo-instance-avatar");
+    const words = element(documentImpl, "span", "olimpo-instance-words");
+    words.append(element(documentImpl, "strong", "", instanceScopeText(agent) || agent.label || agent.name),
+      element(documentImpl, "span", "olimpo-instance-description", agent.description || ""));
+    row.append(avatar, words);
+    row.addEventListener("click", () => onOpen?.(agent));
+    item.append(row);
+    list.append(item);
+  }
+  addButton.classList.add("olimpo-instance-add");
+  block.append(list, addButton);
+  return block;
+}
+
 // Olimpo phase 2 (23/12/2026): personal agents with Gaia. Everything is a definition and a simulation:
 // nothing here runs an agent, calls a specialist or touches notes. Design: docs/architecture/agent-capabilities.md.
-const olimpoPersonal = {agents: null, capabilities: [], templates: null, loading: false, error: null, request: null, notice: null, devicePush: null};
+const olimpoPersonal = {agents: null, capabilities: [], templates: null, loading: false, error: null, request: null, notice: null, devicePush: null, loadedAt: 0};
+const PERSONAL_REFRESH_MS = 30000;
 let openPersonalAgent = null;
 let openGaia = null; // {draft, sending, error, pendingPermissions}
-let openAgentChat = null; // {agent, turns, journal, sending, error} (Olimpo phase 3)
+const personalView = new Map(); // agent_id → "today" | "settings" (#190)
 
 function newClientId(prefix) {
   const bytes = new Uint8Array(8);
@@ -5013,6 +5062,17 @@ function newAgentCard(documentImpl, onCreate) {
   return card;
 }
 
+/** The page's Olimpo requests. Another request function is another page (or account): what
+ * was loaded through the previous one is not kept. */
+function useOlimpoRequest(request) {
+  if (typeof request !== "function" || request === olimpoPersonal.request) return;
+  const switched = olimpoPersonal.request !== null;
+  olimpoPersonal.request = request;
+  if (!switched) return;
+  Object.assign(olimpoPersonal, {agents: null, templates: null, loadedAt: 0, loading: false});
+  threadAgents.clear(); personalView.clear();
+}
+
 async function olimpoCall(operation, payload) {
   if (!olimpoPersonal.request) throw new Error("Olimpo requests are unavailable");
   return olimpoPersonal.request(operation, payload);
@@ -5028,10 +5088,12 @@ async function loadPersonalAgents(rerender) {
     olimpoPersonal.templates = Array.isArray(result.templates) ? result.templates : null;
     olimpoPersonal.error = null;
   } catch {
-    olimpoPersonal.agents = [];
+    // A failed background refresh keeps the list on screen; only a first load shows none.
+    olimpoPersonal.agents ??= [];
     olimpoPersonal.error = t("personal.error");
   } finally {
     olimpoPersonal.loading = false;
+    olimpoPersonal.loadedAt = Date.now();
   }
   rerender();
 }
@@ -5436,18 +5498,35 @@ function memorySection(agent, memory, documentImpl, reload) {
 function personalSheet(agent, state, documentImpl, rerender, onBack, onEdit, onTalk) {
   const sheet = element(documentImpl, "article", "olimpo-sheet personal-sheet");
   sheet.dataset.agentId = agent.agent_id;
+  // #190: the everyday sheet (goal, progress, conversations, knowledge, plan) apart from the
+  // configuration (scope, permissions, instructions, memory, activity).
+  const settings = state.view === "settings";
+  sheet.dataset.view = settings ? "settings" : "today";
   const head = element(documentImpl, "header", "olimpo-sheet-head");
   const portrait = personalPortrait(agent, documentImpl); portrait.classList.add("olimpo-sheet-portrait");
   const titles = element(documentImpl, "div", "olimpo-sheet-titles");
   const talk = element(documentImpl, "button", "olimpo-sheet-action");
   talk.type = "button"; talk.dataset.action = "talk";
   talk.append(createIcon("chat", documentImpl), element(documentImpl, "span", "", t("personal.talk", {name: agent.name})));
-  talk.addEventListener("click", () => onTalk(agent));
+  // Talking continues the instance's latest conversation, in the ordinary chat.
+  talk.addEventListener("click", () => onTalk(agent, latestThread(agent)));
+  const toggle = element(documentImpl, "button", "gaia-secondary personal-view-toggle", t(settings ? "personal.backToToday" : "personal.settings"));
+  toggle.type = "button"; toggle.dataset.view = settings ? "today" : "settings";
+  toggle.addEventListener("click", () => state.setView(settings ? "today" : "settings"));
   const scopeText = instanceScopeText(agent);
   titles.append(element(documentImpl, "span", "olimpo-sheet-badge", t("personal.badge")), element(documentImpl, "h2", "", agent.name),
     ...(scopeText ? [element(documentImpl, "p", "olimpo-instance-scope", scopeText)] : []),
-    element(documentImpl, "p", "olimpo-sheet-role", agent.description || ""), talk);
+    element(documentImpl, "p", "olimpo-sheet-role", agent.description || ""), talk, toggle);
   head.append(portrait, titles);
+  if (!settings) {
+    const body = [
+      agent.template_id && state.instance ? sheetSection(documentImpl, "personal.goal", goalSummary(agent, state.instance, documentImpl, state), "goal") : null,
+      state.space ? sheetSection(documentImpl, "agentSpace.title", agentSpaceSection(state.space, documentImpl, state.spaceActions), "space") : null,
+      sheetSection(documentImpl, "personal.conversations", conversationList(agent, documentImpl, onTalk), "conversations"),
+    ].filter(Boolean);
+    sheet.append(backButton(documentImpl, onBack), head, ...body);
+    return sheet;
+  }
   const section = (key, text, kind) => sheetSection(documentImpl, key, text || null, kind);
   const lower = async (id, mode) => {
     const next = {};
@@ -5485,7 +5564,6 @@ function personalSheet(agent, state, documentImpl, rerender, onBack, onEdit, onT
   actions.append(edit, remove);
   const body = [
     state.instance ? sheetSection(documentImpl, "instance.scope", instanceSection(agent, state.instance, documentImpl, state.saveInstance), "scope") : null,
-    state.space ? sheetSection(documentImpl, "agentSpace.title", agentSpaceSection(state.space, documentImpl, state.spaceActions), "space") : null,
     state.activation ? sheetSection(documentImpl, "activation.title", activationSection(agent, state.activation, documentImpl, {
       call: olimpoCall, reload: state.reloadActivation}), "activation") : null,
     section("personal.mission", agent.mission, "mission"),
@@ -5496,6 +5574,65 @@ function personalSheet(agent, state, documentImpl, rerender, onBack, onEdit, onT
   ].filter(Boolean);
   sheet.append(backButton(documentImpl, onBack), head, ...body, actions);
   return sheet;
+}
+
+/** The instance's newest conversation, if it has any (#190). */
+function latestThread(agent) {
+  const threads = Array.isArray(agent?.threads) ? agent.threads : [];
+  return threads.reduce((last, row) => (!last || row.number > last.number ? row : last), null)?.conversation_id ?? null;
+}
+
+/** #190: the instance's conversations, each a link to its ordinary thread, and a new one. */
+function conversationList(agent, documentImpl, onTalk) {
+  const block = element(documentImpl, "div", "personal-conversations");
+  const list = element(documentImpl, "ul", "personal-conversation-list");
+  for (const row of [...(agent.threads ?? [])].sort((a, b) => b.number - a.number)) {
+    const item = element(documentImpl, "li", "");
+    const open = element(documentImpl, "button", "personal-conversation", t("agentChat.thread", {number: row.number})); open.type = "button";
+    open.dataset.conversationId = row.conversation_id;
+    open.addEventListener("click", () => onTalk(agent, row.conversation_id));
+    item.append(open);
+    list.append(item);
+  }
+  if (!agent.threads?.length) block.append(element(documentImpl, "p", "gaia-hint", t("personal.noConversations", {name: agent.name})));
+  const fresh = element(documentImpl, "button", "gaia-secondary personal-new-conversation", t("agentChat.newThread")); fresh.type = "button";
+  fresh.addEventListener("click", () => onTalk(agent, null, true));
+  block.append(list, fresh);
+  return block;
+}
+
+/** #190: the instance's root goal in the everyday sheet. A root still to choose may take the
+ * goal this instance's confirmed request created (one gesture); choosing otherwise is in the
+ * configuration. An instance from before scopes (the whole account) can get a goal there,
+ * keeping its memory and conversations: nothing is converted or deleted by itself. */
+function goalSummary(agent, view, documentImpl, state) {
+  const block = element(documentImpl, "div", "personal-goal");
+  const scope = view.scope;
+  block.dataset.state = scope?.state ?? "whole";
+  const toSettings = (key) => {
+    const button = element(documentImpl, "button", "gaia-secondary personal-goal-choose", t(key)); button.type = "button";
+    button.addEventListener("click", () => state.setView("settings"));
+    return button;
+  };
+  if (!scope) {
+    block.append(element(documentImpl, "p", "", t("personal.legacy", {name: agent.name})), toSettings("personal.assignGoal"));
+  } else if (scope.state === "pending") {
+    block.append(element(documentImpl, "p", "", t("personal.goalPending")));
+    const suggested = view.suggested_root;
+    if (suggested?.id) {
+      const use = element(documentImpl, "button", "gaia-primary personal-goal-use", t("personal.useSuggested", {name: suggested.name})); use.type = "button";
+      use.dataset.noteId = suggested.id;
+      use.addEventListener("click", () => void state.saveInstance({scope: {root: suggested.id, exclude: []}}));
+      block.append(use, element(documentImpl, "p", "gaia-hint", t("personal.suggestedHint")));
+    }
+    block.append(toSettings("personal.chooseGoal"));
+  } else if (["ok", "partial"].includes(scope.state) && scope.root) {
+    block.append(element(documentImpl, "p", "personal-goal-root", scope.root.name),
+      element(documentImpl, "p", "gaia-hint", t("instance.count", {count: scope.count})));
+  } else {
+    block.append(element(documentImpl, "p", "", t("personal.goalUnreadable")), toSettings("personal.chooseGoal"));
+  }
+  return block;
 }
 
 const personalMemory = new Map();
@@ -5829,97 +5966,175 @@ export function createPersonalAvatar(agent, documentImpl = globalThis.document) 
 
 /** Load the person's personal agents once (for «@Name» in the composer). */
 export async function ensurePersonalAgents(request) {
-  if (typeof request === "function") olimpoPersonal.request = request;
+  useOlimpoRequest(request);
   if (olimpoPersonal.agents !== null || !olimpoPersonal.request) return olimpoPersonal.agents;
   try {
     const result = await olimpoCall("olimpo_agents", {language: pageLanguage()});
     olimpoPersonal.agents = result.agents ?? [];
     olimpoPersonal.capabilities = result.capabilities ?? olimpoPersonal.capabilities;
     olimpoPersonal.templates = Array.isArray(result.templates) ? result.templates : olimpoPersonal.templates;
+    olimpoPersonal.loadedAt = Date.now();
   } catch { /* the catalogue loads again when Olimpo opens */ }
   return olimpoPersonal.agents;
 }
 
-/** Open a personal agent's thread; with ``message``, send it as the first turn. */
-export async function openPersonalChat(surface, documentImpl = globalThis.document, {agentId, conversationId = null, newThread = false, request = null, message = null} = {}) {
-  if (typeof request === "function") olimpoPersonal.request = request;
-  openOlimpoAgent = null; openPersonalAgent = null; openGaia = null;
-  openAgentChat = {agent: null, turns: [], journal: {proposals: []}, sending: false, error: null, conversationId: null, threads: [], label: ""};
-  const language = documentImpl.documentElement?.lang || "es";
-  try {
-    // #177: an instance may have several threads; each names its instance (archetype and scope).
-    const result = await olimpoCall("agent_chat_begin", {agent_id: agentId, language,
-      ...(conversationId ? {conversation_id: conversationId} : {}), ...(newThread ? {new_thread: true} : {})});
-    Object.assign(openAgentChat, {agent: result.agent, turns: result.turns ?? [], journal: result.journal,
-      conversationId: result.conversation_id, threads: result.threads ?? [], label: result.label || result.agent?.name || "", scopeLabel: result.scope_label});
-  } catch {
-    openAgentChat = null;
-    olimpoPersonal.notice = t("agentChat.error");
-  }
-  renderOlimpo(surface, documentImpl);
-  if (openAgentChat && message) await sendAgentTurn(openAgentChat, message, documentImpl, () => renderOlimpo(surface, documentImpl));
+// #190: a personal agent's thread is an ordinary chat thread. Its turns are stored with every
+// other conversation (``agent-<id>[_n]``), the ordinary thread view shows them and the ordinary
+// composer writes to the agent; this controller adds only what the agent's thread has of its
+// own (proposals waiting for the person, Iris's charts, the conversations it opened), like the
+// Hefesto thread does. The old separate chat panel is gone; no conversation moved.
+const AGENT_THREAD = /^agent-(pa-[a-z0-9][a-z0-9-]{1,60})(?:_([2-9]|[1-4][0-9]|50))?$/;
+
+/** The instance a conversation id names, if it is one of a personal agent's threads. */
+export function agentOfThread(conversationId) {
+  const match = typeof conversationId === "string" ? AGENT_THREAD.exec(conversationId) : null;
+  return match ? match[1] : null;
 }
 
-async function sendAgentTurn(state, message, documentImpl, rerender) {
-  if (!state.agent || state.sending) return;
-  state.error = null; state.sending = true;
-  state.turns = [...state.turns, {role: "user", text: message}];
-  rerender();
-  try {
-    const result = await olimpoCall("agent_chat_turn", {agent_id: state.agent.agent_id, message,
-      request_id: newClientId("agent"), language: documentImpl.documentElement?.lang || "es",
-      ...(state.conversationId ? {conversation_id: state.conversationId} : {})});
-    state.turns = [...state.turns, {role: "assistant", text: result.turn.answer, speaker_id: state.agent.agent_id}];
-    state.journal = result.journal;
-  } catch {
-    state.error = t("agentChat.error");
-  } finally {
-    state.sending = false; rerender();
-  }
+export function isAgentThread(conversationId) { return agentOfThread(conversationId) !== null; }
+
+/** A personal agent speaking in a thread (``pa-…``), as the person's list names it. */
+export function personalSpeaker(speakerId) {
+  if (typeof speakerId !== "string" || !speakerId.startsWith("pa-")) return null;
+  return (olimpoPersonal.agents ?? []).find((agent) => agent.agent_id === speakerId) ?? threadAgents.get(speakerId) ?? null;
 }
 
-/** A personal agent's chat: its thread, the proposals waiting for the person, and the composer. */
-function agentChatPanel(state, documentImpl, rerender, onBack) {
+const threadAgents = new Map(); // agents met in an open thread, before Olimpo's list loads
+
+/** Ask the page to open an instance's thread (an existing one, its latest, or a new one). */
+export function openAgentThread(documentImpl, agentId, {conversationId = null, newThread = false} = {}) {
+  documentImpl.dispatchEvent?.(new CustomEvent("odyssey:open-agent-thread", {detail: {agent_id: agentId, conversation_id: conversationId, new_thread: newThread}}));
+}
+
+function rememberAgent(agent, result) {
+  if (!agent?.agent_id) return;
+  const fields = {...(result?.label ? {label: result.label} : {}), ...(typeof result?.scope_label === "string" ? {scope_label: result.scope_label} : {}),
+    ...(Array.isArray(result?.threads) ? {threads: result.threads} : {})};
+  threadAgents.set(agent.agent_id, {...agent, ...fields});
+  const known = (olimpoPersonal.agents ?? []).find((item) => item.agent_id === agent.agent_id);
+  if (known) Object.assign(known, fields);
+}
+
+/**
+ * @param {object} options
+ * @param {Document} options.document
+ * @param {HTMLElement} options.conversation  the thread's message list
+ * @param {Function} options.request          Olimpo's operations
+ * @param {(conversationId: string) => Promise<void>} options.display  show a thread again
+ * @param {Function} options.appendMessage    the ordinary bubble: (role, text, status, options)
+ * @param {Function} [options.onChange]       after a turn or a decision
+ */
+export function createAgentThread({document: documentImpl, conversation, request, display, appendMessage, onChange = () => {}}) {
+  useOlimpoRequest(request);
+  const state = {conversationId: null, agent: null, journal: {proposals: []}, sending: false, error: null, label: "", scopeLabel: ""};
+  let extras = null;
+
+  function paint() {
+    extras?.remove();
+    extras = null;
+    if (!state.conversationId || !conversation) return;
+    extras = agentThreadExtras(state, documentImpl, (proposal, decision) => decide(proposal, decision));
+    conversation.append(extras);
+    conversation.scrollTop = conversation.scrollHeight;
+  }
+
+  /** Read the thread's agent and its cards (the page then draws the turns and calls paint). */
+  async function open(conversationId) {
+    const agentId = agentOfThread(conversationId);
+    if (!agentId) return;
+    Object.assign(state, {conversationId, agent: null, journal: {proposals: []}, sending: false, error: null});
+    try {
+      const result = await olimpoCall("agent_chat_begin", {agent_id: agentId, conversation_id: conversationId, language: pageLanguage()});
+      if (state.conversationId !== conversationId) return;
+      Object.assign(state, {agent: result.agent, journal: result.journal ?? {proposals: []}, label: result.label || result.agent?.name || "", scopeLabel: result.scope_label ?? ""});
+      rememberAgent(result.agent, result);
+    } catch {
+      if (state.conversationId === conversationId) state.error = t("agentChat.error");
+    }
+  }
+
+  function detach() {
+    state.conversationId = null; state.agent = null;
+    extras?.remove(); extras = null;
+  }
+
+  /** The person's message to the agent of the open thread; false when it was not sent. */
+  async function send(text) {
+    const message = String(text ?? "").trim();
+    if (!message || !state.agent || state.sending) return false;
+    const conversationId = state.conversationId;
+    const requestId = newClientId("agent");
+    state.sending = true; state.error = null;
+    appendMessage("user", message, "", {conversationId, requestId});
+    paint();
+    try {
+      const result = await olimpoCall("agent_chat_turn", {agent_id: state.agent.agent_id, message, request_id: requestId,
+        language: pageLanguage(), conversation_id: conversationId});
+      if (state.conversationId === conversationId) {
+        appendMessage("assistant", result.turn.answer, "completed", {conversationId, requestId, speakerId: state.agent.agent_id});
+        state.journal = result.journal ?? state.journal;
+      }
+    } catch {
+      if (state.conversationId === conversationId) state.error = t("agentChat.error");
+    } finally {
+      state.sending = false;
+    }
+    if (state.conversationId === conversationId) paint();
+    onChange(state);
+    return true;
+  }
+
+  async function decide(proposal, decision) {
+    if (!state.agent || state.sending) return;
+    const conversationId = state.conversationId;
+    state.error = null; state.sending = true; paint();
+    let decided = null;
+    try {
+      decided = await olimpoCall("agent_chat_decide", {agent_id: state.agent.agent_id, proposal_id: proposal.proposal_id, decision, language: pageLanguage()});
+    } catch {
+      state.sending = false;
+      if (state.conversationId === conversationId) { state.error = t("agentChat.error"); paint(); }
+      return;
+    }
+    state.sending = false;
+    // The thread again, with Core's line for the decision; then a confirmed request goes to its
+    // new conversation, once, by its ID.
+    await display(conversationId);
+    if (decided?.delegation) documentImpl.dispatchEvent?.(new CustomEvent("odyssey:delegate-to-odyssey", {detail: decided.delegation}));
+    onChange(state);
+  }
+
+  /** Open an instance's thread (its latest, a given one or a new one), optionally sending a first message. */
+  async function start(agentId, {conversationId = null, newThread = false, message = null} = {}) {
+    let result;
+    try {
+      result = await olimpoCall("agent_chat_begin", {agent_id: agentId, language: pageLanguage(),
+        ...(conversationId ? {conversation_id: conversationId} : {}), ...(newThread ? {new_thread: true} : {})});
+    } catch {
+      return null;
+    }
+    rememberAgent(result.agent, result);
+    await display(result.conversation_id);
+    if (message && state.conversationId === result.conversation_id) await send(message);
+    return result.conversation_id;
+  }
+
+  return {open, paint, detach, send, start, attachedTo: () => state.conversationId, sending: () => state.sending};
+}
+
+/** What an agent's thread shows below its turns: waiting proposals, charts and conversations. */
+function agentThreadExtras(state, documentImpl, onDecide) {
+  const extras = element(documentImpl, "section", "agent-thread-extras");
+  extras.dataset.conversationId = state.conversationId;
   const agent = state.agent;
-  const panel = element(documentImpl, "article", "gaia-panel agent-chat-panel");
-  panel.dataset.agentId = agent.agent_id;
-  const head = element(documentImpl, "header", "gaia-head");
-  const avatar = personalPortrait(agent, documentImpl); avatar.classList.add("agent-chat-avatar");
-  const titles = element(documentImpl, "div", "agent-chat-titles");
+  if (!agent) {
+    if (state.error) { const error = element(documentImpl, "p", "gaia-error", state.error); error.setAttribute("role", "alert"); extras.append(error); }
+    return extras;
+  }
+  extras.dataset.agentId = agent.agent_id;
   const scopeText = instanceScopeText({...agent, label: state.label, scope_label: state.scopeLabel});
-  titles.append(element(documentImpl, "h2", "", agent.name),
-    ...(scopeText ? [element(documentImpl, "p", "olimpo-instance-scope", scopeText)] : []),
-    element(documentImpl, "p", "olimpo-sheet-role", agent.description || ""));
-  head.append(avatar, titles);
-  const scope = element(documentImpl, "p", "agent-chat-scope", t("agentChat.scope"));
-  // #177: this instance's threads; a new one keeps the same memory and follow-up.
-  const threads = element(documentImpl, "nav", "agent-chat-threads");
-  threads.setAttribute("aria-label", t("agentChat.threads"));
-  for (const row of state.threads ?? []) {
-    const tab = element(documentImpl, "button", "agent-chat-thread", t("agentChat.thread", {number: row.number})); tab.type = "button";
-    tab.dataset.conversationId = row.conversation_id;
-    if (row.conversation_id === state.conversationId) tab.setAttribute("aria-current", "true");
-    tab.disabled = Boolean(state.sending);
-    tab.addEventListener("click", () => { if (row.conversation_id !== state.conversationId) state.openThread?.(row.conversation_id); });
-    threads.append(tab);
-  }
-  const fresh = element(documentImpl, "button", "gaia-secondary agent-chat-new-thread", t("agentChat.newThread")); fresh.type = "button";
-  fresh.disabled = Boolean(state.sending);
-  fresh.addEventListener("click", () => state.openThread?.(null, true));
-  threads.append(fresh);
-  const chat = element(documentImpl, "section", "gaia-chat");
-  chat.setAttribute("role", "log");
-  chat.setAttribute("aria-live", "polite");
-  for (const row of state.turns) {
-    const item = element(documentImpl, "div", `gaia-bubble gaia-${row.role}`);
-    if (row.role === "assistant") { const small = personalPortrait(agent, documentImpl); small.classList.add("agent-chat-bubble-avatar"); item.append(small); }
-    const fenced = row.role === "assistant" && /^ {0,3}(`{3,}|~{3,})/m.test(row.text || "");
-    const text = fenced ? renderThreadText(element(documentImpl, "div", ""), row.text, {translate: t}) : element(documentImpl, "p", "", row.text);
-    item.append(text);
-    chat.append(item);
-  }
-  if (state.sending) chat.append(element(documentImpl, "p", "gaia-thinking", t("agentChat.thinking", {name: agent.name})));
-  if (state.error) { const error = element(documentImpl, "p", "gaia-error", state.error); error.setAttribute("role", "alert"); chat.append(error); }
+  if (state.sending) extras.append(element(documentImpl, "p", "gaia-thinking", t("agentChat.thinking", {name: agent.name})));
+  if (state.error) { const error = element(documentImpl, "p", "gaia-error", state.error); error.setAttribute("role", "alert"); extras.append(error); }
   const pending = state.journal?.proposals ?? [];
   if (pending.length) {
     const block = element(documentImpl, "section", "agent-proposals");
@@ -5943,18 +6158,7 @@ function agentChatPanel(state, documentImpl, rerender, onBack) {
         row.dataset.operation = proposal.operation ?? "create";
         row.append(element(documentImpl, "p", "", t(kind, {text: proposal.spec.text, when: label})));
       }
-      const decide = (decision) => async () => {
-        state.error = null; state.sending = true; rerender();
-        try {
-          const decided = await olimpoCall("agent_chat_decide", {agent_id: agent.agent_id, proposal_id: proposal.proposal_id, decision,
-            language: documentImpl.documentElement?.lang || "es"});
-          const fresh = await olimpoCall("agent_chat_begin", {agent_id: agent.agent_id, language: pageLanguage(), ...(state.conversationId ? {conversation_id: state.conversationId} : {})});
-          state.turns = fresh.turns ?? state.turns; state.journal = fresh.journal;
-          // Confirmed: the chat sends the approved text to the new conversation (once, by its ID).
-          if (decided?.delegation) documentImpl.dispatchEvent?.(new CustomEvent("odyssey:delegate-to-odyssey", {detail: decided.delegation}));
-        } catch { state.error = t("agentChat.error"); }
-        finally { state.sending = false; rerender(); }
-      };
+      const decide = (decision) => () => void onDecide(proposal, decision);
       const acceptKey = delegation ? "agentChat.acceptDelegation" : proposal.operation === "cancel" ? "agentChat.acceptCancel" : proposal.operation === "update" ? "agentChat.acceptUpdate" : "agentChat.accept";
       const accept = element(documentImpl, "button", "gaia-primary", t(acceptKey, {specialist: speakerIdentity(proposal.addressed_agent || "odyssey", documentImpl.documentElement?.lang || "es").name})); accept.type = "button";
       const reject = element(documentImpl, "button", "gaia-secondary", t("agentChat.reject")); reject.type = "button";
@@ -5964,7 +6168,7 @@ function agentChatPanel(state, documentImpl, rerender, onBack) {
       row.append(buttons);
       block.append(row);
     }
-    chat.append(block);
+    extras.append(block);
   }
   // Iris's real charts for the agent's consultations (read only; nothing saved to her dashboard).
   for (const visual of (state.journal?.visuals ?? []).filter((row) => row.state === "ready" && (row.chart || row.spec))) {
@@ -5979,7 +6183,7 @@ function agentChatPanel(state, documentImpl, rerender, onBack) {
         relay.append(saveToNoteButton({kind: "visual", data: {spec: visual.spec}}, {request: olimpoPersonal.request, translate: t}));
       } else relay.append(renderInsightsChart(visual.chart, t));
     } catch { relay.append(element(documentImpl, "p", "", visual.title || visual.request)); }
-    chat.append(relay);
+    extras.append(relay);
   }
   const delegated = (state.journal?.actions ?? []).filter((row) => row.outcome === "delegated" && typeof row.conversation_id === "string");
   if (delegated.length) {
@@ -5991,30 +6195,17 @@ function agentChatPanel(state, documentImpl, rerender, onBack) {
       open.addEventListener("click", () => documentImpl.dispatchEvent?.(new CustomEvent("odyssey:open-conversation", {detail: {conversation_id: row.conversation_id}})));
       block.append(open);
     }
-    chat.append(block);
+    extras.append(block);
   }
-  const form = element(documentImpl, "form", "gaia-composer");
-  const input = element(documentImpl, "textarea", "gaia-input");
-  input.name = "message"; input.maxLength = 4000;
-  input.placeholder = t("agentChat.placeholder", {name: agent.name}); input.setAttribute("aria-label", input.placeholder);
-  const send = element(documentImpl, "button", "gaia-send", t("gaia.send"));
-  send.type = "submit"; send.disabled = Boolean(state.sending);
-  form.append(input, send);
-  form.addEventListener("submit", (event) => {
-    event.preventDefault?.();
-    const message = input.value.trim();
-    if (message && !state.sending) void sendAgentTurn(state, message, documentImpl, rerender);
-  });
-  chat.append(form);
-  panel.append(backButton(documentImpl, onBack), head, scope, threads, chat);
-  return panel;
+  extras.append(element(documentImpl, "p", "agent-chat-scope", t("agentChat.scope")));
+  return extras;
 }
 
 /** Open Gaia on a new draft (or on an existing one, or to edit a saved agent). */
 export async function openGaiaDraft(surface, documentImpl = globalThis.document, {draftId = null, agentId = null, templateId = null, request = null} = {}) {
-  if (typeof request === "function") olimpoPersonal.request = request;
+  useOlimpoRequest(request);
   const id = draftId ?? newClientId("gaia");
-  openOlimpoAgent = null; openPersonalAgent = null; openAgentChat = null;
+  openOlimpoAgent = null; openPersonalAgent = null;
   openGaia = {draft: null, sending: false, error: null};
   try {
     const result = draftId
@@ -6038,20 +6229,12 @@ export async function openGaiaDraft(surface, documentImpl = globalThis.document,
 /** Render the catalogue, an agent's sheet, or Gaia's panel. Native agents stay read-only. */
 export function renderOlimpo(surface, documentImpl = globalThis.document, {request, devicePush} = {}) {
   if (!surface) return;
-  if (typeof request === "function") olimpoPersonal.request = request;
+  useOlimpoRequest(request);
   if (typeof devicePush === "function") olimpoPersonal.devicePush = devicePush;
   const rerender = () => renderOlimpo(surface, documentImpl);
   const toCatalogue = () => { openOlimpoAgent = null; openPersonalAgent = null; openGaia = null; rerender(); surface.scrollTo?.(0, 0); };
   if (openGaia?.draft) {
     surface.replaceChildren(gaiaPanel(openGaia, documentImpl, rerender, toCatalogue));
-    return;
-  }
-  if (openAgentChat?.agent) {
-    const agentId = openAgentChat.agent.agent_id;
-    openAgentChat.openThread = (conversationId, newThread = false) => void openPersonalChat(surface, documentImpl, {agentId, conversationId, newThread});
-    surface.replaceChildren(agentChatPanel(openAgentChat, documentImpl, rerender, () => {
-      openAgentChat = null; openPersonalAgent = agentId; rerender(); surface.scrollTo?.(0, 0);
-    }));
     return;
   }
   if (openPersonalAgent) {
@@ -6128,9 +6311,11 @@ export function renderOlimpo(surface, documentImpl = globalThis.document, {reque
       if (agent.template_id && !personalInstance.has(agent.agent_id)) { personalInstance.set(agent.agent_id, null); void reloadInstance(); }
       const sheet = personalSheet(agent, {memory: personalMemory.get(agent.agent_id), space: personalSpace.get(agent.agent_id), spaceActions,
         instance: personalInstance.get(agent.agent_id), saveInstance,
+        view: personalView.get(agent.agent_id) ?? "today",
+        setView: (view) => { personalView.set(agent.agent_id, view); rerender(); surface.scrollTo?.(0, 0); },
         activation: personalActivation.get(agent.agent_id), reloadActivation, reloadMemory}, documentImpl, rerender, toCatalogue,
         (item) => void openGaiaDraft(surface, documentImpl, {agentId: item.agent_id}),
-        (item) => void openPersonalChat(surface, documentImpl, {agentId: item.agent_id}));
+        (item, conversationId = null, newThread = false) => openAgentThread(documentImpl, item.agent_id, {conversationId, newThread}));
       surface.replaceChildren(sheet);
       if (olimpoPersonal.notice) { sheet.append(element(documentImpl, "p", "olimpo-notice", olimpoPersonal.notice)); olimpoPersonal.notice = null; }
       return;
@@ -6139,13 +6324,17 @@ export function renderOlimpo(surface, documentImpl = globalThis.document, {reque
     else openPersonalAgent = null;
   }
   const open = agent => { openOlimpoAgent = agent.id; renderOlimpo(surface, documentImpl); surface.scrollTo?.(0, 0); };
-  const current = OLIMPO_AGENTS.find(agent => agent.id === openOlimpoAgent);
+  const openPersonal = (agent) => { openOlimpoAgent = null; openPersonalAgent = agent.agent_id; personalView.delete(agent.agent_id); personalSpace.delete(agent.agent_id); personalActivation.delete(agent.agent_id); personalInstance.delete(agent.agent_id); rerender(); surface.scrollTo?.(0, 0); };
+  // The person's agents load once; afterwards the list stays on screen and is read again in the
+  // background, at most every half minute (#190: labels follow the root notes as they are now).
+  const stale = olimpoPersonal.agents !== null && Date.now() - olimpoPersonal.loadedAt > PERSONAL_REFRESH_MS;
+  if ((olimpoPersonal.agents === null || stale) && olimpoPersonal.request) void loadPersonalAgents(rerender);
+  const current = olimpoAgents().find(agent => agent.id === openOlimpoAgent);
   if (current) {
-    surface.replaceChildren(agentSheet(current, documentImpl, () => { openOlimpoAgent = null; renderOlimpo(surface, documentImpl); }, rerender));
+    surface.replaceChildren(agentSheet(current, documentImpl, () => { openOlimpoAgent = null; renderOlimpo(surface, documentImpl); }, rerender, openPersonal));
     surface.querySelector?.(".olimpo-sheet-back")?.focus?.();
     return;
   }
-  if (olimpoPersonal.agents === null && olimpoPersonal.request) void loadPersonalAgents(rerender);
   const section = (titleKey, hintKey, cards, lead = []) => {
     const block = documentImpl.createElement("section"); block.className = "olimpo-section";
     const heading = documentImpl.createElement("h2"); heading.textContent = t(titleKey);
@@ -6154,29 +6343,16 @@ export function renderOlimpo(surface, documentImpl = globalThis.document, {reque
     block.append(heading, ...lead, grid, hint);
     return block;
   };
-  const openPersonal = (agent) => { openPersonalAgent = agent.agent_id; personalSpace.delete(agent.agent_id); personalActivation.delete(agent.agent_id); personalInstance.delete(agent.agent_id); rerender(); surface.scrollTo?.(0, 0); };
   const create = olimpoPersonal.request ? () => void openGaiaDraft(surface, documentImpl) : null;
-  // #177: each archetype groups its instances (its card stays to add another); Gaia's own
-  // agents follow, with the card to create one.
+  // #190: one portrait per template, its instances inside its sheet; Gaia's own agents follow,
+  // with the card to create one.
   const archetypes = offeredArchetypes();
   const grouped = new Set(archetypes.map((agent) => agent.template));
-  const groups = archetypes.map((archetype) => {
-    const instances = instancesOf(archetype);
-    const group = element(documentImpl, "div", "olimpo-archetype");
-    group.dataset.template = archetype.template;
-    const heading = element(documentImpl, "div", "olimpo-archetype-head");
-    heading.append(element(documentImpl, "h3", "", agentName(archetype)));
-    if (instances.length) heading.append(element(documentImpl, "span", "olimpo-archetype-count",
-      instances.length === 1 ? t("olimpo.archetype.countOne") : t("olimpo.archetype.count", {count: instances.length})));
-    const grid = element(documentImpl, "div", "olimpo-grid");
-    grid.append(...instances.map((agent) => personalCard(agent, documentImpl, openPersonal)), agentCard(archetype, documentImpl, open));
-    group.append(heading, grid);
-    return group;
-  });
-  const personal = section(create ? "olimpo.personal" : "olimpo.personal", create ? "olimpo.personal.ready" : "olimpo.personal.hint", [
+  const personal = section("olimpo.personal", create ? "olimpo.personal.ready" : "olimpo.personal.hint", [
+    ...archetypes.map((archetype) => agentCard(archetype, documentImpl, open, instancesOf(archetype).length)),
     ...(olimpoPersonal.agents ?? []).filter((agent) => !grouped.has(agent.template_id)).map((agent) => personalCard(agent, documentImpl, openPersonal)),
     newAgentCard(documentImpl, create),
-  ], groups);
+  ]);
   if (olimpoPersonal.notice) { personal.append(element(documentImpl, "p", "olimpo-notice", olimpoPersonal.notice)); olimpoPersonal.notice = null; }
   surface.replaceChildren(
     section("olimpo.natives", "olimpo.natives.hint", NATIVE_AGENTS.map(agent => agentCard(agent, documentImpl, open))),
@@ -6184,11 +6360,10 @@ export function renderOlimpo(surface, documentImpl = globalThis.document, {reque
   );
 }
 
-/** Leave any open sheet: the next render shows the catalogue. Leaving to the catalogue also reloads the person's agents: their labels name each scope (#177),
- * which follows the root note as it is now. */
+/** Leave any open sheet: the next render shows the catalogue, with the agents already loaded
+ * (read again in the background when older than half a minute; #190). */
 export function closeOlimpoSheet() {
-  openOlimpoAgent = null; openPersonalAgent = null; openGaia = null; openAgentChat = null;
-  if (olimpoPersonal.request && !olimpoPersonal.loading) olimpoPersonal.agents = null;
+  openOlimpoAgent = null; openPersonalAgent = null; openGaia = null;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";

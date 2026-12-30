@@ -6,6 +6,7 @@ const LABELS = {
 };
 const labels = () => LABELS[(self.navigator.language || "es").slice(0, 2)] ?? LABELS.es;
 const base = new URL("./", self.location.href).pathname;
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
 self.addEventListener("push", (event) => {
   let data = {};
@@ -17,7 +18,9 @@ self.addEventListener("push", (event) => {
     event.waitUntil(self.registration.showNotification(title, {
       body: data.body || "",
       tag: `agent|${data.agent_id}|${data.message_id}`,
-      data: {agent_id: data.agent_id, message_id: data.message_id},
+      // #190: the thread the message is in, which a tap opens.
+      data: {agent_id: data.agent_id, message_id: data.message_id,
+        ...(SAFE_ID.test(data.conversation_id ?? "") ? {conversation_id: data.conversation_id} : {})},
     }));
     return;
   }
@@ -35,12 +38,17 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const {reminder_id: id, key} = event.notification.data ?? {};
+  const {reminder_id: id, key, conversation_id: thread} = event.notification.data ?? {};
   const open = async () => {
     const clients = await self.clients.matchAll({type: "window", includeUncontrolled: true});
     const existing = clients.find((client) => new URL(client.url).pathname.startsWith(base));
-    if (existing) return existing.focus();
-    return self.clients.openWindow(`${base}odyssey`);
+    // An agent's message opens its thread: the open app is told; a new window carries it (#190).
+    const linked = SAFE_ID.test(thread ?? "") ? thread : null;
+    if (existing) {
+      if (linked) existing.postMessage({kind: "open-conversation", conversation_id: linked});
+      return existing.focus();
+    }
+    return self.clients.openWindow(linked ? `${base}odyssey?conversation=${encodeURIComponent(linked)}` : `${base}odyssey`);
   };
   if (!id || !key || !["done", "snooze"].includes(event.action)) { event.waitUntil(open()); return; }
   const payload = event.action === "done"

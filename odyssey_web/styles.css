@@ -1551,15 +1551,10 @@ textarea.gaia-input { min-height: 4.5rem; resize: vertical; }
 .gaia-chip:focus-visible, .gaia-secondary:focus-visible, .gaia-primary:focus-visible, .gaia-danger:focus-visible, .gaia-send:focus-visible, .gaia-mode:focus-visible { outline: 2px solid var(--focus, var(--accent-strong)); outline-offset: 2px; }
 button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; cursor: default; }
 /* Olimpo phase 3: a personal agent's own chat (agent-<id>). */
-.agent-chat-avatar, .agent-chat-bubble-avatar { position: relative; inset: auto; overflow: hidden; }
-.agent-chat-avatar { width: 3rem; height: 3rem; flex: none; border-radius: 50%; }
-.agent-chat-avatar .personal-initial { font-size: 1.3rem; }
+.agent-chat-bubble-avatar, .olimpo-instance-avatar { position: relative; inset: auto; overflow: hidden; }
 .agent-chat-bubble-avatar { width: 1.9rem; height: 1.9rem; flex: none; border-radius: 50%; }
 .agent-chat-bubble-avatar .personal-initial { font-size: .85rem; }
-.agent-chat-titles { display: grid; gap: .1rem; min-width: 0; }
-.agent-chat-titles p { margin: 0; }
 .agent-chat-scope { margin: 0; color: var(--muted); font-size: .85rem; }
-.agent-chat-panel .gaia-bubble p { white-space: pre-line; }
 .agent-proposals { display: grid; gap: .45rem; padding: .6rem .7rem; border: 1px dashed var(--border); border-radius: .8rem; }
 .agent-proposals h3 { margin: 0; font-size: .9rem; }
 .agent-proposal { display: grid; gap: .4rem; }
@@ -1738,10 +1733,6 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .progress-meter.is-not_computable, .progress-meter.is-cycle, .progress-meter.is-unknown { opacity: .7; font-style: italic; }
 
 /* Several instances of a native agent and their scope (#177, 30/12/2026). */
-.olimpo-archetype { margin: .75rem 0 1rem; }
-.olimpo-archetype-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; margin-bottom: .5rem; }
-.olimpo-archetype-head h3 { margin: 0; font-size: 1rem; }
-.olimpo-archetype-count { color: var(--muted); font-size: .85rem; }
 .olimpo-instance-scope { color: var(--accent-strong); font-weight: 600; overflow-wrap: anywhere; margin: .15rem 0; }
 .instance-scope { display: grid; gap: .6rem; min-width: 0; }
 .instance-scope-chooser { border: 1px solid var(--border); border-radius: .6rem; padding: .6rem .75rem; margin: 0; min-width: 0; }
@@ -1754,6 +1745,26 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .instance-alias-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; }
 .instance-alias-row .gaia-field { flex: 1 1 12rem; min-width: 0; }
 .instance-change summary { cursor: pointer; color: var(--accent-strong); padding: .3rem 0; }
-.agent-chat-threads { display: flex; flex-wrap: wrap; gap: .4rem; margin: .25rem 0 .5rem; }
-.agent-chat-thread { border: 1px solid var(--border); border-radius: 999px; background: var(--control); color: var(--control-ink); padding: .3rem .75rem; min-height: 2.25rem; }
-.agent-chat-thread[aria-current="true"] { background: var(--accent); border-color: var(--accent-strong); }
+
+/* Olimpo UX (#190): one portrait per template with its instances inside; the everyday sheet
+   apart from the settings; a personal agent's thread in the ordinary chat. */
+.olimpo-card-count { display: inline-block; margin-top: .15rem; padding: .05rem .4rem; border-radius: 999px; background: rgba(246, 241, 251, .2); font-size: .62rem; }
+.olimpo-instance-list, .olimpo-sheet-section .olimpo-instance-list { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; gap: .4rem; }
+.olimpo-instance-row { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 3.25rem; padding: .45rem .6rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.olimpo-instance-row:hover, .olimpo-instance-row:focus-visible { border-color: var(--accent-strong); }
+.olimpo-instance-avatar { width: 2.5rem; height: 2.5rem; flex: none; border-radius: 50%; }
+.olimpo-instance-avatar .personal-initial { font-size: 1rem; }
+.olimpo-instance-words { display: grid; gap: .1rem; min-width: 0; }
+.olimpo-instance-words strong { overflow-wrap: anywhere; }
+.olimpo-instance-description { color: var(--muted); font-size: .82rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.personal-view-toggle { justify-self: start; margin-top: .35rem; }
+.personal-goal, .personal-conversations { display: grid; gap: .5rem; min-width: 0; }
+.personal-goal p { margin: 0; overflow-wrap: anywhere; }
+.personal-goal-root { font-weight: 600; }
+.personal-goal button, .personal-new-conversation { justify-self: start; }
+.personal-conversation-list, .olimpo-sheet-section .personal-conversation-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.personal-conversation { border: 1px solid var(--border); border-radius: 999px; background: var(--control); color: var(--control-ink); padding: .3rem .85rem; min-height: 2.5rem; font: inherit; cursor: pointer; }
+.agent-thread-extras { display: grid; gap: .6rem; margin: .4rem 0 .8rem; min-width: 0; }
+.agent-thread-extras:empty { display: none; }
+.message .speaker-avatar.agent-chat-bubble-avatar { width: 2rem; height: 2rem; flex: 0 0 2rem; }
+

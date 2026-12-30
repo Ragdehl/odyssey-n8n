@@ -381,13 +381,21 @@ class WebPushEmitter:
         return hashlib.sha256(f"{fire['reminder_id']}|{fire['key']}".encode()).hexdigest()[:32]
 
     def send_agent_message(
-        self, actor: str, agent_id: str, message_id: str, text: str, *, title: str | None = None
+        self,
+        actor: str,
+        agent_id: str,
+        message_id: str,
+        text: str,
+        *,
+        title: str | None = None,
+        conversation_id: str | None = None,
     ) -> int:
         """Announce an agent's new message to this person's devices, once per device.
 
         The payload is fixed text and ids (never the message), the dedup key is the message id,
         and the same retry and retirement rules as reminders apply. Returns how many were sent.
-        ``title`` names the instance that speaks («Quirón · its scope», #177).
+        ``title`` names the instance that speaks («Quirón · its scope», #177);
+        ``conversation_id`` is the thread the message is in, which a tap opens (#190).
         """
         now = self.clock()
         workspace = self.service.workspace
@@ -400,6 +408,7 @@ class WebPushEmitter:
                 "message_id": message_id,
                 "body": text[:MAX_BODY_CHARS],
                 **({"title": title[:MAX_TITLE_CHARS]} if title else {}),
+                **({"conversation_id": conversation_id} if conversation_id else {}),
             },
             ensure_ascii=False,
         ).encode()
