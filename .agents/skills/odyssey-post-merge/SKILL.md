@@ -25,3 +25,16 @@ Cuando una rama está integrada en `dev` (o `main`) **y** verificada (tests foca
 6. Registra qué se retiró y el espacio antes y después en el informe; no ejecutes limpiezas en paralelo con otro agente.
 
 **Evidencia:** conservar commit/archivo/fase y límite; no asumir E2E ni datos reales. Las recetas originales se recuperaron de `agent/r0-g01-reviewed-path-finish-20261106` y se reemplazaron por este procedimiento porque incluían exigencias obsoletas de Router/R0/DEV.
+
+## Antes de publicar (push o PR; decisión del usuario, 30/12/2026)
+
+El repositorio es público. Antes de cualquier push o PR:
+
+1. Revisa lo saliente, no solo la punta: `git rev-list --objects <rama> --not origin/<base>` (blobs, binarios y mensajes de commit).
+2. Escanea en local por categorías: secretos, emails, rutas o identificadores de cuenta, capturas y citas de uso real de DEV.
+   - Informa solo de rutas y recuentos.
+   - Las capturas se revisan una a una.
+3. Si hay datos personales, no publiques esa historia. Publica un commit saneado desde `origin/<base>`, con el mismo árbol y nombres sintéticos, y verifica la equivalencia con tests.
+   - La historia original queda privada: etiqueta `private/*` y bundle en el WD.
+   - Nunca uses `--tags`, `--mirror` ni `--all`.
+4. Sin hooks ni gates nuevos: es un paso del procedimiento, no un automatismo.

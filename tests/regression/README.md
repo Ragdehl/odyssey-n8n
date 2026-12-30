@@ -2,6 +2,11 @@
 
 Norma permanente (20/12/2026): **todo fallo real**, encontrado por el usuario o por pruebas, entra aquí. Hace falta una fixture **sintética equivalente**, sin datos, nombres, rutas ni textos privados. Un informe temporal no basta.
 
+La fixture, el `origin`, los IDs de caso, los mensajes de commit y la documentación describen el incidente real **por rol** («la pareja del usuario», «un tío», «una urbanización»).
+- Nunca copian nombres, apodos, lugares concretos ni frases literales del uso real, ni siquiera cambiando el apellido.
+- La referencia de traza va enmascarada (`web-…`).
+- Si un nombre sintético reproduce una forma corta (p. ej. hipocorístico), se elige otra pareja de nombres inventada con la misma relación.
+
 ## Qué se añade por cada fallo
 - **Caso**: en `cases/<tema>.json`, con el formato del runner del agente único: `{schema_file, cases: [{id, message, synthetic_notes, expect}]}`. Además lleva:
   - `origin`: quién lo encontró y cuándo, con referencia de traza no personal (p. ej. un `request_id`);
