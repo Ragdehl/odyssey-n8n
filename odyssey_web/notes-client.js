@@ -180,7 +180,7 @@ function progressOf(value) {
   return {progress};
 }
 function progressItem(item) {
-  if (!item || !["manual", "ratio", "relations"].includes(item.mode) || !["ok", "not_computable", "cycle"].includes(item.state) ||
+  if (!item || !["manual", "ratio", "relations"].includes(item.mode) || !["ok", "not_computable", "cycle", "unknown"].includes(item.state) ||
       (item.state === "ok" ? !Number.isInteger(item.value) : item.value !== null) ||
       (item.basis != null && (typeof item.basis !== "object" || Array.isArray(item.basis)))) throw new NotesRequestError("Nota inválida.");
   return {mode: item.mode, state: item.state, value: item.value, basis: item.basis ?? {}};

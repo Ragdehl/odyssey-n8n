@@ -2777,11 +2777,11 @@ function noteRow(note, action, definition = null) {
 // Core computes the value on read; this only shows it, in cards, rows, references and spaces.
 export function progressMeter(progress, {documentImpl = globalThis.document, label = "", compact = false, fraction = false, ariaLabel = ""} = {}) {
   const meter = documentImpl.createElement("span");
-  const state = ["ok", "cycle"].includes(progress?.state) ? progress.state : "not_computable";
+  const state = ["ok", "cycle", "unknown"].includes(progress?.state) ? progress.state : "not_computable";
   const ok = state === "ok" && Number.isFinite(progress.value);
   meter.className = `progress-meter is-${ok ? "ok" : state}${compact ? " is-compact" : ""}`;
   const basis = progress?.basis ?? {};
-  const detail = !ok ? t(state === "cycle" ? "notes.progress.cycle" : "notes.progress.notComputable")
+  const detail = !ok ? t(state === "cycle" ? "notes.progress.cycle" : state === "unknown" ? "notes.progress.unknown" : "notes.progress.notComputable")
     : progress.mode === "ratio" ? t("notes.progress.ratio", {current: basis.current, total: basis.total})
     : progress.mode === "relations" ? t("notes.progress.relations", {counted: basis.counted}) : "";
   const text = documentImpl.createElement("span");
@@ -5530,11 +5530,11 @@ function instanceSection(agent, view, documentImpl, save) {
   if (scope?.state === "unavailable") {
     // The scope cannot be read now: say so and offer nothing that would replace the root.
     block.append(element(documentImpl, "p", "instance-scope-state", t("instance.unavailable", {name: agent.name})));
-  } else if (scope?.state === "root_unreadable") {
-    // The root's own note cannot be read: the person may choose another (memory is kept).
-    block.append(element(documentImpl, "p", "instance-scope-state", t("instance.rootUnreadable", {name: agent.name})), chooser(), ...unreadableHint(), saveButton());
-  } else if (!scope || scope.state !== "ok") {
-    const key = !scope ? "instance.whole" : scope.state === "pending" ? "instance.pending" : "instance.missing";
+  } else if (!scope || !["ok", "partial"].includes(scope.state)) {
+    // No scope, a root still to choose, or a root that cannot be read now (missing, deleted or
+    // invalid): the person may choose another; memory, threads and exclusions are kept.
+    const key = !scope ? "instance.whole" : scope.state === "pending" ? "instance.pending"
+      : scope.reason === "unreadable" ? "instance.rootUnreadable" : "instance.missing";
     block.append(element(documentImpl, "p", "instance-scope-state", t(key, {name: agent.name})), chooser(), ...unreadableHint(), saveButton());
   } else {
     block.append(element(documentImpl, "p", "instance-scope-root", t("instance.root", {name: scope.root.name})));
@@ -5549,7 +5549,15 @@ function instanceSection(agent, view, documentImpl, save) {
     }
     block.append(list);
     if (scope.omitted) block.append(element(documentImpl, "p", "gaia-hint", t("instance.omitted", {count: scope.omitted})));
-    if (scope.unreadable) block.append(element(documentImpl, "p", "gaia-hint instance-unreadable", t("instance.unreadable", {count: scope.unreadable})));
+    // partial: linked notes that cannot be read now, by the name the index last recorded; the
+    // progress that depends on them is unknown, never computed from the rest (#177).
+    const unreadable = Array.isArray(scope.unreadable) ? scope.unreadable : [];
+    if (unreadable.length) {
+      block.append(element(documentImpl, "p", "gaia-hint instance-unreadable", t("instance.partial", {count: unreadable.length})));
+      const out = element(documentImpl, "ul", "instance-scope-unreadable");
+      for (const row of unreadable) { const item = element(documentImpl, "li", "", row.name || row.id); item.dataset.noteId = row.id; out.append(item); }
+      block.append(out);
+    }
     if (scope.excluded.length) {
       block.append(element(documentImpl, "h4", "gaia-field-label", t("instance.excluded")));
       const out = element(documentImpl, "ul", "instance-scope-excluded");

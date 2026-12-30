@@ -2995,7 +2995,7 @@ test("a note's + opens a new thread whose origin is that note: text unchanged, t
 });
 
 // #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
-function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false} = {}) {
+function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false} = {}) {
   const calls = [];
   const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
   const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
@@ -3025,14 +3025,15 @@ function fakeInstancesBackend({unavailable = false, rootUnreadable = false, stor
       // As the server: only the excluded notes the traversal meets now (ga2 and k1 are linked).
       const excluded = (payload.scope?.exclude ?? []).filter(id => ["ga2", "k1"].includes(id)).map(id => ({id, name: id === "ga2" ? "Torno básico" : id, type: "goal"}));
       if (unavailable) return {kind: operation, agent: agents[0], label: agents[0].label, scope_label: "Aprender cerámica", root_types: ["goal"], candidates,
-        scope: {state: "unavailable", root: candidates[0], notes: [], count: 0, excluded: [], omitted: 0}};
+        scope: {state: "unavailable", root: null, notes: [], count: 0, excluded: [], omitted: 0, unreadable: [], stale: 0}};
       if (rootUnreadable && !payload.scope) return {kind: operation, agent: agents[0], label: agents[0].label, scope_label: "Aprender cerámica", root_types: ["goal"],
         candidates: [candidates[1]], candidates_unreadable: 1,
-        scope: {state: "root_unreadable", root: null, notes: [], count: 0, excluded: [], omitted: 0}};
+        scope: {state: "root_unavailable", reason: "unreadable", root: null, root_ref: {id: "ga", name: "Aprender cerámica", type: "goal"},
+          notes: [], count: 0, excluded: [], omitted: 0, unreadable: [], stale: 0}};
       if (payload.scope) agents[0].scope = payload.scope;
       return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates: unlisted ? null : candidates,
-        scope: {state: "ok", root: candidates[0], notes: [{id: "ga2", name: "Torno básico", type: "goal"}, {id: "k1", name: "Esmaltes", type: "knowledge"}].filter(row => !excluded.some(other => other.id === row.id)),
-          count: 2, excluded, omitted: 0}};
+        scope: {state: partial ? "partial" : "ok", root: candidates[0], notes: [{id: "ga2", name: "Torno básico", type: "goal"}, {id: "k1", name: "Esmaltes", type: "knowledge"}].filter(row => !excluded.some(other => other.id === row.id)),
+          count: 2, excluded, omitted: 0, unreadable: partial ? [{id: "t1", name: "Apuntarse al taller", type: "task"}] : [], stale: 0}};
     }
     if (operation === "agent_chat_begin") {
       const id = payload.new_thread ? "agent-pa-00000000000000a1_3" : payload.conversation_id ?? "agent-pa-00000000000000a1";
@@ -3227,6 +3228,8 @@ test("a root note that cannot be read can be replaced from the sheet; unreadable
   const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
   assert.match(scope.querySelector(".instance-scope-state").textContent, /La nota raíz no se puede leer ahora/);
   assert.match(scope.querySelector(".instance-unreadable").textContent, /1 notas no se pueden leer/);
+  // Nothing is replaced until the person saves: the chooser offers the readable goals.
+  assert.equal(backend.calls.some(call => call.operation === "agent_instance" && call.payload.scope), false);
   const radio = scope.querySelectorAll("input").find(input => input.dataset.root === "gb");
   radio.checked = true; radio.emit("change");
   scope.querySelector(".instance-save").click();
@@ -3234,6 +3237,22 @@ test("a root note that cannot be read can be replaced from the sheet; unreadable
   const saved = backend.calls.filter(call => call.operation === "agent_instance").at(-1);
   assert.deepEqual(saved.payload.scope, {root: "gb", exclude: []});
   assert.equal("permissions" in saved.payload, false);
+});
+
+test("a partial scope names the linked notes that cannot be read and keeps following the rest", async () => {
+  // #191: an unreadable task is named (as the index recorded it), never silently left out.
+  const backend = fakeInstancesBackend({partial: true});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  surface.querySelectorAll(".olimpo-personal-card").find(card => card.dataset.agentId === "pa-00000000000000a1").querySelector(".olimpo-card-open").click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const scope = surface.querySelector(".personal-sheet").querySelector(".instance-scope");
+  assert.match(scope.querySelector(".instance-scope-root").textContent, /Aprender cerámica/);
+  assert.deepEqual(scope.querySelector(".instance-scope-notes").querySelectorAll("li").map(item => item.dataset.noteId), ["ga2", "k1"]);
+  assert.match(scope.querySelector(".instance-unreadable").textContent, /1 notas enlazadas no se pueden leer ahora; el progreso que depende de ellas es desconocido/);
+  assert.deepEqual(scope.querySelector(".instance-scope-unreadable").querySelectorAll("li").map(item => item.textContent), ["Apuntarse al taller"]);
 });
 
 test("root candidates that cannot be listed are said so, never «you have no goals»", async () => {

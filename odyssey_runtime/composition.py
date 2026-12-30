@@ -2638,7 +2638,7 @@ class RuntimeComposition:
         )
         scope_unreadable = scope is not None and scope["state"] in {
             "unavailable",
-            "root_unreadable",
+            "root_unavailable",
         }
 
         sections: list[dict[str, object]] = []
@@ -2806,16 +2806,10 @@ class RuntimeComposition:
                 limit=SCOPE_LIMIT,
             )
         except (NotesQueryError, OSError):
-            # The scope is read from the whole vault: a note that cannot be read now makes it
-            # unavailable, never the chat or the space (#177 review). The stored root is kept and
-            # still named when its own note can be read (only that note is read for it). Only
-            # reference_scope says root_unreadable, when it knows the root is the unreadable
-            # note: a failure here never offers to replace the root (#191 final review).
-            try:
-                root_note = self.notes_service.summaries([scope["root"]]).get(scope["root"])
-            except (NotesQueryError, OSError):
-                root_note = None
-            return {"state": "unavailable", "root": root_note, "members": [], "excluded": [],
+            # Only the notes index itself failed (reference_scope reads just what the scope
+            # reaches): nothing is known of the root, so it is kept and never offered for
+            # replacement (#191).
+            return {"state": "unavailable", "root": None, "members": [], "excluded": [],
                     "omitted": 0}  # fmt: skip
 
     def _root_types(self, agent: Mapping[str, Any]) -> list[str]:
@@ -2842,15 +2836,17 @@ class RuntimeComposition:
     def _instance_names(
         self, agents: Sequence[Mapping[str, Any]], language: str
     ) -> dict[str, dict[str, str]]:
-        """Each instance's label and scope part; only the roots' own notes are read for it."""
+        """Each instance's label and scope part; only the roots' own notes are read for it, one
+        by one, so a root that cannot be read never hides another instance's name (#191)."""
         roots = [a["scope"]["root"] for a in agents if (a.get("scope") or {}).get("root")]
         names: dict[str, str] = {}
-        if roots and self.notes_service is not None:
+        for root_id in dict.fromkeys(roots) if self.notes_service is not None else ():
             try:
-                found = self.notes_service.summaries(list(dict.fromkeys(roots)))
-                names = {note_id: item.name for note_id, item in found.items()}
-            except Exception:  # noqa: BLE001 - a label without its root's name is still distinct
-                names = {}
+                found = self.notes_service.summaries([root_id]).get(root_id)
+            except Exception:  # noqa: BLE001 - the label then says the root is unavailable
+                found = None
+            if found is not None:
+                names[root_id] = found.name
         return personal_agents.instance_names(agents, names, language)
 
     def _agent_names(
@@ -2915,7 +2911,11 @@ class RuntimeComposition:
         if scope is None:
             return None
         view = _scope_view(scope, SCOPE_CONTEXT_NOTES)
-        return {key: view[key] for key in ("state", "root", "notes", "excluded", "omitted")}
+        return {
+            key: view[key]
+            for key in ("state", "root", "notes", "excluded", "omitted", "unreadable", "reason")
+            if key in view
+        }
 
     def _agent_threads(self, root: Path, agent_id: str) -> list[dict[str, object]]:
         """The instance's existing threads, by number (#177)."""
@@ -8660,8 +8660,15 @@ def _scope_view(scope: Mapping[str, Any], limit: int | None = None) -> dict[str,
         "count": len(members),
         "excluded": [row(item) for item in scope.get("excluded") or []],
         "omitted": int(scope.get("omitted") or 0) + len(members) - len(shown),
-        # Notes that cannot be read now are left out of the scope and counted (#177 review).
-        "unreadable": int(scope.get("unreadable") or 0),
+        # Linked notes that cannot be read now: what the index last recorded of them (#177).
+        "unreadable": [dict(item) for item in scope.get("unreadable") or []],
+        "stale": int(scope.get("stale") or 0),
+        # root_unavailable: why, and what the index last recorded of the stored root.
+        **(
+            {"reason": scope["reason"], "root_ref": scope.get("root_ref")}
+            if "reason" in scope
+            else {}
+        ),  # fmt: skip
     }
 
 

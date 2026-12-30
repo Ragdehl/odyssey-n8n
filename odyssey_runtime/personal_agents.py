@@ -730,10 +730,26 @@ def set_instance(
 
 
 _SCOPE_WORDS = {
-    "es": {"whole": "toda la cuenta", "pending": "ámbito por definir"},
-    "ca": {"whole": "tot el compte", "pending": "àmbit per definir"},
-    "fr": {"whole": "tout le compte", "pending": "périmètre à définir"},
-    "en": {"whole": "whole account", "pending": "scope to choose"},
+    "es": {
+        "whole": "toda la cuenta",
+        "pending": "ámbito por definir",
+        "unavailable": "raíz no disponible",
+    },
+    "ca": {
+        "whole": "tot el compte",
+        "pending": "àmbit per definir",
+        "unavailable": "arrel no disponible",
+    },
+    "fr": {
+        "whole": "tout le compte",
+        "pending": "périmètre à définir",
+        "unavailable": "racine indisponible",
+    },
+    "en": {
+        "whole": "whole account",
+        "pending": "scope to choose",
+        "unavailable": "root unavailable",
+    },
 }
 
 
@@ -777,10 +793,11 @@ def instance_names(
             part = str(agent["alias"])
         elif scope is None:
             part = words["whole"] if agent.get("template_id") else ""
-        elif scope.get("root") in root_names:
-            part = root_names[scope["root"]]
-        else:
+        elif scope.get("root") is None:
             part = words["pending"]
+        else:
+            # A root that cannot be read now is said so, never «to choose» (#191).
+            part = root_names.get(scope["root"]) or words["unavailable"]
         name = str(presented(agent, language).get("name") or "")
         names[str(agent["agent_id"])] = {"name": name, "part": part}
     result: dict[str, dict[str, str]] = {}

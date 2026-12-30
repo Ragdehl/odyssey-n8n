@@ -27,15 +27,34 @@ Revisión crítica (30/12, segundo commit de la rama):
 - el borrador de una plantilla toma el idioma de la página, y la plantilla se muestra en ese idioma solo para la presentación (`personal_agents.presented`);
 - el servidor envía `scope_label` aparte de `label`.
 
-El recorrido del ámbito sigue leyendo la bóveda entera, una vez por espacio, turno o activación, igual que las consultas de feed existentes.
+Desde el principio acordado el 30/12 (abajo), el recorrido del ámbito ya no lee la bóveda entera.
 
 Revisión del PR #191 (30/12):
 - una mención compartida por varios agentes propios espera a que la persona elija entre las sugerencias;
 - las exclusiones guardadas se conservan;
 - las notas ilegibles se dejan fuera de los candidatos de raíz y se cuentan;
-- en el ámbito, si la ilegible es la raíz el estado es `root_unreadable` y se puede elegir otra; cualquier otra nota ilegible deja el ámbito «no disponible», para no dar un progreso incompleto como completo;
 - sin índice, el ámbito queda «no disponible» y los candidatos «no se pueden listar»;
 - la instancia elegida en una mención ambigua vale solo mientras la mención la nombra.
+
+Principio de lectura del ámbito (acordado por Edgar el 30/12, tras R1–R3 de la revisión final; sustituye a las reglas de tolerancia anteriores):
+- **El ámbito es foco, no acceso.** Los permisos son siempre independientes: el ámbito llega al agente solo con `notes.read` y no amplía nada.
+- **Solo se lee lo alcanzado.** `NotesQueryService.reference_scope` parte de la raíz y sigue las relaciones declaradas (`ProgressReader.scope`). Lee cada nota alcanzada a través del índice, desde Markdown, como `_grounded_notes_by_id`. Toma las relaciones entrantes de la proyección `properties` del índice (`_IndexedGraph`). Una nota que no se alcanza no afecta al ámbito.
+- **`root_unavailable`** (`reason`: `missing` o `unreadable`; `root_ref` con lo que el índice registró de la raíz). La persona puede elegir otra raíz y el ámbito nuevo funciona en el acto. Lo guardado no se toca hasta que la persona guarde un cambio.
+- **`partial`:**
+  - una nota alcanzada cuyo archivo existe pero no se puede leer o validar aparece en `unreadable` con el nombre y el tipo que registró el índice;
+  - el progreso que depende de ella es `unknown` (`ProgressReader`, igual que `cycle`), nunca un valor calculado con el resto;
+  - una nota cambiada desde que se indexó se lee en su estado actual, y una cuyo archivo ya no está no se muestra; ambas se cuentan en `stale` hasta que el índice se reconcilia.
+- **`unavailable`**: solo si el propio índice no se puede leer. No se ofrece reemplazar la raíz.
+- **Lo que no se infiere:** no se usa el contenido de una nota rota ni se suponen relaciones guardadas solo en ella.
+- **Retirado:**
+  - la lectura completa tolerante (`_grounded_vault_notes(unreadable)`);
+  - `_is_unreadable`, la raíz adivinada por la ruta;
+  - el fallo ante cualquier nota ilegible;
+  - la segunda lectura de la raíz en `_instance_scope`;
+  - los estados `root_unreadable` y `root_missing` del ámbito.
+- **Sin cambios:** `ProgressReader` sin grafo (navegador de notas, progreso de Quirón) mantiene su semántica.
+- **Medido con fixture sintética en la Raspberry** (árbol de 30 notas, mediana de 7 lecturas): 87 → 13 ms con 300 notas y 432 → 21 ms con 1500. El resultado coincide con la lectura completa (miembros, exclusiones y progreso) en el árbol y en la fixture con ciclo: 0 diferencias.
+- **Fuera de alcance:** el bloqueo global preexistente por una nota inválida (indexación, feeds y Hades fallan de forma cerrada) queda registrado aparte como issue de Core.
 
 ## 1. Pregunta
 

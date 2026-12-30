@@ -424,44 +424,6 @@ def test_the_plan_relates_its_calendar_rows_without_failing_the_space(world) -> 
     assert [item["note_id"] for item in plan["items"]] == ["t1"]  # the root's task; the rest is out
 
 
-def test_a_note_that_cannot_be_read_leaves_the_scope_unavailable_not_the_chat(world) -> None:
-    """REG-AGENT-SCOPE-UNREADABLE (#177 review, 30/12): the scope is read from the whole vault,
-    and one invalid note elsewhere made the instance's chat turn and its space fail. The scope is
-    unavailable then (never followed without that note, whose absence would make it and its
-    progress look complete: #191 final review), and the chat and the space go on."""
-    runtime = world["runtime"]
-    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "ga", "exclude": ["k1"]}})
-    agent_id = agent["agent_id"]
-    (world["tmp_path"] / "vault" / "broken.md").write_text("---\nid: broken\n---\nsin tipo\n")
-    # One unreadable note elsewhere: the scope is unavailable, its root still named.
-    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id, message="hola",
-        request_id="agent-turn-u0")  # fmt: skip
-    assert world["contexts"][-1]["scope"]["state"] == "unavailable"
-    assert world["contexts"][-1]["scope"]["root"]["id"] == "ga"
-    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id)
-    assert shown["scope"]["state"] == "unavailable" and shown["scope"]["notes"] == []
-    # A vault that cannot be read as a whole (here two notes claim one identity).
-    (world["tmp_path"] / "vault" / "broken.md").unlink()
-    _write_note(world["tmp_path"] / "vault", "goals/copy.md", "ga3", "Copia", "", type="goal")
-    # The turn goes on; the agent is told the scope cannot be read now, with its root named.
-    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id, message="hola",
-        request_id="agent-turn-u1")  # fmt: skip
-    scope = world["contexts"][-1]["scope"]
-    assert scope["state"] == "unavailable" and scope["root"]["id"] == "ga" and scope["notes"] == []
-    # The space says which sections cannot be shown; the others are still there.
-    space = _op(runtime, ALEX, "agent_space", agent_id=agent_id)
-    by_id = {section["id"]: section for section in space["sections"]}
-    assert space["scope"]["state"] == "unavailable"
-    assert all(by_id[key].get("unavailable") for key in ("goals", "knowledge"))
-    assert not by_id["progress"].get("unavailable") and not by_id["reviews"].get("unavailable")
-    # The label still names the root (only the root's own note is read for it) and the stored
-    # scope is untouched.
-    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id)
-    assert shown["scope"]["state"] == "unavailable"
-    assert shown["scope_label"] == "Aprender cerámica"
-    assert shown["agent"]["scope"] == {"root": "ga", "exclude": ["k1"]}
-
-
 def test_labels_read_only_the_roots_notes(world, monkeypatch) -> None:
     """REG-AGENT-LABEL-READS (#177 review, 30/12): naming instances read and validated the whole
     vault on every conversation list, Olimpo opening, chat and push (~0.4 s per 1500 notes on
@@ -537,56 +499,6 @@ def test_an_unreadable_goal_never_blocks_choosing_a_root(world) -> None:
     assert second["scope"] == {"root": "ga2", "exclude": []}
 
 
-def test_an_unreadable_root_can_be_replaced_keeping_memory_threads_and_exclusions(world) -> None:
-    """#177 review B2/B4: the person corrects an instance whose root cannot be read; its memory and
-    threads stay. Exclusions are stored as given, also those the traversal does not meet now."""
-    runtime = world["runtime"]
-    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})
-    agent_id = agent["agent_id"]
-    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id,
-        message="recuerda: correr los jueves", request_id="agent-turn-r1")  # fmt: skip
-    _break_note(world, "gb")
-    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id, candidates=True)
-    assert shown["scope"]["state"] == "root_unreadable"
-    changed = _op(runtime, ALEX, "agent_instance", agent_id=agent_id,
-                  expected_revision=shown["agent"]["revision"],
-                  scope={"root": "ga", "exclude": ["k1", "kb"]})  # fmt: skip
-    # «gb» still cannot be read: the new scope is unavailable until it can, its root named.
-    assert changed["scope"]["state"] == "unavailable" and changed["scope"]["root"]["id"] == "ga"
-    assert changed["agent"]["scope"] == {"root": "ga", "exclude": ["k1", "kb"]}
-    # Once «gb» is readable the scope follows; «kb» is not linked to «ga» (not met now), yet it
-    # stays excluded as the person saved it.
-    _write_note(world["tmp_path"] / "vault", "goals/gb.md", "gb", "Correr un maratón", "",
-                type="goal")  # fmt: skip
-    changed = _op(runtime, ALEX, "agent_instance", agent_id=agent_id)
-    assert changed["scope"]["state"] == "ok"
-    assert changed["agent"]["scope"] == {"root": "ga", "exclude": ["k1", "kb"]}
-    assert [row["id"] for row in changed["scope"]["excluded"]] == ["k1"]
-    memory = _op(runtime, ALEX, "agent_memory", agent_id=agent_id, action="list")["memory"]
-    assert [entry["text"] for entry in memory["entries"]] == ["correr los jueves"]
-    assert [row["number"] for row in _op(runtime, ALEX, "agent_chat_begin",
-                                         agent_id=agent_id)["threads"]] == [1]  # fmt: skip
-    assert changed["agent"]["permissions"] == agent["permissions"]
-
-
-def test_a_root_whose_front_matter_cannot_be_parsed_is_named_unreadable(world) -> None:
-    """Short review of 9df9413f: a root with front matter that cannot be parsed (no id to read)
-    is still recognised as the root, by the path the index recorded, so the sheet offers to
-    choose another root. Another unparsable note leaves the scope unavailable, not «ok»."""
-    runtime = world["runtime"]
-    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})
-    path = next(p for p, nid, *_ in NOTES if nid == "gb")
-    (world["tmp_path"] / "vault" / path).write_text("no front matter at all\n")
-    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"])
-    assert shown["scope"]["state"] == "root_unreadable"
-    # Another unparsable note, not the root, leaves the root's scope readable.
-    (world["tmp_path"] / "vault" / path).unlink()
-    _write_note(world["tmp_path"] / "vault", path, "gb", "Correr un maratón", "", type="goal")
-    (world["tmp_path"] / "vault" / "stray.md").write_text("no front matter at all\n")
-    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"])
-    assert shown["scope"]["state"] == "unavailable"
-
-
 def test_an_unreadable_plan_row_marks_the_plan_unavailable_not_the_space(world) -> None:
     """REG-AGENT-SPACE-PLAN-ROW (#191 review P3, 30/12): relating the plan's calendar rows reads
     their notes outside the per-section handling, so one row whose note could not be read failed
@@ -641,13 +553,189 @@ def test_without_the_index_a_root_is_never_offered_for_replacement(world, monkey
     assert begun["scope_candidates"] is None
 
 
-def test_an_unreadable_task_never_makes_a_goal_look_complete(world) -> None:
-    """#191 final review: following the scope without an unreadable task computed the goal's
-    progress from the readable ones only. The agent is told the scope cannot be read now."""
+# The scope reads only what it reaches (#191, principle agreed 30/12) ---------------------------
+#
+# REG-AGENT-SCOPE-MATRIX. The scope is a focus, never access: it is read from the root along the
+# declared relations, each note through the notes index and from Markdown, so a note it does not
+# reach never affects it. The root that cannot be read is one state (root_unavailable, with its
+# reason) and may be replaced; a linked note that cannot be read makes the scope partial and the
+# progress depending on it unknown; only an unreadable index leaves it unavailable.
+
+
+def _scope(runtime, agent_id):
+    return _op(runtime, ALEX, "agent_instance", agent_id=agent_id)["scope"]
+
+
+def test_a_note_the_scope_does_not_reach_never_affects_it(world) -> None:
+    """R1 (REG-AGENT-SCOPE-UNREADABLE, #177 review and #191 final review): one invalid note
+    elsewhere, or two notes claiming one identity, made the scope (or the chat and the space)
+    fail. A note the scope does not reach is never read for it."""
     runtime = world["runtime"]
-    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "ga"}})
-    _break_note(world, "t1")
-    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent["agent_id"], message="¿cómo voy?",
-        request_id="agent-turn-p1")  # fmt: skip
+    agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "ga", "exclude": ["k1"]}})[
+        "agent_id"
+    ]
+    before = _scope(runtime, agent_id)
+    vault = world["tmp_path"] / "vault"
+    (vault / "broken.md").write_text("---\nid: broken\n---\nsin tipo\n")
+    (vault / "stray.md").write_text("no front matter at all\n")
+    _break_note(world, "kb")  # indexed, linked only to another goal
+    _write_note(vault, "goals/copy.md", "gb", "Copia", "", type="goal")  # a duplicate identity
+    assert _scope(runtime, agent_id) == before and before["state"] == "ok"
+    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id, message="hola",
+        request_id="agent-turn-u0")  # fmt: skip
     scope = world["contexts"][-1]["scope"]
-    assert scope["state"] == "unavailable" and scope["notes"] == []
+    assert scope["state"] == "ok" and scope["root"]["id"] == "ga" and scope["unreadable"] == []
+    space = _op(runtime, ALEX, "agent_space", agent_id=agent_id)
+    by_id = {section["id"]: section for section in space["sections"]}
+    assert not any(by_id[key].get("unavailable") for key in ("goals", "knowledge", "progress"))
+    assert [row["id"] for row in by_id["goals"]["items"]] == ["ga", "ga2", "ga3"]
+
+
+def test_an_unreadable_root_is_root_unavailable_and_another_root_works_at_once(world) -> None:
+    """R2 (#177 review B2/B4, #191 final review): the person corrects an instance whose root
+    cannot be read; the new root's scope follows at once although the old note is still broken,
+    and memory, threads, permissions and the saved exclusions stay."""
+    runtime = world["runtime"]
+    agent = _activate(runtime, "gaia-q1", {"scope": {"root": "gb", "exclude": ["kb"]}})
+    agent_id = agent["agent_id"]
+    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id,
+        message="recuerda: correr los jueves", request_id="agent-turn-r1")  # fmt: skip
+    _break_note(world, "gb")
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id, candidates=True)
+    assert shown["scope"]["state"] == "root_unavailable"
+    assert shown["scope"]["reason"] == "unreadable" and shown["scope"]["root"] is None
+    assert shown["scope"]["root_ref"] == {"id": "gb", "name": "Correr un maratón", "type": "goal"}
+    assert shown["agent"]["scope"] == {"root": "gb", "exclude": ["kb"]}  # nothing replaced
+    changed = _op(runtime, ALEX, "agent_instance", agent_id=agent_id,
+                  expected_revision=shown["agent"]["revision"],
+                  scope={"root": "ga", "exclude": ["k1", "kb"]})  # fmt: skip
+    assert changed["scope"]["state"] == "ok" and changed["scope"]["root"]["id"] == "ga"
+    # «kb» is not linked to «ga» (not met now), yet it stays excluded as the person saved it.
+    assert changed["agent"]["scope"] == {"root": "ga", "exclude": ["k1", "kb"]}
+    assert [row["id"] for row in changed["scope"]["excluded"]] == ["k1"]
+    memory = _op(runtime, ALEX, "agent_memory", agent_id=agent_id, action="list")["memory"]
+    assert [entry["text"] for entry in memory["entries"]] == ["correr los jueves"]
+    assert [row["number"] for row in _op(runtime, ALEX, "agent_chat_begin",
+                                         agent_id=agent_id)["threads"]] == [1]  # fmt: skip
+    assert changed["agent"]["permissions"] == agent["permissions"]
+
+
+def test_a_root_that_cannot_be_read_never_hides_another_instances_label(world) -> None:
+    """Smoke of the matrix (30/12): labels read the roots in one batch, so one unreadable root
+    left every instance without its root's name, and its own label said «scope to choose». Each
+    root is read alone; one that cannot be read says the root is unavailable."""
+    runtime = world["runtime"]
+    first = _activate(runtime, "gaia-q1", {"scope": {"root": "ga"}})
+    second = _activate(runtime, "gaia-q2", {"scope": {"root": "gb"}})
+    _break_note(world, "gb")
+    labels = {
+        agent_id: _op(runtime, ALEX, "agent_instance", agent_id=agent_id)["scope_label"]
+        for agent_id in (first["agent_id"], second["agent_id"])
+    }
+    assert labels == {first["agent_id"]: "Aprender cerámica",
+                      second["agent_id"]: "raíz no disponible"}  # fmt: skip
+
+
+def test_a_root_without_front_matter_is_unreadable_and_a_removed_one_is_missing(world) -> None:
+    """Short review of 9df9413f and R3: a root whose front matter cannot be parsed is known by
+    its index row; a root removed (its file gone, or soft-deleted) is missing, also while
+    another note is broken, and the person can choose another root in both cases."""
+    runtime = world["runtime"]
+    agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})["agent_id"]
+    vault = world["tmp_path"] / "vault"
+    (vault / "goals" / "gb.md").write_text("no front matter at all\n")
+    assert _scope(runtime, agent_id)["reason"] == "unreadable"
+    (vault / "goals" / "gb.md").unlink()
+    (vault / "broken.md").write_text("---\nid: broken\n---\nsin tipo\n")
+    scope = _scope(runtime, agent_id)
+    assert scope["state"] == "root_unavailable" and scope["reason"] == "missing"
+    _write_note(vault, "goals/gb.md", "gb", "Correr un maratón", "", type="goal", deleted=True)
+    assert _scope(runtime, agent_id)["reason"] == "missing"
+    # The sheet still lets the person choose another root.
+    shown = _op(runtime, ALEX, "agent_instance", agent_id=agent_id, candidates=True)
+    assert "ga" in [row["id"] for row in shown["candidates"]]
+
+
+def test_an_unreadable_linked_note_makes_the_scope_partial_and_its_progress_unknown(world) -> None:
+    """#191 final review: following the scope without an unreadable task computed the goal's
+    progress from the readable ones only (a goal could look complete). The task is named as
+    unreadable (as the index recorded it), the scope is partial, the progress that depends on
+    it is unknown, and the rest is still followed; the agent receives the same."""
+    runtime = world["runtime"]
+    agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "ga"}})["agent_id"]
+    before = _op(runtime, ALEX, "agent_space", agent_id=agent_id)
+    _break_note(world, "t1")
+    scope = _scope(runtime, agent_id)
+    assert scope["state"] == "partial"
+    assert scope["unreadable"] == [{"id": "t1", "name": "Apuntarse al taller", "type": "task"}]
+    assert "t1" not in [row["id"] for row in scope["notes"]]
+    assert {"ga2", "ga3", "k1", "k0", "ks"} <= {row["id"] for row in scope["notes"]}
+    space = _op(runtime, ALEX, "agent_space", agent_id=agent_id)
+    progress = {
+        item["id"]: item.get("progress")
+        for section in space["sections"]
+        for item in section.get("items") or []
+    }
+    assert progress["ga"]["goal_progress"]["state"] == "unknown"
+    # The knowledge progress does not depend on the task: still computed.
+    assert (
+        progress["ga"]["knowledge_progress"]
+        == {
+            item["id"]: item.get("progress")
+            for section in before["sections"]
+            for item in section.get("items") or []
+        }["ga"]["knowledge_progress"]
+    )
+    _op(runtime, ALEX, "agent_chat_turn", agent_id=agent_id, message="¿cómo voy?",
+        request_id="agent-turn-p1")  # fmt: skip
+    seen = world["contexts"][-1]["scope"]
+    assert seen["state"] == "partial" and seen["unreadable"][0]["id"] == "t1"
+
+
+def test_a_note_changed_since_it_was_indexed_says_the_scope_may_be_behind(world) -> None:
+    """Index consistency: a reached note edited outside Odyssey is read from Markdown (its
+    current state), and the scope says the index is behind (partial, ``stale``) until the index
+    is reconciled; then it is ok again."""
+    runtime = world["runtime"]
+    agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "ga"}})["agent_id"]
+    vault = world["tmp_path"] / "vault"
+    _write_note(vault, "tasks/t1.md", "t1", "Apuntarse al taller", "", type="task",
+                status="completed")  # fmt: skip
+    scope = _scope(runtime, agent_id)
+    assert scope["state"] == "partial" and scope["stale"] == 1 and scope["unreadable"] == []
+    runtime.notes_service.context_index.rebuild(
+        VaultRepository(vault), runtime.notes_service.schema, Embedder()
+    )
+    assert _scope(runtime, agent_id)["state"] == "ok"
+
+
+def test_a_scope_traversal_reads_only_what_it_reaches(world, monkeypatch) -> None:
+    """Performance and boundedness: following a scope never reads the whole vault (it read and
+    validated every note, ~0.43 s per 1500 notes on the Raspberry: #190)."""
+    runtime = world["runtime"]
+    agent_id = _activate(runtime, "gaia-q1", {"scope": {"root": "gb"}})["agent_id"]
+    read: list[str] = []
+    repository = runtime.notes_service.repository
+    original = repository.read_text
+    monkeypatch.setattr(repository, "read_text", lambda path: read.append(path) or original(path))
+    monkeypatch.setattr(repository, "list_markdown_paths",
+                        lambda: pytest.fail("the scope listed the whole vault"))  # fmt: skip
+    scope = _scope(runtime, agent_id)
+    assert scope["state"] == "ok"
+    assert {row["id"] for row in scope["notes"]} == {"ks", "kb"}
+    assert set(read) <= {"goals/gb.md", "knowledge/ks.md", "knowledge/kb.md"}
+
+
+def test_progress_without_a_graph_is_unchanged() -> None:
+    """ProgressReader over a whole snapshot (the notes browser, Quirón's progress) keeps its
+    semantics: an id with no note is not counted, no state is unknown."""
+
+    class Note:
+        def __init__(self, type_id, **properties):
+            self.type, self.properties = type_id, properties
+
+    notes = {"g": Note("goal", tasks=["t", "gone"]), "t": Note("task", status="completed")}
+    reader = ProgressReader(PRODUCT_SCHEMA, notes)
+    assert reader.value("g", "goal_progress")["state"] == "ok"
+    assert reader.value("g", "goal_progress")["value"] == 100
+    assert reader.scope("g")["state"] == "ok" and reader.scope("g")["unreadable"] == []

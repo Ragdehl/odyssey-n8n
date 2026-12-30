@@ -65,6 +65,11 @@ test("one progress component: Core's value as a meter, or «no calculable», als
     assert.equal(visit(none).some((node) => node.className === "progress-meter-track"), false);
     assert.match(visit(none).map((node) => node.textContent).join("|"), /No calculable/);
   }
+  // #191: progress that depends on a linked note that cannot be read now is unknown, never a value.
+  const unknown = progressMeter({mode: "relations", state: "unknown", value: null, basis: {}}, {documentImpl: document});
+  assert.equal(unknown.attributes.role, undefined);
+  assert.match(unknown.className, /is-unknown/);
+  assert.match(visit(unknown).map((node) => node.textContent).join("|"), /Desconocido: alguna nota enlazada no se puede leer/);
   const space = {sections: [{kind: "notes", id: "goals", title: {es: "Objetivos"}, group_by: null, group_options: [], items: [
     {id: "g1", name: "Applied AI Engineer", type: "goal", properties: {}, progress: {knowledge_progress: {mode: "relations", state: "ok", value: 40, basis: {counted: 5, done: 2}}}},
   ]}]};

@@ -1720,7 +1720,7 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .progress-meter-fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: currentColor; opacity: .75; }
 .progress-meter.is-compact { flex: none; margin-inline-start: .5rem; font-size: .75em; white-space: nowrap; }
 .progress-meter.is-compact .progress-meter-track { width: 3.5rem; }
-.progress-meter.is-not_computable, .progress-meter.is-cycle { opacity: .7; font-style: italic; }
+.progress-meter.is-not_computable, .progress-meter.is-cycle, .progress-meter.is-unknown { opacity: .7; font-style: italic; }
 
 /* Several instances of a native agent and their scope (#177, 30/12/2026). */
 .olimpo-archetype { margin: .75rem 0 1rem; }
