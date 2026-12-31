@@ -4,7 +4,7 @@ import {createIcon} from "./icons.js";
 import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "./speaker-identities.js";
 import {uiPropertyLabel, uiText as t} from "./ui-text.js";
 import {renderInsightsChart} from "./insights-chart.js";
-import {appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";
+import {appendInlineMarkdown, appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";
 import {renderVisual} from "./visual.js";
 import {mnemosynePanel} from "./mnemosyne.js";
 
@@ -1696,6 +1696,14 @@ export function mountNotes(root, {
         search: (query) => mentionCandidates(query, value.note.id),
         preview: async (url) => (await requestNotes({endpoint, operation: "link_preview", payload: {url}})),
         onCancel: () => { state.contentEditing = null; renderDetail(); },
+        // «Crear con Iris»: the same thread a note's «+» opens, addressed to Iris (#187).
+        onIris: (request) => {
+          state.contentEditing = null;
+          document.dispatchEvent(new CustomEvent("odyssey:add-fact-from-note", {
+            detail: {note: {note_id: value.note.id, name: value.note.name, type: value.note.type}, text: request, addressed_agent: "iris"},
+          }));
+          renderDetail();
+        },
       }));
     } else if (!contentPanel.children.length) {
       const empty = document.createElement("p");
@@ -3036,6 +3044,12 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
         host().append(list);
       }
       const item = document.createElement("li");
+      if (!inHistory && !block.fact_locator) {
+        // A list the person wrote in the content: its inline Markdown is drawn.
+        appendBodySegments(item, block.segments, open, null, {markdown: true});
+        list.append(item);
+        continue;
+      }
       if (removeFact && block.deletable) {
         item.className = "note-editable-fact";
         const content = document.createElement("span");
@@ -3069,7 +3083,7 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
       continue;
     }
     const element = document.createElement(block.kind === "heading" ? "h3" : "p");
-    appendBodySegments(element, block.segments, open);
+    appendBodySegments(element, block.segments, open, null, {markdown: !inHistory});
     host().append(element);
   }
 }
@@ -3828,8 +3842,9 @@ function offerSpanUndo({endpoint, noteId, factLocator, mention, onSaved, onError
   toast.append(label, undo);
   document.body.append(toast);
 }
-export function appendBodySegments(parent, segments, open, onRendered = null) {
+export function appendBodySegments(parent, segments, open, onRendered = null, {markdown = false} = {}) {
   appendReferenceSegments(parent, segments, {
+    markdown,
     typeBadge,
     typeLabel,
     className: "note-inline-link reference-chip",
@@ -3852,6 +3867,7 @@ export function appendReferenceSegments(parent, segments, {
   pendingLabel = "Pending reference",
   onRendered = null,
   documentImpl = globalThis.document,
+  markdown = false,
 } = {}) {
   for (const segment of segments ?? []) {
     const text = String(segment?.text ?? "");
@@ -3859,7 +3875,8 @@ export function appendReferenceSegments(parent, segments, {
     const type = typeof segment?.target_type === "string" ? segment.target_type : "";
     const pending = segment?.status === "pending";
     if ((!targetId && !pending) || !type) {
-      appendTextWithPhotos(parent, text, documentImpl);
+      if (markdown) appendInlineMarkdown(parent, text, documentImpl);
+      else appendTextWithPhotos(parent, text, documentImpl);
       continue;
     }
     const chip = createReferenceChip({
@@ -6329,7 +6346,7 @@ function agentThreadExtras(state, documentImpl, onDecide) {
     try {
       if (visual.spec) {
         relay.append(renderVisual(visual.spec, {translate: t}));
-        relay.append(saveToNoteButton({kind: "visual", data: {spec: visual.spec}}, {request: olimpoPersonal.request, translate: t}));
+        relay.append(saveToNoteButton({kind: "visual", data: visual.spec}, {request: olimpoPersonal.request, translate: t}));
       } else relay.append(renderInsightsChart(visual.chart, t));
     } catch { relay.append(element(documentImpl, "p", "", visual.title || visual.request)); }
     extras.append(relay);

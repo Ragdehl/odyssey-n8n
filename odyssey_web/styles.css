@@ -1827,3 +1827,26 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .note-mention-option[aria-selected="true"], .note-mention-option:hover { background: rgb(127 127 127 / 14%); }
 .note-mention-meta { opacity: .7; }
 .note-content-panel { line-height: 1.55; overflow-wrap: anywhere; } .note-content-panel p { margin: .8rem 0; } .note-content-panel h3 { margin: 1.1rem 0 .35rem; font-size: 1.05rem; } .note-content-panel ul { margin: .7rem 0; padding-left: 1.25rem; }
+/* #187 (31/12/2026): a compact notebook on a phone. A block's controls and the insertion points
+   next to it show only while it is the one being edited; small targets, little space between. */
+.note-notebook { gap: .35rem; }
+.note-notebook .note-editorial-list { gap: 0; }
+.note-notebook .note-editorial-row { grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: .3rem .35rem; background: none; border: 1px solid transparent; border-radius: .5rem; }
+.note-notebook .note-editorial-row.is-active { border-color: var(--border, rgb(127 127 127 / 30%)); background: rgb(127 127 127 / 6%); }
+.note-notebook .note-editorial-controls { grid-column: 1; grid-row: auto; flex-direction: row; justify-content: flex-end; gap: .15rem; }
+.note-notebook .note-editorial-controls .icon-action { min-width: 2rem; min-height: 2rem; padding: .2rem; }
+.note-notebook .note-editorial-controls[hidden], .note-format-bar[hidden], .note-notebook-insert[hidden], .note-notebook .note-editorial-hint[hidden] { display: none; }
+.note-notebook-insert { gap: .2rem; justify-items: start; }
+.note-notebook .note-notebook-insert-toggle { min-width: 2rem; min-height: 1.75rem; padding: 0 .3rem; opacity: .45; }
+.note-notebook-menu { justify-content: flex-start; gap: .25rem; }
+.note-notebook-menu-item { min-height: 2.1rem; padding: .2rem .6rem; font-size: .9rem; }
+.note-notebook .note-editorial-text { min-height: 2.25rem; padding: .35rem .45rem; }
+.note-notebook-block[tabindex]:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: .4rem; }
+.note-format-bar { display: flex; flex-wrap: wrap; gap: .15rem; }
+.note-format { min-width: 2rem; min-height: 2rem; padding: .15rem .4rem; border: 1px solid var(--border, rgb(127 127 127 / 30%)); border-radius: .4rem; background: var(--page, transparent); color: inherit; font: inherit; font-size: .85rem; line-height: 1; cursor: pointer; }
+.note-format-bold { font-weight: 800; } .note-format-italic { font-style: italic; } .note-format-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.note-format svg { width: 1rem; height: 1rem; }
+.note-iris-request { display: grid; gap: .4rem; justify-self: stretch; }
+.note-content-panel code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: .05em .3em; border-radius: .3em; background: rgb(127 127 127 / 14%); }
+.rich-save-suggested { justify-self: start; margin-bottom: .35rem; }
+.rich-save-open { margin-top: .35rem; }

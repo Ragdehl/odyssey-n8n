@@ -248,7 +248,7 @@ async function mountNotes({requestNotes, confirmImpl = () => true, options = {}}
     .replace('import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "./speaker-identities.js";', "const {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} = globalThis.__odysseyTestSpeakers;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestChart;")
     .replace('import {mnemosynePanel} from "./mnemosyne.js";', "const {mnemosynePanel} = globalThis.__odysseyTestMnemosyne;")
-    .replace('import {appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";', "const {appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} = globalThis.__odysseyTestRich;")
+    .replace('import {appendInlineMarkdown, appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";', "const {appendInlineMarkdown, appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} = globalThis.__odysseyTestRich;")
     .replace('import {renderVisual} from "./visual.js";', "const {renderVisual} = globalThis.__odysseyTestVisual;")
     .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;")
     .replace("function humanFormat(field) {", "const humanFormat = globalThis.__odysseyTestHumanFormat = function humanFormat(field) {");
@@ -2099,8 +2099,22 @@ test("#187: every note has real Content, History and Relations tabs; the content
   // Insert a heading above everything, and a text between the plan and «Riego».
   const inserts = () => editor.querySelectorAll(".note-notebook-insert-toggle");
   assert.equal(inserts().length, 4);
+  // Compact (31/12): with no block selected only the first and last insertion points and no
+  // block controls show; selecting a block shows its own controls and the points beside it.
+  const points = () => editor.querySelectorAll(".note-notebook-insert").map((point) => point.hidden);
+  const controlsShown = () => editor.querySelectorAll(".note-editorial-controls").map((controls) => !controls.hidden);
+  assert.deepEqual(points(), [false, true, true, false]);
+  assert.deepEqual(controlsShown(), [false, false, false]);
+  editor.querySelectorAll(".note-editorial-row")[1].emit("focusin");
+  assert.deepEqual(points(), [true, false, false, false]);
+  assert.deepEqual(controlsShown(), [false, true, false]);
+  assert.equal(editor.querySelectorAll(".note-editorial-row")[1].className, "note-editorial-row is-active");
+  // Only the text block has the formatting bar; no underline (Markdown has none).
+  assert.deepEqual(editor.querySelectorAll(".note-format-bar").length, 1);
+  assert.deepEqual(editor.querySelector(".note-format-bar").children.map((control) => control.dataset.format), ["bold", "italic", "heading", "list", "code", "link", "mention"]);
   inserts()[0].click();
-  assert.deepEqual(editor.querySelectorAll(".note-notebook-menu-item").map((item) => item.dataset.kind), ["text", "heading", "image", "link_card", "code", "visual"]);
+  // An Iris visual is asked for in words; nothing in the editor shows or takes JSON.
+  assert.deepEqual(editor.querySelectorAll(".note-notebook-menu-item").map((item) => item.dataset.kind), ["text", "heading", "image", "link_card", "code", "iris"]);
   editor.querySelectorAll(".note-notebook-menu-item").find((item) => item.dataset.kind === "heading").click();
   rows = editor.querySelectorAll(".note-editorial-row");
   rows[0].querySelector("textarea").value = "Objetivo";
@@ -2169,6 +2183,13 @@ test("#187: an empty note offers Write in its Content tab and saves plain text",
   assert.equal(write.textContent, "Escribir");
   write.click();
   const area = detailView.querySelector(".note-notebook").querySelector("textarea");
+  // REG-NOTEBOOK-FOCUS (mobile smoke 31/12): the new block's text takes the focus, not the
+  // formatting bar above it, so the phone keyboard types into it.
+  let focused = null;
+  for (const control of detailView.querySelector(".note-notebook").querySelectorAll("button")) control.focus = () => { focused = control; };
+  area.focus = () => { focused = area; };
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(focused, area);
   area.value = "Primera línea de texto normal.";
   area.emit("input");
   detailView.querySelector(".note-editorial-save").click();
@@ -2203,4 +2224,98 @@ test("#187: the header link button opens the notebook's menu at the end of the c
   const menu = detailView.querySelector(".note-notebook-menu");
   assert.ok(menu, "the insertion menu is open");
   assert.ok(menu.querySelectorAll(".note-notebook-menu-item").some((item) => item.dataset.kind === "text"), "plain text is offered");
+});
+
+test("#187 (31/12): «Crear con Iris» asks in words through the note's own Iris thread; a kept visual stays", async () => {
+  const calls = [];
+  const spec = {title: "Etapas", viewBox: [0, 0, 360, 120], elements: [{type: "rect", x: 10, y: 10, width: 80, height: 40, fill: "accent"}]};
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      calls.push({operation, payload});
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return {...detail(payload.note_id, "Proyecto", {revision: 2, source_hash: "a".repeat(64)}, [
+        {kind: "paragraph", segments: [{text: "Idea."}]},
+        {kind: "visual", data: {spec, block_id: "vis-1"}},
+      ]), editorial: [{key: "aaaaaaaaaaaa-1", kind: "text", text: "Idea."}, {key: "bbbbbbbbbbbb-1", kind: "visual"}]};
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, items: [], total: 0};
+      return page({items: []});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "proyecto"}});
+  await flush();
+  const detailView = mounted.elements.detail;
+  detailView.querySelector(".note-content-edit").click();
+  const editor = detailView.querySelector(".note-notebook");
+  // The saved visual (data the person kept) is shown as it is; no JSON, no example, no regeneration.
+  assert.deepEqual(editor.querySelectorAll(".note-editorial-row").map((row) => row.dataset.kind), ["text", "visual"]);
+  assert.equal(editor.querySelectorAll("textarea").some((area) => /viewBox|elements/.test(area.value)), false);
+  assert.equal(/Neurona|neurona|JSON/.test(editor.textContent), false);
+  // REG-NOTEBOOK-MOVE-ACTIVE (mobile smoke 31/12): the moved block stays the selected one, even
+  // when the click that moved it reaches its old, repainted row; the focus goes to an enabled arrow.
+  const oldVisual = editor.querySelectorAll(".note-editorial-row")[1];
+  oldVisual.emit("focusin");
+  let focused = null;
+  oldVisual.querySelector('[data-action="up"]').click();
+  oldVisual.emit("click");
+  const moved = editor.querySelectorAll(".note-editorial-row");
+  assert.deepEqual(moved.map((row) => [row.dataset.kind, row.className]), [["visual", "note-editorial-row is-active"], ["text", "note-editorial-row"]]);
+  const down = moved[0].querySelector('[data-action="down"]');
+  down.focus = () => { focused = "down"; };
+  moved[0].querySelector('[data-action="up"]').focus = () => { focused = "up (disabled)"; };
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(focused, "down");
+  down.click();
+  assert.deepEqual(editor.querySelectorAll(".note-editorial-row").map((row) => row.dataset.kind), ["text", "visual"]);
+  const toggles = () => editor.querySelectorAll(".note-notebook-insert-toggle");
+  toggles()[toggles().length - 1].click();
+  editor.querySelectorAll(".note-notebook-menu-item").find((item) => item.dataset.kind === "iris").click();
+  const form = editor.querySelector(".note-iris-request");
+  assert.ok(form);
+  // What Iris really does: drawings and simulations; no photos or raster images promised.
+  assert.match(form.textContent, /no crea fotos ni imágenes realistas/);
+  assert.match(form.textContent, /Guardar en esta nota/);
+  // Unsaved changes are kept: the person saves or cancels first.
+  editor.querySelector("textarea").value = "Idea cambiada.";
+  editor.querySelector("textarea").emit("input");
+  form.querySelector("textarea").value = "Un esquema de las etapas del proyecto";
+  form.emit("submit");
+  assert.equal(mounted.document.events.filter((event) => event.type === "odyssey:add-fact-from-note").length, 0);
+  assert.match(editor.querySelector(".note-editorial-status").textContent, /Guarda o cancela/);
+  editor.querySelector("textarea").value = "Idea.";
+  editor.querySelector("textarea").emit("input");
+  form.emit("submit");
+  const sent = mounted.document.events.filter((event) => event.type === "odyssey:add-fact-from-note");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].detail, {note: {note_id: "proyecto", name: "Proyecto", type: "person"}, text: "Un esquema de las etapas del proyecto", addressed_agent: "iris"});
+  assert.equal(calls.some((item) => ["edit_note_content", "insert_rich_block"].includes(item.operation)), false, "nothing is written before the person keeps it");
+  assert.equal(detailView.querySelector(".note-notebook"), null);
+});
+
+test("#187 (31/12): the content draws the inline Markdown the bar writes; facts stay literal", async () => {
+  const mounted = await mountNotes({
+    requestNotes: async ({operation, payload}) => {
+      if (operation === "capabilities") return capabilities();
+      if (operation === "detail") return {...detail(payload.note_id, "Apuntes", {revision: 1, source_hash: "b".repeat(64)}, [
+        {kind: "paragraph", segments: [{text: "Es **clave** y *útil*, ver `rag` y [la guía](https://example.org/g) o [x](javascript:alert(1))."}]},
+        {kind: "list_item", segments: [{text: "punto **uno**"}]},
+        {kind: "heading", segments: [{text: "Added ", target_type: null}, {text: "14-11-2026", target_type: "calendar_day", target_id: "date:2026-11-14"}]},
+        {kind: "list_item", segments: [{text: "Un hecho con **asteriscos**."}], fact_locator: "r1:0", deletable: true},
+      ]), editorial: [{key: "aaaaaaaaaaaa-1", kind: "text", text: "Es **clave**…"}]};
+      if (operation === "backlinks") return {kind: "backlinks", target_id: payload.note_id, items: [], total: 0};
+      return page({items: []});
+    },
+  });
+  mounted.document.emit("odyssey:open-note", {detail: {note_id: "apuntes"}});
+  await flush();
+  const detailView = mounted.elements.detail;
+  const content = detailView.querySelector(".note-content-panel");
+  assert.equal(content.querySelector("strong").textContent, "clave");
+  assert.equal(content.querySelector("em").textContent, "útil");
+  assert.equal(content.querySelector("code").textContent, "rag");
+  const link = content.querySelector(".note-text-link");
+  assert.deepEqual([link.textContent, link.href, link.target, link.rel], ["la guía", "https://example.org/g", "_blank", "noopener noreferrer"]);
+  assert.equal(content.querySelectorAll(".note-text-link").length, 1, "only http(s) links");
+  assert.match(content.textContent, /\[x\]\(javascript:alert\(1\)\)/);
+  assert.equal(content.querySelector("li").querySelector("strong").textContent, "uno");
+  assert.match(detailView.querySelector(".note-body").textContent, /Un hecho con \*\*asteriscos\*\*\./);
 });

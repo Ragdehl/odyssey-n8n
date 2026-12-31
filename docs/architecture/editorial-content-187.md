@@ -110,3 +110,20 @@ Ambos están corregidos.
 - Los homónimos creados el mismo día solo se distinguen por el tipo.
 - El undo inmediato tras insertar un bloque desde la cabecera desaparece con el compositor antiguo; queda el historial Git de la bóveda.
 - Hermes sigue sin proponer ediciones con diff.
+
+## Tercera iteración: Iris sin JSON, editor compacto y formato (31/12/2026)
+
+Origen: comentario de validación móvil 8248531927 en #187. Las pestañas, Relaciones y «@» se aceptaron.
+
+- **Sin ejemplo ni JSON.** Se retiran el ejemplo de neurona y la opción «Esquema interactivo (JSON)» del panel de añadir (`richComposer`). Las visuales ya guardadas en notas no se tocan: se muestran igual y se pueden mover o quitar en el cuaderno, sin regenerarse al abrir.
+- **«Crear con Iris».** No se añade ninguna operación ni mecanismo. El cuaderno abre el mismo hilo que el «+» de la nota (`odyssey:add-fact-from-note`, con la nota como origen) dirigido a Iris, con el mismo `addressed_agent` que «@Iris». Iris responde en su modo visual de siempre (`iris_converse`): una ilustración, una pregunta o un límite. La vista previa es ese hilo, y la confirmación es «Guardar en esta nota: «X»», que `saveToNotePanel` ofrece primero cuando el hilo tiene nota de origen; guarda con el mismo `insert_rich_block` (al final del contenido, con historial). Para modificar la visual, se le pide a Iris en el mismo hilo: ella recibe su última ilustración (`previous_visual`). El texto explica lo que Iris hace de verdad: esquemas, diagramas, maquetas y simulaciones, nunca fotos ni imágenes raster. Si el cuaderno tiene cambios sin guardar, pide guardarlos o cancelarlos antes.
+- **Fallo previo corregido (REG-IRIS-SAVE-SHAPE).** «Guardar en una nota» bajo una ilustración de «@Iris» en un hilo, y en el relé de Olimpo, enviaba `data: {spec}`, y Core lo rechazaba siempre.
+- **Compacto en el móvil.** Los botones de mover y quitar y los puntos de inserción de al lado solo se muestran para el bloque seleccionado; sin selección, solo quedan el primero y el último. Enfocar un bloque lo selecciona, así que todo sigue al alcance del teclado. Los bloques que no son texto se pueden enfocar. Los objetivos táctiles son de 2rem y hay menos espacio entre bloques. El foco de un bloque nuevo va a su texto y, tras mover, a una flecha activa.
+- **Barra de formato.** Antes de añadirla se comprobó qué Markdown dibuja el modo lectura: títulos, listas, enlaces `[[…]]`, código en bloque, imágenes y tablas. La negrita, la cursiva, el código en línea y `[texto](url)` se veían literales; Core no los proyecta y la web los pinta ahora en el contenido (`appendInlineMarkdown`), elemento a elemento con `textContent`; un enlace solo se crea para http(s) y abre en otra pestaña. Los facts del historial no cambian. La barra ofrece negrita, cursiva, título `##`, lista `-`, código, enlace y «@», y edita a través del editor del navegador (`execCommand insertText`), así que el deshacer nativo sigue funcionando (comprobado en Chromium). No hay subrayado: Markdown no lo tiene y las notas no guardan HTML.
+
+Límites:
+- Una visual creada con Iris se añade al final del contenido, no en el punto donde se pidió (se mueve después).
+- Una visual ya guardada no se puede modificar con Iris desde la nota sin un mecanismo nuevo; se pide en un hilo nuevo y se guarda otra.
+- La negrita no se combina con una mención dentro del mismo tramo.
+- Las listas numeradas se muestran con viñetas (comportamiento previo).
+- El efecto live de Iris no se ha evaluado (sin gasto autorizado).

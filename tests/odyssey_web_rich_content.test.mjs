@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {renderRichBlock, renderThreadText, richComposer, saveToNotePanel, uploadPayload} from "../odyssey_web/rich-content.js";
+import {appendInlineMarkdown, applyFormat, renderRichBlock, renderThreadText, richComposer, saveToNotePanel, uploadPayload} from "../odyssey_web/rich-content.js";
 import {computeValues, evaluate, parseExpression, renderVisual} from "../odyssey_web/visual.js";
 import {uiText} from "../odyssey_web/ui-text.js";
 
@@ -220,4 +220,88 @@ test("#187: a Hermes answer is kept as text only in the note the person picks", 
   const insert = calls.at(-1);
   assert.equal(insert[0], "insert_rich_block");
   assert.deepEqual([insert[1].note_id, insert[1].block, insert[1].expected_revision], ["p1", block, 2]);
+});
+
+// #187 (Edgar's mobile review, 31/12/2026) ---------------------------------------------------------
+
+test("#187: the add panel never offers an Iris visual as JSON, nor the neuron example", () => {
+  dom();
+  const form = richComposer({translate: t, documentImpl: globalThis.document, kind: "visual", onSubmit: () => {}});
+  const kinds = visit(form).find((node) => node.name === "kind");
+  assert.deepEqual(kinds.children.map((option) => option.value), ["link_card", "image", "code"]);
+  assert.equal(kinds.value, "link_card");
+  assert.equal(visit(form).some((node) => node.name === "spec"), false);
+  assert.equal(/neurona|JSON/i.test(visit(form).map((node) => node.textContent).join(" ")), false);
+});
+
+test("#187: the formatting bar writes the Markdown the content draws, on the selection or line", () => {
+  const area = (value, from, to = from) => ({value, selectionStart: from, selectionEnd: to,
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }, focus() {}});
+  const documentImpl = {activeElement: null};
+  const run = (kind, value, from, to) => { const field = area(value, from, to); applyFormat(kind, field, {documentImpl, translate: t}); return [field.value, field.value.slice(field.selectionStart, field.selectionEnd)]; };
+  assert.deepEqual(run("bold", "es clave", 3, 8), ["es **clave**", "clave"]);
+  assert.deepEqual(run("italic", "x ", 2), ["x *texto*", "texto"], "an empty selection gets a word to type over");
+  assert.deepEqual(run("code", "usa rag", 4, 7), ["usa `rag`", "rag"]);
+  assert.deepEqual(run("link", "la guía", 3, 7), ["la [guía](https://)", "https://"]);
+  assert.deepEqual(run("heading", "uno\ndos", 5), ["uno\n## dos", ""]);
+  assert.deepEqual(run("heading", "uno\n## dos", 6)[0], "uno\ndos", "a second press removes it");
+  assert.deepEqual(run("list", "a\nb\n\nc", 0, 3)[0], "- a\n- b\n\nc");
+  assert.deepEqual(run("list", "- a\n- b", 0, 7)[0], "a\nb");
+  assert.deepEqual(run("heading", "- a", 0)[0], "## a", "one line mark at a time");
+  let looked = 0;
+  const field = area("hola", 4);
+  applyFormat("mention", field, {documentImpl, translate: t, mentions: {lookup: () => { looked += 1; }}});
+  assert.deepEqual([field.value, field.selectionStart, looked], ["hola @", 6, 1]);
+  // In a browser the edit goes through the page's own editing, so its undo keeps working.
+  const native = area("abc", 0, 3);
+  const browser = {activeElement: native, execCommand(command, _ui, text) {
+    assert.equal(command, "insertText");
+    native.value = native.value.slice(0, native.selectionStart) + text + native.value.slice(native.selectionEnd);
+    return true;
+  }};
+  assert.equal(applyFormat("bold", native, {documentImpl: browser, translate: t}), true);
+  assert.equal(native.value, "**abc**");
+});
+
+test("#187: inline Markdown is drawn with text nodes only; other links and marks stay literal", () => {
+  dom();
+  globalThis.document.createTextNode = (text) => ({tagName: "#text", textContent: text, children: []});
+  const parent = new NodeStub("p");
+  appendInlineMarkdown(parent, "a **b** _c_ `<i>d</i>` [e](https://x.org/y) [f](javascript:alert(1)) ![g](https://x.org/i.png) 2*3*4 **");
+  const tags = parent.children.map((node) => node.tagName);
+  assert.deepEqual(tags.filter((tag) => tag !== "#text"), ["strong", "em", "code", "a"]);
+  assert.equal(parent.children.find((node) => node.tagName === "code").textContent, "<i>d</i>");
+  const anchor = parent.children.find((node) => node.tagName === "a");
+  assert.deepEqual([anchor.href, anchor.rel, anchor.target], ["https://x.org/y", "noopener noreferrer", "_blank"]);
+  const text = parent.children.map((node) => node.textContent).join("");
+  assert.match(text, /\[f\]\(javascript:alert\(1\)\)/);
+  assert.match(text, /!\[g\]\(https:\/\/x\.org\/i\.png\)/);
+  assert.match(text, /2\*3\*4 \*\*$/);
+});
+
+test("#187: a thread opened from a note offers that note first; saving is the same insert", async () => {
+  dom();
+  const events = [];
+  globalThis.document.dispatchEvent = (event) => events.push(event);
+  const calls = [];
+  const request = async (operation, payload) => {
+    calls.push([operation, payload]);
+    if (operation === "detail") return {mutation: {revision: 5, source_hash: "c".repeat(64)}};
+    return {details: {block_id: "v0123456789abcde"}};
+  };
+  const block = {kind: "visual", data: {spec: {viewBox: [0, 0, 10, 10], elements: []}}};
+  const panel = saveToNotePanel(block, {request, translate: t, documentImpl: globalThis.document, suggest: () => ({note_id: "proyecto", name: "Proyecto"})});
+  const suggested = visit(panel).find((node) => node.className === "rich-save-suggested");
+  assert.equal(suggested.textContent, "Guardar en esta nota: «Proyecto»");
+  assert.deepEqual(calls, [], "nothing saved until the person presses it");
+  await suggested.listeners.get("click")();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls.map(([operation]) => operation), ["detail", "insert_rich_block"]);
+  assert.deepEqual([calls[1][1].note_id, calls[1][1].block, calls[1][1].expected_revision], ["proyecto", block, 5]);
+  const open = visit(panel).find((node) => node.className === "gaia-secondary rich-save-open");
+  open.listeners.get("click")();
+  assert.deepEqual(events.map((event) => [event.type, event.detail.note_id]), [["odyssey:open-note", "proyecto"]]);
+  // Without an origin note, the ordinary search alone.
+  const plain = saveToNotePanel(block, {request, translate: t, documentImpl: globalThis.document, suggest: () => null});
+  assert.equal(visit(plain).some((node) => node.className === "rich-save-suggested"), false);
 });
