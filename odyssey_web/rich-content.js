@@ -1014,15 +1014,27 @@ export function notebookEditor({value, documentImpl = globalThis.document, trans
     ask.type = "submit"; ask.textContent = t("editorial.iris.ask");
     const cancel = button(documentImpl, "gaia-secondary", t("richAdd.cancel"), () => { composer = null; paint(); });
     actions.append(ask, cancel);
+    // Said beside the button (mobile report 31/12/2026): the editor's own status sits after the
+    // whole editor, out of sight on a phone and under its keyboard, so the button seemed to do
+    // nothing. Nothing is saved for the person and nothing they wrote is lost.
+    const notice = documentImpl.createElement("p");
+    notice.className = "note-iris-notice";
+    notice.setAttribute("role", "status");
+    notice.hidden = true;
     form.addEventListener("submit", (event) => {
       event.preventDefault?.();
       const request = area.value.trim();
+      notice.hidden = true; notice.textContent = "";
       if (!request) { area.focus?.(); return; }
       // The thread replaces this editor: what is not saved yet would be lost, so it is kept.
-      if (JSON.stringify(notebookItems(rows)) !== initial) { status.textContent = t("editorial.iris.saveFirst"); return; }
+      if (JSON.stringify(notebookItems(rows)) !== initial) {
+        notice.textContent = t("editorial.iris.saveFirst"); notice.hidden = false;
+        notice.scrollIntoView?.({block: "nearest"});
+        return;
+      }
       onIris(request);
     });
-    form.append(label, hint, actions);
+    form.append(label, hint, actions, notice);
     focus = null;
     setTimeout(() => area.focus?.(), 0);
     return form;

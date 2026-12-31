@@ -2280,7 +2280,15 @@ test("#187 (31/12): «Crear con Iris» asks in words through the note's own Iris
   form.querySelector("textarea").value = "Un esquema de las etapas del proyecto";
   form.emit("submit");
   assert.equal(mounted.document.events.filter((event) => event.type === "odyssey:add-fact-from-note").length, 0);
-  assert.match(editor.querySelector(".note-editorial-status").textContent, /Guarda o cancela/);
+  // REG-IRIS-REQUEST-NOTICE (mobile report 31/12): said beside the button, not after the editor.
+  const notice = form.querySelector(".note-iris-notice");
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /Guarda o cancela/);
+  assert.equal(editor.querySelector(".note-editorial-status").textContent, "");
+  // The unsaved change and the request are kept; nothing was saved for the person.
+  assert.equal(editor.querySelector("textarea").value, "Idea cambiada.");
+  assert.equal(form.querySelector("textarea").value, "Un esquema de las etapas del proyecto");
+  assert.equal(calls.some((item) => item.operation === "edit_note_content"), false);
   editor.querySelector("textarea").value = "Idea.";
   editor.querySelector("textarea").emit("input");
   form.emit("submit");
