@@ -169,3 +169,64 @@ def test_every_earlier_quiron_text_reads_as_the_current_one_and_an_edited_one_st
         assert agent_templates.current_instructions(agent) == current
     edited = {"template_id": "quiron", "instructions": history[0]["instructions"] + " Mío."}
     assert agent_templates.current_instructions(edited) == edited["instructions"]
+
+
+def _activated(runtime, actor, draft_id, permissions=None):
+    draft = _op(runtime, actor, "gaia_begin", draft_id=draft_id, template_id="quiron")["draft"]
+    if permissions is not None:
+        draft = _op(runtime, actor, "gaia_update", draft_id=draft_id,
+                    expected_revision=draft["revision"], permissions=permissions)["draft"]  # fmt: skip
+    return _op(runtime, actor, "gaia_save", draft_id=draft_id, expected_revision=draft["revision"],
+               consent={"accepted": True, "permissions_digest": draft["permissions_digest"],
+                        "autonomous": draft["autonomous"]})["agent"]  # fmt: skip
+
+
+def test_an_earlier_instance_is_offered_the_new_capability_and_grants_it_with_consent(
+    tmp_path,
+) -> None:
+    """Mobile report 31/12/2026: an instance activated before #203 never showed
+    ``notes.editorial`` in its sheet (only granted capabilities were listed; widening needed
+    Gaia). The sheet now offers each capability the template suggests above what the
+    instance holds; nothing is raised until the person consents to that exact set, and the
+    grant is traced like any other change from the sheet."""
+    runtime, executed = _runtime(tmp_path)
+    before = _vault_digest(tmp_path)
+    base = agent_templates.permissions("quiron")
+    earlier = _activated(runtime, ALEX, "gaia-old", {**base, "notes.editorial": {"mode": "off"}})
+    assert earlier["permissions"]["notes.editorial"]["mode"] == "off"
+    listed = next(a for a in _op(runtime, ALEX, "olimpo_agents")["agents"]
+                  if a["agent_id"] == earlier["agent_id"])  # fmt: skip
+    offers = {row["capability_id"]: row for row in listed["grant_offers"]}
+    assert set(offers) == {"notes.editorial"}
+    offer = offers["notes.editorial"]
+    assert (offer["mode"], offer["current_mode"]) == ("autonomous", "off")
+    # Showing the offer granted nothing; a grant without its consent is refused.
+    assert listed["permissions"]["notes.editorial"]["mode"] == "off"
+    with pytest.raises(Exception, match="consent"):
+        _op(runtime, ALEX, "personal_agent_permissions", agent_id=earlier["agent_id"],
+            expected_revision=listed["revision"], permissions=offer["permissions"])  # fmt: skip
+    granted = _op(runtime, ALEX, "personal_agent_permissions", agent_id=earlier["agent_id"],
+                  expected_revision=listed["revision"], permissions=offer["permissions"],
+                  consent={"accepted": True, "permissions_digest": offer["permissions_digest"],
+                           "autonomous": offer["autonomous"]})["agent"]  # fmt: skip
+    assert granted["permissions"]["notes.editorial"]["mode"] == "autonomous"
+    assert granted["grant_offers"] == []
+    last = granted["permission_history"][-1]
+    assert last["via"] == "sheet" and len(last["changes"]) == 1
+    # Every other grant is unchanged.
+    assert {k: v for k, v in granted["permissions"].items() if k != "notes.editorial"} == {
+        k: v for k, v in earlier["permissions"].items() if k != "notes.editorial"}  # fmt: skip
+    assert executed == [] and _vault_digest(tmp_path) == before
+
+
+def test_a_new_instance_has_nothing_to_offer_and_a_missing_capability_is_offered() -> None:
+    from odyssey_runtime import personal_agents
+
+    full = {"template_id": "quiron", "permissions": agent_templates.permissions("quiron")}
+    assert personal_agents.grant_offers(full) == []
+    # A record saved before the capability existed simply lacks it.
+    legacy = {k: v for k, v in full["permissions"].items() if k != "notes.editorial"}
+    offers = personal_agents.grant_offers({"template_id": "quiron", "permissions": legacy})
+    assert [row["capability_id"] for row in offers] == ["notes.editorial"]
+    # An agent written with Gaia (no template) is never offered anything here.
+    assert personal_agents.grant_offers({"permissions": {}}) == []

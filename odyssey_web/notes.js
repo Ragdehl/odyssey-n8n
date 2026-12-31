@@ -5582,7 +5582,7 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
   return panel;
 }
 
-function permissionSummary(agent, documentImpl, capabilities, onLower) {
+function permissionSummary(agent, documentImpl, capabilities, onLower, onGrant) {
   const block = element(documentImpl, "section", "olimpo-sheet-section");
   block.dataset.section = "permissions";
   block.append(element(documentImpl, "h3", "", t("personal.permissions")));
@@ -5600,6 +5600,33 @@ function permissionSummary(agent, documentImpl, capabilities, onLower) {
     select.addEventListener("change", () => onLower(id, select.value));
     row.append(text, select);
     block.append(row);
+  }
+  // A capability its native template offers that this instance does not hold (one added to the
+  // template later, such as notes.editorial in #203): granted here, only with its own consent to
+  // the exact set Core shows, and traced like any change from the sheet (31/12/2026).
+  const offers = Array.isArray(agent.grant_offers) ? agent.grant_offers : [];
+  if (offers.length && onGrant) {
+    const grantable = element(documentImpl, "div", "personal-grantable");
+    grantable.append(element(documentImpl, "h4", "gaia-field-label", t("personal.grantable")),
+      element(documentImpl, "p", "gaia-hint", t("personal.grantableHint")));
+    for (const offer of offers) {
+      const capability = capabilities.find((item) => item.id === offer.capability_id) ?? {id: offer.capability_id};
+      const row = element(documentImpl, "div", "gaia-permission personal-grant");
+      row.dataset.capability = offer.capability_id;
+      const text = element(documentImpl, "div", "gaia-permission-text");
+      text.append(element(documentImpl, "strong", "", capabilityName(offer.capability_id)), element(documentImpl, "small", "gaia-kind", kindLabel(capability)));
+      const consent = element(documentImpl, "label", "personal-grant-consent");
+      const box = documentImpl.createElement("input"); box.type = "checkbox"; box.name = `grant-${offer.capability_id}`;
+      consent.append(box, element(documentImpl, "span", "", t("personal.grantConsent", {
+        name: agent.name, capability: capabilityName(offer.capability_id), mode: t(`capability.mode.${offer.mode}`)})));
+      const grant = element(documentImpl, "button", "gaia-secondary personal-grant-button", t("personal.grant")); grant.type = "button";
+      grant.disabled = true;
+      box.addEventListener("change", () => { grant.disabled = !box.checked; });
+      grant.addEventListener("click", () => { if (box.checked) { grant.disabled = true; onGrant(offer); } });
+      row.append(text, consent, grant);
+      grantable.append(row);
+    }
+    block.append(grantable);
   }
   block.append(element(documentImpl, "p", "gaia-hint", t("personal.revokeHint")));
   if (active.length) {
@@ -5687,6 +5714,13 @@ function personalSheet(agent, state, documentImpl, rerender, onBack, onEdit, onT
     element(documentImpl, "p", "olimpo-sheet-role", agent.description || ""), talk, toggle);
   head.append(portrait, titles);
   if (!settings) {
+    // A clear way to the permissions from the everyday space, saying when one waits to be granted.
+    const pending = Array.isArray(agent.grant_offers) ? agent.grant_offers.length : 0;
+    const access = element(documentImpl, "button", `gaia-secondary personal-open-permissions${pending ? " has-offers" : ""}`,
+      pending ? t("personal.openPermissionsNew", {count: pending}) : t("personal.openPermissions"));
+    access.type = "button"; access.dataset.action = "permissions";
+    access.addEventListener("click", () => { sheetFocus = "permissions"; state.setView("settings"); });
+    titles.append(access);
     const body = [
       agent.template_id && state.instance ? sheetSection(documentImpl, "personal.goal", goalSummary(agent, state.instance, documentImpl, state), "goal") : null,
       state.space ? sheetSection(documentImpl, "agentSpace.title", agentSpaceSection(state.space, documentImpl, state.spaceActions), "space") : null,
@@ -5706,6 +5740,14 @@ function personalSheet(agent, state, documentImpl, rerender, onBack, onEdit, onT
     }
     try {
       const result = await olimpoCall("personal_agent_permissions", {agent_id: agent.agent_id, expected_revision: agent.revision, permissions: next});
+      Object.assign(agent, result.agent);
+    } catch { olimpoPersonal.notice = t("personal.error"); }
+    rerender();
+  };
+  const grant = async (offer) => {
+    try {
+      const result = await olimpoCall("personal_agent_permissions", {agent_id: agent.agent_id, expected_revision: agent.revision,
+        permissions: offer.permissions, consent: {accepted: true, permissions_digest: offer.permissions_digest, autonomous: offer.autonomous}});
       Object.assign(agent, result.agent);
     } catch { olimpoPersonal.notice = t("personal.error"); }
     rerender();
@@ -5736,13 +5778,21 @@ function personalSheet(agent, state, documentImpl, rerender, onBack, onEdit, onT
       call: olimpoCall, reload: state.reloadActivation}), "activation") : null,
     section("personal.mission", agent.mission, "mission"),
     section("personal.instructions", agent.instructions, "instructions"),
-    permissionSummary(agent, documentImpl, olimpoPersonal.capabilities, (id, mode) => void lower(id, mode)),
+    permissionSummary(agent, documentImpl, olimpoPersonal.capabilities, (id, mode) => void lower(id, mode), (offer) => void grant(offer)),
     agent.permission_history?.length ? sheetSection(documentImpl, "personal.history", history, "history") : null,
     state.memory ? memorySection(agent, state.memory, documentImpl, state.reloadMemory) : null,
   ].filter(Boolean);
   sheet.append(backButton(documentImpl, onBack), head, ...body, actions);
+  if (sheetFocus) {
+    const target = [...sheet.querySelectorAll(".olimpo-sheet-section")].find((item) => item.dataset.section === sheetFocus);
+    sheetFocus = null;
+    globalThis.setTimeout?.(() => target?.scrollIntoView?.({block: "start"}), 0);
+  }
   return sheet;
 }
+
+// The sheet section to bring into view after the next render (the «Permisos» access).
+let sheetFocus = null;
 
 /** The instance's newest conversation, if it has any (#190). */
 function latestThread(agent) {
@@ -5810,6 +5860,25 @@ const personalInstance = new Map();
 
 /** #177: an instance's scope in its sheet — what it follows, what is left out, and its alias.
  * Every change is the person's gesture; the scope never changes a permission. */
+/** A scope note as a chip: its type's colour (the reference tones), × to leave it out, or grey
+ * with + when it is out. The button keeps its class and says what it does to screen readers. */
+function scopeChip(documentImpl, row, excluded, onClick) {
+  const item = element(documentImpl, "li", `instance-scope-chip reference-chip type-${typeClassToken(row.type)}${excluded ? " is-excluded" : ""}`);
+  item.dataset.noteId = row.id;
+  if (row.type) item.dataset.type = row.type;
+  const button = element(documentImpl, "button", excluded ? "instance-include" : "instance-exclude", excluded ? "+" : "×");
+  button.type = "button";
+  const label = t(excluded ? "instance.includeNamed" : "instance.excludeNamed", {name: row.name});
+  button.setAttribute("aria-label", label); button.title = label;
+  button.addEventListener("click", onClick);
+  item.append(element(documentImpl, "span", "reference-chip-label", row.name), button);
+  return item;
+}
+
+function typeClassToken(type) {
+  return typeof type === "string" && /^[a-z][a-z0-9_]*$/.test(type) ? type : "other";
+}
+
 function instanceSection(agent, view, documentImpl, save) {
   const block = element(documentImpl, "div", "instance-scope");
   block.dataset.state = view.scope?.state ?? "whole";
@@ -5850,13 +5919,11 @@ function instanceSection(agent, view, documentImpl, save) {
   } else {
     block.append(element(documentImpl, "p", "instance-scope-root", t("instance.root", {name: scope.root.name})));
     block.append(element(documentImpl, "p", "gaia-hint", t("instance.count", {count: scope.count})));
-    const list = element(documentImpl, "ul", "instance-scope-notes");
+    // Compact (mobile review 31/12/2026): one chip per note, coloured by its type as references
+    // are; × leaves it out and a grey chip with + brings it back. Same scope as before.
+    const list = element(documentImpl, "ul", "instance-scope-notes instance-scope-chips");
     for (const row of scope.notes) {
-      const item = element(documentImpl, "li", ""); item.dataset.noteId = row.id;
-      const leave = element(documentImpl, "button", "gaia-secondary instance-exclude", t("instance.exclude")); leave.type = "button";
-      leave.addEventListener("click", () => saveScope({root: scope.root.id, exclude: [...new Set([...savedExclude, row.id])]}));
-      item.append(element(documentImpl, "span", "", row.name), leave);
-      list.append(item);
+      list.append(scopeChip(documentImpl, row, false, () => saveScope({root: scope.root.id, exclude: [...new Set([...savedExclude, row.id])]})));
     }
     block.append(list);
     if (scope.omitted) block.append(element(documentImpl, "p", "gaia-hint", t("instance.omitted", {count: scope.omitted})));
@@ -5871,13 +5938,9 @@ function instanceSection(agent, view, documentImpl, save) {
     }
     if (scope.excluded.length) {
       block.append(element(documentImpl, "h4", "gaia-field-label", t("instance.excluded")));
-      const out = element(documentImpl, "ul", "instance-scope-excluded");
+      const out = element(documentImpl, "ul", "instance-scope-excluded instance-scope-chips");
       for (const row of scope.excluded) {
-        const item = element(documentImpl, "li", ""); item.dataset.noteId = row.id;
-        const back = element(documentImpl, "button", "gaia-secondary instance-include", t("instance.include")); back.type = "button";
-        back.addEventListener("click", () => saveScope({root: scope.root.id, exclude: savedExclude.filter((id) => id !== row.id)}));
-        item.append(element(documentImpl, "span", "", row.name), back);
-        out.append(item);
+        out.append(scopeChip(documentImpl, row, true, () => saveScope({root: scope.root.id, exclude: savedExclude.filter((id) => id !== row.id)})));
       }
       block.append(out);
     }

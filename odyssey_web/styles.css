@@ -1858,3 +1858,19 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .note-content-panel code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: .05em .3em; border-radius: .3em; background: rgb(127 127 127 / 14%); }
 .rich-save-suggested { justify-self: start; margin-bottom: .35rem; }
 .rich-save-open { margin-top: .35rem; }
+
+/* Personal agent sheet (31/12/2026): permissions the template offers, and a compact scope. */
+.personal-open-permissions { margin-top: .4rem; }
+.personal-open-permissions.has-offers { border-color: var(--accent-strong); color: var(--accent-strong); font-weight: 650; }
+.personal-grantable { display: grid; gap: .5rem; margin: .6rem 0; padding: .6rem; border: 1px dashed color-mix(in srgb, var(--accent-strong) 45%, transparent); border-radius: .6rem; }
+.personal-grant { display: grid; gap: .4rem; }
+.personal-grant-consent { display: flex; gap: .45rem; align-items: flex-start; font-size: .88rem; }
+.personal-grant-consent input { margin-top: .2rem; }
+.personal-grant-button { justify-self: start; min-height: 2.5rem; }
+.instance-scope .instance-scope-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin: .2rem 0; padding: 0; list-style: none; }
+.instance-scope .instance-scope-chips li.instance-scope-chip { display: inline-flex; flex: 0 1 auto; justify-content: flex-start; align-items: center; gap: .15rem; max-width: 100%; padding: .05rem .1rem .05rem .45rem; font-size: .86rem; }
+.instance-scope .instance-scope-chips li.instance-scope-chip span { flex: 0 1 auto; }
+.instance-scope-chip button { display: inline-grid; place-items: center; min-width: 1.9rem; min-height: 1.9rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 1.05rem; line-height: 1; cursor: pointer; }
+.instance-scope-chip button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+:root .instance-scope-chips .instance-scope-chip.reference-chip.is-excluded { --reference-tone: #8b8f99; opacity: .75; text-decoration: line-through; text-decoration-thickness: 1px; }
+.instance-scope-chip.is-excluded button { text-decoration: none; }
