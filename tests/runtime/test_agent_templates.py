@@ -22,9 +22,18 @@ def test_quiron_template_is_a_guide_with_bounded_suggestions() -> None:
         "se la explicas en la conversación",
         "Solo cuando te pide explícitamente completar o editar el contenido",
         "No escribes en sus notas por iniciativa propia",
+        # Pedagogy of an explicit «completa esta nota» (31/12/2026): generic, no domain named.
+        "el objetivo al que sirve y los conocimientos relacionados",
+        "qué problema resuelve",
+        "sin plantilla fija ni apartados obligatorios",
+        "sin perderlo ni repetirlo",
+        "no lo registras como hecho",
     ):
         assert line in es
     assert "No enseñas" not in es
+    assert "no pones ejercicios" not in es  # superseded by the person's decision of 31/12
+    en = template["definitions"]["en"]["instructions"]
+    assert "what problem it solves" in en and "no fixed template" in en
     permissions = agent_templates.permissions("quiron")
     assert caps.autonomous_capabilities(permissions) == [
         "memory.own",
@@ -139,3 +148,24 @@ def test_agent_space_composes_existing_views_and_reports_what_it_cannot_read(tmp
     # The space is the person's own view: another account cannot open this agent's space.
     with pytest.raises(Exception, match="agent not found"):
         _op(runtime, BEA, "agent_space", agent_id=agent["agent_id"])
+
+
+def test_every_earlier_quiron_text_reads_as_the_current_one_and_an_edited_one_stays() -> None:
+    """Instances store the texts they were activated with (#177): each earlier template text
+    (git history, all refs) reads as today's in its language; a text the person edited does not."""
+    import json
+    from pathlib import Path
+
+    history = json.loads(
+        (
+            Path(__file__).resolve().parents[1] / "fixtures" / "quiron-instructions-history.json"
+        ).read_text(encoding="utf-8")
+    )["texts"]
+    template = agent_templates.get("quiron")
+    assert len(history) == 4
+    for row in history:
+        agent = {"template_id": "quiron", "instructions": row["instructions"]}
+        current = template["definitions"][row["language"]]["instructions"]
+        assert agent_templates.current_instructions(agent) == current
+    edited = {"template_id": "quiron", "instructions": history[0]["instructions"] + " Mío."}
+    assert agent_templates.current_instructions(edited) == edited["instructions"]

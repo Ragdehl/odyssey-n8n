@@ -75,6 +75,29 @@ Estado: **implementado en la rama `feat/note-thread-instances-20261231`** (base 
 - **Instancias ya activadas.** Guardan el texto con el que se activaron. `superseded_instructions` lista los digests de los textos anteriores (es y en): una instancia que conserva el texto anterior sin editar recibe el actual. Un texto escrito o editado por la persona no coincide con ningún digest y se queda tal cual (`agent_templates.current_instructions`).
 - **Permiso en instancias anteriores.** Las instancias activadas antes de #203 no tienen `notes.editorial`. La persona lo concede en la ficha.
 
+### Metodología pedagógica común (decisión de la persona, 31/12/2026)
+
+Vive en la definición nativa de Quirón (`config/agent-templates/quiron.json`, en español e inglés). No está en `personal-agent.txt`, que es común a todos los agentes propios. Es genérica: no nombra ningún dominio ni producto.
+
+- **Petición breve explícita («Completa esta nota»).** Quirón lee la nota de origen, el objetivo al que sirve y los conocimientos relacionados. Después desarrolla:
+  - qué es y qué problema resuelve;
+  - cómo funciona, de lo sencillo a lo completo;
+  - cómo se aplica al objetivo.
+- **Cuando ayudan**, añade:
+  - ejemplos prácticos o código;
+  - una visualización de Iris, si un esquema aclara más que el texto;
+  - menciones @ a notas existentes relacionadas;
+  - alguna pregunta o ejercicio para practicar.
+- **Forma libre.** El orden lo pide el tema: no hay plantilla ni apartados obligatorios. Amplía lo que ya hay sin perderlo ni repetirlo. Si la petición es concreta, cambia solo eso.
+- **Contenido, no hechos.** Es contenido editorial de la nota, no un fact.
+- **Sin cambios en lo demás.** Permisos y deshacer siguen igual. Una pregunta no escribe nada. Quirón guía y no impone itinerario.
+- **Ejercicios.** «No pones ejercicios» pasa a «no examinas, no evalúas sus respuestas, no puntúas y no certificas». Las preguntas o ejercicios que añade son para practicar. Esto actualiza la fila «Sin lecciones, exámenes, ejercicios…» de `quiron-v1-20261228.md`.
+- **«Sé breve».** Se limita a la conversación.
+- **Propagación.** Usa el mecanismo existente: `superseded_instructions` añade los digests del texto de #203.
+  - `tests/fixtures/quiron-instructions-history.json` guarda todas las versiones anteriores, sacadas del historial Git de todas las refs: dos por idioma.
+  - `test_every_earlier_quiron_text_reads_as_the_current_one_and_an_edited_one_stays` comprueba que cada una se lee como la actual y que un texto editado por la persona se queda tal cual.
+  - Las instancias nuevas se activan ya con el texto actual.
+
 ## Prompts cambiados
 
 - `single-agent.txt`: una frase en la descripción del campo `agent` (`personal_agent`).
@@ -155,5 +178,28 @@ Cuenta B sintética nueva en cada ejecución, aprovisionada con `scripts/odyssey
 Evidencia (fuera del repo): `~/.local/state/odyssey/note-thread-live-20261231/` (`run1` a `run4`, ledgers y salidas raw de las instancias).
 
 No es E2E físico ni validación visual: la persona valida la interfaz.
+
+## Prueba live de la metodología (31/12/2026, autorizada)
+
+Cuenta B sintética nueva en cada ejecución. 2 ejecuciones, 17 llamadas, **0,0093 USD**, sin rechazos del proveedor.
+
+Las dos instancias tienen `notes.editorial` autónomo:
+- «Datos», un dominio técnico (diseño de bases de datos), guardada con el texto de #203: representa una instancia antigua;
+- «Armonía», un dominio no técnico (armonía musical), activada con el texto actual.
+
+En las dos, cada turno recibió el texto actual (el mismo digest).
+
+| Caso | Resultado |
+|---|---|
+| P1 «Completa esta nota», en Datos, sobre una nota casi vacía | 2/2 escrito por la instancia, historial idéntico, sin títulos repetidos. Desarrolla qué es, cómo funciona, coste y aplicación al objetivo, con un ejercicio. Una vez incluyó un ejemplo SQL, y menciona «Consultas SQL» |
+| P2 «Completa esta nota», en Armonía, sobre una nota con contenido previo | 2/2 ampliada, ejemplos conservados y precisados, sin duplicados, historial idéntico. Conecta con «Escala mayor» y añade un ejercicio |
+| P3 pregunta desde la misma nota | PASS: responde en la conversación y el vault no cambia |
+
+**Fallo real y arreglo (REG-EDITORIAL-SINGLE-BRACKET-MENTION).** La instancia escribió `[@pd-sql|Consultas SQL]`, con corchetes simples, y se guardó como sintaxis cruda. Core la lee ahora como la misma mención: un enlace si la nota existe y el nombre en texto si no existe. En la segunda ejecución se guardó como enlace estable.
+
+**Observaciones:**
+- El contenido previo se conserva en significado, pero la instancia reformula las frases de la persona dentro de la ampliación; no las deja literales. El deshacer recupera el texto exacto.
+- En 4 «completa» la instancia no pidió ningún esquema a Iris: consideró que el texto bastaba. Iris sí se usa ante una petición de esquema (C6 y C6I arriba).
+- No se ha iterado el prompt.
 
   Ambos necesitan live autorizado. Hasta entonces son NO_EVALUABLE, no PASS.

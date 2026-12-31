@@ -554,3 +554,18 @@ def test_two_edits_undo_in_turn_and_a_new_fact_does_not_block_the_undo(world) ->
     runtime.undo_editorial_edit(edits[1]["undo_id"], "undo-2nd", actor)
     runtime.undo_editorial_edit(edits[0]["undo_id"], "undo-1st", actor)
     assert _k1(world).split("---", 2)[2] == original + fact
+
+
+def test_a_single_bracket_mention_becomes_a_link_or_plain_text(world) -> None:
+    """REG-EDITORIAL-SINGLE-BRACKET-MENTION (live 31/12/2026): the instance wrote
+    «[@pd-sql|Consultas SQL]» and it was stored as raw syntax. It reads as the same mention:
+    a link when the note exists, its name as plain text when it does not."""
+    _activate(world["runtime"], "g-a", "ga", "Cerámica", EDITORIAL)
+    thread = _thread(world, "c-k1-single", "k1")
+    world["replies"]["Enlaza"] = {"editorial_changes": [
+        {"action": "insert", "block_key": None, "kind": "text",
+         "text": "Como base tienes [@ks|Constancia]; ver [@nope|Fantasma].", "language": None}]}  # fmt: skip
+    _converse(world, thread, "Enlaza", "e-single")
+    text = _k1(world)
+    assert "|Constancia]]" in text and "[@" not in text
+    assert "ver Fantasma." in text
