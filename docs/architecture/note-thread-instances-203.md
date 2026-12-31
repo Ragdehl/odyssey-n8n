@@ -300,3 +300,54 @@ En DEV no se creó ningún hilo ni origen de nota después de las 17:20:28, así
 - `REG-IRIS-REQUEST-NOTICE` (`tests/odyssey_web_notes.test.mjs`): con cambios sin guardar, el aviso aparece junto al botón, el editor y la petición conservan su texto y no se guarda nada; con el editor limpio, la petición se envía.
 - `REG-QUIRON-COMPLETE-WITH-VISUAL` (`tests/runtime/test_note_thread_instances.py`).
 
+## Esquemas de Iris desde las preferencias predeterminadas (31/12/2026, live autorizado de 4–6 llamadas)
+
+**Cambio probado (rama `feat/quiron-default-diagrams-20261231`, sin desplegar).** El texto predeterminado de las preferencias de Quirón, en español e inglés, añade lo siguiente: cuando explique un sistema con varios elementos y sus relaciones, una arquitectura o un flujo, pide a Iris un esquema con cada pieza, dónde está y cómo se conecta; si completa o edita la nota con permiso, lo incluye en ella, no se limita a sugerirlo; e Iris solo ve la petición, así que hay que nombrarle cada pieza y cada relación.
+
+Cosas que no cambian:
+- El prompt común y las instrucciones de Quirón.
+- Un texto propio de la persona.
+
+**Live (cuenta B sintética nueva, 6 llamadas, 0,0056 USD; evidencia en el directorio de estado).**
+- **L1, instancia con el texto predeterminado, «Completa esta nota»** en una nota casi vacía sobre cómo viaja una petición web: **FAIL**.
+  - Correcto: el enrutado fue a la instancia y esta recibió el predeterminado nuevo. El contenido siguió las preferencias (ejemplo de principio a fin, piezas una a una, recorrido, síntesis y práctica) y el historial quedó idéntico.
+  - El fallo: emitió un único cambio de texto (`replace`) y no pidió ningún visual. Iris no recibió nada.
+- **L2, instancia con texto propio «Solo texto breve, sin esquemas ni diagramas»:** NO_EVALUABLE.
+  - El enrutado eligió la instancia, pero su llamada era la 7.ª y el tope del arnés la bloqueó, así que el turno quedó en `GUIDE_UNAVAILABLE`.
+  - Que el texto propio se conserva y es el que recibe el modelo está comprobado offline.
+
+**Conclusión.** Con las preferencias como entrada, el modelo sigue su estilo de redacción pero no decide añadir un bloque visual: van 0 de 7 completados. Iris y el ejecutor funcionan cuando se les pide (C6, C6I y `REG-QUIRON-COMPLETE-WITH-VISUAL`).
+
+No he desplegado ni he iterado más prompts: superaría las llamadas autorizadas y obliga a decidir dónde va la regla. Fallo registrado como `REG-QUIRON-DEFAULT-DIAGRAM`.
+
+### Segunda prueba: la regla en las instrucciones de Quirón (31/12/2026, live autorizado ≤10 llamadas)
+
+**Cambio.**
+- El texto predeterminado de las preferencias vuelve al de #209.
+- Las instrucciones propias de Quirón, en español e inglés, dicen ahora: si el conocimiento es un sistema con varias piezas que se relacionan (arquitectura, flujo, proceso con etapas), añade también un bloque visual pidiendo a Iris un esquema que nombre cada pieza, dónde está y cómo se conecta, porque Iris solo ve la petición; si las preferencias de la instancia dicen otra cosa sobre esquemas, mandan ellas.
+- Las instancias con el texto anterior de las instrucciones (#206) reciben el nuevo.
+- El prompt común no cambia.
+
+**Live (cuenta B sintética nueva, 10 de 10 llamadas, 0,0042 USD).**
+- **L1, instancia con el predeterminado: FAIL.** Recibió las instrucciones vigentes (digest comprobado) y emitió un solo cambio de texto. Iris no recibió nada.
+- **L2, preferencias propias «sin esquemas»: NO_EVALUABLE otra vez.** L1 gastó 6 llamadas en lecturas y la llamada del agente de L2 topó con el tope del arnés.
+
+**Investigación offline del esquema de salida y la presentación de capacidades.**
+- El esquema admite varios cambios y el tipo `visual`.
+- `delegate.iris.visualize` está concedido y disponible (`available_now`) y `notes.editorial` también.
+- No hay `max_output_tokens`.
+
+**Dos hipótesis, sin verificar.**
+- **H1:** el agente personal usa razonamiento `low`. En la llamada que compone la nota el modelo no razonó nada (`reasoning_tokens` 0) y emitió el cambio mínimo: un `replace` del único bloque.
+- **H2:** en cada prueba uno de los dos textos era condicional («si un esquema lo aclara mejor que el texto» en la primera; «cuando aporten claridad» en el predeterminado de las preferencias, que prevalecen, en la segunda). La condición permite no dibujar.
+
+Comprobar cualquiera de las dos necesita más llamadas live y una decisión de la persona; H1 es además un cambio de configuración y de coste. Sin desplegar.
+
+### Decisión final (31/12/2026)
+
+La persona detiene las pruebas de esquemas automáticos y no autoriza más llamadas live; de momento usará Iris a mano (Contenido > Editar > Crear con Iris, cuyo aviso se corrigió en #210).
+
+- Los cambios probados se conservan en la rama experimental `feat/quiron-default-diagrams-20261231`. El PR #211 se cierra sin merge.
+- En dev no cambia ni el texto de las preferencias (#209) ni las instrucciones de Quirón (#206).
+- Hipótesis, evidencias y propuesta para retomarlo: backlog #212.
+

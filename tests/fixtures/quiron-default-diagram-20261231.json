@@ -1,0 +1,21 @@
+{
+ "source": "live synthetic B account, 31/12/2026 (REG-QUIRON-DEFAULT-DIAGRAM, observed FAIL)",
+ "origin_note": {
+  "name": "Cómo viaja una petición web",
+  "type": "knowledge",
+  "editorial_before": "Lo que pasa entre el navegador, el servidor y la base de datos.\n\n"
+ },
+ "goal": "Construir una aplicación web",
+ "message": "Completa esta nota",
+ "preferences": "template default (es) after this change: asks for an Iris diagram when explaining a system of several pieces and to include it",
+ "observed": {
+  "editorial_changes": [
+   {
+    "action": "replace",
+    "kind": "text"
+   }
+  ],
+  "explanation": "Amplié el único bloque de contenido de la nota con un ejemplo concreto, el recorrido entre sus piezas y una síntesis orientados al objetivo registrado."
+ },
+ "expected_consequence": "the completed note gains a visual block drawn by Iris whose request names the browser, server, database and their relations, in addition to the text"
+}
