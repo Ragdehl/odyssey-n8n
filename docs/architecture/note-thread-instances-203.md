@@ -320,3 +320,26 @@ Cosas que no cambian:
 
 No he desplegado ni he iterado más prompts: superaría las llamadas autorizadas y obliga a decidir dónde va la regla. Fallo registrado como `REG-QUIRON-DEFAULT-DIAGRAM`.
 
+### Segunda prueba: la regla en las instrucciones de Quirón (31/12/2026, live autorizado ≤10 llamadas)
+
+**Cambio.**
+- El texto predeterminado de las preferencias vuelve al de #209.
+- Las instrucciones propias de Quirón, en español e inglés, dicen ahora: si el conocimiento es un sistema con varias piezas que se relacionan (arquitectura, flujo, proceso con etapas), añade también un bloque visual pidiendo a Iris un esquema que nombre cada pieza, dónde está y cómo se conecta, porque Iris solo ve la petición; si las preferencias de la instancia dicen otra cosa sobre esquemas, mandan ellas.
+- Las instancias con el texto anterior de las instrucciones (#206) reciben el nuevo.
+- El prompt común no cambia.
+
+**Live (cuenta B sintética nueva, 10 de 10 llamadas, 0,0042 USD).**
+- **L1, instancia con el predeterminado: FAIL.** Recibió las instrucciones vigentes (digest comprobado) y emitió un solo cambio de texto. Iris no recibió nada.
+- **L2, preferencias propias «sin esquemas»: NO_EVALUABLE otra vez.** L1 gastó 6 llamadas en lecturas y la llamada del agente de L2 topó con el tope del arnés.
+
+**Investigación offline del esquema de salida y la presentación de capacidades.**
+- El esquema admite varios cambios y el tipo `visual`.
+- `delegate.iris.visualize` está concedido y disponible (`available_now`) y `notes.editorial` también.
+- No hay `max_output_tokens`.
+
+**Dos hipótesis, sin verificar.**
+- **H1:** el agente personal usa razonamiento `low`. En la llamada que compone la nota el modelo no razonó nada (`reasoning_tokens` 0) y emitió el cambio mínimo: un `replace` del único bloque.
+- **H2:** en cada prueba uno de los dos textos era condicional («si un esquema lo aclara mejor que el texto» en la primera; «cuando aporten claridad» en el predeterminado de las preferencias, que prevalecen, en la segunda). La condición permite no dibujar.
+
+Comprobar cualquiera de las dos necesita más llamadas live y una decisión de la persona; H1 es además un cambio de configuración y de coste. Sin desplegar.
+

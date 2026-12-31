@@ -166,7 +166,7 @@ def test_every_earlier_quiron_text_reads_as_the_current_one_and_an_edited_one_st
         ).read_text(encoding="utf-8")
     )["texts"]
     template = agent_templates.get("quiron")
-    assert len(history) == 4
+    assert len(history) == 6
     for row in history:
         agent = {"template_id": "quiron", "instructions": row["instructions"]}
         current = template["definitions"][row["language"]]["instructions"]
@@ -311,19 +311,34 @@ def test_preferences_exist_only_where_a_template_offers_them() -> None:
     )
 
 
-def test_the_default_preferences_ask_for_an_iris_diagram_and_an_own_text_is_kept() -> None:
-    """DEV feedback 31/12/2026: completing a note on a system of several pieces, Quirón never
-    asked Iris for a diagram (0 of 6 completions). The person's decision: the configurable
-    default, not the shared prompt, asks for it, to include it in the note when editing with
-    permission, and to name each piece in the request (Iris only sees the request words). An
-    instance with its own text keeps it; an instance on the default reads the new one."""
+def test_quiron_adds_an_iris_diagram_for_a_system_unless_the_preferences_say_otherwise() -> None:
+    """DEV feedback 31/12/2026: Quirón never asked Iris for a diagram (0 of 7 completions, even
+    with the rule in the configurable default preferences: REG-QUIRON-DEFAULT-DIAGRAM). The
+    person's decision: the rule lives in Quirón's own instructions, not in the shared prompt
+    nor in code; the instance's explicit preferences prevail. Earlier instructions read as the
+    current ones; an own preference text is kept and is what the model receives."""
+    template = agent_templates.get("quiron")
     for language, words in (
-        ("es", ("pide a Iris un esquema", "inclúyelo en ella", "Iris solo ve tu petición")),
-        ("en", ("ask Iris for a diagram", "include it there", "Iris only sees your request")),
+        (
+            "es",
+            (
+                "añades también un bloque visual",
+                "Iris solo ve tu petición",
+                "mandan sus preferencias",
+            ),
+        ),
+        (
+            "en",
+            ("also add a visual block", "Iris only sees your request", "their preferences prevail"),
+        ),
     ):
-        text = agent_templates.preferences({"template_id": "quiron"}, language)["text"]
-        assert all(word in text for word in words), language
+        instructions = template["definitions"][language]["instructions"]
+        assert all(word in instructions for word in words), language
+        default = template["definitions"][language]["preferences"]["default"]
+        assert (
+            "Iris" in default and "Iris solo ve" not in default and "Iris only sees" not in default
+        )
     own = {"template_id": "quiron", "preferences": "Solo texto breve, sin esquemas."}
     assert agent_templates.current_preferences(own, "es") == "Solo texto breve, sin esquemas."
     shared = (ROOT / "odyssey_runtime" / "prompts" / "personal-agent.txt").read_text("utf-8")
-    assert "pide a Iris un esquema" not in shared
+    assert "bloque visual: pides a Iris" not in shared and "Iris solo ve" not in shared
