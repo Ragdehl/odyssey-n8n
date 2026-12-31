@@ -475,3 +475,82 @@ def _support_plan(agent: str) -> dict:
         "explanation": "synthetic",
         "references": [], "facts": [], "properties": [], "mutations": [],
     }  # fmt: skip
+
+
+# --- Live run 31/12/2026: an explanation with a fenced example in one text ------------------
+
+FENCED = json.loads(
+    (
+        Path(__file__).resolve().parents[1] / "fixtures" / "editorial-fenced-text-20261231.json"
+    ).read_text(encoding="utf-8")
+)["agent_output"]
+
+
+def test_a_fenced_example_inside_a_text_change_becomes_a_code_block_in_place(world) -> None:
+    """REG-EDITORIAL-FENCED-TEXT: the real output of the live C4 run (a «Tipos» rewrite with a
+    Python example fenced inside the text) was refused whole; now it applies, its example is a
+    code block right after the text, the first block and the history of facts stay byte for byte."""
+    _activate(world["runtime"], "g-a", "ga", "Cerámica", EDITORIAL)
+    thread = _thread(world, "c-k1-fenced", "k1")
+    detail = world["runtime"].notes_service.detail("k1")
+    first, types = detail.editorial_blocks
+    change = dict(FENCED["editorial_changes"][0], block_key=types.key)
+    world["replies"]["Completa"] = {"editorial_changes": [change]}
+    output = _converse(world, thread, "Completa", "e-fenced")
+    assert output["agent_turn"]["editorial_edit"]["applied"] == 1
+    after = _k1(world)
+    assert after.endswith(HISTORY)
+    body = after.split("---", 2)[2]
+    kinds = [block.kind for block in editorial.blocks(body)]
+    # The rewrite keeps its own headings (one text block each) and the example follows them.
+    assert kinds == ["text", "text", "text", "code"]
+    assert editorial.blocks(body)[0].markdown == first.markdown
+    assert "porcentaje = 100 * peso_fundentes / total" in after
+    assert "```python" in after
+
+
+def test_a_refused_change_says_why_in_the_trace() -> None:
+    blocks = [{"key": "b1"}]
+    items, applied, skipped, reasons = agent_chat.editorial_items(
+        blocks,
+        [
+            {"action": "replace", "block_key": "nope", "kind": "text", "text": "x"},
+            {"action": "insert", "block_key": None, "kind": "text", "text": "# Título 1"},
+            {"action": "insert", "block_key": None, "kind": "visual", "text": "un esquema"},
+            {"action": "insert", "block_key": "b1", "kind": "code", "text": "x = 1",
+             "language": "python"},
+        ],
+        lambda request: None,
+    )  # fmt: skip
+    assert (applied, skipped) == (1, 3)
+    assert [row["reason"] for row in reasons] == [
+        "unknown_block", "EDITORIAL_TEXT_INVALID", "visual_unavailable"]  # fmt: skip
+    assert items == [{"keep": "b1"}, {"block": {"kind": "code", "data": {"language": "python",
+                                                                         "text": "x = 1"}}}]  # fmt: skip
+
+
+def test_two_edits_undo_in_turn_and_a_new_fact_does_not_block_the_undo(world) -> None:
+    """REG-EDITORIAL-UNDO-CHAIN (live 31/12/2026): with two agent edits, the earlier undo is
+    refused while the later one is on top; undoing the later one, then the earlier one, puts
+    the original content back. A fact appended to the history meanwhile stays and does not
+    block the undo (only the content the edit left guards it)."""
+    _activate(world["runtime"], "g-a", "ga", "Cerámica", EDITORIAL)
+    runtime, actor = world["runtime"], AuthenticatedActorContext(ALEX)
+    original = _k1(world).split("---", 2)[2]
+    thread = _thread(world, "c-k1-chain", "k1")
+    edits = []
+    for message, text in (("Añade uno", "Primero."), ("Añade otro", "Segundo.")):
+        world["replies"][message] = {"editorial_changes": [
+            {"action": "insert", "block_key": None, "kind": "text", "text": text,
+             "language": None}]}  # fmt: skip
+        edits.append(_converse(world, thread, message, f"e-{text}")["agent_turn"]["editorial_edit"])
+    with pytest.raises(DirectNoteMutationError):
+        runtime.undo_editorial_edit(edits[0]["undo_id"], "undo-early", actor)
+    # A fact recorded after both edits, outside the editorial region.
+    path = next(world["vault"].rglob("k1.md"))
+    fact = "\n- Probé un esmalte azul.\n  <!-- odyssey:fact request=later ordinal=0 -->\n"
+    path.write_text(path.read_text(encoding="utf-8") + fact, encoding="utf-8")
+    runtime.refresh_indexes()
+    runtime.undo_editorial_edit(edits[1]["undo_id"], "undo-2nd", actor)
+    runtime.undo_editorial_edit(edits[0]["undo_id"], "undo-1st", actor)
+    assert _k1(world).split("---", 2)[2] == original + fact

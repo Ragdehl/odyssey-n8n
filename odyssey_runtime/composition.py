@@ -4017,10 +4017,10 @@ class RuntimeComposition:
         def execute(changes: Sequence[Mapping[str, Any]], request_id: str) -> dict[str, Any]:
             detail = self.notes_service.detail(note_id)
             blocks = [{"key": block.key} for block in detail.editorial_blocks]
-            items, applied, skipped = agent_chat.editorial_items(blocks, changes, visual)
+            items, applied, skipped, reasons = agent_chat.editorial_items(blocks, changes, visual)
             if not applied:
                 return {"note_id": note_id, "name": detail.note.name, "applied": 0,
-                        "skipped": skipped}  # fmt: skip
+                        "skipped": skipped, "skipped_reasons": reasons}  # fmt: skip
             items = [
                 {"text": self._grounded_mentions(item["text"], note_id)} if "text" in item else item
                 for item in items
@@ -4037,7 +4037,7 @@ class RuntimeComposition:
                 now=stamp,
             )
             self._refresh_after_direct_edit(note_id)
-            _after, after_revision, after_hash = mutations.current_editorial(note_id)
+            after, after_revision, after_hash = mutations.current_editorial(note_id)
             undo_id = hashlib.sha256(f"{note_id}:{request_id}".encode()).hexdigest()[:24]
             self._save_editorial_undo(
                 actor,
@@ -4045,6 +4045,7 @@ class RuntimeComposition:
                 {
                     "note_id": note_id,
                     "previous": previous,
+                    "after": after,
                     "revision": after_revision,
                     "source_hash": after_hash,
                     "created_at": stamp,
@@ -4052,7 +4053,7 @@ class RuntimeComposition:
                 },
             )
             return {"note_id": note_id, "name": detail.note.name, "applied": applied,
-                    "skipped": skipped, "undo_id": undo_id}  # fmt: skip
+                    "skipped": skipped, "skipped_reasons": reasons, "undo_id": undo_id}  # fmt: skip
 
         return execute
 
@@ -4103,7 +4104,13 @@ class RuntimeComposition:
         authenticated_actor: AuthenticatedActorContext | None = None,
         external_principal: ExternalPrincipal | None = None,
     ) -> dict[str, Any]:
-        """Undo one agent edit of a note's content, only while the note is as it left it."""
+        """Undo one agent edit of a note's content, only while that content is as it left it.
+
+        The guard is the editorial region the edit left, byte for byte: a later edit of the
+        content blocks the undo, while a new fact in the history (outside the region) or the
+        undo of a later edit that put the content back does not (live run 31/12/2026: undoing
+        two edits in turn was refused). The write itself is checked against the current
+        revision and hash under the lock, so nothing changed meanwhile is overwritten."""
         actor = self._resolve_actor(authenticated_actor, external_principal)
         if self.direct_notes_mutations is None or self.notes_mutation_actor is None:
             raise ValueError("Notes mutation service is unavailable")
@@ -4116,11 +4123,18 @@ class RuntimeComposition:
             return {"kind": "mutation", "operation": "note_content_restored",
                     "note_id": record["note_id"], "history": {"status": "unchanged"}}  # fmt: skip
         with self._execute_lock:
+            revision, source_hash = int(record["revision"]), str(record["source_hash"])
+            if isinstance(record.get("after"), str):
+                current, revision, source_hash = self.direct_notes_mutations.current_editorial(
+                    record["note_id"]
+                )
+                if current != record["after"]:
+                    raise DirectNoteMutationError("STALE_NOTE")
             result = self.direct_notes_mutations.restore_editorial(
                 note_id=record["note_id"],
                 markdown=record["previous"],
-                expected_revision=int(record["revision"]),
-                expected_source_hash=str(record["source_hash"]),
+                expected_revision=revision,
+                expected_source_hash=source_hash,
                 request_id=request_id,
                 actor=self.notes_mutation_actor(authenticated_actor, external_principal),
                 now=_current_time()["timestamp"],
