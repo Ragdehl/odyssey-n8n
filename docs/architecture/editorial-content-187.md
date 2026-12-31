@@ -57,3 +57,56 @@
 - Visualizaciones reproducibles de Iris (#183): siguen el contrato `odyssey-visual` existente.
 
 Tests: `tests/core/test_editorial_content.py` (REG-EDITORIAL-187), `tests/core/test_note_rich_inserts.py`, `tests/odyssey_web_notes.test.mjs` y `tests/odyssey_web_rich_content.test.mjs` (REG-RICH-MUTATION-CLIENT).
+
+## Segunda iteración: pestañas, cuaderno y menciones «@» (31/12/2026)
+
+**Origen.** Edgar rechazó la validación móvil (comentario del 31/12 en #187):
+- el menú + no ofrecía texto normal;
+- el contenido se veía junto a los facts.
+
+Pidió pestañas reales en cualquier nota, un contenido estilo cuaderno, menciones «@» con el selector común de notas y comprobar la recuperación contextual de Atlas/Hermes, no solo `read_notes`. Antes de tocar nada se comprobó DEV: `c08f05ae`, marcador web y assets versionados con `?v=<commit>` coincidentes, y `push-sw.js` sin caché de fetch. Las capturas, por tanto, mostraban la versión desplegada.
+
+**Vista** (`odyssey_web/notes.js`, `odyssey_web/notebook.js`):
+- **Pestañas.** Toda nota tiene tres pestañas reales (`role="tablist"`, flechas izquierda/derecha):
+  - **Contenido**: el contenido editorial en modo lectura limpio, sin botones en los bloques;
+  - **Historial**: los facts propios y los entrantes;
+  - **Relaciones**: «Referenciada por», «Contiene» y «Mencionada en».
+
+  La cabecera, las propiedades y las etiquetas son comunes y van encima de las pestañas, sin repetirse dentro. Una nota abre en Contenido si tiene contenido o no tiene facts; si no, en Historial.
+- **Cuaderno.** Con «Editar contenido» («Escribir» en una nota vacía):
+  - hay un + arriba, entre cada par de bloques y abajo, con Texto, Título, Imagen, Enlace, Código y Visualización;
+  - cada bloque se edita en el sitio (texto, título, código y lenguaje), se sube, se baja o se quita;
+  - todo se guarda en un único `edit_note_content`.
+
+  El código solo se muestra y nunca se ejecuta. El botón de enlace de la cabecera abre este mismo menú al final: ya no hay un segundo compositor.
+- **«@».** Escribir @ y un nombre lista notas existentes:
+  - las da la consulta ordinaria de notas (`query` local), con sus permisos, sin IA y nunca la propia nota;
+  - los homónimos se distinguen por tipo y fecha de creación;
+  - se maneja con teclado (flechas, Intro, Tab, Esc) o tocando la opción.
+
+  Al elegir, el texto muestra «@Nombre» y se guarda como `[[@<id>|Nombre]]`. Si no se elige nada, el texto queda literal. Al editar, los enlaces existentes se muestran como «@Etiqueta» y vuelven intactos.
+
+**Core** (sin almacenamiento, índice ni migración nuevos):
+- `edit_note_content` acepta también `{"block": {...}}`: un bloque nuevo en cualquier posición, con las mismas comprobaciones e id que `insert_rich_block` (`rich_block_markdown`).
+- Cada `[[@<id>|label]]` se convierte en el wikilink estable que Core ya escribe para las referencias de facts (`[[ruta|label]]`). El id debe corresponder a una nota activa distinta de la propia; si no, `EDITORIAL_MENTION_UNAVAILABLE`. Los backlinks existentes lo ven sin cambios.
+- Cada aparición de backlink lleva `in_content`: está en el contenido editorial de la nota origen, con la misma frontera que `editorial.region`. Viaja como `content: true`, y el cliente la muestra en Relaciones («Mencionada en»), no como fact.
+
+**Recuperación contextual** (comprobada en tests offline, sin gasto live):
+- el texto que se embebe (`build_semantic_retrieval_text`) y la búsqueda local ya incluían el contenido, con la etiqueta visible de la mención y sin la ruta;
+- `read_notes` lo da aparte, en `editorial`;
+- `explore_relations` marcaba los enlaces del contenido como «links inside facts». Ahora distingue `via: "link"` (historial) de `via: "text_link"` (contenido editorial: escrito por la persona, no facts confirmados), y su descripción lo dice.
+
+  Consecuencia: el texto sin marcar anterior a cualquier historial cuenta como contenido, la misma frontera que `read_notes` aplica en DEV desde el 30/12. El efecto en las decisiones del agente **no está evaluado en live**.
+
+**Fallos encontrados en el smoke móvil** (Chromium 390×844, servidor real y `handle_api` real sobre bóveda sintética):
+- los códigos de Core (`EDITORIAL_UNCHANGED`…) se mostraban como error genérico, porque el cliente buscaba el código en el mensaje y no en `code` (REG-EDITORIAL-ERROR-CODE);
+- el bloque nuevo no recibía el foco, porque se enfocaba antes de estar en la página.
+
+Ambos están corregidos.
+
+**Límites.**
+- La edición es Markdown en un textarea, no WYSIWYG, y no hay arrastrar y soltar.
+- Una imagen nueva no se previsualiza hasta guardar.
+- Los homónimos creados el mismo día solo se distinguen por el tipo.
+- El undo inmediato tras insertar un bloque desde la cabecera desaparece con el compositor antiguo; queda el historial Git de la bóveda.
+- Hermes sigue sin proponer ediciones con diff.

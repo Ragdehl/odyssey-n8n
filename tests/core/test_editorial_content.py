@@ -256,3 +256,130 @@ def test_a_content_too_long_to_order_is_never_rewritten() -> None:
     with pytest.raises(editorial.EditorialError) as raised:
         editorial.rewrite(many, [{"keep": block.key} for block in listed[: editorial.MAX_BLOCKS]])
     assert raised.value.code == "EDITORIAL_TOO_LARGE"
+
+
+def _homonyms(tmp_path: Path):
+    """Ada plus two people called Ana: only the chosen id may be linked (#187 «@»)."""
+    from tests.core.test_direct_note_mutations import Embedder, write
+
+    repository, notes, mutations, schema = build(tmp_path)
+    vault = tmp_path / "vault"
+    write(vault, "people/ana-garcia.md", "ana-1", "Ana", "Ana, de Valencia.\n")
+    write(vault, "people/ana-lopez.md", "ana-2", "Ana", "Ana, de Bilbao.\n")
+    notes.context_index.rebuild(repository, schema, Embedder())
+    return repository, notes, mutations, schema
+
+
+def test_the_notebook_inserts_rich_blocks_at_any_position_in_one_change(tmp_path: Path) -> None:
+    repository, notes, mutations, _ = build(tmp_path)
+    facts_before = [text for _, text in notes.detail("ada").atomic_facts]
+    (legacy,) = editorial.blocks(parse_note(repository.read_text("people/ada.md")).content)
+    result = mutations.edit_note_content(
+        note_id="ada",
+        blocks=[
+            {"text": "## Partituras"},
+            {"block": {"kind": "code", "data": {"language": "abc", "text": "X:1\nK:C\nCDEF|"}}},
+            {"keep": legacy.key},
+            {"block": {"kind": "link_card", "data": {"url": "https://example.org/piano"}}},
+        ],
+        request_id="notebook-1",
+        actor="test",
+        now=NOW,
+        **_tokens(repository),
+    )
+    assert result.operation == "note_content_edited"
+    body = parse_note(repository.read_text("people/ada.md")).content
+    kinds = [block.kind for block in editorial.blocks(body)]
+    assert kinds == ["text", "code", "text", "link_card"]
+    assert body.index("CDEF|") < body.index("Legacy prose.") < body.index("example.org")
+    assert body.index("example.org") < body.index("# Added")
+    assert [text for _, text in notes.detail("ada").atomic_facts] == facts_before
+    with pytest.raises(DirectNoteMutationError, match="RICH_BLOCK_INVALID"):
+        mutations.edit_note_content(
+            note_id="ada",
+            blocks=[
+                {"block": {"kind": "code", "data": {"language": "odyssey-visual", "text": "{}"}}}
+            ],
+            request_id="notebook-bad",
+            actor="test",
+            now=NOW,
+            **_tokens(repository),
+        )
+
+
+def test_a_chosen_mention_becomes_the_stable_link_and_a_backlink(tmp_path: Path) -> None:
+    from tests.core.test_direct_note_mutations import Embedder
+
+    repository, notes, mutations, schema = _homonyms(tmp_path)
+    mutations.edit_note_content(
+        note_id="ada",
+        blocks=[{"text": "Clases con [[@ana-2|Ana]] los martes; @Ana sin elegir queda literal."}],
+        request_id="mention-1",
+        actor="test",
+        now=NOW,
+        **_tokens(repository),
+    )
+    body = parse_note(repository.read_text("people/ada.md")).content
+    assert "Clases con [[people/ana-lopez|Ana]] los martes; @Ana sin elegir queda literal." in body
+    assert "[[@" not in body
+    notes.context_index.rebuild(repository, schema, Embedder())  # the runtime refreshes it
+    # The existing backlinks see it: the chosen homonym, never the other one.
+    (backlink,) = notes.backlinks("ana-2").items
+    assert backlink.source.id == "ada"
+    assert [occurrence.in_content for occurrence in backlink.snippets] == [True]
+    assert notes.backlinks("ana-1").items == ()
+    for wrong in ("missing", "ada"):
+        with pytest.raises(DirectNoteMutationError, match="EDITORIAL_MENTION_UNAVAILABLE"):
+            mutations.edit_note_content(
+                note_id="ada",
+                blocks=[{"text": f"Con [[@{wrong}|X]]."}],
+                request_id=f"mention-{wrong}",
+                actor="test",
+                now=NOW,
+                **_tokens(repository),
+            )
+
+
+def test_contextual_retrieval_sees_the_content_apart_from_facts(tmp_path: Path) -> None:
+    """Atlas/Hermes retrieval: embedding text, lexical search and read_notes (#187 feedback)."""
+    from odyssey_core.semantic import build_semantic_retrieval_text
+    from odyssey_runtime.single_agent.agent import SingleAgent
+    from tests.core.test_direct_note_mutations import Embedder
+
+    repository, notes, mutations, schema = _homonyms(tmp_path)
+    mutations.edit_note_content(
+        note_id="ada",
+        blocks=[
+            {"text": "Prepara el recital de primavera con [[@ana-2|Ana]]."},
+            {"block": {"kind": "code", "data": {"language": "json", "text": '{"x": 1}'}}},
+        ],
+        request_id="retrieval-1",
+        actor="test",
+        now=NOW,
+        **_tokens(repository),
+    )
+    notes.context_index.rebuild(repository, schema, Embedder())
+    note = parse_note(repository.read_text("people/ada.md"))
+    embedded = build_semantic_retrieval_text(note, "people/ada.md")
+    assert "Prepara el recital de primavera con Ana." in embedded  # mention label, no path
+    assert "people/ana-lopez" not in embedded
+    found = notes.query(mode="local", query="recital primavera", page_size=10)
+    assert "ada" in [item.id for item in found.items]
+    agent = SingleAgent(
+        None,
+        schema=schema,
+        repository=repository,
+        context_index=notes.context_index,
+        embedder=Embedder(),
+        self_id=None,
+        clock=lambda: NOW,
+    )
+    (read,) = agent._read_notes({"note_ids": ["ada"], "query": "", "related_limit": 0})["notes"]
+    # The agent reads the stable link, as in facts: it names the chosen homonym.
+    assert read["editorial"]["text"].startswith(
+        "Prepara el recital de primavera con [[people/ana-lopez|Ana]]."
+    )
+    assert "recital" not in read["content"] and "Ada works at Airbus." in read["content"]
+    explored = agent._explore_relations({"note_ids": ["ana-2"], "depth": 1, "max_neighbors": 10})
+    edges = [edge for edge in explored["edges"] if edge["from"] == "ada"]
+    assert edges and edges[0]["via"] == "text_link" and "recital" in edges[0]["text"]

@@ -13,6 +13,7 @@ GET	/api/calendar-client.js	static
 GET	/api/reminders.js	static
 GET	/api/mnemosyne.js	static
 GET	/api/rich-content.js	static
+GET	/api/notebook.js	static
 GET	/api/visual.js	static
 GET	/api/progress.js	static
 GET	/api/preferences.js	static

@@ -278,7 +278,7 @@ export async function uploadPayload(file, {createBitmap = globalThis.createImage
  * ``{kind, data}`` (an image arrives as ``{kind: "image", file, alt}`` for the caller to upload);
  * ``onPreview(url)`` is optional and may return ``{title, source, kind, thumbnail, thumbnail_src}``.
  */
-export function richComposer({translate = (key) => key, onSubmit, onPreview = null, onCancel = null, documentImpl = globalThis.document} = {}) {
+export function richComposer({translate = (key) => key, onSubmit, onPreview = null, onCancel = null, documentImpl = globalThis.document, kind: initialKind = "link_card"} = {}) {
   const form = documentImpl.createElement("form");
   form.className = "rich-composer";
   const kind = documentImpl.createElement("select");
@@ -288,7 +288,7 @@ export function richComposer({translate = (key) => key, onSubmit, onPreview = nu
     option.value = value; option.textContent = translate(`richAdd.kind.${value}`);
     kind.append(option);
   }
-  kind.value = "link_card";
+  kind.value = ["link_card", "image", "visual", "code"].includes(initialKind) ? initialKind : "link_card";
   const fields = {
     url: input(documentImpl, "url", "url", 2000), title: input(documentImpl, "title"),
     source: input(documentImpl, "source", "text", 120), summary: input(documentImpl, "summary", "textarea", 1200),

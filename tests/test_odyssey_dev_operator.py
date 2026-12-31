@@ -349,6 +349,7 @@ def valid_publication_rows() -> list[dict[str, object]]:
                 ("GET", "reminders.js"),
                 ("GET", "mnemosyne.js"),
                 ("GET", "rich-content.js"),
+                ("GET", "notebook.js"),
                 ("GET", "visual.js"),
                 ("GET", "preferences.js"),
                 ("GET", "ui-text.js"),

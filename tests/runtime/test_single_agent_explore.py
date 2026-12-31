@@ -63,7 +63,9 @@ def test_explore_returns_property_and_fact_relations_in_both_directions(
     out = agent._explore_relations({"note_ids": ["ana"], "depth": 2, "max_neighbors": 10})
     edges = {(e["from"], e["to"], e["direction"], e["via"]) for e in out["edges"]}
     assert ("t1", "ana", "in", "property:assignee") in edges
-    assert ("bo", "ana", "in", "link") in edges
+    # #187: Bo's unmarked line sits before any history, so it is Bo's editorial content (the
+    # same boundary read_notes uses): a link the person wrote, not a confirmed fact.
+    assert ("bo", "ana", "in", "text_link") in edges
     assert ("t1", "faro", "out", "property:project") in edges  # second hop from the task
     assert set(out["nodes"]) >= {"ana", "t1", "bo", "faro"}
 

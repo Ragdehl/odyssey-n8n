@@ -9459,6 +9459,8 @@ def _notes_to_response(
                                 if occurrence.recorded_date is not None
                                 else {}
                             ),
+                            # #187: a mention in the source's editorial content, not a fact.
+                            **({"content": True} if occurrence.in_content else {}),
                             **(
                                 {"heading": _segments_to_response(occurrence.heading)}
                                 if occurrence.heading is not None

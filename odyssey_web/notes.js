@@ -4,8 +4,9 @@ import {createIcon} from "./icons.js";
 import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "./speaker-identities.js";
 import {uiPropertyLabel, uiText as t} from "./ui-text.js";
 import {renderInsightsChart} from "./insights-chart.js";
-import {appendTextWithPhotos, renderRichBlock, renderThreadText, richComposer, saveToNoteButton, uploadPayload} from "./rich-content.js";
+import {appendTextWithPhotos, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";
 import {renderVisual} from "./visual.js";
+import {notebookEditor} from "./notebook.js";
 import {mnemosynePanel} from "./mnemosyne.js";
 
 const TYPE_PRESENTATION = Object.freeze({
@@ -59,7 +60,7 @@ export function mountNotes(root, {
   const state = {
     query: "", filters: [], sort: "relevance", items: [], cursor: null, loading: false,
     current: null, back: [], forward: [], feedScroll: 0, historical: false, mode: "feed",
-    snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false, metadataEditing: false, factDraft: null, richDraft: null, richUndo: null,
+    snapshot: null, total: 0, capabilities: {types: [], fields: []}, editing: false, metadataEditing: false, factDraft: null, contentEditing: null, noteTab: null,
     groups: new Map(), typeFilters: new Map(), openTypeFilter: null, expandedTypes: new Set(), collapsedTypes: new Set(), pendingGroupRefresh: false, refreshNeeded: false, detailRefreshNeeded: false,
     backlinks: new Map(), backlinkGeneration: 0, detailRequestVersion: 0, pendingOpenVersion: null,
     forgeDraft: null, forgeScope: null, forgePoll: null, forgeEditorTarget: null, forgeSourceType: null, forgePage: null, forgeRouteActive: false, forgeOpening: false, forgeReturnToChat: false, forgeSave: Promise.resolve(),
@@ -1422,7 +1423,7 @@ export function mountNotes(root, {
         state.back.push(state.current.note.id);
         state.forward = [];
       }
-      if (state.current?.note?.id !== value.note.id) { state.factDraft = null; state.richDraft = null; state.richUndo = null; }
+      if (state.current?.note?.id !== value.note.id) { state.factDraft = null; state.contentEditing = null; }
       state.current = value;
       state.openTypeFilter = null;
       state.detailRefreshNeeded = false;
@@ -1542,12 +1543,15 @@ export function mountNotes(root, {
       headerControls.append(add);
       if (value.mutation) {
         // Quirón v1 (28/12/2026): add a card for a link, an image/SVG or code exactly as written.
+        // #187: adding content (text, heading, image, link, code, visual) is the notebook's
+        // insertion menu at the end of the Content tab; there is no second composer.
         const attach = iconButton("link", t("richAdd.open"), () => {
-          state.richDraft = state.richDraft === value.note.id ? null : value.note.id;
+          state.noteTab = {id: value.note.id, tab: "content"};
+          state.contentEditing = state.contentEditing?.id === value.note.id ? null : {id: value.note.id, start: "end"};
           renderDetail();
         });
         attach.className = "note-add-rich-toggle";
-        attach.setAttribute("aria-expanded", String(state.richDraft === value.note.id));
+        attach.setAttribute("aria-expanded", String(state.contentEditing?.id === value.note.id));
         headerControls.append(attach);
       }
     }
@@ -1672,17 +1676,71 @@ export function mountNotes(root, {
     const body = document.createElement("article");
     body.className = "note-body";
     const timeline = createFactTimeline(body, open);
-    const contentEditor = metadataForm && value.mutation && Array.isArray(value.editorial)
-      ? editorialEditor(value, (blocks, editorStatus) => saveEditorial(value, blocks, editorStatus)) : null;
+    // #187 (Edgar, 31/12): real tabs in every note: Content, History and Relations. The header,
+    // properties and tags above are common to the three and never repeated inside them.
+    const contentPanel = document.createElement("div");
+    contentPanel.className = "note-content-panel";
+    const editingContent = Boolean(value.mutation && Array.isArray(value.editorial) && state.contentEditing?.id === value.note.id);
     renderBody(body, value.body_blocks, open, metadataForm && value.mutation
       ? (locator, control) => void deleteFact(value, locator, control)
       : null, timeline, value.mutation
       ? (locator, reference, control, factText) => void editFactReference(value, locator, reference, control, factText)
       : null, Boolean(metadataForm), !metadataForm && value.mutation
       ? (blockId, control) => void removeRichBlock(value, blockId, control)
-      : null, Boolean(contentEditor));
+      : null, editingContent, contentPanel);
+    if (editingContent) {
+      contentPanel.replaceChildren(notebookEditor({
+        value, documentImpl: document, translate: t, icon: createIcon, start: state.contentEditing.start,
+        historyStart: (block) => block.kind === "heading" && Boolean(captureDate(block.segments)),
+        save: (items, editorStatus) => saveEditorial(value, items, editorStatus),
+        upload: async (file) => (await requestNotes({endpoint, operation: "upload_note_asset", payload: await uploadPayload(file)})).asset,
+        search: (query) => mentionCandidates(query, value.note.id),
+        preview: async (url) => (await requestNotes({endpoint, operation: "link_preview", payload: {url}})),
+        onCancel: () => { state.contentEditing = null; renderDetail(); },
+      }));
+    } else if (!contentPanel.children.length) {
+      const empty = document.createElement("p");
+      empty.className = "note-empty-body note-content-empty";
+      empty.textContent = t("editorial.empty");
+      contentPanel.append(empty);
+    }
+    if (!editingContent && value.mutation && Array.isArray(value.editorial)) {
+      const write = document.createElement("button");
+      write.type = "button";
+      write.className = "note-content-edit";
+      write.textContent = value.editorial.length ? t("editorial.edit") : t("editorial.write");
+      write.addEventListener("click", () => {
+        state.contentEditing = {id: value.note.id, start: value.editorial.length ? null : "empty"};
+        renderDetail();
+      });
+      contentPanel.append(write);
+    }
+    const relationsPanel = document.createElement("div");
+    relationsPanel.className = "note-relations-panel";
+    const mentionedIn = document.createElement("section");
+    mentionedIn.className = "note-mentioned-in";
+    mentionedIn.hidden = true;
+    const mentionedTitle = document.createElement("h3");
+    mentionedTitle.className = "note-referenced-by-title";
+    mentionedTitle.textContent = t("editorial.mentionedIn");
+    const mentionedList = document.createElement("ul");
+    mentionedList.className = "note-mentioned-list";
+    mentionedIn.append(mentionedTitle, mentionedList);
+    referencedBy.mentionedIn = {section: mentionedIn, list: mentionedList};
+    const noRelations = document.createElement("p");
+    noRelations.className = "note-empty-body note-relations-empty";
+    noRelations.textContent = t("notes.relationsEmpty");
+    relationsPanel.append(referencedBy, mentionedIn, noRelations);
+    const hasFacts = value.body_blocks.some((block) => block.kind === "list_item" && block.fact_locator);
+    const hasContent = Boolean(value.editorial?.length) || contentPanel.querySelector?.(".note-editorial");
+    const chosen = state.noteTab?.id === value.note.id ? state.noteTab.tab : (hasContent || !hasFacts ? "content" : "history");
+    const tabs = noteTabs([
+      {id: "content", label: t("editorial.title"), panel: contentPanel},
+      {id: "history", label: t("editorial.history"), panel: body},
+      {id: "relations", label: t("notes.relations"), panel: relationsPanel},
+    ], editingContent ? "content" : chosen, (tab) => { state.noteTab = {id: value.note.id, tab}; });
     if (metadataForm) {
-      metadataForm.append(...[header, hierarchyPath, controls, properties, referencedBy, tags, contentEditor, body].filter(Boolean));
+      metadataForm.append(...[header, hierarchyPath, controls, properties, tags, tabs].filter(Boolean));
       detail.replaceChildren(metadataForm);
       metadataForm.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -1690,12 +1748,21 @@ export function mountNotes(root, {
       });
     } else {
       const factComposer = state.factDraft?.noteId === value.note.id ? noteFactComposer(value.note) : null;
-      const richPanel = value.mutation ? notesRichPanel(value) : null;
-      detail.replaceChildren(...[header, factComposer, richPanel, hierarchyPath, controls, properties, appPanel, referencedBy, tags, body].filter(Boolean));
+      detail.replaceChildren(...[header, factComposer, hierarchyPath, controls, properties, appPanel, tags, tabs].filter(Boolean));
       factComposer?.querySelector("textarea")?.focus();
     }
-    void appendBacklinks(timeline, value.note.id, Boolean(metadataForm), referencedBy);
-    if (hierarchyPath) void appendHierarchy(hierarchyPath, referencedBy, value.note);
+    const relationsLoaded = appendBacklinks(timeline, value.note.id, Boolean(metadataForm), referencedBy);
+    const hierarchyLoaded = hierarchyPath ? appendHierarchy(hierarchyPath, referencedBy, value.note) : null;
+    void Promise.allSettled([relationsLoaded, hierarchyLoaded]).then(() => {
+      noRelations.hidden = !referencedBy.hidden || !mentionedIn.hidden
+        || Boolean(referencedBy.containsSlot?.children?.length || referencedBy.indirectSlot?.children?.length);
+      if (!body.children.length) {
+        const empty = document.createElement("p");
+        empty.className = "note-empty-body note-history-empty";
+        empty.textContent = t("notes.historyEmpty");
+        body.append(empty);
+      }
+    });
   }
 
   document.addEventListener("odyssey:interface-language-change", () => {
@@ -1719,48 +1786,20 @@ export function mountNotes(root, {
     return `notes-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
   }
 
-  function notesRichPanel(value) {
-    const wrap = document.createElement("section");
-    wrap.className = "note-rich-panel";
-    if (state.richUndo?.noteId === value.note.id) {
-      const done = document.createElement("p");
-      done.className = "note-rich-undo";
-      done.append(document.createTextNode(t("richAdd.added")));
-      const undo = document.createElement("button");
-      undo.type = "button"; undo.className = "gaia-secondary"; undo.textContent = t("richAdd.undo");
-      undo.addEventListener("click", () => { const blockId = state.richUndo.blockId; state.richUndo = null; void removeRichBlock(value, blockId, undo, false); });
-      done.append(undo);
-      wrap.append(done);
-    }
-    if (state.richDraft === value.note.id) {
-      wrap.append(richComposer({translate: t, documentImpl: document,
-        onCancel: () => { state.richDraft = null; renderDetail(); },
-        onPreview: async (url) => (await requestNotes({endpoint, operation: "link_preview", payload: {url}})),
-        onSubmit: (block) => void insertRichBlock(value, block)}));
-    }
-    return wrap.childNodes?.length || wrap.children?.length ? wrap : null;
-  }
-
-  async function insertRichBlock(value, block) {
-    try {
-      let prepared = block;
-      if (block.kind === "image") {
-        if (!block.file) { status.textContent = t("richAdd.noFile"); return; }
-        const stored = await requestNotes({endpoint, operation: "upload_note_asset", payload: await uploadPayload(block.file)});
-        prepared = {kind: "image", data: {asset: stored.asset, alt: block.alt || ""}};
-      }
-      const result = await requestNotes({endpoint, operation: "insert_rich_block", payload: {
-        note_id: value.note.id, block: prepared, expected_revision: value.mutation.revision,
-        expected_source_hash: value.mutation.source_hash, request_id: mutationRequestId(),
-      }});
-      state.richDraft = null;
-      state.richUndo = {noteId: value.note.id, blockId: result?.details?.block_id};
-      invalidateNoteData();
-      await open(value.note.id, {history: false});
-      status.textContent = t("richAdd.added");
-    } catch (error) {
-      status.textContent = /ASSET_|RICH_BLOCK_INVALID/.test(String(error?.message)) ? t("richAdd.invalid") : mutationErrorMessage(error);
-    }
+  // «@» in the content: existing notes from the ordinary notes query (its permissions and
+  // ranking), the type and creation date telling homonyms apart; never this note itself.
+  async function mentionCandidates(query, selfId) {
+    const result = await requestNotes({endpoint, operation: "query", payload: {
+      mode: query ? "local" : "feed", query, filters: [], sort: "relevance", page_size: 8,
+    }});
+    const items = (result.items ?? []).filter((item) => item.id !== selfId);
+    const names = new Map();
+    for (const item of items) names.set(item.name.toLocaleLowerCase(), (names.get(item.name.toLocaleLowerCase()) ?? 0) + 1);
+    return items.map((item) => ({
+      id: item.id, name: item.name, type: item.type,
+      typeLabel: typeLabel(item.type, state.capabilities.types?.find((type) => type.id === item.type)),
+      detail: names.get(item.name.toLocaleLowerCase()) > 1 ? readableDate(item.created_at) : "",
+    }));
   }
 
   async function saveEditorial(value, blocks, editorStatus) {
@@ -1769,12 +1808,17 @@ export function mountNotes(root, {
         note_id: value.note.id, blocks, expected_revision: value.mutation.revision,
         expected_source_hash: value.mutation.source_hash, request_id: mutationRequestId(),
       }});
+      state.contentEditing = null;
       invalidateNoteData();
       await open(value.note.id, {history: false});
       status.textContent = t("editorial.saved");
     } catch (error) {
-      editorStatus.textContent = /EDITORIAL_UNCHANGED/.test(String(error?.message)) ? t("editorial.unchanged")
-        : /EDITORIAL_TEXT_INVALID/.test(String(error?.message)) ? t("editorial.invalid") : mutationErrorMessage(error);
+      // Core's product code travels in `code` (REG-EDITORIAL-ERROR-CODE, mobile smoke 31/12).
+      const reason = `${error?.code ?? ""} ${error?.message ?? ""}`;
+      editorStatus.textContent = /EDITORIAL_UNCHANGED/.test(reason) ? t("editorial.unchanged")
+        : /EDITORIAL_TEXT_INVALID/.test(reason) ? t("editorial.invalid")
+        : /EDITORIAL_MENTION_UNAVAILABLE/.test(reason) ? t("editorial.mentionUnavailable")
+        : /RICH_BLOCK_INVALID/.test(reason) ? t("richAdd.invalid") : mutationErrorMessage(error);
     }
   }
 
@@ -1787,7 +1831,6 @@ export function mountNotes(root, {
         note_id: value.note.id, block_id: blockId, expected_revision: current.mutation.revision,
         expected_source_hash: current.mutation.source_hash, request_id: mutationRequestId(),
       }});
-      state.richUndo = null;
       invalidateNoteData();
       await open(value.note.id, {history: false});
       status.textContent = t("richAdd.removed");
@@ -2140,6 +2183,20 @@ export function mountNotes(root, {
       for (const item of value.items) {
         appendPropertyReference(referencedBy, item, referencedSources);
         for (const snippet of item.snippets) {
+          // A mention in another note's text (its content, not a fact) is a relation (#187).
+          if (snippet.content === true && referencedBy?.mentionedIn) {
+            const entry = document.createElement("li");
+            entry.className = `note-mentioned-item type-${item.source.type}`;
+            const origin = createReferenceChip(item.source, () => void open(item.source.id),
+              {className: "note-fact-origin reference-chip", ariaLabel: t("notes.openOrigin", {name: item.source.name})});
+            const quote = document.createElement("p");
+            quote.className = "note-mentioned-text";
+            appendBodySegments(quote, snippet.block.segments, open);
+            entry.append(origin, quote);
+            referencedBy.mentionedIn.list.append(entry);
+            referencedBy.mentionedIn.section.hidden = false;
+            continue;
+          }
           const entry = document.createElement("li");
           entry.className = `note-fact-incoming type-${item.source.type}${item.source.identity_role === "self" ? " is-self" : ""}`;
           const content = document.createElement("span");
@@ -2920,8 +2977,10 @@ function createFactTimeline(parent, open) {
   };
 }
 
-function renderBody(parent, blocks, open, removeFact = null, timeline = null, editReference = null, editing = false, removeRich = null, hideEditorial = false) {
+function renderBody(parent, blocks, open, removeFact = null, timeline = null, editReference = null, editing = false, removeRich = null, hideEditorial = false, editorialTarget = null) {
   if (!blocks.length) {
+    if (editorialTarget) return; // the tabs say what is empty
+
     const empty = document.createElement("p");
     empty.className = "note-empty-body";
     empty.textContent = t("notes.additionalEmpty");
@@ -2940,7 +2999,7 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
       editorialHost = document.createElement("section");
       editorialHost.className = "note-editorial";
       editorialHost.setAttribute("aria-label", t("editorial.title"));
-      parent.append(editorialHost);
+      (editorialTarget ?? parent).append(editorialHost);
     }
     return editorialHost;
   };
@@ -2998,7 +3057,9 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
     if (block.structural_title === true) continue;
     const rich = renderRichBlock(block, {translate: t});
     if (rich) {
-      if (removeRich && typeof block.data?.block_id === "string") {
+      // Read mode stays clean (#187): content blocks are removed in the notebook editor; only a
+      // block left after the facts before #187 keeps its own remove button in the history.
+      if (removeRich && inHistory && typeof block.data?.block_id === "string") {
         const holder = document.createElement("div");
         holder.className = "note-rich-holder";
         const remove = iconButton("trash", t("richAdd.remove"), () => removeRich(block.data.block_id, remove));
@@ -3015,99 +3076,54 @@ function renderBody(parent, blocks, open, removeFact = null, timeline = null, ed
 }
 
 /**
- * The note's editorial content as an ordered list to edit (#187), inside the note's own edit
- * mode: text blocks are edited in place, every block can move or go, and new text can be added.
- * Rich blocks keep their exact Markdown (Core keeps them by key); facts are never listed here.
+ * Real tabs for a note (#187): a tablist of buttons and one visible panel; arrow keys move
+ * between tabs as the ARIA tabs pattern says. `onChange` remembers the choice for re-renders.
  */
-function editorialEditor(value, save) {
-  const section = document.createElement("section");
-  section.className = "note-editorial-editor";
-  section.setAttribute("aria-label", t("editorial.title"));
-  const title = document.createElement("h3");
-  title.textContent = t("editorial.title");
-  const hint = document.createElement("p");
-  hint.className = "note-editorial-hint";
-  hint.textContent = t("editorial.hint");
-  const previews = [];
-  let history = false;
-  for (const block of value.body_blocks ?? []) {
-    if ((block.kind === "heading" && captureDate(block.segments)) || (block.kind === "list_item" && block.fact_locator)) history = true;
-    if (!history && ["image", "code", "link_card", "visual", "iris_snapshot"].includes(block.kind)) previews.push(block);
-  }
-  let richIndex = 0;
-  const rows = (value.editorial ?? []).map((block) => ({
-    key: block.key, kind: block.kind, text: block.text ?? "", original: block.text ?? null,
-    preview: block.kind === "text" ? null : previews[richIndex++] ?? null,
-  }));
-  const list = document.createElement("ol");
-  list.className = "note-editorial-list";
-  const status = document.createElement("p");
-  status.className = "note-editorial-status";
-  status.setAttribute("role", "status");
-  const move = (index, step) => {
-    const [row] = rows.splice(index, 1);
-    rows.splice(index + step, 0, row);
-    paint(index + step);
+function noteTabs(tabs, selected, onChange) {
+  const wrap = document.createElement("section");
+  wrap.className = "note-tabs";
+  const bar = document.createElement("div");
+  bar.className = "note-tab-bar";
+  bar.setAttribute("role", "tablist");
+  const buttons = [];
+  const select = (id, focus = false) => {
+    tabs.forEach((tab, index) => {
+      const on = tab.id === id;
+      buttons[index].setAttribute("aria-selected", String(on));
+      buttons[index].tabIndex = on ? 0 : -1;
+      tab.panel.hidden = !on;
+      if (on && focus) buttons[index].focus?.();
+    });
+    onChange?.(id);
   };
-  const paint = (focusIndex = null) => {
-    list.replaceChildren(...rows.map((row, index) => {
-      const item = document.createElement("li");
-      item.className = "note-editorial-row";
-      item.dataset.kind = row.kind;
-      if (row.kind === "text") {
-        const area = document.createElement("textarea");
-        area.className = "note-editorial-text";
-        // Rows follow the text, wrapped at a phone's width, so nothing is hidden while editing.
-        const fit = () => { area.rows = Math.min(14, Math.max(3, row.text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 34)), 0))); };
-        area.value = row.text;
-        fit();
-        area.setAttribute("aria-label", t("editorial.textLabel", {number: index + 1}));
-        area.addEventListener("input", () => { row.text = area.value; fit(); });
-        item.append(area);
-      } else {
-        const shown = row.preview ? renderRichBlock(row.preview, {translate: t}) : null;
-        const label = document.createElement("p");
-        label.className = "note-editorial-kind";
-        label.textContent = t(`editorial.kind.${row.kind}`);
-        item.append(...[label, shown].filter(Boolean));
-      }
-      const controls = document.createElement("div");
-      controls.className = "note-editorial-controls";
-      const up = iconButton("chevron-up", t("editorial.up"), () => move(index, -1));
-      const down = iconButton("chevron-down", t("editorial.down"), () => move(index, 1));
-      const remove = iconButton("trash", t("editorial.remove"), () => { rows.splice(index, 1); paint(); });
-      up.disabled = index === 0;
-      down.disabled = index === rows.length - 1;
-      remove.classList?.add?.("note-danger-button");
-      controls.append(up, down, remove);
-      item.append(controls);
-      return item;
-    }));
-    if (focusIndex !== null) list.children?.[focusIndex]?.querySelector?.("textarea, button")?.focus?.();
-  };
-  const add = document.createElement("button");
-  add.type = "button";
-  add.className = "note-editorial-add";
-  add.textContent = t("editorial.addText");
-  add.addEventListener("click", () => { rows.push({key: null, kind: "text", text: "", original: null, preview: null}); paint(rows.length - 1); });
-  const submit = document.createElement("button");
-  submit.type = "button";
-  submit.className = "note-editorial-save";
-  submit.textContent = t("editorial.save");
-  submit.addEventListener("click", async () => {
-    const blocks = rows
-      .filter((row) => row.kind !== "text" || row.text.trim())
-      .map((row) => (row.key && (row.kind !== "text" || row.text === row.original) ? {keep: row.key} : {text: row.text}));
-    submit.disabled = true;
-    try { await save(blocks, status); } finally { submit.disabled = false; }
+  tabs.forEach((tab, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "note-tab";
+    button.id = `note-tab-${tab.id}`;
+    button.dataset.tab = tab.id;
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-controls", `note-panel-${tab.id}`);
+    button.textContent = tab.label;
+    button.addEventListener("click", () => select(tab.id));
+    button.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      event.preventDefault?.();
+      const next = tabs[(index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      select(next.id, true);
+    });
+    buttons.push(button);
+    tab.panel.id = `note-panel-${tab.id}`;
+    tab.panel.setAttribute("role", "tabpanel");
+    tab.panel.setAttribute("aria-labelledby", button.id);
+    tab.panel.className = `${tab.panel.className} note-tab-panel`.trim();
   });
-  const actions = document.createElement("div");
-  actions.className = "note-editorial-actions";
-  actions.append(add, submit);
-  paint();
-  section.append(title, hint, list, actions, status);
-  return section;
+  bar.append(...buttons);
+  wrap.append(bar, ...tabs.map((tab) => tab.panel));
+  select(tabs.some((tab) => tab.id === selected) ? selected : tabs[0].id);
+  return wrap;
 }
+
 /** Render one canonical fact with occurrence-scoped collection membership.
  * Only explicit groups are mutable; an unplaced pending mention remains a safe fallback.
  */
