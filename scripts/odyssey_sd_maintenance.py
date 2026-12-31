@@ -175,6 +175,10 @@ def wd_problem() -> str | None:
     return None
 
 
+def wd_mounted() -> bool:
+    return os.path.ismount(WD)
+
+
 # --- Verified archive -------------------------------------------------------------------------
 
 
@@ -307,6 +311,10 @@ def archive(
             )
             + "\n"
         )
+    if destination.is_relative_to(WD) and not wd_mounted():
+        # The disk went away after writing: the tar may sit on the SD itself under WD.
+        report.errors.append(f"{tar_path.name}: el WD ya no está montado; el original se conserva")
+        return False
     for path in sources:
         remove(path)
     report.act(
@@ -334,9 +342,13 @@ def regenerable(report: Report) -> None:
     if apt.exists():
         size = sum(p.stat().st_size for p in apt.glob("*.deb"))
         if size:
-            if report.apply:
-                subprocess.run(["apt-get", "clean"], check=True)
-            report.act("apt", str(apt), size)
+            if (
+                report.apply
+                and subprocess.run(["apt-get", "clean"], capture_output=True).returncode
+            ):
+                report.skipped.append({"path": str(apt), "reason": "apt ocupado"})
+            else:
+                report.act("apt", str(apt), size)
     if shutil.which("docker"):
         if report.apply:
             out = subprocess.run(
@@ -392,11 +404,12 @@ def rollbacks(report: Report) -> None:
     old = copies[KEEP_ROLLBACKS:]
     if not old:
         return
-    problem = wd_problem()
-    if problem:
-        report.skipped.append({"path": str(DEV_RUNTIME / "rollback-*"), "reason": f"WD: {problem}"})
-        return
     for copy in old:
+        # Checked before each copy: a backup may start, or the disk go away, during the run.
+        problem = wd_problem()
+        if problem:
+            report.skipped.append({"path": str(copy), "reason": f"WD: {problem}"})
+            continue
         archive(
             f"dev-{copy.name}",
             DEV_RUNTIME,

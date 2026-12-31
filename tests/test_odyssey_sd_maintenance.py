@@ -28,6 +28,7 @@ def sd(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "WD", tmp_path / "wd")
     monkeypatch.setattr(module, "DEV_RUNTIME", tmp_path / "runtime")
     monkeypatch.setattr(module, "wd_problem", lambda: None)
+    monkeypatch.setattr(module, "wd_mounted", lambda: True)
     monkeypatch.setattr(module, "PROTECTED", (str(tmp_path / "prod") + "/",))
     return module, tmp_path
 
@@ -124,7 +125,7 @@ def test_without_a_safe_wd_rollbacks_stay_and_the_run_says_why(sd, monkeypatch) 
     report = module.Report(apply=True)
     module.rollbacks(report)
     assert len(list((tmp / "runtime").iterdir())) == 5
-    assert "backup en curso" in report.skipped[0]["reason"]
+    assert len(report.skipped) == 2 and "backup en curso" in report.skipped[0]["reason"]
 
 
 def test_old_cli_versions_go_but_the_current_and_running_ones_stay(sd, monkeypatch) -> None:
@@ -167,3 +168,14 @@ def test_rollback_age_comes_from_its_name_and_backup_shm_files_are_not_activity(
         "rollback-c-20261229",
     ]
     assert report.errors == []
+
+
+def test_if_the_wd_goes_away_after_writing_the_original_is_kept(sd, monkeypatch) -> None:
+    module, tmp = sd
+    source = _tree(tmp / "evidence", "closed")
+    monkeypatch.setattr(module, "wd_mounted", lambda: False)
+    report = module.Report(apply=True)
+    assert not module.archive(
+        "closed", tmp / "evidence", ["closed"], tmp / "wd/A", report, kind="manual"
+    )
+    assert source.exists() and "ya no está montado" in report.errors[0]
