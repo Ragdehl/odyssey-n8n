@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from odyssey_runtime import agent_capabilities as caps
 from odyssey_runtime import agent_templates
 from tests.runtime.test_personal_agents import ALEX, BEA, _op, _runtime, _vault_digest
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_quiron_template_is_a_guide_with_bounded_suggestions() -> None:
@@ -305,3 +309,21 @@ def test_preferences_exist_only_where_a_template_offers_them() -> None:
         agent_templates.current_preferences({"template_id": "quiron", "preferences": ""}, "es")
         is None
     )
+
+
+def test_the_default_preferences_ask_for_an_iris_diagram_and_an_own_text_is_kept() -> None:
+    """DEV feedback 31/12/2026: completing a note on a system of several pieces, Quirón never
+    asked Iris for a diagram (0 of 6 completions). The person's decision: the configurable
+    default, not the shared prompt, asks for it, to include it in the note when editing with
+    permission, and to name each piece in the request (Iris only sees the request words). An
+    instance with its own text keeps it; an instance on the default reads the new one."""
+    for language, words in (
+        ("es", ("pide a Iris un esquema", "inclúyelo en ella", "Iris solo ve tu petición")),
+        ("en", ("ask Iris for a diagram", "include it there", "Iris only sees your request")),
+    ):
+        text = agent_templates.preferences({"template_id": "quiron"}, language)["text"]
+        assert all(word in text for word in words), language
+    own = {"template_id": "quiron", "preferences": "Solo texto breve, sin esquemas."}
+    assert agent_templates.current_preferences(own, "es") == "Solo texto breve, sin esquemas."
+    shared = (ROOT / "odyssey_runtime" / "prompts" / "personal-agent.txt").read_text("utf-8")
+    assert "pide a Iris un esquema" not in shared

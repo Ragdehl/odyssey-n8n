@@ -300,3 +300,23 @@ En DEV no se creó ningún hilo ni origen de nota después de las 17:20:28, así
 - `REG-IRIS-REQUEST-NOTICE` (`tests/odyssey_web_notes.test.mjs`): con cambios sin guardar, el aviso aparece junto al botón, el editor y la petición conservan su texto y no se guarda nada; con el editor limpio, la petición se envía.
 - `REG-QUIRON-COMPLETE-WITH-VISUAL` (`tests/runtime/test_note_thread_instances.py`).
 
+## Esquemas de Iris desde las preferencias predeterminadas (31/12/2026, live autorizado de 4–6 llamadas)
+
+**Cambio probado (rama `feat/quiron-default-diagrams-20261231`, sin desplegar).** El texto predeterminado de las preferencias de Quirón, en español e inglés, añade lo siguiente: cuando explique un sistema con varios elementos y sus relaciones, una arquitectura o un flujo, pide a Iris un esquema con cada pieza, dónde está y cómo se conecta; si completa o edita la nota con permiso, lo incluye en ella, no se limita a sugerirlo; e Iris solo ve la petición, así que hay que nombrarle cada pieza y cada relación.
+
+Cosas que no cambian:
+- El prompt común y las instrucciones de Quirón.
+- Un texto propio de la persona.
+
+**Live (cuenta B sintética nueva, 6 llamadas, 0,0056 USD; evidencia en el directorio de estado).**
+- **L1, instancia con el texto predeterminado, «Completa esta nota»** en una nota casi vacía sobre cómo viaja una petición web: **FAIL**.
+  - Correcto: el enrutado fue a la instancia y esta recibió el predeterminado nuevo. El contenido siguió las preferencias (ejemplo de principio a fin, piezas una a una, recorrido, síntesis y práctica) y el historial quedó idéntico.
+  - El fallo: emitió un único cambio de texto (`replace`) y no pidió ningún visual. Iris no recibió nada.
+- **L2, instancia con texto propio «Solo texto breve, sin esquemas ni diagramas»:** NO_EVALUABLE.
+  - El enrutado eligió la instancia, pero su llamada era la 7.ª y el tope del arnés la bloqueó, así que el turno quedó en `GUIDE_UNAVAILABLE`.
+  - Que el texto propio se conserva y es el que recibe el modelo está comprobado offline.
+
+**Conclusión.** Con las preferencias como entrada, el modelo sigue su estilo de redacción pero no decide añadir un bloque visual: van 0 de 7 completados. Iris y el ejecutor funcionan cuando se les pide (C6, C6I y `REG-QUIRON-COMPLETE-WITH-VISUAL`).
+
+No he desplegado ni he iterado más prompts: superaría las llamadas autorizadas y obliga a decidir dónde va la regla. Fallo registrado como `REG-QUIRON-DEFAULT-DIAGRAM`.
+
