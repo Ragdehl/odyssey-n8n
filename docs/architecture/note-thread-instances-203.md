@@ -234,3 +234,42 @@ En las dos, cada turno recibió el texto actual (el mismo digest).
 - No se ha iterado el prompt.
 
   Ambos necesitan live autorizado. Hasta entonces son NO_EVALUABLE, no PASS.
+
+## Preferencias de aprendizaje por instancia (petición de la persona, 31/12/2026)
+
+**Motivo.** En uso real, una nota teórica de definiciones encadenadas sobre un protocolo (host, cliente, servidor) bloqueaba a la persona aunque la releyera. Le funcionó mucho mejor partir de una petición concreta que ya conocía, ver un esquema del conjunto con cada pieza en su sitio, que le explicaran después el papel de cada pieza, y no recibir conceptos nuevos hasta tener el modelo mental.
+
+**Qué hay ahora.**
+- En Ajustes, cada instancia de Quirón tiene un campo de texto libre: «Cómo quiero aprender y que redacte mis notas».
+- Empieza con un texto pedagógico predeterminado, visible y editable. Pide un ejemplo concreto primero, una imagen del conjunto, los conceptos de uno en uno, nada de cadenas de definiciones y una síntesis para repasar.
+- La persona puede sustituirlo por completo, o volver al texto predeterminado.
+
+**Mecanismo.** No hay prompt, jerarquía ni flujo nuevo: se reutiliza lo que ya existe.
+- **La plantilla.** `config/agent-templates/quiron.json` declara, en cada idioma, `definitions.<idioma>.preferences` con `label`, `hint` y `default`. Una plantilla que no lo declare no ofrece el campo.
+- **Lo que guarda la instancia.** El ajuste de instancia (`agent_instance`, el mismo de alias y ámbito) guarda `preferences` solo cuando la persona escribe su propio texto.
+  - Una instancia sin texto propio lee el predeterminado de la plantilla. Es el caso de todas las anteriores y de todas las nuevas, porque la activación no guarda nada. Así no hay migración y no se pierde ninguna configuración.
+  - Guardar el texto predeterminado sin cambios deja la instancia en el predeterminado; `null` vuelve a él.
+  - Un texto vacío significa «ninguna preferencia».
+  - Un texto propio nunca se sustituye, aunque el predeterminado cambie después.
+- **Lo que recibe el modelo.** El agente lo recibe en `agent.preferences` desde `agent_chat.turn_context`. Ese contexto alimenta la conversación y también los cambios editoriales, porque el completado y la edición de la nota los produce el mismo turno.
+- **El prompt.** `personal-agent.txt` añade una sola frase en INPUT: síguelo en `answer` y en `editorial_changes`, dentro de las instrucciones y los permisos. No pide escribir ni concede nada.
+- **Lo que no cambia.**
+  - Las instrucciones de Quirón y su política base no cambian, y tampoco su lista de textos anteriores (`superseded_instructions`).
+  - Los permisos, el consentimiento y su historial no se tocan. `notes.editorial` sigue siendo un permiso aparte, y escribir sigue exigiendo una petición explícita.
+  - No se modifica ninguna nota existente.
+
+**Pruebas (offline).**
+- **Python.** `test_each_quiron_instance_has_its_own_preferences_with_the_default_as_fallback` comprueba:
+  - el valor predeterminado en una instancia sin texto, y el aislamiento entre dos instancias;
+  - la edición y la persistencia, y que guardar el predeterminado no lo convierte en texto propio;
+  - el texto vacío, la vuelta al predeterminado con `null` y el límite de 3000 caracteres;
+  - que el modelo recibe el texto de cada instancia, que los permisos y el historial no cambian y que la bóveda queda intacta.
+- `test_preferences_exist_only_where_a_template_offers_them` comprueba que el campo solo existe si la plantilla lo ofrece.
+- La frase del prompt queda fijada en `test_personal_activation.py`.
+- **Web.** El test web cubre mostrar, guardar y volver al predeterminado.
+- **Resultado.**
+  - Smoke móvil a 390 px con datos sintéticos.
+  - pytest: 2484 passed. Web: 366/366.
+
+**Pendiente.** Comprobar con una IA real si el contenido sigue de verdad las preferencias: ejemplo primero, conceptos de uno en uno, síntesis final. Necesita live autorizado; hasta entonces es NO_EVALUABLE.
+

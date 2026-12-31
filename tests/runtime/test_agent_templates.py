@@ -230,3 +230,78 @@ def test_a_new_instance_has_nothing_to_offer_and_a_missing_capability_is_offered
     assert [row["capability_id"] for row in offers] == ["notes.editorial"]
     # An agent written with Gaia (no template) is never offered anything here.
     assert personal_agents.grant_offers({"permissions": {}}) == []
+
+
+def test_each_quiron_instance_has_its_own_preferences_with_the_default_as_fallback(
+    tmp_path,
+) -> None:
+    """31/12/2026 (the person's request after a theory note on MCP blocked them): each Quirón
+    instance shows an editable text on how the person wants to learn and have notes written.
+    An instance that never changed it, earlier or new, reads the template's default; a saved
+    text is the instance's own, kept apart from other instances and never replaced by a later
+    default; it reaches the model in ``agent.preferences``; it grants nothing and writes no
+    note."""
+    from odyssey_runtime import agent_chat
+
+    runtime, executed = _runtime(tmp_path)
+    before = _vault_digest(tmp_path)
+    first = _activated(runtime, ALEX, "gaia-one")
+    second = _activated(runtime, ALEX, "gaia-two")
+    default = agent_templates.get("quiron")["definitions"]["es"]["preferences"]["default"]
+    assert default.startswith("Empieza por un problema real y familiar para mí.")
+    # Activation stores no text: earlier instances and new ones alike read the default.
+    assert "preferences" not in first and "preferences" not in second
+
+    def view(agent, **changes):
+        return _op(runtime, ALEX, "agent_instance", agent_id=agent["agent_id"],
+                   language="es", **changes)  # fmt: skip
+
+    shown = view(first)["preferences"]
+    assert (shown["text"], shown["customized"]) == (default, False)
+    assert shown["label"] and shown["hint"]
+    # Saving the default unchanged keeps the instance on the default.
+    same = view(first, expected_revision=first["revision"], preferences=default + "\n")
+    assert same["preferences"]["customized"] is False
+    # The person rewrites it for the first instance only.
+    own = "Usa analogías de cocina y termina con tres preguntas."
+    saved = view(first, expected_revision=same["agent"]["revision"], preferences=own)
+    assert (saved["preferences"]["text"], saved["preferences"]["customized"]) == (own, True)
+    assert view(second)["preferences"]["text"] == default
+    # Permissions, consent and their history are untouched: preferences are no grant.
+    assert saved["agent"]["permissions"] == first["permissions"]
+    assert saved["agent"]["permission_history"] == first["permission_history"]
+    # What the model receives, for each instance.
+    stored = {first["agent_id"]: saved["agent"], second["agent_id"]: view(second)["agent"]}
+
+    def received(agent_id):
+        context = agent_chat.turn_context(
+            stored[agent_id], memory={"entries": []}, journal={"proposals": [], "actions": []},
+            history=[], reminders=None, message="Completa esta nota", language="es",
+            clock={"now": "2026-12-31T10:00:00+01:00", "timezone": "Europe/Madrid"},
+            local_date="2026-12-31")  # fmt: skip
+        return context["agent"]["preferences"], context["grants"]
+
+    assert received(first["agent_id"])[0] == own
+    assert received(first["agent_id"])[1] == received(second["agent_id"])[1]
+    assert received(second["agent_id"])[0] == default
+    # Whatever the template's default becomes, the person's text is the instance's own.
+    assert agent_templates.current_preferences(stored[first["agent_id"]], "es") == own
+    # Empty means none; null reads the default again.
+    cleared = view(first, expected_revision=saved["agent"]["revision"], preferences="")
+    assert cleared["preferences"]["text"] == "" and cleared["preferences"]["customized"] is True
+    reset = view(first, expected_revision=cleared["agent"]["revision"], preferences=None)
+    assert reset["preferences"] == {**shown}
+    with pytest.raises(Exception, match="too long"):
+        view(first, expected_revision=reset["agent"]["revision"], preferences="x" * 3001)
+    assert executed == [] and _vault_digest(tmp_path) == before
+
+
+def test_preferences_exist_only_where_a_template_offers_them() -> None:
+    assert agent_templates.preferences({"name": "Euterpe"}, "es") is None
+    assert agent_templates.current_preferences({"name": "Euterpe"}, "es") is None
+    english = agent_templates.preferences({"template_id": "quiron"}, "en")
+    assert english["text"].startswith("Start from a real problem")
+    assert (
+        agent_templates.current_preferences({"template_id": "quiron", "preferences": ""}, "es")
+        is None
+    )

@@ -1759,6 +1759,8 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .instance-scope-notes li span, .instance-scope-excluded li span { flex: 1 1 10rem; min-width: 0; }
 .instance-alias-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; }
 .instance-alias-row .gaia-field { flex: 1 1 12rem; min-width: 0; }
+.instance-preferences-text { width: 100%; box-sizing: border-box; resize: vertical; min-height: 9rem; font: inherit; line-height: 1.45; }
+.instance-preferences-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .instance-change summary { cursor: pointer; color: var(--accent-strong); padding: .3rem 0; }
 
 /* Olimpo UX (#190): one portrait per template with its instances inside; the everyday sheet

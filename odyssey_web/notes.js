@@ -5774,6 +5774,7 @@ function personalSheet(agent, state, documentImpl, rerender, onBack, onEdit, onT
   actions.append(edit, remove);
   const body = [
     state.instance ? sheetSection(documentImpl, "instance.scope", instanceSection(agent, state.instance, documentImpl, state.saveInstance), "scope") : null,
+    state.instance?.preferences ? preferencesSection(state.instance.preferences, documentImpl, state.saveInstance) : null,
     state.activation ? sheetSection(documentImpl, "activation.title", activationSection(agent, state.activation, documentImpl, {
       call: olimpoCall, reload: state.reloadActivation}), "activation") : null,
     section("personal.mission", agent.mission, "mission"),
@@ -5789,6 +5790,29 @@ function personalSheet(agent, state, documentImpl, rerender, onBack, onEdit, onT
     globalThis.setTimeout?.(() => target?.scrollIntoView?.({block: "start"}), 0);
   }
   return sheet;
+}
+
+/** How the person wants this instance to work with them (31/12/2026): a free text the template
+ * offers with a default; the person rewrites it, or goes back to the default. It grants nothing. */
+function preferencesSection(preferences, documentImpl, save) {
+  const block = documentImpl.createElement("section");
+  block.className = "olimpo-sheet-section instance-preferences"; block.dataset.section = "preferences";
+  const heading = documentImpl.createElement("h3"); heading.textContent = preferences.label;
+  const hint = element(documentImpl, "p", "gaia-hint", preferences.hint);
+  const input = element(documentImpl, "textarea", "gaia-input instance-preferences-text");
+  input.name = "preferences"; input.rows = 8; input.maxLength = preferences.max ?? 3000; input.value = preferences.text ?? "";
+  input.setAttribute("aria-label", preferences.label);
+  const actions = element(documentImpl, "div", "instance-preferences-actions");
+  const keep = element(documentImpl, "button", "gaia-secondary instance-save-preferences", t("instance.savePreferences")); keep.type = "button";
+  keep.addEventListener("click", () => void save({preferences: input.value}));
+  actions.append(keep);
+  if (preferences.customized) {
+    const reset = element(documentImpl, "button", "gaia-secondary instance-reset-preferences", t("instance.resetPreferences")); reset.type = "button";
+    reset.addEventListener("click", () => void save({preferences: null}));
+    actions.append(reset);
+  }
+  block.append(heading, hint, input, actions);
+  return block;
 }
 
 // The sheet section to bring into view after the next render (the «Permisos» access).

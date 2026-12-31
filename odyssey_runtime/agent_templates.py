@@ -28,6 +28,7 @@ CANONICAL_SCHEMA = Path(__file__).resolve().parents[1] / "config" / "note-schema
 _ID = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 SPACE_KINDS = frozenset({"notes", "schedule", "reminders", "memory", "insights"})
 MAX_SPACE_SECTIONS = 8
+MAX_PREFERENCES = 3000
 NATIVE_PORTRAITS = frozenset({"quiron"})
 
 
@@ -171,6 +172,15 @@ def _load(template_id: str) -> dict[str, Any]:
         for key, value in superseded.items()
     ):
         raise AgentTemplateError("superseded instructions map digests to a defined language")
+    for texts in record["definitions"].values():
+        shown = texts.get("preferences") if isinstance(texts, dict) else None
+        if shown is not None and not (
+            isinstance(shown, dict)
+            and set(shown) == {"label", "hint", "default"}
+            and all(isinstance(value, str) and value.strip() for value in shown.values())
+            and len(shown["default"]) <= MAX_PREFERENCES
+        ):
+            raise AgentTemplateError("template preferences are a label, a hint and a default")
     record["space"] = check_space(record.get("space", []))
     if "scope" in record:
         record["scope"] = check_scope(record["scope"])
@@ -212,6 +222,44 @@ def current_instructions(agent: Mapping[str, Any]) -> Any:
     language = (record.get("superseded_instructions") or {}).get(digest)
     texts = record["definitions"].get(language) if isinstance(language, str) else None
     return texts["instructions"] if isinstance(texts, Mapping) else instructions
+
+
+def preferences(agent: Mapping[str, Any], language: str) -> dict[str, Any] | None:
+    """How the person wants this instance to work with them (31/12/2026): a free text the
+    template offers with a default, which the person may rewrite for each instance.
+
+    ``None`` when the agent's template offers none. An instance that never changed it (every
+    instance activated before the field existed, and every new one) reads the template's
+    default in ``language``; once the person saves a text, that text is the instance's own and
+    a later default never replaces it. ``text`` is what the agent receives; empty means none.
+    """
+    template_id = agent.get("template_id")
+    if not isinstance(template_id, str):
+        return None
+    try:
+        record = get(template_id)
+    except AgentTemplateError:
+        return None
+    texts = record["definitions"].get(language[:2]) or record["definitions"]["es"]
+    shown = texts.get("preferences")
+    if shown is None:
+        return None
+    own = agent.get("preferences")
+    customized = isinstance(own, str)
+    return {
+        "label": shown["label"],
+        "hint": shown["hint"],
+        "default": shown["default"],
+        "text": own if customized else shown["default"],
+        "customized": customized,
+        "max": MAX_PREFERENCES,
+    }
+
+
+def current_preferences(agent: Mapping[str, Any], language: str) -> str | None:
+    """The text the agent receives (see ``preferences``), or ``None`` when there is none."""
+    shown = preferences(agent, language)
+    return shown["text"] or None if shown is not None else None
 
 
 def template_ids() -> list[str]:
