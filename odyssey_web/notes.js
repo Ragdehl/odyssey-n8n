@@ -4,9 +4,8 @@ import {createIcon} from "./icons.js";
 import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "./speaker-identities.js";
 import {uiPropertyLabel, uiText as t} from "./ui-text.js";
 import {renderInsightsChart} from "./insights-chart.js";
-import {appendTextWithPhotos, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";
+import {appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";
 import {renderVisual} from "./visual.js";
-import {notebookEditor} from "./notebook.js";
 import {mnemosynePanel} from "./mnemosyne.js";
 
 const TYPE_PRESENTATION = Object.freeze({

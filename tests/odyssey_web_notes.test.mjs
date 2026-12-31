@@ -235,7 +235,6 @@ async function mountNotes({requestNotes, confirmImpl = () => true, options = {}}
   globalThis.__odysseyTestMnemosyne = await import("../odyssey_web/mnemosyne.js");
   globalThis.__odysseyTestRich = await import("../odyssey_web/rich-content.js");
   globalThis.__odysseyTestVisual = await import("../odyssey_web/visual.js");
-  globalThis.__odysseyTestNotebook = await import("../odyssey_web/notebook.js");
   const source = await readFile(new URL("../odyssey_web/notes.js", import.meta.url), "utf8");
   const testable = source
     .replace(
@@ -249,9 +248,8 @@ async function mountNotes({requestNotes, confirmImpl = () => true, options = {}}
     .replace('import {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} from "./speaker-identities.js";', "const {ADDRESSABLE_AGENTS, createSpeakerAvatarFor, portraitUrl, speakerIdentity} = globalThis.__odysseyTestSpeakers;")
     .replace('import {renderInsightsChart} from "./insights-chart.js";', "const {renderInsightsChart} = globalThis.__odysseyTestChart;")
     .replace('import {mnemosynePanel} from "./mnemosyne.js";', "const {mnemosynePanel} = globalThis.__odysseyTestMnemosyne;")
-    .replace('import {appendTextWithPhotos, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";', "const {appendTextWithPhotos, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} = globalThis.__odysseyTestRich;")
+    .replace('import {appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} from "./rich-content.js";', "const {appendTextWithPhotos, notebookEditor, renderRichBlock, renderThreadText, saveToNoteButton, uploadPayload} = globalThis.__odysseyTestRich;")
     .replace('import {renderVisual} from "./visual.js";', "const {renderVisual} = globalThis.__odysseyTestVisual;")
-    .replace('import {notebookEditor} from "./notebook.js";', "const {notebookEditor} = globalThis.__odysseyTestNotebook;")
     .replace('import {uiPropertyLabel, uiText as t} from "./ui-text.js";', "const {uiPropertyLabel, uiText: t} = globalThis.__odysseyTestUiText;")
     .replace("function humanFormat(field) {", "const humanFormat = globalThis.__odysseyTestHumanFormat = function humanFormat(field) {");
   const {mountNotes: mount} = await import(

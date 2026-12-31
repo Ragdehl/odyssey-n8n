@@ -82,7 +82,6 @@ def test_inventory_is_the_complete_explicit_ui2_product_surface() -> None:
         ("GET", "/api/reminders.js", "static"),
         ("GET", "/api/mnemosyne.js", "static"),
         ("GET", "/api/rich-content.js", "static"),
-        ("GET", "/api/notebook.js", "static"),
         ("GET", "/api/visual.js", "static"),
         ("GET", "/api/progress.js", "static"),
         ("GET", "/api/preferences.js", "static"),

@@ -66,7 +66,7 @@ Tests: `tests/core/test_editorial_content.py` (REG-EDITORIAL-187), `tests/core/t
 
 Pidió pestañas reales en cualquier nota, un contenido estilo cuaderno, menciones «@» con el selector común de notas y comprobar la recuperación contextual de Atlas/Hermes, no solo `read_notes`. Antes de tocar nada se comprobó DEV: `c08f05ae`, marcador web y assets versionados con `?v=<commit>` coincidentes, y `push-sw.js` sin caché de fetch. Las capturas, por tanto, mostraban la versión desplegada.
 
-**Vista** (`odyssey_web/notes.js`, `odyssey_web/notebook.js`):
+**Vista** (`odyssey_web/notes.js`; el cuaderno vive en `odyssey_web/rich-content.js`, junto a `richComposer` y `renderRichBlock`, para no abrir una ruta pública nueva en el túnel de DEV):
 - **Pestañas.** Toda nota tiene tres pestañas reales (`role="tablist"`, flechas izquierda/derecha):
   - **Contenido**: el contenido editorial en modo lectura limpio, sin botones en los bloques;
   - **Historial**: los facts propios y los entrantes;

@@ -357,7 +357,6 @@ def test_every_reachable_local_browser_module_has_a_static_workflow_route() -> N
         "insights.js",
         "insights-chart.js",
         "rich-content.js",
-        "notebook.js",
         "visual.js",
     }
 
