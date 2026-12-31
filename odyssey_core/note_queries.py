@@ -213,6 +213,9 @@ class BacklinkOccurrence:
     heading: tuple[NoteBodySegment, ...] | None
     block: NoteBodyBlock
     recorded_date: str | None = None
+    # #187: the link is in the source note's editorial content (text the person wrote, such as
+    # an «@» mention), not in its history of facts. Same boundary as ``editorial.region``.
+    in_content: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -772,14 +775,26 @@ def _backlink_occurrences(
         atomic_facts = ()
     facts_by_locator = {fact.locator: fact for fact in atomic_facts}
     heading_text = ""
-    for block in _presentation_blocks(
+    # The editorial region always ends at a block boundary (a level-one heading or a fact's list
+    # item), so its blocks are the first ones the full body projects.
+    content_blocks = len(
+        _presentation_blocks(
+            body[: editorial.region(body)[1]],
+            resolve,
+            source_id=source_id,
+            notes_by_id=notes_by_id,
+            historical_name=historical_name,
+        )
+    )
+    projected = _presentation_blocks(
         body,
         resolve,
         atomic_facts,
         source_id=source_id,
         notes_by_id=notes_by_id,
         historical_name=historical_name,
-    ):
+    )
+    for position, block in enumerate(projected):
         occurrences = sum(segment.target_id == target_id for segment in block.segments)
         occurrences += sum(chip.get("target_id") == target_id for chip in block.reference_chips)
         if block.kind == "heading":
@@ -787,7 +802,9 @@ def _backlink_occurrences(
                 count += occurrences
                 block_count += 1
                 if len(snippets) < _BACKLINK_OCCURRENCE_LIMIT:
-                    snippets.append(BacklinkOccurrence(None, block))
+                    snippets.append(
+                        BacklinkOccurrence(None, block, in_content=position < content_blocks)
+                    )
             heading = block.segments
             heading_text = "".join(segment.text for segment in block.segments)
             continue
@@ -806,7 +823,11 @@ def _backlink_occurrences(
                     )
                     if recorded_date is None:
                         recorded_date = _git_fact_recorded_date(repository_root, source_path, fact)
-            snippets.append(BacklinkOccurrence(heading, block, recorded_date))
+            snippets.append(
+                BacklinkOccurrence(
+                    heading, block, recorded_date, in_content=position < content_blocks
+                )
+            )
     return count, tuple(snippets), block_count > len(snippets)
 
 

@@ -161,6 +161,10 @@ def _detach_fact_span(
 
 
 _BLOCK_ID = re.compile(r"[A-Za-z0-9_-]{6,80}")
+# A mention chosen in the editorial editor: the selected note's id and the visible label.
+_EDITORIAL_MENTION = re.compile(
+    r"\[\[@([0-9A-Za-z][0-9A-Za-z_.:-]{0,127})\|([^\[\]|\r\n]{1,200})\]\]"
+)
 _RICH_KINDS = {
     "link_card": rich_blocks.LINK_CARD,
     "visual": rich_blocks.VISUAL,
@@ -1011,8 +1015,21 @@ class DirectNoteMutationService:
         path, note, source_hash = self._load_current(
             note_id, expected_revision, expected_source_hash
         )
+
+        def render_block(block: Mapping[str, Any], position: int) -> str:
+            # A new block at its position (#187 notebook): the insert checks, a per-block id.
+            markdown, _ = rich_block_markdown(block, f"{request_id}:{position}")
+            return (
+                self._bind_mentions(note_id, markdown) if block.get("kind") == "text" else markdown
+            )
+
         try:
-            body = editorial.rewrite(note.content, blocks)
+            body = editorial.rewrite(
+                note.content,
+                blocks,
+                render_block=render_block,
+                bind_text=lambda text: self._bind_mentions(note_id, text),
+            )
         except editorial.EditorialError as error:
             raise DirectNoteMutationError(error.code) from error
         if body == note.content:
@@ -1510,6 +1527,24 @@ class DirectNoteMutationService:
         """Read revision, hash and canonical type of an already selected active note."""
         _, note, source_hash = self._read_current(note_id)
         return note.metadata["revision"], source_hash, note.metadata["type"]
+
+    def _bind_mentions(self, note_id: str, text: str) -> str:
+        """Turn each chosen mention ``[[@<note id>|label]]`` into the stable wikilink Core writes
+        for fact references, ``[[path|label]]`` (#187 «@» mentions). Only a note the person picked
+        from the notes selector: the id must ground in one active note other than this one.
+        """
+
+        def bind(match: re.Match[str]) -> str:
+            target_id, label = match.group(1), match.group(2).strip()
+            if target_id == note_id or not label:
+                raise DirectNoteMutationError("EDITORIAL_MENTION_UNAVAILABLE")
+            try:
+                target_path, _, _ = self._read_current(target_id)
+            except DirectNoteMutationError as error:
+                raise DirectNoteMutationError("EDITORIAL_MENTION_UNAVAILABLE") from error
+            return f"[[{_wikilink_target(target_path)}|{label}]]"
+
+        return _EDITORIAL_MENTION.sub(bind, text)
 
     def _read_current(self, note_id: str) -> tuple[str, Any, str]:
         """Ground a selected identity in one unique active canonical note."""

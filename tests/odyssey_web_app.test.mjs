@@ -3012,6 +3012,59 @@ test("a note's + opens a new thread whose origin is that note: text unchanged, t
   assert.equal(submissions.length, 1);
 });
 
+test("#187: «Crear con Iris» in a note opens that note's thread addressed to Iris, as «@Iris» would", async () => {
+  const submissions = [];
+  const page = await mountApp({
+    turns: [], conversations: [],
+    createSubmission: (request, _crypto, conversationId) => {
+      const submission = {request, requestId: `i-${submissions.length + 1}`, conversationId};
+      submissions.push(submission);
+      return submission;
+    },
+    requestProductResult: () => new Promise(() => {}),
+  });
+  page.document.dispatchEvent({type: "odyssey:add-fact-from-note", detail: {note: {note_id: "proyecto", name: "Proyecto", type: "project"}, text: "Un esquema de las etapas", addressed_agent: "iris"}});
+  // Only Iris can be chosen this way; any other value is the ordinary note thread.
+  page.document.dispatchEvent({type: "odyssey:add-fact-from-note", detail: {note: {note_id: "proyecto", name: "Proyecto", type: "project"}, text: "Otra cosa", addressed_agent: "hefesto"}});
+  await flush();
+  assert.deepEqual(submissions.map((item) => [item.request, item.originNoteId, item.addressedAgent]), [
+    ["Un esquema de las etapas", "proyecto", "iris"], ["Otra cosa", "proyecto", undefined],
+  ]);
+  assert.ok(submissions[0].conversationId, "a new thread, which Iris's addressed turn needs");
+});
+
+test("REG-IRIS-SAVE-SHAPE: Iris's illustration in a note's thread is kept in that note, in the shape Core accepts", async () => {
+  const spec = {title: "Etapas", viewBox: [0, 0, 360, 120], elements: [{type: "rect", x: 10, y: 10, width: 80, height: 40, fill: "accent"}], origin: "iris"};
+  const notes = [];
+  let resolveResult;
+  const page = await mountApp({
+    turns: [], conversations: [],
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "iris-save", conversationId}),
+    requestProductResult: () => new Promise((resolve) => { resolveResult = resolve; }),
+    notesController: {requestNotes: async ({operation, payload}) => {
+      notes.push({operation, payload});
+      if (operation === "detail") return {mutation: {revision: 7, source_hash: "e".repeat(64)}};
+      return {details: {block_id: "b0123456789abcde"}};
+    }},
+  });
+  page.document.dispatchEvent({type: "odyssey:add-fact-from-note", detail: {note: {note_id: "proyecto", name: "Proyecto", type: "project"}, text: "Un esquema", addressed_agent: "iris"}});
+  await flush();
+  resolveResult({request_id: "iris-save", status: "completed", kind: "acknowledgement", message: "Un esquema de las etapas.",
+    presentations: [{unit_id: "iris", speaker_id: "iris", text: "Un esquema de las etapas.", visual: spec}]});
+  await flush();
+  const figure = page.elements.conversation.querySelector(".thread-illustration");
+  assert.ok(figure, "Iris's illustration is drawn in the thread");
+  figure.querySelector(".rich-save-toggle").click();
+  const suggested = figure.querySelector(".rich-save-suggested");
+  assert.match(suggested.textContent, /Proyecto/);
+  assert.equal(notes.some((item) => item.operation === "insert_rich_block"), false, "nothing saved until the person keeps it");
+  suggested.click();
+  await flush();
+  const insert = notes.find((item) => item.operation === "insert_rich_block");
+  // Core checks `data` as the specification itself (rich_block_markdown); `{spec}` was refused.
+  assert.deepEqual([insert.payload.note_id, insert.payload.block], ["proyecto", {kind: "visual", data: spec}]);
+});
+
 // #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
 function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false, rootReason = "invalid", legacy = false, pending = false, templates = null} = {}) {
   const calls = [];

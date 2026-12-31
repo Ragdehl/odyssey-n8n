@@ -356,3 +356,35 @@ def test_the_cost_of_an_iris_answer_counts_every_call_she_made() -> None:
     # The synthetic visual call: 10 in, 20 out; Atlas and chart: 1000 in, 500 out each.
     expected = (10 * 0.10 + 20 * 0.50 + 2 * (1000 * 0.10 + 500 * 0.50)) / 1_000_000
     assert abs(cost["amount_usd"] - expected) < 1e-9
+
+
+def test_crear_con_iris_from_a_note_is_her_addressed_turn_in_that_note_s_thread(world) -> None:  # noqa: F811
+    """#187 (31/12/2026): a note's «Crear con Iris» opens the note's thread addressed to Iris.
+
+    The same two existing inputs the page already sends (the origin note and «@Iris») reach Iris
+    unchanged; nothing is written to the note until the person keeps the result.
+    """
+    runtime = world["host"].composition(ANA)
+    visual = _Visual(_ready(SPECS["architecture"], "Un esquema de las etapas."))
+    runtime.insights_service.iris_visual_interpreter = visual
+    before = (runtime.notes_service.repository.root / "people/ana-demo.md").read_bytes()
+    result = runtime.execute_product(
+        "un esquema de las etapas del proyecto",
+        "iris-n1",
+        "thread-n",
+        ANA,
+        None,
+        addressed_agent="iris",
+        origin_note_id="ana-demo",
+    )
+    assert result["status"] == "completed", result
+    (presentation,) = result["presentations"]
+    assert presentation["speaker_id"] == "iris" and presentation["visual"]["origin"] == "iris"
+    assert visual.calls[0]["request"] == "un esquema de las etapas del proyecto"
+    root = runtime.conversation_root_resolver.resolve(ANA.stable_user_id)
+    from odyssey_runtime import note_origins
+
+    assert (
+        note_origins.read_origin(root, "thread-n", runtime.queue_workspace)["note_id"] == "ana-demo"
+    )
+    assert (runtime.notes_service.repository.root / "people/ana-demo.md").read_bytes() == before

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -141,11 +141,20 @@ def checked_text(value: Any) -> str:
     return text
 
 
-def rewrite(content: str, items: Sequence[Mapping[str, Any]]) -> str:
+def rewrite(
+    content: str,
+    items: Sequence[Mapping[str, Any]],
+    *,
+    render_block: Callable[[Mapping[str, Any], int], str] | None = None,
+    bind_text: Callable[[str], str] | None = None,
+) -> str:
     """The body with its editorial region replaced by ``items``, in order; history untouched.
 
-    Each item is ``{"keep": key}`` (an existing block, unchanged) or ``{"text": markdown}`` (new
-    or edited text). A block left out is removed: the person edited the content explicitly.
+    Each item is ``{"keep": key}`` (an existing block, unchanged), ``{"text": markdown}`` (new
+    or edited text) or ``{"block": {...}}`` (a new rich block, rendered by ``render_block`` with
+    the same checks as ``insert_rich_block``, so a block can go at any position). ``bind_text``
+    turns the person's chosen note mentions into the existing stable wikilinks. A block left out
+    is removed: the person edited the content explicitly.
     """
     if not isinstance(items, Sequence) or isinstance(items, str) or len(items) > MAX_BLOCKS:
         raise EditorialError("EDITORIAL_BLOCKS_INVALID")
@@ -166,7 +175,12 @@ def rewrite(content: str, items: Sequence[Mapping[str, Any]]) -> str:
             used.add(key)
             parts.append(current[key].markdown)
         elif "text" in item:
-            parts.append(checked_text(item["text"]))
+            text = checked_text(item["text"])
+            parts.append(bind_text(text) if bind_text is not None else text)
+        elif "block" in item and render_block is not None:
+            if not isinstance(item["block"], Mapping):
+                raise EditorialError("EDITORIAL_BLOCKS_INVALID")
+            parts.append(render_block(item["block"], len(parts)))
         else:
             raise EditorialError("EDITORIAL_BLOCKS_INVALID")
     return replace_region(content, "\n\n".join(parts))

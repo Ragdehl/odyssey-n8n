@@ -877,9 +877,12 @@ selectSurface("notes");
 
 /** Show the open thread's follow-up at its top right; nothing when it cannot be derived. */
 /** The note a thread was opened from, in its header: it opens that note. */
+// The open thread's origin note, offered first by «Guardar en una nota» (#187).
+let threadOriginNote = null;
 function renderThreadOrigin(origin) {
-  if (!threadOrigin) return;
   const valid = origin && typeof origin.note_id === "string" && typeof origin.name === "string";
+  threadOriginNote = valid ? {note_id: origin.note_id, name: origin.name} : null;
+  if (!threadOrigin) return;
   threadOrigin.hidden = !valid;
   threadOrigin.replaceChildren();
   threadOrigin.onclick = null;
@@ -1327,6 +1330,8 @@ document.addEventListener("odyssey:add-fact-from-note", (event) => {
     return;
   }
   submission.originNoteId = note.note_id;
+  // «Crear con Iris» in the note's content (#187): the same explicit «@Iris» the person can type.
+  if (event.detail?.addressed_agent === "iris") submission.addressedAgent = "iris";
   void sendSubmission(submission);
 });
 // A personal agent's request that the person confirmed (Olimpo, 24/12/2026): a normal thread
@@ -1652,7 +1657,7 @@ function appendThreadVisualization(message, visualization) {
   figure.append(saveToNoteButton({kind: "iris_snapshot", data: {
     chart: visualization.chart, columns: visualization.columns, rows: visualization.rows,
     title: visualization.chart?.title || "", captured_at: visualization.observed_at || "",
-  }}, {translate: t, documentImpl: document,
+  }}, {translate: t, documentImpl: document, suggest: () => threadOriginNote,
     request: (operation, payload) => requestNotes({endpoint: notesEndpoint, operation, payload})}));
   message.append(figure);
 }
@@ -1664,7 +1669,7 @@ function appendThreadIllustration(message, spec) {
   const figure = renderRichBlock({kind: "visual", data: {spec}}, {translate: t});
   if (!figure) return;
   figure.classList.add("thread-illustration");
-  figure.append(saveToNoteButton({kind: "visual", data: {spec}}, {translate: t, documentImpl: document,
+  figure.append(saveToNoteButton({kind: "visual", data: spec}, {translate: t, documentImpl: document, suggest: () => threadOriginNote,
     request: (operation, payload) => requestNotes({endpoint: notesEndpoint, operation, payload})}));
   message.append(figure);
 }

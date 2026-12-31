@@ -23,7 +23,7 @@ from typing import Any
 
 from odyssey_core import editorial
 from odyssey_core.context import ContextIndex, ContextIndexError, ContextRetrievalError, get_context
-from odyssey_core.note_queries import NotesQueryError, NotesQueryService
+from odyssey_core.note_queries import NotesQueryError, NotesQueryService, _presentation_blocks
 from odyssey_core.schema_types import writable_field_definition
 from odyssey_core.temporal_engine import parse_offset, parse_recurrence
 from odyssey_runtime.write_stages import (
@@ -443,7 +443,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
         "name": "explore_relations",
-        "description": "Read-only bounded neighbourhood of notes: for each expanded note its properties and facts, and its explicit relations in both directions (note-valued properties and links inside facts, with the fact text), from the same current Markdown as Notes backlinks. depth 1 or 2 per call; continue from relevant frontier notes with further calls. Notes expanded by earlier calls are not expanded again. max_neighbors bounds relations listed per note (omitted counts are reported). Edges are evidence of explicit relations, not of their meaning.",
+        "description": "Read-only bounded neighbourhood of notes: for each expanded note its properties and facts, and its explicit relations in both directions (note-valued properties; links inside facts, via link, with the fact text; links in other text the person wrote in the note, such as its editorial content, via text_link: not confirmed facts), from the same current Markdown as Notes backlinks. depth 1 or 2 per call; continue from relevant frontier notes with further calls. Notes expanded by earlier calls are not expanded again. max_neighbors bounds relations listed per note (omitted counts are reported). Edges are evidence of explicit relations, not of their meaning.",
         "strict": True,
         "parameters": {
             "type": "object",
@@ -712,7 +712,13 @@ class SingleAgent:
                                         "text": "",
                                     }
                                 )
-                for block in detail.body_blocks if detail else ():
+                # #187: blocks of the editorial region (text the person wrote) come first,
+                # with the same boundary Core uses for backlinks (``editorial.region``).
+                markdown = by_id[note_id].body
+                content_blocks = len(
+                    _presentation_blocks(markdown[: editorial.region(markdown)[1]], resolver)
+                )
+                for position, block in enumerate(detail.body_blocks if detail else ()):
                     targets = {
                         s.target_id
                         for s in block.segments
@@ -724,7 +730,9 @@ class SingleAgent:
                                 "from": note_id,
                                 "to": target,
                                 "direction": "out",
-                                "via": "link",
+                                # #187: a link in the note's editorial content (text the
+                                # person wrote, @ mentions) is not a confirmed fact.
+                                "via": "text_link" if position < content_blocks else "link",
                                 "text": text_of(block.segments)[:300],
                             }
                         )
@@ -751,7 +759,7 @@ class SingleAgent:
                                 "from": origin,
                                 "to": note_id,
                                 "direction": "in",
-                                "via": "link",
+                                "via": "text_link" if occurrence.in_content else "link",
                                 "text": text_of(occurrence.block.segments)[:300],
                             }
                         )

@@ -1792,3 +1792,61 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .note-editorial-controls button:disabled { opacity: .35; }
 .note-editorial-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 :root .note-metadata-editor .note-editorial-text { min-height: 4.5rem; max-height: 22rem; height: auto; padding: .45rem .55rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--page); box-shadow: none; line-height: 1.45; }
+
+/* #187 (31/12): real tabs in every note and the content as a notebook. */
+.note-tabs { margin-top: .9rem; }
+.note-tab-bar { display: flex; gap: .25rem; border-bottom: 1px solid var(--border, rgb(127 127 127 / 30%)); overflow-x: auto; scrollbar-width: none; }
+.note-tab { flex: 1 0 auto; min-height: 2.75rem; padding: .55rem .9rem; border: 0; border-bottom: 2px solid transparent; border-radius: .5rem .5rem 0 0; background: none; color: inherit; font: inherit; font-weight: 600; opacity: .7; cursor: pointer; }
+.note-tab[aria-selected="true"] { opacity: 1; border-bottom-color: var(--accent, currentColor); }
+.note-tab:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }
+.note-tab-panel { padding-top: .8rem; }
+.note-tab-panel[hidden] { display: none; }
+.note-content-panel .note-editorial { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.note-content-edit { margin-top: .9rem; }
+.note-relations-panel { display: grid; gap: .8rem; }
+.note-mentioned-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.note-mentioned-item { display: grid; gap: .2rem; }
+.note-mentioned-text { margin: 0; opacity: .85; }
+.note-notebook { margin: 0; padding: 0; border: 0; }
+.note-notebook .note-editorial-list { gap: .15rem; }
+.note-notebook-insert { display: grid; justify-items: center; gap: .35rem; }
+.note-notebook-insert-toggle { opacity: .55; min-width: 2.75rem; min-height: 2.25rem; }
+.note-notebook-insert-toggle[aria-expanded="true"], .note-notebook-insert-toggle:focus-visible { opacity: 1; }
+.note-notebook-menu { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; }
+.note-notebook-menu-item { min-height: 2.5rem; padding: .35rem .75rem; border-radius: 999px; }
+.note-notebook-insert .rich-composer { justify-self: stretch; }
+.note-notebook-block { display: grid; gap: .35rem; min-width: 0; }
+.note-editorial-heading { font-weight: 700; font-size: 1.05rem; }
+.note-editorial-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88rem; }
+.note-editorial-language { max-width: 12rem; font: inherit; font-size: .9rem; min-height: 2.25rem; padding: .25rem .5rem; border: 1px solid var(--border, rgb(127 127 127 / 30%)); border-radius: .45rem; background: var(--page, transparent); color: inherit; }
+.note-notebook .note-editorial-text { min-height: 2.75rem; padding: .45rem .55rem; border: 1px solid var(--border, rgb(127 127 127 / 30%)); border-radius: .5rem; background: var(--page, transparent); color: inherit; line-height: 1.45; font-size: 1rem; }
+
+.note-mention-list { position: static; margin: .1rem 0 0; padding: .25rem; list-style: none; max-height: 16rem; overflow-y: auto; border: 1px solid var(--border, rgb(127 127 127 / 30%)); border-radius: .6rem; background: var(--surface, var(--page, Canvas)); box-shadow: 0 6px 20px rgb(0 0 0 / 18%); }
+.note-mention-list[hidden] { display: none; }
+.note-mention-option { display: grid; gap: .05rem; padding: .5rem .6rem; min-height: 2.75rem; border-radius: .45rem; cursor: pointer; }
+.note-mention-option[aria-selected="true"], .note-mention-option:hover { background: rgb(127 127 127 / 14%); }
+.note-mention-meta { opacity: .7; }
+.note-content-panel { line-height: 1.55; overflow-wrap: anywhere; } .note-content-panel p { margin: .8rem 0; } .note-content-panel h3 { margin: 1.1rem 0 .35rem; font-size: 1.05rem; } .note-content-panel ul { margin: .7rem 0; padding-left: 1.25rem; }
+/* #187 (31/12/2026): a compact notebook on a phone. A block's controls and the insertion points
+   next to it show only while it is the one being edited; small targets, little space between. */
+.note-notebook { gap: .35rem; }
+.note-notebook .note-editorial-list { gap: 0; }
+.note-notebook .note-editorial-row { grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: .3rem .35rem; background: none; border: 1px solid transparent; border-radius: .5rem; }
+.note-notebook .note-editorial-row.is-active { border-color: var(--border, rgb(127 127 127 / 30%)); background: rgb(127 127 127 / 6%); }
+.note-notebook .note-editorial-controls { grid-column: 1; grid-row: auto; flex-direction: row; justify-content: flex-end; gap: .15rem; }
+.note-notebook .note-editorial-controls .icon-action { min-width: 2rem; min-height: 2rem; padding: .2rem; }
+.note-notebook .note-editorial-controls[hidden], .note-format-bar[hidden], .note-notebook-insert[hidden], .note-notebook .note-editorial-hint[hidden] { display: none; }
+.note-notebook-insert { gap: .2rem; justify-items: start; }
+.note-notebook .note-notebook-insert-toggle { min-width: 2rem; min-height: 1.75rem; padding: 0 .3rem; opacity: .45; }
+.note-notebook-menu { justify-content: flex-start; gap: .25rem; }
+.note-notebook-menu-item { min-height: 2.1rem; padding: .2rem .6rem; font-size: .9rem; }
+.note-notebook .note-editorial-text { min-height: 2.25rem; padding: .35rem .45rem; }
+.note-notebook-block[tabindex]:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: .4rem; }
+.note-format-bar { display: flex; flex-wrap: wrap; gap: .15rem; }
+.note-format { min-width: 2rem; min-height: 2rem; padding: .15rem .4rem; border: 1px solid var(--border, rgb(127 127 127 / 30%)); border-radius: .4rem; background: var(--page, transparent); color: inherit; font: inherit; font-size: .85rem; line-height: 1; cursor: pointer; }
+.note-format-bold { font-weight: 800; } .note-format-italic { font-style: italic; } .note-format-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.note-format svg { width: 1rem; height: 1rem; }
+.note-iris-request { display: grid; gap: .4rem; justify-self: stretch; }
+.note-content-panel code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: .05em .3em; border-radius: .3em; background: rgb(127 127 127 / 14%); }
+.rich-save-suggested { justify-self: start; margin-bottom: .35rem; }
+.rich-save-open { margin-top: .35rem; }

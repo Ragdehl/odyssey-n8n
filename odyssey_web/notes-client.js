@@ -343,6 +343,7 @@ function validateBacklinkSnippet(value) {
   }
   return {heading: value.heading === undefined ? null : value.heading.map(validateBodySegment),
     recorded_date: isText(value.recorded_date) ? value.recorded_date : null,
+    content: value.content === true,
     block: validateBodyBlock(value.block)};
 }
 function propertyLinks(value) {
