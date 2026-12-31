@@ -342,7 +342,9 @@ class AgentWritePlanner(SequentialWritePlanner):
         conversation_context: Sequence[Mapping[str, str]],
         addressed_agent: str,
     ) -> dict[str, Any]:
-        unit_agent = self._ADDRESSED_UNIT_AGENT[addressed_agent]
+        # One of the person's own agents (#203): Core already checked it is theirs; it answers
+        # the unit by its id.
+        unit_agent = self._ADDRESSED_UNIT_AGENT.get(addressed_agent, addressed_agent)
         self._begin_plan(user_request, conversation_context)
         plan = {
             "status": "completed",

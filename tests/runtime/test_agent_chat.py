@@ -387,6 +387,7 @@ def test_agent_turn_contract_is_strict_and_the_prompt_never_claims_effects():
         "reminder_changes",
         "delegations",
         "memory_entries",
+        "editorial_changes",
         "explanation",
     }
     delegation = schema["properties"]["delegations"]["items"]

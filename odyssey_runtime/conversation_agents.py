@@ -12,6 +12,8 @@ small record per conversation in the actor's own root, apart from the transcript
 from __future__ import annotations
 
 import hashlib
+import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -122,3 +124,57 @@ def bound_draft_id(actor: str, conversation_id: str) -> str:
 def relayed_turn_id(request_id: str) -> str:
     """Hefesto's turn for a handed-over request: its own ID, derived from the request's."""
     return f"hefesto-{_digest(request_id)[:32]}"
+
+
+# The person's own agents in an ordinary conversation (#203, 31/12/2026) -----------------------
+#
+# The single agent decides from the message's meaning that a SUPPORT unit belongs to the mission
+# of one of the person's own agents (``personal_agent``); which one is data, decided here without
+# AI. Candidates are the person's agents whose scope contains the conversation's origin note and
+# the agent that answered last in it. The one that answered last continues (the person chose it,
+# or it was the only one); else the only one whose scope holds the note; with several, the
+# person is asked and nothing is chosen for them.
+
+PERSONAL_AGENT = "personal_agent"
+_PERSONAL_ID = re.compile(r"^pa-[a-z0-9-]{1,60}$")
+
+
+def is_personal_id(value: Any) -> bool:
+    """A personal agent's id (``pa-…``), never a native agent's name."""
+    return isinstance(value, str) and _PERSONAL_ID.fullmatch(value) is not None
+
+
+def choose_personal(candidates: Sequence[Mapping[str, Any]]) -> tuple[str, list[str]]:
+    """``("agent", [id])``, ``("choice", [ids…])`` or ``("none", [])``; never a guess."""
+    last = [row["agent_id"] for row in candidates if row.get("answered_last")]
+    if last:
+        return "agent", last[:1]
+    in_scope = [row["agent_id"] for row in candidates if row.get("in_scope")]
+    if len(in_scope) == 1:
+        return "agent", in_scope
+    if in_scope:
+        return "choice", in_scope
+    return "none", []
+
+
+def candidates_line(candidates: Sequence[Mapping[str, Any]]) -> dict[str, str] | None:
+    """One factual context line for the single agent: the person's agents for this conversation."""
+    if not candidates:
+        return None
+    parts = []
+    for row in candidates:
+        notes = []
+        if row.get("in_scope"):
+            notes.append("its scope contains the note this conversation was opened from")
+        if row.get("answered_last"):
+            notes.append("it answered last in this conversation")
+        mission = str(row.get("mission") or "").strip()[:300]
+        parts.append(
+            f"«{row['label']}» (mission: {mission}; " + "; ".join(notes) + ")"
+            if mission
+            else f"«{row['label']}» (" + "; ".join(notes) + ")"
+        )
+    return {
+        "role": "assistant",
+        "text": "The person's own agents for this conversation: " + "; ".join(parts) + ".",
+    }

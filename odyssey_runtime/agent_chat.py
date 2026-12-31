@@ -38,7 +38,7 @@ from odyssey_core.observability import normalize_provider_usage
 from odyssey_core.reminders import ReminderError, normalize_spec
 
 from . import agent_capabilities as caps
-from . import agent_memory
+from . import agent_memory, agent_templates
 from .forge import DEFAULT_MODEL, DEFAULT_REASONING_EFFORT, ForgeResponseClient
 
 THREAD_PREFIX = "agent-"
@@ -72,6 +72,11 @@ _LOCAL_NAMES = {
     "Iris": {},
 }
 _VISUALS_LIMIT = 10
+EDITORIAL_CAPABILITY = "notes.editorial"
+MAX_EDITORIAL_CHANGES = 8
+# Changes the editorial content of the origin note: ``(changes, request_id)`` → ``{"note_id",
+# "name", "applied", "skipped", "undo_id"}`` (#203); Core applies them in one checked edit.
+EditorialExecutor = Callable[[Sequence[Mapping[str, Any]], str], Mapping[str, Any]]
 
 
 class AgentChatError(ValueError):
@@ -256,6 +261,37 @@ _TEXT: dict[str, dict[str, str]] = {
         "ca": "Ja no tinc permís per demanar-ho a {specialist}, així que no li ho he passat.",
         "fr": "Je n’ai plus l’autorisation de le demander à {specialist} : je ne l’ai pas transmis.",
         "en": "I no longer have permission to ask {specialist}, so I did not pass it on.",
+    },
+    # #203: the editorial content of the origin note, changed only on the person's explicit ask.
+    "editorial_done": {
+        "es": "He actualizado el contenido de «{name}».",
+        "ca": "He actualitzat el contingut de «{name}».",
+        "fr": "J’ai mis à jour le contenu de « {name} ».",
+        "en": "I updated the content of “{name}”.",
+    },
+    "editorial_partial": {
+        "es": "He actualizado el contenido de «{name}»; {count} de los cambios no se han podido aplicar.",
+        "ca": "He actualitzat el contingut de «{name}»; {count} dels canvis no s’han pogut aplicar.",
+        "fr": "J’ai mis à jour le contenu de « {name} » ; {count} des changements n’ont pas pu être appliqués.",
+        "en": "I updated the content of “{name}”; {count} of the changes could not be applied.",
+    },
+    "editorial_failed": {
+        "es": "No he podido cambiar el contenido de la nota; sigue como estaba.",
+        "ca": "No he pogut canviar el contingut de la nota; continua com estava.",
+        "fr": "Je n’ai pas pu modifier le contenu de la note ; il reste tel quel.",
+        "en": "I could not change the content of the note; it is as it was.",
+    },
+    "editorial_not_granted": {
+        "es": "No tengo permiso para editar el contenido de tus notas, así que no lo he cambiado.",
+        "ca": "No tinc permís per editar el contingut de les teves notes, així que no l’he canviat.",
+        "fr": "Je n’ai pas l’autorisation de modifier le contenu de vos notes : je ne l’ai pas changé.",
+        "en": "I am not allowed to edit the content of your notes, so I did not change it.",
+    },
+    "editorial_no_note": {
+        "es": "Solo puedo editar el contenido de la nota desde la que abriste la conversación; esta no viene de ninguna.",
+        "ca": "Només puc editar el contingut de la nota des de la qual vas obrir la conversa; aquesta no en ve de cap.",
+        "fr": "Je ne peux modifier que le contenu de la note depuis laquelle vous avez ouvert la conversation ; celle-ci n’en vient d’aucune.",
+        "en": "I can only edit the content of the note you opened the conversation from; this one comes from none.",
     },
     "rejected": {
         "es": "De acuerdo, no creo ese recordatorio.",
@@ -507,7 +543,11 @@ def _append(
     now: str,
     conversation_id: str | None = None,
 ) -> None:
-    store = LocalConversationStore(root, own_thread(agent_id, conversation_id))
+    # A proposal made in an ordinary conversation (#203) is answered there; else the agent's own.
+    ordinary = isinstance(conversation_id, str) and thread_ref(conversation_id) is None
+    store = LocalConversationStore(
+        root, conversation_id if ordinary else own_thread(agent_id, conversation_id)
+    )
     if message is not None and store._find_committed_turn(request_id, "user") is None:
         store.append_turn(request_id=request_id, role="user", text=message, created_at=now)
     if store._find_committed_turn(request_id, "assistant") is None:
@@ -580,6 +620,18 @@ def response_schema() -> dict[str, Any]:
                     }
                 ),
             },
+            "editorial_changes": {
+                "type": "array",
+                "items": strict(
+                    {
+                        "action": {"type": "string", "enum": ["replace", "insert"]},
+                        "block_key": {"type": ["string", "null"]},
+                        "kind": {"type": "string", "enum": ["text", "code", "visual"]},
+                        "text": {"type": "string"},
+                        "language": {"type": ["string", "null"]},
+                    }
+                ),
+            },
             "explanation": {"type": "string"},
         }
     )
@@ -599,6 +651,7 @@ def turn_context(
     local_date: str,
     delegation_status: Mapping[str, str] | None = None,
     scope: Mapping[str, Any] | None = None,
+    origin_note: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What the agent receives: its sheet, its grants as Core will decide them, its memory.
 
@@ -618,7 +671,8 @@ def turn_context(
         grants.append(row)
     context: dict[str, Any] = {
         "agent": {
-            key: agent.get(key) for key in ("name", "description", "mission", "instructions")
+            **{key: agent.get(key) for key in ("name", "description", "mission")},
+            "instructions": agent_templates.current_instructions(agent),
         },
         "grants": grants,
         "own_memory": memory,
@@ -647,6 +701,14 @@ def turn_context(
     context["can_read_notes"] = permissions.get("notes.read", {}).get("mode", "off") != "off"
     if scope is not None and context["can_read_notes"]:
         context["scope"] = dict(scope)
+    if origin_note is not None:
+        # #203: the note the conversation was opened from; its editorial blocks (what the agent
+        # may change on request) only with ``notes.read``, never the history of facts.
+        context["origin_note"] = {
+            key: origin_note[key] for key in ("note_id", "name", "type") if key in origin_note
+        }
+        if context["can_read_notes"] and "blocks" in origin_note:
+            context["origin_note"]["blocks"] = [dict(row) for row in origin_note["blocks"]]
     return context
 
 
@@ -1014,8 +1076,15 @@ def apply_turn(
     consult_iris: IrisConsultant | None = None,
     silent_ok: bool = False,
     conversation_id: str | None = None,
+    edit_content: EditorialExecutor | None = None,
+    ordinary_thread: bool = False,
 ) -> dict[str, Any]:
     """Decide and apply what the agent asked for, trace it, and append the turn to its thread.
+
+    ``ordinary_thread`` (#203): the turn belongs to an ordinary Odyssey conversation
+    (``conversation_id``), whose own delivery stores the answer under the agent's name; nothing
+    is appended to the agent's threads. ``edit_content`` changes the editorial content of that
+    conversation's origin note (``notes.editorial``); None when it has none.
 
     ``conversation_id``: which of the instance's threads (its first one by default); the
     proposals made in this turn are answered in that thread.
@@ -1024,7 +1093,11 @@ def apply_turn(
     the journal as ``silent`` and adds nothing to the thread.
     """
     agent_id = agent["agent_id"]
-    thread = own_thread(agent_id, conversation_id)
+    thread = (
+        str(conversation_id)
+        if ordinary_thread and conversation_id
+        else own_thread(agent_id, conversation_id)
+    )
     journal = load_journal(root, workspace, agent_id)
     if request_id in journal["turns"]:
         return journal["turns"][request_id]  # a turn sent twice is answered once
@@ -1175,6 +1248,52 @@ def apply_turn(
                     outcome = {**base, "outcome": "not_applied"}
             outcomes.append(outcome)
             journal["actions"].append(outcome)
+    changes = [
+        dict(row)
+        for row in list(response.get("editorial_changes") or ())[:MAX_EDITORIAL_CHANGES]
+        if isinstance(row, Mapping)
+    ]
+    if changes:
+        base = {
+            "at": now,
+            "local_date": local_date,
+            "request_id": request_id,
+            "capability_id": EDITORIAL_CAPABILITY,
+            "mode": caps.effective_mode(permissions, EDITORIAL_CAPABILITY),
+        }
+        if base["mode"] != "autonomous":
+            outcome = {**base, "decision": "not_granted", "outcome": "not_applied"}
+            lines.append(_say("editorial_not_granted", language))
+        elif edit_content is None:
+            outcome = {**base, "decision": "autonomous", "outcome": "not_applied"}
+            lines.append(_say("editorial_no_note", language))
+        else:
+            try:
+                edited = edit_content(changes, request_id)
+            except Exception:  # noqa: BLE001 - nothing changed; said with a fixed line
+                edited = None
+            if edited is None or not edited.get("applied"):
+                outcome = {**base, "decision": "autonomous", "outcome": "not_applied"}
+                lines.append(_say("editorial_failed", language))
+            else:
+                outcome = {
+                    **base,
+                    "decision": "autonomous",
+                    "outcome": "edited",
+                    "note_id": edited["note_id"],
+                    "applied": int(edited["applied"]),
+                    "skipped": int(edited.get("skipped") or 0),
+                    "undo_id": edited.get("undo_id"),
+                }
+                lines.append(
+                    _say(
+                        "editorial_partial", language, name=edited["name"], count=outcome["skipped"]
+                    )
+                    if outcome["skipped"]
+                    else _say("editorial_done", language, name=edited["name"])
+                )
+        outcomes.append(outcome)
+        journal["actions"].append(outcome)
     for row in journal["proposals"]:
         if row["proposal_id"] not in known:
             row["thread_id"] = thread
@@ -1206,10 +1325,11 @@ def apply_turn(
         for stale in list(journal["turns"])[: len(journal["turns"]) - _JOURNAL_LIMIT]:
             journal["turns"].pop(stale)
     _save_journal(root, workspace, journal)
-    _append(
-        root, agent_id, request_id=request_id, message=message, answer=text, now=now,
-        conversation_id=thread,
-    )  # fmt: skip
+    if not ordinary_thread:
+        _append(
+            root, agent_id, request_id=request_id, message=message, answer=text, now=now,
+            conversation_id=thread,
+        )  # fmt: skip
     return result
 
 
@@ -1662,3 +1782,83 @@ def valid_turn_payload(message: Any, request_id: Any) -> bool:
         and isinstance(request_id, str)
         and _REQUEST.fullmatch(request_id) is not None
     )
+
+
+# The editorial content of the origin note (#203) --------------------------------------------
+
+
+def editorial_items(
+    blocks: Sequence[Mapping[str, Any]],
+    changes: Sequence[Mapping[str, Any]],
+    visual: Callable[[str], Mapping[str, Any] | None],
+) -> tuple[list[dict[str, Any]], int, int]:
+    """The note's new editorial content as ``edit_note_content`` items, and applied/skipped.
+
+    Every block the agent does not name is kept byte for byte (``{"keep": key}``). ``replace``
+    puts the new block in its place; ``insert`` adds it after ``block_key``, or at the end with
+    none. A change that names no current block, repeats a replaced one, or is not valid text,
+    code or a drawable visual is skipped and counted; the others still apply. Technical checks
+    only: what the text says is the agent's decision.
+    """
+    slots: list[list[dict[str, Any]]] = [[{"keep": str(row["key"])}] for row in blocks]
+    position = {str(row["key"]): index for index, row in enumerate(blocks)}
+    replaced: set[str] = set()
+    tail: list[dict[str, Any]] = []
+    applied = skipped = 0
+    for change in changes:
+        item = _editorial_item(change, visual)
+        key = change.get("block_key")
+        if item is None:
+            skipped += 1
+            continue
+        if change.get("action") == "replace":
+            if not isinstance(key, str) or key not in position or key in replaced:
+                skipped += 1
+                continue
+            slots[position[key]][0] = item
+            replaced.add(key)
+        elif change.get("action") == "insert":
+            if key is None:
+                tail.append(item)
+            elif isinstance(key, str) and key in position:
+                slots[position[key]].append(item)
+            else:
+                skipped += 1
+                continue
+        else:
+            skipped += 1
+            continue
+        applied += 1
+    return [item for slot in slots for item in slot] + tail, applied, skipped
+
+
+def _editorial_item(
+    change: Mapping[str, Any], visual: Callable[[str], Mapping[str, Any] | None]
+) -> dict[str, Any] | None:
+    from odyssey_core import editorial
+    from odyssey_core.direct_note_mutations import DirectNoteMutationError, rich_block_markdown
+
+    text = change.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    kind = change.get("kind")
+    if kind == "text":
+        try:
+            return {"text": editorial.checked_text(text)}
+        except editorial.EditorialError:
+            return None
+    if kind == "code":
+        language = change.get("language") or ""
+        block = {"kind": "code", "data": {"language": language, "text": text}}
+    elif kind == "visual":
+        spec = visual(text)
+        if not isinstance(spec, Mapping):
+            return None
+        block = {"kind": "visual", "data": dict(spec)}
+    else:
+        return None
+    try:
+        rich_block_markdown(block, "check")
+    except DirectNoteMutationError:
+        return None
+    return {"block": block}

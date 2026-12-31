@@ -11,6 +11,7 @@ publishes no type. The agent then runs on the generic personal-agent engine.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Collection, Mapping, Sequence
@@ -162,6 +163,14 @@ def _load(template_id: str) -> dict[str, Any]:
     caps.normalize_permissions(
         {**caps.default_permissions(), **record.get("suggested_permissions", {})}
     )
+    superseded = record.get("superseded_instructions", {})
+    if not isinstance(superseded, dict) or not all(
+        isinstance(key, str)
+        and re.fullmatch(r"[0-9a-f]{64}", key)
+        and value in record["definitions"]
+        for key, value in superseded.items()
+    ):
+        raise AgentTemplateError("superseded instructions map digests to a defined language")
     record["space"] = check_space(record.get("space", []))
     if "scope" in record:
         record["scope"] = check_scope(record["scope"])
@@ -180,6 +189,29 @@ def _load(template_id: str) -> dict[str, Any]:
         ):
             raise AgentTemplateError("suggested type alternatives are type ids")
     return record
+
+
+def current_instructions(agent: Mapping[str, Any]) -> Any:
+    """The instructions the model receives: the instance's own, unless they are a template's
+    earlier text the person never edited, which is read as the current text in that language.
+
+    An instance stores the texts it was activated with (#177). When a template's instructions
+    change (#203, 31/12/2026: Quirón may explain theory and edit the origin note on request),
+    ``superseded_instructions`` lists the digests of the earlier texts; a text the person wrote
+    or edited never matches one and stays exactly as written.
+    """
+    instructions = agent.get("instructions")
+    template_id = agent.get("template_id")
+    if not isinstance(instructions, str) or not isinstance(template_id, str):
+        return instructions
+    try:
+        record = get(template_id)
+    except AgentTemplateError:
+        return instructions
+    digest = hashlib.sha256(instructions.encode("utf-8")).hexdigest()
+    language = (record.get("superseded_instructions") or {}).get(digest)
+    texts = record["definitions"].get(language) if isinstance(language, str) else None
+    return texts["instructions"] if isinstance(texts, Mapping) else instructions
 
 
 def template_ids() -> list[str]:

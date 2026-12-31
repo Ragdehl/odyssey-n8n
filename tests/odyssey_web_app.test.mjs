@@ -15,7 +15,7 @@ import {renderCostBreakdown, renderCostSummary, renderJourneyFlow} from "../odys
 import {renderInsightsChart} from "../odyssey_web/insights-chart.js";
 import {renderAthenaDemos} from "../odyssey_web/insights-chart.js";
 import {uiPropertyLabel, uiText} from "../odyssey_web/ui-text.js";
-import {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, NATIVE_AGENTS, openGaiaDraft, PERSONAL_AGENTS, personalAgentMention, personalSpeaker, renderOlimpo, suggestPersonalAgents} from "../odyssey_web/notes.js";
+import {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, NATIVE_AGENTS, openGaiaDraft, PERSONAL_AGENTS, personalAgentMention, personalSpeaker, personalTurnExtras, renderOlimpo, suggestPersonalAgents} from "../odyssey_web/notes.js";
 
 let fixtureNumber = 0;
 
@@ -391,7 +391,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
   };
   globalThis.__odysseyTestReview = {createReviewCard, isReviewThread, reviewTitle};
   globalThis.__odysseyTestFollowUp = {createFollowUpBadge, createFollowUpControl, createFollowUpMark};
-  globalThis.__odysseyTestOlimpo = {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, renderOlimpo, suggestPersonalAgents};
+  globalThis.__odysseyTestOlimpo = {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, personalTurnExtras, renderOlimpo, suggestPersonalAgents};
   globalThis.__odysseyTestNotes = {
     mountNotes() { return notesController; },
     typeIcon() { return createIcon("notes"); },
@@ -460,7 +460,7 @@ async function mountApp({turns, olderTurns = [], conversations = [{conversation_
     .replace('import {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, createHefestoThread, isHefestoThread, mountNotes, typeIcon} from "./notes.js";', "const {appendBodySegments, appendFactPresentation, openFactReferenceEditor, createReferenceChip, mountNotes, typeIcon} = globalThis.__odysseyTestNotes; const {createHefestoThread, isHefestoThread} = globalThis.__odysseyTestHefesto;")
     .replace('import {createReviewCard, isReviewThread, reviewTitle} from "./notes.js";', "const {createReviewCard, isReviewThread, reviewTitle} = globalThis.__odysseyTestReview;")
     .replace('import {createFollowUpBadge, createFollowUpControl} from "./notes.js";', "const {createFollowUpBadge, createFollowUpControl} = globalThis.__odysseyTestFollowUp;")
-    .replace('import {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, renderOlimpo, suggestPersonalAgents} from "./notes.js";', "const {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, renderOlimpo, suggestPersonalAgents} = globalThis.__odysseyTestOlimpo;")
+    .replace('import {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, personalTurnExtras, renderOlimpo, suggestPersonalAgents} from "./notes.js";', "const {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, personalTurnExtras, renderOlimpo, suggestPersonalAgents} = globalThis.__odysseyTestOlimpo;")
     .replace('import {requestNotes} from "./notes-client.js";', "const {requestNotes} = globalThis.__odysseyTestNotes;")
     .replace('import {createProcessingIndicator, renderCostBreakdown, renderCostSummary, renderJourneyFlow, startProgressPolling} from "./progress.js";', "const {createProcessingIndicator, renderCostBreakdown, renderCostSummary, renderJourneyFlow, startProgressPolling} = globalThis.__odysseyTestProgress;")
     .replace('import {mountCalendar} from "./calendar.js";', "const {mountCalendar} = globalThis.__odysseyTestCalendar;")
@@ -3256,8 +3256,10 @@ test("«@Name» shared by several of the person's agents waits for an explicit c
   // #177 review B1: with two Quirón instances «@Quirón …» reached neither (and went to Hermes).
   const backend = fakeInstancesBackend();
   let productCalls = 0;
+  const sent = [];
   const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle},
-    requestProductResult: async () => { productCalls += 1; throw new Error("Hermes must not receive «@Quirón»"); }});
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: "req-quiron", conversationId}),
+    requestProductResult: async (options) => { productCalls += 1; sent.push(options); throw new Error("offline"); }});
   page.elements.olimpoTab.click();
   for (let i = 0; i < 4; i += 1) await flush();
   page.elements.form.append(page.elements.input);
@@ -3283,8 +3285,70 @@ test("«@Name» shared by several of the person's agents waits for an explicit c
   assert.equal(page.elements.form.querySelector(".mention-personal").dataset.agent, "pa-00000000000000b2");
   page.elements.form.emit("submit", {preventDefault() {}});
   for (let i = 0; i < 6; i += 1) await flush();
-  assert.equal(backend.calls.find(call => call.operation === "agent_chat_begin").payload.agent_id, "pa-00000000000000b2");
-  assert.equal(productCalls, 0);
+  // #203: the chosen instance answers in this same ordinary thread (an explicit «@» selection
+  // in the normal submission), never in a thread of its own.
+  assert.equal(backend.calls.some(call => call.operation === "agent_chat_begin"), false);
+  assert.equal(productCalls, 1);
+  assert.equal(sent[0].submission.addressedAgent, "pa-00000000000000b2");
+  assert.equal(sent[0].submission.request, "¿qué me toca hoy?");
+});
+
+test("#203: in an ordinary thread the person picks which instance answers; its content change offers «Open the note» and «Undo»", async () => {
+  // Decision of the person (31/12/2026): with the note in the scope of two instances, Core asks
+  // by name and objective and chooses none; the chosen one answers in this same thread.
+  const backend = fakeInstancesBackend();
+  const handle = backend.handle;
+  const notesCalls = [];
+  const requestNotes = async (call) => {
+    notesCalls.push(call);
+    if (call.operation === "undo_editorial_edit") return {kind: "mutation", operation: "note_content_restored", note_id: "ks", history: {status: "committed"}};
+    return handle(call);
+  };
+  const sent = [];
+  const answers = [
+    {request_id: "req-1", status: "completed", kind: "answer", message: "¿Cuál quieres que te responda?",
+      presentations: [{unit_id: "0", speaker_id: "athena_guide", text: "¿Cuál quieres que te responda?", agent_choice: [
+        {agent_id: "pa-00000000000000a1", label: "Quirón · Aprender cerámica", objective: "Aprender cerámica", request: "Complétame la teoría"},
+        {agent_id: "pa-00000000000000b2", label: "Quirón · Maratón", objective: "Correr un maratón", request: "Complétame la teoría"}]}]},
+    {request_id: "req-2", status: "completed", kind: "answer", message: "Hecho.", speaker_id: "pa-00000000000000b2",
+      presentations: [{unit_id: "0", speaker_id: "pa-00000000000000b2", text: "Hecho.",
+        agent_turn: {agent_id: "pa-00000000000000b2", proposals: [], editorial_edit: {note_id: "ks", undo_id: "a".repeat(24), applied: 2}}}]},
+  ];
+  const page = await mountApp({turns: [], notesController: {requestNotes},
+    createSubmission: (request, _crypto, conversationId) => ({request, requestId: `req-${sent.length + 1}`, conversationId: conversationId ?? "thread-203"}),
+    requestProductResult: ({submission}) => { sent.push(submission); const answer = answers[sent.length - 1];
+      return sent.length === 1 ? new Promise((resolve) => { release = () => resolve(answer); }) : Promise.resolve(answer); }});
+  let release = null;
+  for (let i = 0; i < 4; i += 1) await flush();
+  page.elements.form.append(page.elements.input);
+  page.elements.input.value = "Complétame la teoría";
+  page.elements.form.emit("submit", {preventDefault() {}});
+  await flush();
+  await openConversation(page, sent[0].conversationId);
+  release();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const options = page.elements.conversation.querySelectorAll(".personal-choice-option");
+  assert.deepEqual(options.map(option => option.dataset.agentId), ["pa-00000000000000a1", "pa-00000000000000b2"]);
+  assert.match(options[1].textContent, /Quirón · Maratón/);
+  assert.match(options[1].textContent, /Objetivo: Correr un maratón/);
+  assert.equal(sent.length, 1, "nothing is sent until the person picks one");
+  options[1].click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].request, "Complétame la teoría");
+  assert.equal(sent[1].addressedAgent, "pa-00000000000000b2");
+  assert.equal(sent[1].conversationId, sent[0].conversationId, "the same ordinary thread");
+  assert.equal(notesCalls.some(call => call.operation.startsWith("agent_chat")), false, "never an agent thread");
+  const card = page.elements.conversation.querySelector(".personal-edit");
+  assert.ok(card, "the content change is shown with the answer");
+  assert.match(card.textContent, /2 bloques/);
+  const [open, undo] = card.querySelectorAll("button");
+  assert.match(open.textContent, /Abrir la nota/);
+  undo.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const undone = notesCalls.find(call => call.operation === "undo_editorial_edit");
+  assert.equal(undone.payload.undo_id, "a".repeat(24));
+  assert.match(card.textContent, /Cambio deshecho/);
 });
 
 test("«@Name» resolution: one agent by its name; several only by the person's explicit choice", () => {

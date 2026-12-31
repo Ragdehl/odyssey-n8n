@@ -452,6 +452,7 @@ def _handler_for(runtime: RuntimeComposition) -> type[BaseHTTPRequestHandler]:
                         "create_note_for_reference",
                         "undo_create_note_for_reference",
                         "undo_reference_creation",
+                        "undo_editorial_edit",
                         "forge_begin",
                         "forge_load",
                         "forge_update",

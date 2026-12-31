@@ -20,7 +20,7 @@ import {createIcon} from "./icons.js";
 import {createReviewCard, isReviewThread, reviewTitle} from "./notes.js";
 import {createFollowUpBadge, createFollowUpControl} from "./notes.js";
 import {createSpeakerAvatarFor, medalUrl, parseAgentMention, speakerIdentity, suggestAgents} from "./speaker-identities.js";
-import {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, renderOlimpo, suggestPersonalAgents} from "./notes.js";
+import {agentOfThread, closeOlimpoSheet, createAgentThread, createJourneyHero, createPersonalAvatar, ensurePersonalAgents, isAgentThread, openGaiaDraft, personalAgentMention, personalSpeaker, personalTurnExtras, renderOlimpo, suggestPersonalAgents} from "./notes.js";
 import {createProcessingIndicator, renderCostBreakdown, renderCostSummary, renderJourneyFlow, startProgressPolling} from "./progress.js";
 import {mountPreferences} from "./preferences.js";
 import {uiPropertyLabel, uiText as t} from "./ui-text.js";
@@ -1464,8 +1464,11 @@ function appendMessage(role, message, status = "", {prepend = false, scroll = tr
     chip.className = "mention-chip message-mention";
     chip.dataset.agent = addressedAgent;
     const label = document.createElement("span");
-    label.textContent = t("mention.to", {name: speakerIdentity(addressedAgent, document.documentElement.lang || "es").name});
-    chip.append(createSpeakerAvatarFor(addressedAgent), label);
+    const own = personalSpeaker(addressedAgent); // one of the person's own agents (#203)
+    label.textContent = t("mention.to", {name: own ? own.label || own.name : speakerIdentity(addressedAgent, document.documentElement.lang || "es").name});
+    const avatar = own ? createPersonalAvatar(own, document) : createSpeakerAvatarFor(addressedAgent);
+    avatar.classList?.add?.("speaker-avatar");
+    chip.append(avatar, label);
     header.append(chip);
   }
   article.append(header, body);
@@ -1562,11 +1565,33 @@ function appendPresentationMessages(presentations, threadId, requestId, status, 
     if (Array.isArray(item.visualization_demos) && item.visualization_demos.length) appendAthenaDemos(message, item.visualization_demos);
     if (typeof item.feedback_report === "string") appendFeedbackReport(message, item.feedback_report, item.feedback_report_original);
     appendForgeAction(message, item.forge_proposal, threadId);
+    // #203: one of the person's own agents in this thread (which one answers, its proposals,
+    // the note content it changed with «Undo»); its portrait once the person's agents load.
+    const personalExtras = personalTurnExtras(item, threadId, document, {request: olimpoRequest,
+      onChoose: (agentId) => sendToPersonalAgent(item.agent_choice?.find((row) => row.agent_id === agentId)?.request, threadId, agentId)});
+    if (personalExtras) message.append(personalExtras);
+    if (typeof item.speaker_id === "string" && item.speaker_id.startsWith("pa-") && !personalSpeaker(item.speaker_id)) {
+      void ensurePersonalAgents(olimpoRequest).then(() => setMessageSpeaker(message, item.speaker_id));
+    }
     if (message !== lead) continue;
     // The existing delivery shell owns status, snapshots, request IDs and recovery controls.
   }
   if (prepend && created.length) conversation.prepend(...created);
   return lead;
+}
+
+/** The person chose which of their agents answers (#203): the same message, to that agent,
+ * in the same ordinary thread, as an explicit «@» selection. */
+function sendToPersonalAgent(text, threadId, agentId) {
+  if (typeof text !== "string" || !text.trim() || !isSafeIdentifier(threadId) || !isSafeIdentifier(agentId)) return;
+  let submission;
+  try {
+    submission = createSubmission(text, globalThis.crypto, threadId);
+  } catch {
+    return;
+  }
+  submission.addressedAgent = agentId;
+  void sendSubmission(submission);
 }
 
 function visualizationUnavailableText() {
@@ -2870,8 +2895,7 @@ form.addEventListener("submit", (event) => {
     input.focus();
     return;
   }
-  // «@Name» of one of the person's own agents: the message goes to that agent's own thread
-  // (Olimpo phase 3). Hermes' routing and prompt do not change.
+  // «@Name» of one of the person's own agents (Olimpo phase 3; #203: it answers in this thread).
   const personal = mention.kind === "unknown" && mentionsApply() ? personalAgentMention(input.value, undefined, chosenPersonalAgent) : null;
   if (!personal?.ambiguous) chosenPersonalAgent = null; // any send forgets the pick
   if (personal?.ambiguous) {
@@ -2896,24 +2920,18 @@ form.addEventListener("submit", (event) => {
   }
   // «@Hermes …» (or another of Odyssey's agents) from an agent's thread starts an ordinary one.
   if (inAgentThread && mention.kind === "agent") { const text = input.value; startNewChat(); input.value = text; }
-  if (personal) {
-    if (!personal.request) { input.focus(); return; }
-    input.value = "";
-    chosenPersonalAgent = null;
-    mentionHint?.remove();
-    // The agent's latest thread, in the ordinary chat (#190).
-    const threads = Array.isArray(personal.agent.threads) ? personal.agent.threads : [];
-    const latest = threads.reduce((last, row) => (!last || row.number > last.number ? row : last), null);
-    void agentThread?.start(personal.agent.agent_id, {conversationId: latest?.conversation_id ?? null, message: personal.request});
-    return;
-  }
+  // «@Name» of one of the person's own agents from an ordinary thread (#203): it answers here,
+  // in this same thread, as Odyssey's agents do; its own threads stay in Olimpo.
+  if (personal && !personal.request) { input.focus(); return; }
+  if (personal) chosenPersonalAgent = null;
   let submission;
   try {
     const editing = resendDraft?.sourceConversationId === conversationId ? resendDraft : null;
     const targetConversationId = editing?.targetConversationId ??
       (chatView === "thread" && conversationId ? conversationId : createConversationId(globalThis.crypto));
-    submission = createSubmission(mention.kind === "agent" ? mention.request : input.value, globalThis.crypto, targetConversationId);
+    submission = createSubmission(personal ? personal.request : mention.kind === "agent" ? mention.request : input.value, globalThis.crypto, targetConversationId);
     if (mention.kind === "agent") submission.addressedAgent = mention.agent;
+    if (personal) submission.addressedAgent = personal.agent.agent_id;
     const photoNames = photoPicker.names();
     if (photoNames.length) submission.attachments = photoNames;
     if (editing) {

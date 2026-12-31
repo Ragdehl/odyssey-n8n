@@ -303,6 +303,8 @@ def validate_conversation(
 _FORGE_FIELDS = {
     # Undo of a «Crear nueva nota» WRITE: Runtime holds the exact record; Core validates it.
     "undo_reference_creation": ("creation_request_id", "request_id"),
+    # Undo of a personal agent's edit of a note's content (#203): Runtime holds the record.
+    "undo_editorial_edit": ("request_id", "undo_id"),
     "forge_begin": ("draft_id", "scope"),
     "forge_load": ("draft_id", "scope"),
     "forge_update": ("draft_id", "expected_revision", "document", "entry"),

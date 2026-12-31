@@ -1047,6 +1047,49 @@ class DirectNoteMutationService:
         )
         return replace(result, operation="note_content_edited")
 
+    def current_editorial(self, note_id: str) -> tuple[str, int, str]:
+        """The note's editorial region exactly as stored, with its revision and source hash."""
+        _path, note, source_hash = self._read_current(note_id)
+        start, end = editorial.region(note.content)
+        return note.content[start:end], int(note.metadata.get("revision", 1)), source_hash
+
+    def restore_editorial(
+        self,
+        *,
+        note_id: str,
+        markdown: str,
+        expected_revision: int,
+        expected_source_hash: str,
+        request_id: str,
+        actor: ActorInput,
+        now: str,
+    ) -> DirectNoteMutationResult:
+        """Put back an earlier editorial region byte for byte (the undo of an agent's edit, #203).
+
+        Only while the note is exactly as that edit left it (revision and hash): a later change
+        is never overwritten. The history of facts is outside the region and never changes.
+        """
+        path, note, source_hash = self._load_current(
+            note_id, expected_revision, expected_source_hash
+        )
+        if not isinstance(markdown, str) or "<!--" in markdown:
+            raise DirectNoteMutationError("EDITORIAL_BLOCKS_INVALID")
+        body = editorial.replace_region(note.content, markdown)
+        if body == note.content:
+            raise DirectNoteMutationError("EDITORIAL_UNCHANGED")
+        result = self._persist_fact_body(
+            path=path,
+            note_id=note_id,
+            content=note.content,
+            body=body,
+            expected_revision=expected_revision,
+            source_hash=source_hash,
+            request_id=request_id,
+            actor=actor,
+            now=now,
+        )
+        return replace(result, operation="note_content_restored")
+
     def _persist_fact_body(
         self,
         *,

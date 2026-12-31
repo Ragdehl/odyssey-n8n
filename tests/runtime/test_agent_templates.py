@@ -15,13 +15,22 @@ def test_quiron_template_is_a_guide_with_bounded_suggestions() -> None:
     es = template["definitions"]["es"]["instructions"]
     for line in (
         "No recomiendas ni buscas cursos",
-        "No enseñas",
         "No examinas",
         "Solo lo cambia la persona",
+        # #203 (31/12/2026): theory is explained in the conversation; the origin note's content
+        # changes only on the person's explicit ask.
+        "se la explicas en la conversación",
+        "Solo cuando te pide explícitamente completar o editar el contenido",
+        "No escribes en sus notas por iniciativa propia",
     ):
         assert line in es
+    assert "No enseñas" not in es
     permissions = agent_templates.permissions("quiron")
-    assert caps.autonomous_capabilities(permissions) == ["memory.own", "reminders.create"]
+    assert caps.autonomous_capabilities(permissions) == [
+        "memory.own",
+        "notes.editorial",
+        "reminders.create",
+    ]
     assert permissions["tasks.create"]["mode"] == "propose"
     assert [section["kind"] for section in template["space"]] == [
         "notes", "notes", "schedule", "reminders", "memory",
