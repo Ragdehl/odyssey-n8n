@@ -179,6 +179,37 @@ Evidencia (fuera del repo): `~/.local/state/odyssey/note-thread-live-20261231/` 
 
 No es E2E físico ni validación visual: la persona valida la interfaz.
 
+## Ficha de la instancia: conceder capacidades nuevas y ámbito compacto (31/12/2026)
+
+**Incidencia, confirmada con capturas móviles.** Una instancia de Quirón activada antes de #203 no mostraba `notes.editorial` en su ficha.
+
+**Causa.** La ficha solo listaba los permisos con modo distinto de `off` y solo ofrecía bajarlos; ampliar exigía pasar por Gaia. En esas instancias, `notes.editorial` está en `off` o falta del registro.
+
+**Arreglo (reutiliza el consentimiento y el historial existentes):**
+- `personal_agents.grant_offers(agent)` va incluido en `public_agent`, así que lo reciben el listado, la respuesta de un cambio de permisos y el seguimiento.
+- Para cada capacidad que la plantilla nativa sugiere en un modo superior al que tiene la instancia, da el conjunto exacto de permisos con esa capacidad subida y su digest. Mostrar la oferta no cambia nada.
+- **Conceder** usa `personal_agent_permissions` → `set_permissions`, con el mismo consentimiento por digest y lista de autónomas que Gaia y el seguimiento. El historial lo registra como `via: sheet`.
+- Una instancia nueva no tiene nada que conceder. Un agente escrito con Gaia, sin plantilla, no recibe ofertas.
+- Nunca se eleva nada automáticamente, y nunca por encima del modo sugerido.
+
+**Acceso desde el espacio.** El espacio diario muestra un botón «Permisos», o «Permisos · N por conceder» si hay algo pendiente. Abre la configuración y lleva a la sección de permisos.
+
+**Ámbito compacto.**
+- Cada nota del ámbito es una etiqueta con el color de su tipo: reutiliza los tonos de `.reference-chip type-*`.
+- × la deja fuera. Una nota excluida se ve como etiqueta gris tachada, y + la reincorpora.
+- La semántica no cambia: una exclusión guardada se conserva aunque no esté enlazada ahora, y cada gesto cambia solo su nota. No se borra ninguna nota.
+
+**Pruebas:**
+- `test_agent_templates`:
+  - instancia anterior: la oferta no concede nada, sin consentimiento se rechaza, con consentimiento se concede y queda en el historial, y el resto de permisos no cambia;
+  - instancia nueva sin ofertas;
+  - registro sin la clave;
+  - agente de Gaia.
+- `odyssey_web_app.test.mjs`:
+  - acceso desde el espacio, casilla obligatoria y consentimiento con digest;
+  - etiquetas por tipo con × y +.
+- Smoke móvil a 390 px con Chromium headless sobre una fixture sintética local que usa `notes.js` y `styles.css` reales y ningún backend. Capturas privadas fuera del repo.
+
 ## Prueba live de la metodología (31/12/2026, autorizada)
 
 Cuenta B sintética nueva en cada ejecución. 2 ejecuciones, 17 llamadas, **0,0093 USD**, sin rechazos del proveedor.

@@ -3066,7 +3066,7 @@ test("REG-IRIS-SAVE-SHAPE: Iris's illustration in a note's thread is kept in tha
 });
 
 // #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
-function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false, rootReason = "invalid", legacy = false, pending = false, templates = null} = {}) {
+function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false, rootReason = "invalid", legacy = false, pending = false, templates = null, offers = []} = {}) {
   const calls = [];
   const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
   const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
@@ -3079,6 +3079,7 @@ function fakeInstancesBackend({unavailable = false, rootUnreadable = false, stor
   let draft = null;
   const threads = [{conversation_id: "agent-pa-00000000000000a1", number: 1}, {conversation_id: "agent-pa-00000000000000a1_2", number: 2}];
   agents[0].threads = threads; // #190: Olimpo's list names each instance's conversations
+  agents[0].grant_offers = offers.map(offer => ({...offer})); // 31/12: what the template lets the sheet grant
   const handle = async ({operation, payload}) => {
     calls.push({operation, payload});
     if (operation === "conversation_agent") return {kind: operation, conversation_id: payload.conversation_id, agent: "odyssey", draft_id: null};
@@ -3092,6 +3093,11 @@ function fakeInstancesBackend({unavailable = false, rootUnreadable = false, stor
     }
     if (operation === "gaia_save") return {kind: operation, agent: {...base, agent_id: "pa-00000000000000c3", revision: 1}, draft: {...draft, state: "saved"}};
     if (operation === "agent_memory") return {kind: operation, memory: {revision: 0, entries: []}};
+    if (operation === "personal_agent_permissions") {
+      Object.assign(agents[0], {revision: agents[0].revision + 1, permissions: payload.permissions, grant_offers: [],
+        permission_history: [...agents[0].permission_history, {at: "2026-12-31T12:00:00Z", by: "user", via: "sheet", changes: [{capability_id: "notes.editorial"}]}]});
+      return {kind: operation, agent: agents[0]};
+    }
     if (operation === "agent_activation") return {kind: operation, agent: agents[0], granted: false, preview: []};
     if (operation === "agent_instance") {
       // As the server: only the excluded notes the traversal meets now (ga2 and k1 are linked).
@@ -3570,3 +3576,74 @@ test("«@Hermes …» written in an agent's thread starts an ordinary conversati
   assert.doesNotMatch(sent[0].conversationId, /^agent-/);
 });
 
+
+test("an earlier native instance is offered a new capability in its sheet and grants it only with explicit consent", async () => {
+  // Mobile report 31/12/2026: a Quirón from before #203 never showed notes.editorial.
+  const offered = {"notes.read": {mode: "consult"}, "notes.editorial": {mode: "autonomous"}};
+  const backend = fakeInstancesBackend({offers: [{capability_id: "notes.editorial", mode: "autonomous", current_mode: "off",
+    permissions: offered, permissions_digest: "digest-editorial", autonomous: ["notes.editorial"]}]});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  await openInstance(surface, "pa-00000000000000a1");
+  // The everyday space has a clear way to the permissions, saying one waits to be granted.
+  const access = surface.querySelector(".personal-sheet").querySelector(".personal-open-permissions");
+  assert.ok(access, "a permissions access in the space view");
+  assert.match(access.textContent, /Permisos · 1 por conceder/);
+  access.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const sheet = surface.querySelector(".personal-sheet");
+  assert.equal(sheet.dataset.view, "settings");
+  const row = sheet.querySelector(".personal-grant");
+  assert.equal(row.dataset.capability, "notes.editorial");
+  const button = row.querySelector(".personal-grant-button");
+  assert.equal(button.disabled, true, "nothing is granted before the consent box is ticked");
+  button.click();
+  for (let i = 0; i < 2; i += 1) await flush();
+  assert.equal(backend.calls.some(call => call.operation === "personal_agent_permissions"), false);
+  const box = row.querySelector("input");
+  box.checked = true; box.emit("change", {});
+  assert.equal(button.disabled, false);
+  button.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const granted = backend.calls.find(call => call.operation === "personal_agent_permissions");
+  assert.deepEqual(granted.payload.permissions, offered);
+  assert.deepEqual(granted.payload.consent, {accepted: true, permissions_digest: "digest-editorial", autonomous: ["notes.editorial"]});
+  const after = surface.querySelector(".personal-sheet");
+  assert.equal(after.querySelector(".personal-grant"), null, "nothing left to grant");
+  assert.ok(after.querySelectorAll(".gaia-permission").some(item => item.dataset.capability === "notes.editorial"), "now listed with the granted permissions");
+});
+
+test("a new native instance has nothing to grant; its scope is compact chips by type with × and a grey +", async () => {
+  const backend = fakeInstancesBackend();
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  await openInstance(surface, "pa-00000000000000a1");
+  assert.match(surface.querySelector(".personal-open-permissions").textContent, /^Permisos$/);
+  surface.querySelector(".personal-sheet").querySelector(".personal-view-toggle").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  let sheet = surface.querySelector(".personal-sheet");
+  assert.equal(sheet.querySelector(".personal-grantable"), null);
+  const kept = sheet.querySelector(".instance-scope-notes").querySelectorAll(".instance-scope-chip");
+  assert.deepEqual(kept.map(chip => chip.dataset.noteId), ["ga2", "k1"]);
+  assert.ok(kept[0].className.split(" ").includes("reference-chip") && kept[0].className.split(" ").includes("type-goal"), "coloured by its type");
+  assert.ok(kept[1].className.split(" ").includes("type-knowledge"));
+  const leave = kept[1].querySelector(".instance-exclude");
+  assert.equal(leave.textContent, "×");
+  assert.equal(leave.getAttribute("aria-label"), "Dejar fuera «Esmaltes»");
+  leave.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.deepEqual(backend.calls.filter(call => call.operation === "agent_instance").at(-1).payload.scope, {root: "ga", exclude: ["k1"]});
+  sheet = surface.querySelector(".personal-sheet");
+  const out = sheet.querySelector(".instance-scope-excluded").querySelectorAll(".instance-scope-chip");
+  assert.deepEqual(out.map(chip => chip.dataset.noteId), ["k1"]);
+  assert.ok(out[0].className.split(" ").includes("is-excluded"), "a note left out is a grey chip");
+  const back = out[0].querySelector(".instance-include");
+  assert.equal(back.textContent, "+");
+  back.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.deepEqual(backend.calls.filter(call => call.operation === "agent_instance").at(-1).payload.scope, {root: "ga", exclude: []});
+});

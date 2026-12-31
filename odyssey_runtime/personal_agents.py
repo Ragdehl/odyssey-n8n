@@ -839,9 +839,52 @@ def delete_agent(
     return {"agent_id": agent_id, "deleted": True}
 
 
+def grant_offers(agent: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What the person may grant from a native agent's sheet, each with its own consent.
+
+    A capability the agent's template suggests at a higher mode than the instance holds (one
+    added to the template after the instance was activated, such as ``notes.editorial`` in
+    #203, or one the person lowered): the exact permission set with that one raised to the
+    suggested mode, and its digest. Showing an offer changes nothing; granting goes through
+    ``set_permissions`` with that consent and is traced in the history (31/12/2026).
+    """
+    template_id = agent.get("template_id")
+    if not isinstance(template_id, str):
+        return []
+    try:
+        suggested = agent_templates.permissions(template_id)
+    except agent_templates.AgentTemplateError:
+        return []
+    current = {
+        key: grant
+        for key, grant in caps.effective_permissions(agent.get("permissions") or {}).items()
+        if key in caps.CAPABILITIES
+    }
+    order = {mode: index for index, mode in enumerate(caps.MODES)}
+    offers = []
+    for capability_id in sorted(suggested):
+        grant = suggested[capability_id]
+        held = current.get(capability_id, {"mode": "off"})["mode"]
+        if order[grant["mode"]] <= order[held]:
+            continue
+        offered = caps.normalize_permissions({**current, capability_id: grant})
+        offers.append(
+            {
+                "capability_id": capability_id,
+                "mode": grant["mode"],
+                "current_mode": held,
+                "permissions": offered,
+                "permissions_digest": caps.permissions_digest(offered),
+                "autonomous": caps.autonomous_capabilities(offered),
+            }
+        )
+    return offers
+
+
 def public_agent(agent: Mapping[str, Any]) -> dict[str, Any]:
-    """The sheet's view of an agent: its own definition, permissions and their trace."""
-    return {
+    """The sheet's view of an agent: its own definition, permissions and their trace, and
+    what its template lets the person grant from the sheet (``grant_offers``)."""
+    return {"grant_offers": grant_offers(agent)} | {
         key: agent[key]
         for key in (
             "agent_id",
