@@ -5544,8 +5544,10 @@ function gaiaPanel(state, documentImpl, rerender, onBack) {
     };
     check(t("gaia.consent"), "consent");
     for (const id of draft.autonomous ?? []) {
-      check(t("gaia.consentAutonomous", {name: draft.definition.name || "…", capability: capabilityName(id),
-        count: draft.permissions[id]?.limits?.max_per_day ?? "—"}), `autonomous:${id}`);
+      const limit = draft.permissions[id]?.limits?.max_per_day;
+      // A capability with no daily limit (its own memory, the origin note's content) says so.
+      check(t(limit === undefined ? "gaia.consentAutonomousNoLimit" : "gaia.consentAutonomous", {name: draft.definition.name || "…", capability: capabilityName(id),
+        count: limit ?? "—"}), `autonomous:${id}`);
     }
     const save = element(documentImpl, "button", "gaia-primary", nativeTemplate ? t("agentTemplate.activate", {name: draft.definition.name}) : t("gaia.saveAgent"));
     save.type = "button"; save.disabled = Boolean(state.sending);
@@ -6286,6 +6288,83 @@ export function createAgentThread({document: documentImpl, conversation, request
   }
 
   return {open, paint, detach, send, start, attachedTo: () => state.conversationId, sending: () => state.sending};
+}
+
+/**
+ * What one of the person's own agents adds below its answer in an ordinary thread (#203): the
+ * question of which agent should answer (one button each, by name and objective), its waiting
+ * proposals (the same rows as in its own thread) and the change it made to the origin note's
+ * content, with «Open the note» and «Undo». Nothing here decides anything for the person.
+ */
+export function personalTurnExtras(item, conversationId, documentImpl = globalThis.document, {request = null, onChoose = null} = {}) {
+  useOlimpoRequest(request);
+  const section = element(documentImpl, "section", "personal-turn");
+  section.dataset.conversationId = conversationId ?? "";
+  const choice = Array.isArray(item?.agent_choice) ? item.agent_choice.filter((row) => typeof row?.agent_id === "string") : [];
+  const turn = item?.agent_turn && typeof item.agent_turn === "object" ? item.agent_turn : null;
+  const proposals = Array.isArray(turn?.proposals) ? turn.proposals : [];
+  const edit = turn?.editorial_edit;
+  const edited = Boolean(edit && typeof edit.note_id === "string" && typeof edit.undo_id === "string");
+  if (!choice.length && !(turn?.agent_id && proposals.length) && !edited) return null;
+  if (choice.length) {
+    const block = element(documentImpl, "div", "personal-choice");
+    for (const row of choice) {
+      const known = personalSpeaker(row.agent_id);
+      const button = element(documentImpl, "button", "gaia-secondary personal-choice-option"); button.type = "button";
+      button.dataset.agentId = row.agent_id;
+      if (known) { const avatar = createPersonalAvatar(known, documentImpl); avatar.classList.add("speaker-avatar"); button.append(avatar); }
+      button.append(element(documentImpl, "span", "personal-choice-name", row.label || known?.label || known?.name || ""));
+      if (row.objective) button.append(element(documentImpl, "span", "personal-choice-objective", t("personalTurn.objective", {objective: row.objective})));
+      button.addEventListener("click", () => { for (const option of block.querySelectorAll("button")) option.disabled = true; onChoose?.(row.agent_id); });
+      block.append(button);
+    }
+    section.append(block);
+  }
+  if (turn?.agent_id && proposals.length) {
+    const agent = personalSpeaker(turn.agent_id) ?? {agent_id: turn.agent_id, name: ""};
+    const state = {conversationId, agent, journal: {proposals}, sending: false, error: null, label: agent.label, scopeLabel: agent.scope_label};
+    const paint = () => {
+      const block = agentThreadExtras(state, documentImpl, decide).querySelector(".agent-proposals");
+      const current = section.querySelector(".agent-proposals");
+      if (block && current) current.replaceWith(block); else if (block) section.append(block); else current?.remove();
+    };
+    const decide = async (proposal, decision) => {
+      state.sending = true; paint();
+      let decided = null;
+      try {
+        decided = await olimpoCall("agent_chat_decide", {agent_id: agent.agent_id, proposal_id: proposal.proposal_id, decision, language: pageLanguage()});
+      } catch { state.sending = false; paint(); return; }
+      state.sending = false;
+      state.journal = {proposals: state.journal.proposals.filter((row) => row.proposal_id !== proposal.proposal_id)};
+      paint();
+      if (decided?.delegation) documentImpl.dispatchEvent?.(new CustomEvent("odyssey:delegate-to-odyssey", {detail: decided.delegation}));
+    };
+    paint();
+  }
+  if (edited) {
+    const card = element(documentImpl, "section", "personal-edit");
+    card.dataset.noteId = edit.note_id;
+    const status = element(documentImpl, "p", "personal-edit-status", t(edit.applied === 1 ? "personalTurn.editedOne" : "personalTurn.edited", {count: edit.applied ?? 0}));
+    status.setAttribute("role", "status");
+    const open = element(documentImpl, "button", "gaia-secondary", t("personalTurn.openNote")); open.type = "button";
+    open.addEventListener("click", () => documentImpl.dispatchEvent?.(new CustomEvent("odyssey:open-note", {detail: {note_id: edit.note_id}})));
+    const undo = element(documentImpl, "button", "gaia-secondary", t("personalTurn.undo")); undo.type = "button";
+    undo.addEventListener("click", async () => {
+      undo.disabled = true;
+      try {
+        await olimpoCall("undo_editorial_edit", {undo_id: edit.undo_id, request_id: newClientId("undo")});
+        status.textContent = t("personalTurn.undone");
+        undo.remove();
+      } catch {
+        status.textContent = t("personalTurn.undoFailed");
+        undo.disabled = false;
+      }
+    });
+    const actions = element(documentImpl, "div", "agent-proposal-actions"); actions.append(open, undo);
+    card.append(status, actions);
+    section.append(card);
+  }
+  return section;
 }
 
 /** What an agent's thread shows below its turns: waiting proposals, charts and conversations. */

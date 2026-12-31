@@ -772,6 +772,8 @@ def presented(agent: Mapping[str, Any], language: str) -> dict[str, Any]:
     for key in ("name", "description"):
         if any(agent.get(key) == texts.get(key) for texts in record["definitions"].values()):
             result[key] = shown[key]
+    # The sheet shows what the model receives: a superseded template text reads as today's (#203).
+    result["instructions"] = agent_templates.current_instructions(agent)
     return result
 
 

@@ -10,6 +10,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, replace
@@ -230,13 +231,19 @@ def _relayed_message(response: Mapping[str, Any], message: str) -> str:
     return "\n".join(own) if others and own else message
 
 
-def _named_turns(turns: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
-    """Recent turns with who said each assistant turn, as the person sees it."""
+def _named_turns(
+    turns: Sequence[Mapping[str, str]], personal: Mapping[str, str] | None = None
+) -> list[dict[str, str]]:
+    """Recent turns with who said each assistant turn, as the person sees it (a personal agent
+    by its own name, #203)."""
     named = []
     for turn in turns:
         item = dict(turn)
         if item.get("role") == "assistant":
-            item["speaker"] = _SPEAKER_NAMES.get(item.get("speaker", ""), "Odyssey")
+            speaker = item.get("speaker", "")
+            item["speaker"] = (personal or {}).get(speaker) or _SPEAKER_NAMES.get(
+                speaker, "Odyssey"
+            )
         named.append(item)
     return named
 
@@ -247,6 +254,8 @@ def _planner_context(
     store: LocalConversationStore,
     request_id: str | None,
     workspace: str,
+    personal_line: Mapping[str, str] | None = None,
+    personal_names: Mapping[str, str] | None = None,
 ) -> list[dict[str, str]]:
     """The one context every planner pass gets from a conversation.
 
@@ -260,7 +269,10 @@ def _planner_context(
         review_threads.with_case(
             root,
             conversation_id,
-            _named_turns(store.recent_context(exclude_request_id=request_id, with_speakers=True)),
+            _named_turns(
+                store.recent_context(exclude_request_id=request_id, with_speakers=True),
+                personal_names,
+            ),
             workspace=workspace,
         ),
         workspace=workspace,
@@ -277,9 +289,21 @@ def _planner_context(
                 f"conversation about {_AGENT_WORK[agent]}.",
             }
         )
+    if personal_line is not None:
+        turns.append(dict(personal_line))
     return turns
 
 
+# Asked, without AI, when several of the person's agents have the origin note in scope (#203):
+# the page shows one button per agent (name and objective) and sends the message to the chosen.
+_PERSONAL_CHOICE = {
+    "es": "Esta nota está en el ámbito de varios de tus agentes. ¿Cuál quieres que te responda?",
+    "ca": "Aquesta nota és a l’àmbit de diversos dels teus agents. Quin vols que et respongui?",
+    "fr": "Cette note est dans le périmètre de plusieurs de vos agents. Lequel doit vous répondre ?",
+    "en": "This note is in the scope of several of your agents. Which one should answer you?",
+}
+# A note mention an agent writes in the editorial content, as the notebook editor writes it.
+_AGENT_MENTION = re.compile(r"\[\[@([0-9A-Za-z][0-9A-Za-z_.:-]{0,127})\|([^\[\]|\r\n]{1,200})\]\]")
 # Said, without AI, when the planner chose Hefesto but the turn could not be handed over here:
 # the Forge action under it still opens the same work.
 _HEFESTO_OFFER = {
@@ -663,8 +687,12 @@ class RuntimeComposition:
             raise ValueError("queued runtime configuration is incomplete")
         if addressed_agent is not None and (
             # An explicit @ selection is a permission check on data, never a semantic route:
-            # the agent must be one this person may address, in a queued conversation.
-            addressed_agent not in conversation_agents.addressable_agents(actor)
+            # the agent must be one this person may address (a native agent, or one of their
+            # own saved agents, #203), in a queued conversation.
+            (
+                addressed_agent not in conversation_agents.addressable_agents(actor)
+                and self._own_agent(actor, addressed_agent) is None
+            )
             or self.operation_queue is None
             or conversation_id is None
         ):
@@ -815,6 +843,16 @@ class RuntimeComposition:
             json.dumps([actor, request_id], ensure_ascii=False).encode()
         ).hexdigest()
         condition = self._queue_condition
+        # The person's own agents for this conversation (#203), read before the conversation
+        # lock (a scope reads the notes): data the single agent weighs, never a route.
+        personal_line, personal_names = None, None
+        if conversation_id is not None and self.conversation_root_resolver is not None:
+            personal_root = self.conversation_root_resolver.resolve(actor)
+            personal_names = self._personal_labels(personal_root)
+            if not addressed_agent and personal_names:
+                personal_line = conversation_agents.candidates_line(
+                    self._personal_candidates(personal_root, conversation_id, origin=origin_note)
+                )
         with condition:
             replay = store.load(request_id, fingerprint)
             if replay is not None:
@@ -845,6 +883,8 @@ class RuntimeComposition:
                         conversation,
                         request_id,
                         self.queue_workspace,
+                        personal_line,
+                        personal_names,
                     )
                     if conversation
                     else list(confirmed_reference.get("context", ()))
@@ -1517,7 +1557,10 @@ class RuntimeComposition:
                 ),
                 None,
             )
-            iris = _iris_presentation_fields(response)
+            iris = {
+                **_iris_presentation_fields(response),
+                **_personal_presentation_fields(response),
+            }
             if (proposal is not None or demos is not None or iris) and isinstance(
                 response.get("message"), str
             ):
@@ -3695,6 +3738,402 @@ class RuntimeComposition:
             "usage": getattr(model, "last_usage", None),
         }
 
+    # The person's own agents in an ordinary conversation (#203, 31/12/2026) ------------------
+
+    def _personal_candidates(
+        self,
+        root: Path,
+        conversation_id: str | None,
+        *,
+        origin: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """The person's agents for this conversation (data, no AI): those whose scope holds its
+        origin note, and the one that answered last in it. Empty when it has neither.
+
+        ``origin``: the note the first request opens the conversation from, before it is bound.
+        """
+        if conversation_id is None:
+            return []
+        workspace = self.queue_workspace
+        try:
+            agents = personal_agents.list_agents(root, workspace)
+        except personal_agents.PersonalAgentError:
+            return []
+        if not agents:
+            return []
+        known = {agent["agent_id"] for agent in agents}
+        if origin is None:
+            try:
+                origin = note_origins.read_origin(root, conversation_id, workspace)
+            except note_origins.NoteOriginError:
+                origin = None
+        last = None
+        store = LocalConversationStore(root, conversation_id)
+        try:
+            if store._main_directory().exists():
+                for turn in reversed(store.load_main_page(limit=20)["turns"]):
+                    if turn.get("role") == "assistant" and turn.get("speaker_id") in known:
+                        last = turn["speaker_id"]
+                        break
+        except ConversationError:
+            last = None
+        if origin is None and last is None:
+            return []
+        labels = self._instance_names(agents, _display_language(root, None))
+        rows = []
+        for agent in agents:
+            agent_id = agent["agent_id"]
+            in_scope, objective = False, ""
+            if origin is not None and agent.get("scope") is not None:
+                scope = self._instance_scope(agent) or {}
+                root_note = scope.get("root")
+                members = [item.id for item in scope.get("members") or ()]
+                if root_note is not None:
+                    objective = root_note.name
+                    in_scope = origin["note_id"] in {root_note.id, *members}
+            if not in_scope and agent_id != last:
+                continue
+            label = labels.get(agent_id, {}).get("label") or agent.get("name") or agent_id
+            rows.append(
+                {
+                    "agent_id": agent_id,
+                    "label": label,
+                    "objective": objective,
+                    "mission": agent.get("mission") or agent.get("description") or "",
+                    "in_scope": in_scope,
+                    "answered_last": agent_id == last,
+                }
+            )
+        return rows
+
+    def _personal_labels(self, root: Path) -> dict[str, str]:
+        """Each of the person's own agents by id, with the distinct label it speaks with."""
+        try:
+            agents = personal_agents.list_agents(root, self.queue_workspace)
+        except personal_agents.PersonalAgentError:
+            return {}
+        if not agents:
+            return {}
+        labels = self._instance_names(agents, _display_language(root, None))
+        return {agent_id: row["label"] for agent_id, row in labels.items() if row.get("label")}
+
+    def _own_agent(self, actor: str, agent_id: str) -> dict[str, Any] | None:
+        """One of this person's saved agents by id, or None (a permission check on data)."""
+        if self.conversation_root_resolver is None or not conversation_agents.is_personal_id(
+            agent_id
+        ):
+            return None
+        try:
+            return personal_agents.get_agent(
+                self.conversation_root_resolver.resolve(actor), self.queue_workspace, agent_id
+            )
+        except personal_agents.PersonalAgentError:
+            return None
+
+    def personal_converse(
+        self,
+        actor: str,
+        message: str,
+        conversation: Sequence[Mapping[str, Any]],
+        *,
+        conversation_id: str | None,
+        request_id: str,
+        agent_id: str | None = None,
+        mutation_actor: Any = None,
+    ) -> dict[str, Any] | None:
+        """A personal agent's turn in an ordinary conversation, or the question of which one.
+
+        ``agent_id``: the person chose it (``@`` or the choice buttons). Without it, Core picks
+        from the candidates by data (``choose_personal``); with several it asks the person.
+        None when no agent of the person belongs to this conversation (the guide answers).
+        """
+        if self.conversation_root_resolver is None or self.personal_agent_responder is None:
+            return None
+        root = self.conversation_root_resolver.resolve(actor)
+        workspace = self.queue_workspace
+        language = _display_language(root, None)
+        if agent_id is None:
+            candidates = self._personal_candidates(root, conversation_id)
+            kind, ids = conversation_agents.choose_personal(candidates)
+            if kind == "none":
+                return None
+            if kind == "choice":
+                rows = [row for row in candidates if row["agent_id"] in ids]
+                return {
+                    "message": _PERSONAL_CHOICE.get(language, _PERSONAL_CHOICE["en"]),
+                    "explanation": "Several of the person's agents have the origin note in their "
+                    "scope; Core asks which one answers and chooses none.",
+                    # Each button sends the same message to the agent the person picks.
+                    "agent_choice": [
+                        {
+                            **{key: row[key] for key in ("agent_id", "label", "objective")},
+                            "request": message,
+                        }
+                        for row in rows
+                    ],  # fmt: skip
+                }
+            agent_id = ids[0]
+        agent = personal_agents.get_agent(root, workspace, agent_id)
+        clock = _current_time()
+        now = clock["timestamp"]
+        with self._conversation_lock:
+            journal = agent_chat.load_journal(root, workspace, agent_id)
+        result = journal["turns"].get(request_id)
+        if result is None:
+            origin_note = self._origin_for_agent(root, conversation_id, agent)
+            history = [
+                {
+                    "role": turn.get("role", "assistant"),
+                    "text": (
+                        f"{turn['speaker']}: {turn.get('text', '')}"
+                        if turn.get("role") == "assistant" and turn.get("speaker")
+                        else str(turn.get("text", ""))
+                    ),
+                }
+                for turn in conversation
+                # The turns said in it; Core's context lines (origin, agents) carry no speaker.
+                if str(turn.get("text", "")).strip()
+                and (turn.get("role") == "user" or turn.get("speaker"))
+            ][-12:]
+            context, reader, own_reminders = self._personal_turn_context(
+                actor, root, workspace, agent, journal, message=message, language=language,
+                clock=clock, history=history, origin_note=origin_note,
+            )  # fmt: skip
+            response = (
+                self.personal_agent_responder.respond(context, reader)
+                if reader is not None
+                else self.personal_agent_responder.respond(context)
+            )
+            edit = (
+                self._editorial_executor(actor, origin_note, mutation_actor)
+                if origin_note is not None
+                else None
+            )
+            with self._conversation_lock:
+                result = agent_chat.apply_turn(
+                    root,
+                    workspace,
+                    agent,
+                    request_id=request_id,
+                    message=message,
+                    response=response,
+                    language=language,
+                    now=now,
+                    timezone=clock["timezone"],
+                    local_date=clock["date"],
+                    execute_reminder=self._agent_reminder_executor(actor, agent_id),
+                    reads=reader.calls if reader is not None else (),
+                    own_reminders=own_reminders or (),
+                    consult_iris=self._agent_iris_consultant(actor),
+                    conversation_id=conversation_id,
+                    edit_content=edit,
+                    ordinary_thread=True,
+                )
+        with self._conversation_lock:
+            journal = agent_chat.load_journal(root, workspace, agent_id)
+        edited = next(
+            (
+                row
+                for row in result.get("outcomes") or ()
+                if row.get("outcome") == "edited" and row.get("undo_id")
+            ),
+            None,
+        )
+        pending = [
+            row
+            for row in agent_chat.public_journal(journal, conversation_id).get("proposals") or ()
+            if row.get("status", "pending") == "pending"
+        ]
+        return {
+            "message": result["answer"],
+            "explanation": result.get("explanation", ""),
+            "speaker_id": agent_id,
+            "agent_turn": {
+                "agent_id": agent_id,
+                "proposals": pending,
+                **(
+                    {
+                        "editorial_edit": {
+                            "note_id": edited["note_id"],
+                            "undo_id": edited["undo_id"],
+                            "applied": edited.get("applied", 0),
+                        }
+                    }
+                    if edited is not None
+                    else {}
+                ),
+            },
+            "model": getattr(self.personal_agent_responder, "model", None),
+            "usage": getattr(self.personal_agent_responder, "last_usage", None),
+        }
+
+    def _origin_for_agent(
+        self, root: Path, conversation_id: str | None, agent: Mapping[str, Any]
+    ) -> dict[str, Any] | None:
+        """The conversation's origin note for an agent turn: its editorial blocks only when the
+        agent may read notes (the history of facts is never part of it)."""
+        if conversation_id is None or self.notes_service is None:
+            return None
+        try:
+            origin = note_origins.read_origin(root, conversation_id, self.queue_workspace)
+        except note_origins.NoteOriginError:
+            return None
+        if origin is None:
+            return None
+        note = dict(origin)
+        if agent["permissions"].get("notes.read", {}).get("mode", "off") != "off":
+            try:
+                detail = self.notes_service.detail(origin["note_id"])
+            except (NotesQueryError, ValueError, KeyError):
+                return None  # the note is gone: nothing to edit or show
+            note["blocks"] = [
+                {"key": block.key, "kind": block.kind, "markdown": block.markdown[:6000]}
+                for block in detail.editorial_blocks
+            ]
+        return note
+
+    def _editorial_executor(
+        self, actor: str, origin_note: Mapping[str, Any], mutation_actor: Any
+    ) -> agent_chat.EditorialExecutor | None:
+        """Apply an agent's editorial changes to the origin note in one checked edit, with undo.
+
+        Called inside the queued execution, which already holds the physical mutation lock.
+        """
+        mutations = self.direct_notes_mutations
+        if mutations is None or self.notes_service is None or mutation_actor is None:
+            return None
+        note_id = origin_note["note_id"]
+        iris = self._agent_iris_consultant(actor)
+
+        def visual(request: str) -> Mapping[str, Any] | None:
+            if iris is None:
+                return None
+            try:
+                drawn = iris(request)
+            except Exception:  # noqa: BLE001 - an undrawable visual is a skipped change
+                return None
+            return drawn.get("spec") if drawn.get("kind") == "visual" else None
+
+        def execute(changes: Sequence[Mapping[str, Any]], request_id: str) -> dict[str, Any]:
+            detail = self.notes_service.detail(note_id)
+            blocks = [{"key": block.key} for block in detail.editorial_blocks]
+            items, applied, skipped = agent_chat.editorial_items(blocks, changes, visual)
+            if not applied:
+                return {"note_id": note_id, "name": detail.note.name, "applied": 0,
+                        "skipped": skipped}  # fmt: skip
+            items = [
+                {"text": self._grounded_mentions(item["text"], note_id)} if "text" in item else item
+                for item in items
+            ]
+            previous, revision, source_hash = mutations.current_editorial(note_id)
+            stamp = _current_time()["timestamp"]
+            mutations.edit_note_content(
+                note_id=note_id,
+                blocks=items,
+                expected_revision=revision,
+                expected_source_hash=source_hash,
+                request_id=f"{request_id}-editorial",
+                actor=mutation_actor,
+                now=stamp,
+            )
+            self._refresh_after_direct_edit(note_id)
+            _after, after_revision, after_hash = mutations.current_editorial(note_id)
+            undo_id = hashlib.sha256(f"{note_id}:{request_id}".encode()).hexdigest()[:24]
+            self._save_editorial_undo(
+                actor,
+                undo_id,
+                {
+                    "note_id": note_id,
+                    "previous": previous,
+                    "revision": after_revision,
+                    "source_hash": after_hash,
+                    "created_at": stamp,
+                    "status": "available",
+                },
+            )
+            return {"note_id": note_id, "name": detail.note.name, "applied": applied,
+                    "skipped": skipped, "undo_id": undo_id}  # fmt: skip
+
+        return execute
+
+    def _grounded_mentions(self, text: str, note_id: str) -> str:
+        """Keep a mention ``[[@id|name]]`` only when it names another active note; else its name
+        stays as plain text (no false link)."""
+
+        def ground(match: re.Match[str]) -> str:
+            target, label = match.group(1), match.group(2)
+            if target == note_id or self.notes_service is None:
+                return label
+            try:
+                self.notes_service.detail(target)
+            except (NotesQueryError, ValueError, KeyError):
+                return label
+            return match.group(0)
+
+        return _AGENT_MENTION.sub(ground, text)
+
+    def _refresh_after_direct_edit(self, note_id: str) -> None:
+        try:
+            if self.refresh_affected_indexes is None:
+                self.refresh_indexes()
+            else:
+                self.refresh_affected_indexes((note_id,))
+        except Exception:
+            self._queue_index_dirty = True
+            raise
+
+    def _editorial_undo_path(self, actor: str, undo_id: str) -> Path:
+        if self.conversation_root_resolver is None or not re.fullmatch(r"[0-9a-f]{24}", undo_id):
+            raise ValueError("editorial undo is unavailable")
+        root = self.conversation_root_resolver.resolve(actor)
+        digest = hashlib.sha256(self.queue_workspace.encode("utf-8")).hexdigest()
+        return root / "editorial-undo" / digest / f"{undo_id}.json"
+
+    def _save_editorial_undo(self, actor: str, undo_id: str, record: Mapping[str, Any]) -> None:
+        path = self._editorial_undo_path(actor, undo_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(dict(record), ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
+
+    def undo_editorial_edit(
+        self,
+        undo_id: str,
+        request_id: str,
+        authenticated_actor: AuthenticatedActorContext | None = None,
+        external_principal: ExternalPrincipal | None = None,
+    ) -> dict[str, Any]:
+        """Undo one agent edit of a note's content, only while the note is as it left it."""
+        actor = self._resolve_actor(authenticated_actor, external_principal)
+        if self.direct_notes_mutations is None or self.notes_mutation_actor is None:
+            raise ValueError("Notes mutation service is unavailable")
+        path = self._editorial_undo_path(actor, undo_id)
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise DirectNoteMutationError("EDITORIAL_UNDO_UNAVAILABLE") from error
+        if record.get("status") == "undone":
+            return {"kind": "mutation", "operation": "note_content_restored",
+                    "note_id": record["note_id"], "history": {"status": "unchanged"}}  # fmt: skip
+        with self._execute_lock:
+            result = self.direct_notes_mutations.restore_editorial(
+                note_id=record["note_id"],
+                markdown=record["previous"],
+                expected_revision=int(record["revision"]),
+                expected_source_hash=str(record["source_hash"]),
+                request_id=request_id,
+                actor=self.notes_mutation_actor(authenticated_actor, external_principal),
+                now=_current_time()["timestamp"],
+            )
+            self._refresh_after_direct_edit(result.note_id)
+        self._save_editorial_undo(actor, undo_id, {**record, "status": "undone"})
+        return {
+            "kind": "mutation",
+            "operation": result.operation,
+            "note_id": result.note_id,
+            "history": {"status": result.history.status.value},
+        }
+
     def mnemosyne_dismiss(
         self, actor: str, message_id: str, how: str, days: int = 0
     ) -> dict[str, Any]:
@@ -3782,8 +4221,13 @@ class RuntimeComposition:
         clock: Mapping[str, str],
         trigger: Mapping[str, Any] | None = None,
         conversation_id: str | None = None,
+        history: Sequence[Mapping[str, str]] | None = None,
+        origin_note: Mapping[str, Any] | None = None,
     ) -> tuple[dict[str, Any], Any, list[dict[str, Any]] | None]:
-        """One personal-agent turn's context, reader and own reminders (chat or scheduled)."""
+        """One personal-agent turn's context, reader and own reminders (chat or scheduled).
+
+        ``history`` and ``origin_note`` (#203): a turn in an ordinary conversation, whose recent
+        turns and origin note Core passes; the agent's own threads read their own history."""
         agent_id = agent["agent_id"]
         grants = agent["permissions"]
         reminders = None
@@ -3817,7 +4261,11 @@ class RuntimeComposition:
             if grants.get("memory.own", {}).get("mode", "off") != "off"
             else {"entries": []},
             journal=journal,
-            history=agent_chat.history(root, agent_id, journal, conversation_id),
+            history=(
+                list(history)
+                if history is not None
+                else agent_chat.history(root, agent_id, journal, conversation_id)
+            ),
             reminders=reminders,
             message=message,
             language=language,
@@ -3826,6 +4274,7 @@ class RuntimeComposition:
             own_reminders=own_reminders,
             delegation_status=self._delegation_status(root, journal),
             scope=self._scope_context(agent),
+            origin_note=origin_note,
         )
         reader = None
         if grants.get("notes.read", {}).get("mode", "off") != "off":
@@ -5885,6 +6334,14 @@ class RuntimeComposition:
             return self._undo_reference_creation(
                 str(actor), payload, authenticated_actor, external_principal
             )
+        if operation == "undo_editorial_edit":
+            if set(payload) != {"undo_id", "request_id"} or not all(
+                isinstance(payload[key], str) for key in payload
+            ):
+                raise ValueError("Notes undo payload is invalid")
+            return self.undo_editorial_edit(
+                payload["undo_id"], payload["request_id"], authenticated_actor, external_principal
+            )
         if operation in {
             "delete_fact",
             "delete_note",
@@ -7711,14 +8168,11 @@ def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComp
                 conversation_agents.HEFESTO,
                 conversation_agents.MNEMOSYNE,
                 conversation_agents.IRIS,
-            }:
+            } or conversation_agents.is_personal_id(addressed):
                 # «@Atenea» / «@Hefesto»: the person chose the agent; no planner call decides it.
                 prepared = planner.prepare_addressed(
                     receipt["message"], receipt["conversation_context"], addressed
                 )
-                if addressed == conversation_agents.IRIS and receipt.get("conversation_id"):
-                    # Iris may refine the illustration she drew last in this thread.
-                    prepared = {**prepared, "conversation_id": receipt["conversation_id"]}
             elif receipt.get("confirmed_reference") is not None:
                 prepared = planner.prepare_request(
                     receipt["message"],
@@ -7737,6 +8191,10 @@ def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComp
             prepared = None
             error_category = type(error).__name__
             failure_reason = provider_failure_reason(error)
+        if prepared is not None and receipt.get("conversation_id"):
+            # The thread the turn belongs to: Iris refines the illustration she drew last in it,
+            # and a person's own agent answers in it (#203), whichever way it was chosen.
+            prepared = {**prepared, "conversation_id": receipt["conversation_id"]}
         elapsed = (perf_counter() - started) * 1000
         evidence = operational_to_response(
             OperationalEvidence(
@@ -7968,7 +8426,41 @@ def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComp
                 hefesto_selected = guide_action.delegated_agent == conversation_agents.HEFESTO
                 mnemosyne_selected = guide_action.delegated_agent == conversation_agents.MNEMOSYNE
                 iris_selected = guide_action.delegated_agent == conversation_agents.IRIS
-                if iris_selected:
+                # #203: one of the person's own agents. Chosen by the person («@» or the choice
+                # buttons: its id), or by the planner's meaning (``personal_agent``), and then
+                # Core picks which one from data or asks the person; none answers for them.
+                personal_output = None
+                if guide_action.delegated_agent == conversation_agents.PERSONAL_AGENT or (
+                    conversation_agents.is_personal_id(guide_action.delegated_agent)
+                ):
+                    owner = authenticated_actor.stable_user_id if authenticated_actor else actor
+                    delivery_conversation = conversation_id or (
+                        prepared_execution[0].get("conversation_id")
+                        if prepared_execution is not None
+                        else None
+                    )
+                    personal_output = composition_box[0].personal_converse(
+                        owner,
+                        # The person's own words: the agent answers them, not a planner summary.
+                        user_request,
+                        guide_context,
+                        conversation_id=delivery_conversation,
+                        request_id=request_id or f"local-{uuid.uuid4().hex}",
+                        agent_id=(
+                            guide_action.delegated_agent
+                            if conversation_agents.is_personal_id(guide_action.delegated_agent)
+                            else None
+                        ),
+                        mutation_actor=(
+                            composition_box[0].notes_mutation_actor(authenticated_actor, None)
+                            if composition_box[0].notes_mutation_actor is not None
+                            else None
+                        ),
+                    )
+                personal_selected = personal_output is not None
+                if personal_selected:
+                    guide_output = personal_output
+                elif iris_selected:
                     # «@Iris»: an illustration, words, or a chart of the notes; nothing saved.
                     guide_output = composition_box[0].iris_converse(
                         authenticated_actor.stable_user_id if authenticated_actor else actor,
@@ -8026,7 +8518,9 @@ def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComp
                                 "answer": guide_message.strip(),
                                 "explanation": guide_output.get("explanation", ""),
                                 "source": (
-                                    conversation_agents.HEFESTO
+                                    str(guide_output.get("speaker_id") or "personal_agent")
+                                    if personal_selected
+                                    else conversation_agents.HEFESTO
                                     if hefesto_selected
                                     else conversation_agents.MNEMOSYNE
                                     if mnemosyne_selected
@@ -8044,6 +8538,11 @@ def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComp
                                     if guide_output.get("visualization_demos")
                                     else {}
                                 ),
+                                **{
+                                    key: guide_output[key]
+                                    for key in ("agent_choice", "agent_turn")
+                                    if personal_selected and guide_output.get(key)
+                                },
                                 **(
                                     {"forge_proposal": forge_proposal}
                                     if forge_proposal is not None
@@ -8076,7 +8575,15 @@ def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComp
                 if read_content:
                     response_message += "\n\n" + "\n\n".join(read_content)
                 guide_duration = max(0.0, (perf_counter() - guide_started) * 1000)
-                if iris_selected:
+                if personal_selected:
+                    guide_stage = OperationalStage(
+                        "personal_agent",
+                        OperationalOutcome.COMPLETED,
+                        duration_ms=guide_duration,
+                        model=guide_output.get("model"),
+                        usage=normalize_provider_usage(guide_output.get("usage")),
+                    )
+                elif iris_selected:
                     guide_stage = OperationalStage(
                         "iris_visual",
                         OperationalOutcome.COMPLETED,
@@ -8129,7 +8636,9 @@ def build_runtime(account: AccountSettings, engine: SharedEngine) -> RuntimeComp
                     action_results=updated_actions,
                     message=response_message,
                     speaker_id=(
-                        conversation_agents.MNEMOSYNE
+                        guide_output.get("speaker_id")
+                        if personal_selected
+                        else conversation_agents.MNEMOSYNE
                         if mnemosyne_selected
                         else conversation_agents.IRIS
                         if iris_selected
@@ -9910,6 +10419,23 @@ def _iris_presentation_fields(result: Mapping[str, Any]) -> dict[str, Any]:
             return {"visual": dict(apolo["visual"])}
         if isinstance(apolo.get("thread_visualization"), Mapping):
             return {"visualization": dict(apolo["thread_visualization"])}
+    return {}
+
+
+def _personal_presentation_fields(result: Mapping[str, Any]) -> dict[str, Any]:
+    """What a personal agent's unit adds to its bubble (#203): the question of which agent
+    answers (one button per agent), or its waiting proposals and the content edit it made."""
+    for action in result.get("actions", ()):
+        apolo = action.get("apolo") if isinstance(action, Mapping) else None
+        if not isinstance(apolo, Mapping):
+            continue
+        fields = {
+            key: apolo[key]
+            for key in ("agent_choice", "agent_turn")
+            if isinstance(apolo.get(key), (list, Mapping))
+        }
+        if fields:
+            return fields
     return {}
 
 

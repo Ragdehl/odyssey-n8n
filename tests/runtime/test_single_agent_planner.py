@@ -424,7 +424,8 @@ def test_reminder_rows_get_technical_checks_only() -> None:
 
 
 @pytest.mark.parametrize(
-    ("agent", "expected"), [("hefesto", "hefesto"), ("guide", None), (None, None)]
+    ("agent", "expected"),
+    [("hefesto", "hefesto"), ("guide", None), (None, None), ("personal_agent", "personal_agent")],
 )
 def test_a_support_unit_carries_the_agent_the_plan_named(
     monkeypatch: pytest.MonkeyPatch, agent: str | None, expected: str | None
@@ -438,7 +439,12 @@ def test_a_support_unit_carries_the_agent_the_plan_named(
 
     unit_schema = agent_module.SUBMIT_PLAN_PARAMETERS["properties"]["units"]["items"]
     assert "agent" in unit_schema["required"]
-    assert unit_schema["properties"]["agent"]["enum"] == ["guide", "hefesto", None]
+    assert unit_schema["properties"]["agent"]["enum"] == [
+        "guide",
+        "hefesto",
+        "personal_agent",
+        None,
+    ]
     planner = object.__new__(single_agent.AgentWritePlanner)
     planner.prepared_execution = None
     planner.review_feedback = None

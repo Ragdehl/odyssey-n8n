@@ -36,6 +36,17 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "executor": "single-agent read tools (search_semantic, read_notes, explore_relations, "
         "read_atomic_facts); never execute_sql",
     },
+    # #203 (31/12/2026): the agent completes or edits the editorial content of the note a
+    # thread was opened from, only when the person asks for it explicitly in that message. The
+    # change is applied at once (no per-block confirmation, the person's decision of 31/12) by
+    # the same revision-checked edit as the notebook, with its Git history and an undo; the
+    # history of facts never changes and blocks the agent does not name are kept byte for byte.
+    "notes.editorial": {
+        "kind": TOOL,
+        "effect": "editorial_write",
+        "modes": ("off", "autonomous"),
+        "executor": "editorial content of the origin note (edit_note_content), with undo",
+    },
     "calendar.read": {
         "kind": TOOL,
         "effect": "read",
@@ -130,6 +141,7 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
 EXECUTABLE_NOW = frozenset(
     {
         "notes.read",
+        "notes.editorial",
         "reminders.create",
         "reminders.change_own",
         "reminders.read",

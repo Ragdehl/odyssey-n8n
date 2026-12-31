@@ -1567,6 +1567,14 @@ button:disabled.gaia-primary, button:disabled.gaia-secondary { opacity: .6; curs
 .agent-proposal { display: grid; gap: .4rem; }
 .agent-proposal p { margin: 0; }
 .agent-proposal-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+/* #203: one of the person's own agents in an ordinary thread (which answers; its content edit). */
+.personal-turn { display: grid; gap: .5rem; margin-top: .5rem; }
+.personal-choice { display: grid; gap: .4rem; }
+.personal-choice-option { display: grid; grid-template-columns: auto 1fr; column-gap: .5rem; align-items: center; text-align: start; }
+.personal-choice-option .speaker-avatar { grid-row: span 2; width: 2rem; height: 2rem; }
+.personal-choice-objective { font-size: .82rem; color: var(--muted, inherit); }
+.personal-edit { display: grid; gap: .4rem; padding: .6rem .7rem; border: 1px dashed var(--border); border-radius: .8rem; }
+.personal-edit-status { margin: 0; }
 .mention-personal { padding: .2rem .6rem; border-radius: 999px; background: var(--control, #eceafd); font-size: .85rem; }
 .gaia-permissions, .gaia-simulation, .gaia-consent { display: grid; gap: .5rem; }
 .gaia-permissions h3, .gaia-sheet h3 { margin: .3rem 0 0; font-size: 1rem; }

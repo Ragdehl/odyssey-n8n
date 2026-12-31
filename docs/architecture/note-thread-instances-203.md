@@ -1,0 +1,121 @@
+# Agentes propios en el thread normal abierto desde una nota (#203, 31/12/2026)
+
+Estado: **implementado en la rama `feat/note-thread-instances-20261231`** (base `dev` 5be404d3). Pruebas offline y sintéticas. El enrutado semántico en vivo **no está evaluado**: no hubo llamadas live.
+
+## Decisión de la persona (31/12, confirmada antes de implementar)
+
+- El «+» contextual de una nota abre un **thread normal de Odyssey**: el mismo mecanismo y la misma vista de conversaciones (Viajes). La nota entra como contexto. No hay chat dentro de la nota ni de Contenido, ni un hilo obligatorio por nota e instancia.
+- **Enrutado normal por intención.** Hermes lleva la gestión general; Quirón, el aprendizaje.
+- **Ambigüedad entre instancias.** Si la nota está en el ámbito de dos o más instancias, se pregunta a la persona cuál responde, por nombre y objetivo. No se elige ninguna de forma arbitraria ni se crean hilos para todas.
+- **Selección explícita.** Se permite `@instancia`.
+- **Contenido de la nota.** Se reutiliza la capacidad genérica `notes.editorial`:
+  - Quirón explica teoría en la conversación;
+  - solo cuando se le pide explícitamente completar o editar, aplica los cambios directamente en los bloques del contenido, sin confirmación bloque a bloque;
+  - se respetan los permisos, el historial y el deshacer, y se conserva todo lo que no se pidió cambiar;
+  - una pregunta normal no escribe nada.
+- **Iris** se usa por el mecanismo existente, con un encargo en lenguaje natural. Nunca se pide JSON a la persona.
+- **Nada duplicado.** No hay router, chat ni editor duplicados, ni validadores entre IAs.
+
+## Flujo
+
+1. **Recepción.** `execute_product` guarda el origen como hasta ahora (`note_origins.bind_origin`). Core calcula, por datos y sin IA, las **candidatas**:
+   - las instancias cuyo ámbito (`reference_scope`, la raíz más sus miembros) contiene la nota de origen;
+   - la instancia que respondió por última vez en ese thread.
+
+   El agente único recibe una línea de contexto con esas candidatas, con su etiqueta inequívoca, su misión y el motivo (`conversation_agents.candidates_line`). Sus turnos anteriores llevan el nombre de la instancia (`_personal_labels`). La línea es un dato que el modelo pondera, no una ruta.
+2. **Planificación.** El agente único decide el significado:
+   - `units[].agent = "personal_agent"` cuando el mensaje es de la misión de una de esas instancias;
+   - `guide` o `hefesto` en lo demás;
+   - la gestión de notas, recordatorios o del producto sigue con sus operaciones.
+
+   Es la única frase nueva de `single-agent.txt`.
+3. **Despacho.** El despacho de la unidad SUPPORT es el existente, junto a Iris, Mnemósine y Hefesto. `personal_converse` elige así:
+   - con `@instancia` o el botón de elección, la instancia elegida;
+   - sin elección, `conversation_agents.choose_personal`: primero la que respondió la última; si no, la única con la nota en su ámbito; si hay varias, **pregunta** (`agent_choice`); si no hay ninguna, responde Atenea como antes.
+4. **Turno de la instancia.** Reutiliza `PersonalAgentResponder` y `agent_chat.apply_turn` con `ordinary_thread=True`:
+   - el historial es el del thread normal, sin las líneas de contexto de Core;
+   - la nota de origen llega en `origin_note`, con sus bloques editoriales (nunca el historial de facts) solo si tiene `notes.read`;
+   - la respuesta se entrega en ese thread con `speaker_id = pa-…`, y nada se escribe en los hilos propios de la instancia;
+   - las propuestas que haga (recordatorios, delegaciones) quedan en su diario con `thread_id` del thread normal, y al decidirlas, la línea fija de Core va a ese thread.
+
+## `notes.editorial`
+
+- **Contrato** (`agent_capabilities`):
+  - modos `off` y `autonomous`, sin límite diario;
+  - es una herramienta que la persona concede en la ficha;
+  - la plantilla de Quirón la sugiere activada, y la activación sigue pidiendo consentimiento.
+- **Salida del agente.** `editorial_changes` (máximo 8), cada cambio con:
+  - `action`: `replace` (un bloque existente por su `block_key`) o `insert` (después de un bloque, o al final);
+  - `kind`: `text` (Markdown con títulos `##`, listas, enlaces y menciones `[[@id|nombre]]`), `code` (con `language`) o `visual` (un encargo en palabras para Iris).
+- **Ejecutor de Core** (`composition._editorial_executor`):
+  - aplica todo en **una** edición exacta, `edit_note_content`, con `expected_revision` y `expected_source_hash` leídos en ese momento;
+  - los bloques no nombrados van como `keep` y se conservan byte a byte;
+  - el historial de facts no se toca;
+  - un `block_key` inexistente, un texto que el contenido editorial no admite (bloques de código sueltos, títulos de nivel 1, `<!--`) o un encargo visual que Iris no dibuja se omite y se cuenta;
+  - una mención a una nota inexistente se queda en texto plano, sin enlace falso;
+  - las comprobaciones son técnicas, no semánticas.
+- **Visual.** `_agent_iris_consultant`, es decir, `insights_service.illustrate` en modo visual, con el encargo en palabras. El bloque guardado es el mismo `visual` que guarda la persona desde un hilo.
+- **Permisos:**
+  - sin `notes.editorial` autónomo, nada se escribe y la persona lo lee en la respuesta;
+  - sin nota de origen, tampoco;
+  - sin `notes.read`, el agente no ve los bloques.
+- **Deshacer:**
+  - cada edición guarda su contenido previo en `state/…/editorial-undo/<espacio>/<id>.json`;
+  - la burbuja muestra «Abrir la nota» y «Deshacer» (`undo_editorial_edit`), que restaura solo si la nota sigue como la dejó la edición (`restore_editorial` con revisión y hash);
+  - un cambio posterior de la persona nunca se sobrescribe;
+  - un segundo deshacer no cambia nada.
+- **Repetición.** El diario del agente es idempotente por `request_id`: el mismo turno no llama dos veces al modelo ni aplica dos veces.
+
+## Plantilla de Quirón
+
+- **Instrucciones.**
+  - Se sustituye «No enseñas, no explicas contenidos ni escribes definiciones» por: explica la teoría en la conversación y no escribe en las notas por iniciativa propia.
+  - Se añade que solo con una petición explícita completa o edita el contenido de la nota de origen, cambiando solo lo pedido.
+  - La misión no cambia.
+- **Instancias ya activadas.** Guardan el texto con el que se activaron. `superseded_instructions` lista los digests de los textos anteriores (es y en): una instancia que conserva el texto anterior sin editar recibe el actual. Un texto escrito o editado por la persona no coincide con ningún digest y se queda tal cual (`agent_templates.current_instructions`).
+- **Permiso en instancias anteriores.** Las instancias activadas antes de #203 no tienen `notes.editorial`. La persona lo concede en la ficha.
+
+## Prompts cambiados
+
+- `single-agent.txt`: una frase en la descripción del campo `agent` (`personal_agent`).
+- `personal-agent.txt`:
+  - el objetivo también contempla una conversación de Odyssey;
+  - en la entrada, `origin_note` y el historial de la conversación;
+  - en la salida, `editorial_changes`, que solo se usa ante una petición explícita y no se anuncia en la respuesta.
+
+El resto del texto validado se conserva literal.
+
+## Cambio de comportamiento respecto a #190
+
+Hasta ahora, `@instancia` desde un thread normal abría el hilo propio de la instancia. Desde #203 la instancia responde en ese mismo thread, como los agentes de Odyssey. Sus hilos propios siguen existiendo y se abren desde Olimpo o su ficha.
+
+## Pruebas
+
+- `tests/runtime/test_note_thread_instances.py`, 14 casos:
+  - una instancia en ámbito;
+  - dos instancias: pregunta y ninguna responde;
+  - continuidad de la última que respondió;
+  - nota fuera de todo ámbito;
+  - contexto del agente único;
+  - `@` solo para instancias propias;
+  - edición explícita: solo los bloques nombrados, historial intacto, omitidos contados, deshacer exacto e idempotente;
+  - deshacer que nunca pisa un cambio posterior;
+  - sin permiso;
+  - visual por Iris;
+  - mención sin enlace falso;
+  - turno repetido;
+  - instrucciones superadas;
+  - burbuja;
+  - ruta real en cola: `@` y planificador.
+- `tests/odyssey_web_app.test.mjs`:
+  - «#203: in an ordinary thread the person picks…», que cubre la elección, el reenvío al mismo thread y el deshacer;
+  - la prueba «several of the person's agents…», actualizada al nuevo destino.
+- Contratos ajustados:
+  - `test_agent_chat` (esquema);
+  - `test_agent_templates` (alcance de Quirón);
+  - `test_single_agent_planner` (enum `agent`).
+- **No evaluado en vivo:**
+  - que el modelo elija `personal_agent` por intención;
+  - que Quirón use `editorial_changes` solo ante una petición explícita.
+
+  Ambos necesitan live autorizado. Hasta entonces son NO_EVALUABLE, no PASS.

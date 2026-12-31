@@ -167,6 +167,23 @@ SCOPE_SENTENCE = (
 )
 
 
+PROMPT_203 = (
+    (
+        "Conversas con ella en tu propio hilo, o en una conversación de Odyssey cuando te elige o "
+        "cuando su mensaje es de tu misión, y la ayudas",
+        "Conversas con ella en tu propio hilo y la ayudas",
+    ),
+    (
+        "`origin_note`: solo si la conversación se abrió desde una nota: su `note_id`, `name` y "
+        "`type` y, si puedes leer sus notas, su contenido editorial actual en `blocks`, en orden "
+        "(cada uno con `key`, `kind` y su `markdown` exacto); el historial de facts de la nota no "
+        "forma parte de él. `conversation_history`: los turnos previos de la conversación; en una "
+        "conversación de Odyssey, cada turno de otro agente lleva su nombre. ",
+        "`conversation_history`: los turnos previos de tu hilo. ",
+    ),
+)
+
+
 def test_the_chat_prompt_is_unchanged_and_a_scheduled_turn_swaps_only_one_sentence() -> None:
     prompts = ROOT / "odyssey_runtime" / "prompts"
     chat = (prompts / "personal-agent.txt").read_text(encoding="utf-8")
@@ -176,9 +193,22 @@ def test_the_chat_prompt_is_unchanged_and_a_scheduled_turn_swaps_only_one_senten
     )  # fmt: skip
     if committed.returncode == 0:
         # The validated chat contract, byte for byte, plus only the #177 scope sentence (added
-        # 30/12; its semantic check is a pending live regression, REG-AGENT-SCOPE).
+        # 30/12; its semantic check is a pending live regression, REG-AGENT-SCOPE) and the three
+        # #203 edits (31/12, approved by the person; live check pending, NO_EVALUABLE): the
+        # objective names an Odyssey conversation, the input names the origin note and the
+        # conversation, and the output adds ``editorial_changes``.
         assert chat.count(SCOPE_SENTENCE) == 1
-        assert chat.replace(SCOPE_SENTENCE, "") == committed.stdout
+        rebuilt = chat.replace(SCOPE_SENTENCE, "")
+        for current, validated in PROMPT_203:
+            assert rebuilt.count(current) == 1, current[:60]
+            rebuilt = rebuilt.replace(current, validated)
+        editorial = rebuilt[
+            rebuilt.index("`editorial_changes`: solo cuando") : rebuilt.index(
+                "`explanation`: diagnóstico breve"
+            )
+        ]
+        assert editorial.endswith("lo que de verdad ha ocurrido.\n")
+        assert rebuilt.replace(editorial, "") == committed.stdout
     scheduled = agent_chat.activation_prompt(chat)
     assert agent_chat._CHAT_ONLY not in scheduled and "callar es un resultado válido" in scheduled
     assert (

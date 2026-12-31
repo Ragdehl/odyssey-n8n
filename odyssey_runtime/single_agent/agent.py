@@ -185,7 +185,10 @@ SUBMIT_PLAN_PARAMETERS: dict[str, Any] = {
                     "fact": _nullable("string"),
                     "instructions": _STR_LIST,
                     "depends_on": {"type": "array", "items": {"type": "integer"}},
-                    "agent": {"type": ["string", "null"], "enum": ["guide", "hefesto", None]},
+                    "agent": {
+                        "type": ["string", "null"],
+                        "enum": ["guide", "hefesto", "personal_agent", None],
+                    },
                 },
                 "required": ["operation", "fact", "instructions", "depends_on", "agent"],
             },
