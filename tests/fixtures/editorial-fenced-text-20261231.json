@@ -1,0 +1,21 @@
+{
+ "source": "live 31/12/2026, #203 C4 on a synthetic B account (gpt-6-luna); the personal agent's raw output",
+ "case": "REG-EDITORIAL-FENCED-TEXT",
+ "agent_output": {
+  "answer": "",
+  "reminders": [],
+  "reminder_changes": [],
+  "delegations": [],
+  "memory_entries": [],
+  "editorial_changes": [
+   {
+    "action": "replace",
+    "block_key": "c311d0b4bdac-1",
+    "kind": "text",
+    "text": "## Tipos\nLos esmaltes pueden clasificarse por su aspecto: los **transparentes** dejan ver la pasta o decoración; los **opacos** la cubren; los **brillantes**, **mates** y **satinados** describen el acabado de la superficie. También pueden ser coloreados. Estas categorías se pueden combinar: por ejemplo, un esmalte puede ser opaco y mate.\n\n## Ejemplo: porcentaje de fundente\nEl porcentaje se calcula respecto al peso total de la receta. Aquí se suman los ingredientes marcados como fundentes:\n\n```python\nreceta = {\"sílice\": 40, \"feldespato\": 35, \"arcilla\": 15, \"carbonato_de_calcio\": 10}\nfundentes = {\"feldespato\", \"carbonato_de_calcio\"}\n\ntotal = sum(receta.values())\npeso_fundentes = sum(peso for ingrediente, peso in receta.items()\n                     if ingrediente in fundentes)\nporcentaje = 100 * peso_fundentes / total\nprint(f\"Fundentes: {porcentaje:.1f}%\")\n```",
+    "language": null
+   }
+  ],
+  "explanation": "Se amplía el bloque de tipos con una clasificación breve por aspecto y se añade un ejemplo de cálculo basado en el peso total de la receta."
+ }
+}

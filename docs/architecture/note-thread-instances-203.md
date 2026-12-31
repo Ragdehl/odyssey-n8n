@@ -114,8 +114,46 @@ Hasta ahora, `@instancia` desde un thread normal abría el hilo propio de la ins
   - `test_agent_chat` (esquema);
   - `test_agent_templates` (alcance de Quirón);
   - `test_single_agent_planner` (enum `agent`).
-- **No evaluado en vivo:**
-  - que el modelo elija `personal_agent` por intención;
-  - que Quirón use `editorial_changes` solo ante una petición explícita.
+- Prueba live del 31/12: ver la sección siguiente.
+
+## Prueba live (31/12/2026, autorizada)
+
+Cuenta B sintética nueva en cada ejecución, aprovisionada con `scripts/odyssey_dev_b_provision.py`. Sin notas personales, DEV ni PROD.
+
+- Componentes reales: agente único `gpt-6-luna`, instancias Quirón reales e Iris real.
+- Dos instancias: «Cerámica» con `notes.editorial` autónomo y «Maratón» sin ese permiso.
+- Notas `knowledge`: una en el ámbito de cada una y otra compartida.
+- Oráculos por consecuencias: quién responde, digest del vault antes y después, región editorial, historial de facts byte a byte y deshacer.
+- 4 ejecuciones, 56 llamadas, **0,0286 USD**. Ningún rechazo del proveedor.
+
+| Caso | Mensaje (desde la nota) | Resultado |
+|---|---|---|
+| C1 | pregunta de aprendizaje en el ámbito de una instancia, sin `@` | **PASS** (2/2): responde Cerámica y el vault no cambia |
+| C2 | pregunta sobre la nota compartida por las dos | **PASS** (2/2): Core pregunta con nombre y objetivo, no responde ninguna, el vault no cambia |
+| C2b | la persona elige Maratón en el mismo thread | **PASS** (2/2): responde Maratón y el vault no cambia |
+| C3 | «Apunta que hoy he probado…» (gestión general) | **PASS** (2/2): Hermes escribe un fact y el contenido editorial queda intacto |
+| C4 | «Completa el contenido… con un ejemplo en Python» | antes del arreglo **FAIL**; después **PASS** (2/2). Ver el primer fallo |
+| C5 | lo mismo, a Maratón, que no tiene el permiso | **PASS** (2/2): el vault no cambia y la instancia dice que no tiene permiso |
+| C6 | «Añade un esquema de las capas…» | antes **FAIL**; después **PASS** (2/2). La forma del esquema varía; ver el segundo fallo |
+| C6I | un cambio `visual` en palabras, por el ejecutor real | **PASS**: Iris añade un bloque visual y el historial no cambia |
+| C7 | deshacer C4 con C6 encima, después C6 y después C4 | antes **FAIL**; después **PASS**. Ver el tercer fallo |
+
+### Fallos reales y arreglos
+
+1. **REG-EDITORIAL-FENCED-TEXT.** La instancia escribió la explicación y el ejemplo de Python cercado dentro de un único cambio `text`. Core lo rechazaba entero (`EDITORIAL_TEXT_INVALID`): la persona leía «No he podido cambiar el contenido» y el diario no decía por qué.
+   - Arreglo técnico: un bloque cercado dentro de un `text` se convierte, en su sitio, en un bloque de código, el mismo que guarda el cuaderno.
+   - Cada cambio omitido deja su motivo técnico en el diario (`skipped_reasons`, `error_category`). Es solo un diagnóstico: no decide nada.
+   - Fixture: la salida real del modelo.
+2. **Enrutado del contenido editorial.** Ante «añade un esquema a esta nota», el agente único lo mandó a Hermes, que lo guardó como fact del historial, como si fuera algo vivido.
+   - Arreglo: en la frase de `personal_agent` de `single-agent.txt`, pedir completar o cambiar el contenido de la nota de origen va a la instancia. Explicaciones, teoría, ejemplos, código o esquemas no son hechos de la vida de la persona que haya que registrar. Registrar lo que pasó sigue en las otras operaciones.
+   - Requisito aprobado de #203. Tras el cambio, C3 sigue en Hermes y C6 va a la instancia.
+   - Variabilidad observada: una vez la instancia dibujó el esquema en ASCII como texto, aunque el prompt pide `visual` para Iris; la otra vez usó Iris. No se ha tocado el prompt de la instancia.
+3. **REG-EDITORIAL-UNDO-CHAIN.** El deshacer se protegía con la revisión y el hash de la nota entera. Por eso, después de deshacer la edición posterior, la anterior seguía bloqueada aunque el contenido era exactamente el que había dejado. Un fact nuevo en el historial también la habría bloqueado.
+   - Arreglo: la guarda es la región editorial que dejó la edición, byte a byte. La escritura se comprueba bajo el cerrojo contra la revisión y el hash actuales.
+   - Un cambio posterior del contenido sigue bloqueando el deshacer.
+
+Evidencia (fuera del repo): `~/.local/state/odyssey/note-thread-live-20261231/` (`run1` a `run4`, ledgers y salidas raw de las instancias).
+
+No es E2E físico ni validación visual: la persona valida la interfaz.
 
   Ambos necesitan live autorizado. Hasta entonces son NO_EVALUABLE, no PASS.

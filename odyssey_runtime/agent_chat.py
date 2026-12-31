@@ -1268,12 +1268,26 @@ def apply_turn(
             outcome = {**base, "decision": "autonomous", "outcome": "not_applied"}
             lines.append(_say("editorial_no_note", language))
         else:
+            error_category = None
             try:
                 edited = edit_content(changes, request_id)
-            except Exception:  # noqa: BLE001 - nothing changed; said with a fixed line
+            except Exception as error:  # noqa: BLE001 - nothing changed; said with a fixed line
                 edited = None
+                error_category = getattr(error, "code", None) or type(error).__name__
             if edited is None or not edited.get("applied"):
-                outcome = {**base, "decision": "autonomous", "outcome": "not_applied"}
+                # What was refused and why stays in the trace (diagnostic; it decides nothing).
+                outcome = {
+                    **base,
+                    "decision": "autonomous",
+                    "outcome": "not_applied",
+                    "changes": len(changes),
+                    **({"error_category": error_category} if error_category else {}),
+                    **(
+                        {"skipped_reasons": list(edited.get("skipped_reasons") or ())}
+                        if edited
+                        else {}
+                    ),
+                }
                 lines.append(_say("editorial_failed", language))
             else:
                 outcome = {
@@ -1284,6 +1298,11 @@ def apply_turn(
                     "applied": int(edited["applied"]),
                     "skipped": int(edited.get("skipped") or 0),
                     "undo_id": edited.get("undo_id"),
+                    **(
+                        {"skipped_reasons": list(edited["skipped_reasons"])}
+                        if edited.get("skipped_reasons")
+                        else {}
+                    ),
                 }
                 lines.append(
                     _say(
@@ -1791,74 +1810,115 @@ def editorial_items(
     blocks: Sequence[Mapping[str, Any]],
     changes: Sequence[Mapping[str, Any]],
     visual: Callable[[str], Mapping[str, Any] | None],
-) -> tuple[list[dict[str, Any]], int, int]:
-    """The note's new editorial content as ``edit_note_content`` items, and applied/skipped.
+) -> tuple[list[dict[str, Any]], int, int, list[dict[str, Any]]]:
+    """The note's new editorial content as ``edit_note_content`` items, applied/skipped, and why
+    each skipped change was left out (``[{"index", "reason"}]``, a technical diagnostic).
 
     Every block the agent does not name is kept byte for byte (``{"keep": key}``). ``replace``
-    puts the new block in its place; ``insert`` adds it after ``block_key``, or at the end with
-    none. A change that names no current block, repeats a replaced one, or is not valid text,
-    code or a drawable visual is skipped and counted; the others still apply. Technical checks
-    only: what the text says is the agent's decision.
+    puts the new block(s) in its place; ``insert`` adds them after ``block_key``, or at the end
+    with none. A change that names no current block, repeats a replaced one, or is not valid
+    text, code or a drawable visual is skipped and counted; the others still apply. Technical
+    checks only: what the text says is the agent's decision.
     """
     slots: list[list[dict[str, Any]]] = [[{"keep": str(row["key"])}] for row in blocks]
     position = {str(row["key"]): index for index, row in enumerate(blocks)}
     replaced: set[str] = set()
     tail: list[dict[str, Any]] = []
     applied = skipped = 0
-    for change in changes:
-        item = _editorial_item(change, visual)
+    reasons: list[dict[str, Any]] = []
+
+    def skip(index: int, reason: str) -> None:
+        nonlocal skipped
+        skipped += 1
+        reasons.append({"index": index, "reason": reason})
+
+    for index, change in enumerate(changes):
+        items, reason = _editorial_item(change, visual)
         key = change.get("block_key")
-        if item is None:
-            skipped += 1
+        if not items:
+            skip(index, reason or "invalid")
             continue
         if change.get("action") == "replace":
             if not isinstance(key, str) or key not in position or key in replaced:
-                skipped += 1
+                skip(index, "unknown_block" if key not in position else "replaced_twice")
                 continue
-            slots[position[key]][0] = item
+            slots[position[key]][0:1] = items
             replaced.add(key)
         elif change.get("action") == "insert":
             if key is None:
-                tail.append(item)
+                tail.extend(items)
             elif isinstance(key, str) and key in position:
-                slots[position[key]].append(item)
+                slots[position[key]].extend(items)
             else:
-                skipped += 1
+                skip(index, "unknown_block")
                 continue
         else:
-            skipped += 1
+            skip(index, "unknown_action")
             continue
         applied += 1
-    return [item for slot in slots for item in slot] + tail, applied, skipped
+    return [item for slot in slots for item in slot] + tail, applied, skipped, reasons
+
+
+# A fenced code block inside a Markdown text: its fence, its language and its body.
+_FENCE = re.compile(
+    r"^(?P<fence>`{3,}|~{3,})[ \t]*(?P<language>[^\s`]*)[^\n]*\n(?P<body>.*?)\n(?P=fence)[ \t]*$",
+    re.M | re.S,
+)
 
 
 def _editorial_item(
     change: Mapping[str, Any], visual: Callable[[str], Mapping[str, Any] | None]
-) -> dict[str, Any] | None:
+) -> tuple[list[dict[str, Any]], str | None]:
+    """The block(s) one change becomes, or none with the technical reason.
+
+    A ``text`` change is Markdown: a fenced code block inside it becomes a code block in its
+    place (the same blocks the notebook keeps), so the agent's text is not refused for its
+    form. Live run 31/12/2026: an explanation with a Python example in one text was refused.
+    """
     from odyssey_core import editorial
     from odyssey_core.direct_note_mutations import DirectNoteMutationError, rich_block_markdown
 
     text = change.get("text")
     if not isinstance(text, str) or not text.strip():
-        return None
+        return [], "empty"
     kind = change.get("kind")
+    blocks: list[dict[str, Any]] = []
     if kind == "text":
-        try:
-            return {"text": editorial.checked_text(text)}
-        except editorial.EditorialError:
-            return None
-    if kind == "code":
-        language = change.get("language") or ""
-        block = {"kind": "code", "data": {"language": language, "text": text}}
+        cursor = 0
+        for match in _FENCE.finditer(text):
+            before = text[cursor : match.start()].strip("\n")
+            if before.strip():
+                blocks.append({"text": before})
+            blocks.append({"block": {"kind": "code", "data": {
+                "language": match.group("language") or "", "text": match.group("body")}}})  # fmt: skip
+            cursor = match.end()
+        rest = text[cursor:].strip("\n")
+        if rest.strip():
+            blocks.append({"text": rest})
+    elif kind == "code":
+        blocks.append(
+            {
+                "block": {
+                    "kind": "code",
+                    "data": {"language": change.get("language") or "", "text": text},
+                }
+            }
+        )
     elif kind == "visual":
         spec = visual(text)
         if not isinstance(spec, Mapping):
-            return None
-        block = {"kind": "visual", "data": dict(spec)}
+            return [], "visual_unavailable"
+        blocks.append({"block": {"kind": "visual", "data": dict(spec)}})
     else:
-        return None
-    try:
-        rich_block_markdown(block, "check")
-    except DirectNoteMutationError:
-        return None
-    return {"block": block}
+        return [], "unknown_kind"
+    checked: list[dict[str, Any]] = []
+    for item in blocks:
+        try:
+            if "text" in item:
+                checked.append({"text": editorial.checked_text(item["text"])})
+            else:
+                rich_block_markdown(item["block"], "check")
+                checked.append(item)
+        except (editorial.EditorialError, DirectNoteMutationError) as error:
+            return [], getattr(error, "code", None) or type(error).__name__
+    return checked, None
