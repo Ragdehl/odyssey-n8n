@@ -2,7 +2,7 @@
 
 **Fuente única** del estado operativo y del orden de trabajo. Actualizar este archivo (y solo este) al cerrar un hito; la arquitectura y los contratos viven en [ADR 0011](../decisions/0011-stage-responsibilities-and-methodology.md) y el [contrato MVP](odyssey-core-note-mvp-contract.md). Histórico: [roadmap funcional hasta 17/12](../archive/functional-roadmap-history-20261217.md) y [roadmap operativo 08–10/12](../roadmap/odyssey-next-steps-20261208.md).
 
-Última actualización: 25/12/2026.
+Última actualización: 31/12/2026 (re-planificación tras cerrar Quirón).
 
 ## Estado
 
@@ -15,13 +15,41 @@
 | Instrucciones | Simplificadas el 17/12 y auditadas: [auditoría de decisiones](../audits/instruction-recovery-20261217.md). Skills en `.agents/skills/`. |
 | Backups | restic diario de DEV/PROD a disco externo: [procedimiento](../infrastructure/backup.md). **Fallido desde el 21/12**: el disco Samsung (NTFS) no monta por estar marcado «dirty»; no reparado, pendiente de decisión del usuario. No hay backup reciente. Copia externa fuera de la Raspberry pendiente de decisión. |
 
-## Objetivo y orden vigente (Edgar, 26/12/2026)
+## Orden vigente (Edgar, 31/12/2026)
+
+Quirón y sus correcciones actuales están terminados y desplegados en DEV:
+- #203 y su prueba live;
+- la metodología pedagógica común;
+- conceder capacidades nuevas desde la ficha y el ámbito compacto.
+
+#203 sigue en Testing hasta la validación visual de Edgar.
+
+**Congelado:** las features nuevas y la automatización #192. Solo se aceptan correcciones de lo desplegado.
+
+| Orden | Issue | Qué | Depende de | Prioridad |
+|---|---|---|---|---|
+| 1 | #175 | Documentación técnica visual generada a partir del código real: arquitectura, funciones, llamadas y dependencias por niveles. Empieza por un **inventario de solo lectura** | — | Alta (Ready) |
+| 2 | #178 | Clean Architecture y Clean Code incrementales, sobre lo que muestre #175 | #175 | Media |
+| 3 | #189 | Auditoría de las cuatro D (duplicación, desviación, diluvio y disfraz) y correcciones | #178 | Media |
+| 4 | #192 | Automatización de la ejecución de issues | #189 | Baja (congelada) |
+
+Las dependencias son enlaces nativos «blocked by» de GitHub.
+
+**Fechas.** No hay fechas comprometidas. Las fechas estimadas anteriores contradecían este orden y se retiraron del Project; sus valores quedan en el comentario de cada issue.
+
+**Reglas:**
+- La documentación va primero para detectar mecanismos duplicados.
+- No se construye otro sistema complejo: se reutilizan las herramientas existentes.
+- Los hallazgos del inventario se presentan a Edgar antes de cualquier refactorización arquitectónica.
+- Se mantienen los tests, la privacidad y la regla de no tocar PROD.
+
+## Objetivo y orden anterior (Edgar, 26/12/2026; sustituido el 31/12)
 
 **Objetivo:** cerrar un MVP web multiusuario en la Raspberry como portfolio técnico. No se busca consumo masivo ni añadir funcionalidades de forma indefinida. Lo que no sirva a ese cierre queda aparcado.
 
 **Aparcado** (sin trabajo nuevo hasta nueva decisión): Android descargable/APK, notas compartidas, Quirón y demás agentes nuevos, autonomía de agentes personales más allá de lo desplegado, memoria universal MCP. La prueba real de Web Push en Android/PWA sigue pendiente de Edgar, pero no bloquea nada.
 
-**#203 (31/12, autorizado):** las instancias propias responden en el thread normal abierto desde una nota. Si hay varias en el ámbito, la persona elige. `notes.editorial` permite completar o editar el contenido solo ante una petición explícita, con deshacer ([diseño, pruebas y límites](note-thread-instances-203.md)). Pruebas offline; enrutado live no evaluado.
+**#203 (31/12, autorizado):** las instancias propias responden en el thread normal abierto desde una nota. Si hay varias en el ámbito, la persona elige. `notes.editorial` permite completar o editar el contenido solo ante una petición explícita, con deshacer ([diseño, pruebas y límites](note-thread-instances-203.md)). Prueba live sintética hecha el 31/12: tres fallos reales corregidos; después, la metodología pedagógica común de Quirón y la ficha que concede capacidades nuevas con consentimiento. Todo desplegado en DEV `b4a05b8b`, en Testing.
 
 **Excepción autorizada el 28/12 (Edgar): Quirón v1 y el contenido enriquecido.** E0–E7 están desarrolladas en `feat/quiron-v1-20261228` (`450d1369`), listas para revisión, sin merge ni despliegue ([estado, decisiones, pruebas y bloqueos](quiron-v1-20261228.md)). Cubren plantilla nativa de guía, espacio declarativo, bloques enriquecidos en notas, guardar gráficos y esquemas de los hilos, y seguimiento periódico genérico con permiso consentido y ejecutor apagado. **Actualización 28/12:** validación live hecha (0,038 USD) y **desplegado en DEV `682c1f1c`** (rollback `2c817f70`). Las correcciones de la auditoría (paridad de `round`, transporte y coste de Iris, ejecutor periódico único, tipos de plantilla con Hefesto y Objetivo genérico, filtros del espacio por relaciones) están en `feat/quiron-corrections-20261228`, sin integrar ni desplegar ([detalle](quiron-v1-20261228.md#correcciones-tras-la-auditoría-2812-autorizadas-por-edgar-rama-featquiron-corrections-20261228-sin-integrar-ni-desplegar)).
 
