@@ -1,0 +1,18 @@
+# SD maintenance for the Odyssey Raspberry (31/12/2026). Runbook: docs/infrastructure/sd-maintenance.md.
+# Installed as /etc/systemd/system/odyssey-sd-maintenance.service; the program is
+# scripts/odyssey_sd_maintenance.py installed as /usr/local/sbin/odyssey-sd-maintenance.
+[Unit]
+Description=Odyssey SD maintenance (regenerable caches, DEV rollback retention to the WD, ntfy alerts)
+Wants=mnt-wd.mount
+# Never at the same time as the nightly backup (the program also refuses to write to the WD then).
+After=mnt-wd.mount odyssey-backup.service odyssey-backup-wd.service docker.service
+# A crash before the program's own alert still reaches ntfy (reused backup alert template).
+OnFailure=odyssey-backup-alert@%N.service
+
+[Service]
+Type=oneshot
+# odyssey-codex-ntfy.py only sends from inside an Odyssey worktree
+WorkingDirectory=/home/ragdehl/projects/odyssey-dev
+ExecStart=/usr/local/sbin/odyssey-sd-maintenance policy --apply --quiet-ok
+Nice=10
+IOSchedulingClass=idle
