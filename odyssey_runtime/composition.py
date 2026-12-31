@@ -569,7 +569,7 @@ OLIMPO_OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     # its root (``candidates``); a scope is focus and never changes permissions.
     "agent_instance": (
         frozenset({"agent_id"}),
-        frozenset({"expected_revision", "alias", "scope", "candidates", "language"}),
+        frozenset({"expected_revision", "alias", "scope", "preferences", "candidates", "language"}),
     ),
     # 28/12: the note types the agent's space needs, how each is served, and (``prepare``, the
     # person's gesture) a Hefesto draft with the missing ones; ``bindings`` reuse existing types.
@@ -2914,10 +2914,21 @@ class RuntimeComposition:
     def _agent_instance(
         self, root: Path, workspace: str, payload: Mapping[str, Any], now: str
     ) -> dict[str, object]:
-        """Read or set one instance's alias and scope; ``candidates`` lists possible roots."""
+        """Read or set one instance's alias, scope and preferences; ``candidates`` lists
+        possible roots."""
         agent_id = str(payload["agent_id"])
         agent = personal_agents.get_agent(root, workspace, agent_id)
-        changes = {key: payload[key] for key in ("alias", "scope") if key in payload}
+        language = _display_language(root, payload.get("language"))
+        changes = {key: payload[key] for key in ("alias", "scope", "preferences") if key in payload}
+        if "preferences" in changes:
+            offered = agent_templates.preferences(agent, language)
+            if offered is None:
+                raise ValueError("this agent offers no preferences")
+            # Saving the default unchanged keeps the instance on the template's default.
+            if isinstance(changes["preferences"], str) and (
+                changes["preferences"].strip() == offered["default"]
+            ):
+                changes["preferences"] = None
         if changes:
             checked = personal_agents.check_instance(**changes)
             if "scope" in checked:
@@ -2925,12 +2936,12 @@ class RuntimeComposition:
             agent = personal_agents.set_instance(
                 root, workspace, agent_id, payload.get("expected_revision"), now=now, **changes
             )
-        language = _display_language(root, payload.get("language"))
         result: dict[str, object] = {
             "kind": "agent_instance",
             "agent": personal_agents.public_agent(personal_agents.presented(agent, language)),
             **self._agent_names(root, workspace, agent_id, language),
             "root_types": self._root_types(agent),
+            "preferences": agent_templates.preferences(agent, language),
         }
         scope = self._instance_scope(agent)
         result["scope"] = _scope_view(scope) if scope is not None else None

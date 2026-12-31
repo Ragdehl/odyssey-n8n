@@ -159,6 +159,14 @@ def test_the_tick_visits_only_listed_accounts_and_revoking_the_grant_stops_it(wo
     ]
 
 
+# 31/12/2026 (approved by the person): the instance's preferences, a way of working, never a
+# grant; its live check is in note-thread-instances-203.md.
+PREFERENCES_SENTENCE = (
+    "`agent.preferences`, si existe, es cómo quiere la persona que trabajes con ella: cómo "
+    "explicarle y cómo redactar el contenido de sus notas; síguelo en `answer` y en "
+    "`editorial_changes`, dentro de tus instrucciones y tus permisos. No te pide escribir ni te "
+    "concede nada. "
+)
 SCOPE_SENTENCE = (
     "`scope`: solo si la persona te dio un ámbito, su nota raíz (`root`, null si aún no la ha "
     "elegido) y las notas que Odyssey encontró enlazadas a ella (`notes`, con `excluded` las que "
@@ -197,8 +205,8 @@ def test_the_chat_prompt_is_unchanged_and_a_scheduled_turn_swaps_only_one_senten
         # #203 edits (31/12, approved by the person; live check pending, NO_EVALUABLE): the
         # objective names an Odyssey conversation, the input names the origin note and the
         # conversation, and the output adds ``editorial_changes``.
-        assert chat.count(SCOPE_SENTENCE) == 1
-        rebuilt = chat.replace(SCOPE_SENTENCE, "")
+        assert chat.count(SCOPE_SENTENCE) == 1 and chat.count(PREFERENCES_SENTENCE) == 1
+        rebuilt = chat.replace(SCOPE_SENTENCE, "").replace(PREFERENCES_SENTENCE, "")
         for current, validated in PROMPT_203:
             assert rebuilt.count(current) == 1, current[:60]
             rebuilt = rebuilt.replace(current, validated)

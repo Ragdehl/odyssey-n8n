@@ -673,6 +673,9 @@ def turn_context(
         "agent": {
             **{key: agent.get(key) for key in ("name", "description", "mission")},
             "instructions": agent_templates.current_instructions(agent),
+            # How the person wants this instance to work with them (its own text, else the
+            # template's default); a way of working, never a grant (31/12/2026).
+            "preferences": agent_templates.current_preferences(agent, language),
         },
         "grants": grants,
         "own_memory": memory,

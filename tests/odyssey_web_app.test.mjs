@@ -3066,8 +3066,9 @@ test("REG-IRIS-SAVE-SHAPE: Iris's illustration in a note's thread is kept in tha
 });
 
 // #177 (30/12/2026): several instances of a native agent, each with its scope. Synthetic data.
-function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false, rootReason = "invalid", legacy = false, pending = false, templates = null, offers = []} = {}) {
+function fakeInstancesBackend({unavailable = false, rootUnreadable = false, storedExclude = [], unlisted = false, partial = false, rootReason = "invalid", legacy = false, pending = false, templates = null, offers = [], preferences = null} = {}) {
   const calls = [];
+  let shownPreferences = preferences ? {...preferences} : null;
   const capabilities = [{id: "notes.read", kind: "tool", effect: "read", modes: ["off", "consult"]}];
   const base = {name: "Quirón", description: "Tu guía de aprendizaje.", template_id: "quiron", portrait: {kind: "native", id: "quiron"},
     permissions: {"notes.read": {mode: "consult"}}, permission_history: [], space: []};
@@ -3114,7 +3115,12 @@ function fakeInstancesBackend({unavailable = false, rootUnreadable = false, stor
       if (pending && !payload.scope) return {kind: operation, agent: {...agents[0], scope: {root: null, exclude: []}}, label: "Quirón · ámbito por definir", scope_label: "ámbito por definir", root_types: ["goal"], candidates,
         suggested_root: candidates[1], scope: {state: "pending", root: null, notes: [], count: 0, excluded: [], omitted: 0, unreadable: [], stale: 0}};
       if (payload.scope) agents[0].scope = payload.scope;
-      return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates: unlisted ? null : candidates,
+      // 31/12: the instance's own text, or the template's default again with null.
+      if (shownPreferences && "preferences" in payload) {
+        agents[0].revision += 1;
+        shownPreferences = payload.preferences === null ? {...preferences} : {...shownPreferences, text: payload.preferences, customized: true};
+      }
+      return {kind: operation, agent: agents[0], label: agents[0].label, root_types: ["goal"], candidates: unlisted ? null : candidates, preferences: shownPreferences,
         scope: {state: partial ? "partial" : "ok", root: candidates[0], notes: [{id: "ga2", name: "Torno básico", type: "goal"}, {id: "k1", name: "Esmaltes", type: "knowledge"}].filter(row => !excluded.some(other => other.id === row.id)),
           count: 2, excluded, omitted: 0, unreadable: partial ? [{id: "t1", name: "Apuntarse al taller", type: "task"}] : [], stale: 0}};
     }
@@ -3646,4 +3652,35 @@ test("a new native instance has nothing to grant; its scope is compact chips by 
   back.click();
   for (let i = 0; i < 4; i += 1) await flush();
   assert.deepEqual(backend.calls.filter(call => call.operation === "agent_instance").at(-1).payload.scope, {root: "ga", exclude: []});
+});
+
+test("an instance's settings show its learning preferences with the default, save the person's text and go back to the default", async () => {
+  // 31/12/2026: «Cómo quiero aprender…», editable per instance; it grants nothing.
+  const preferences = {label: "Cómo quiero aprender y que redacte mis notas", hint: "No le da permisos.", default: "Empieza por un problema real.",
+    text: "Empieza por un problema real.", customized: false, max: 3000};
+  const backend = fakeInstancesBackend({preferences});
+  const page = await mountApp({turns: [], notesController: {requestNotes: backend.handle}});
+  page.elements.olimpoTab.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const surface = page.elements.olimpo;
+  await openInstance(surface, "pa-00000000000000a1", {settings: true});
+  const section = () => surface.querySelector(".personal-sheet").querySelector(".instance-preferences");
+  assert.ok(section(), "the preferences section in the settings");
+  assert.equal(section().querySelector("h3").textContent, preferences.label);
+  const area = section().querySelector(".instance-preferences-text");
+  assert.equal(area.value, preferences.default);
+  assert.equal(section().querySelector(".instance-reset-preferences"), null, "no reset while on the default");
+  area.value = "Con analogías de cocina.";
+  section().querySelector(".instance-save-preferences").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  const saved = backend.calls.filter(call => call.operation === "agent_instance" && "preferences" in call.payload);
+  assert.equal(saved.at(-1).payload.preferences, "Con analogías de cocina.");
+  assert.equal(saved.at(-1).payload.expected_revision, 2);
+  assert.equal(section().querySelector(".instance-preferences-text").value, "Con analogías de cocina.");
+  section().querySelector(".instance-reset-preferences").click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(backend.calls.filter(call => "preferences" in (call.payload ?? {})).at(-1).payload.preferences, null);
+  assert.equal(section().querySelector(".instance-preferences-text").value, preferences.default);
+  // Saving preferences changes no permission.
+  assert.ok(!backend.calls.some(call => call.operation === "personal_agent_permissions"));
 });

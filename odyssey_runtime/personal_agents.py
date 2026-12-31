@@ -664,14 +664,27 @@ _NOTE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _UNSET: Any = object()
 
 
-def check_instance(alias: Any = _UNSET, scope: Any = _UNSET) -> dict[str, Any]:
-    """The shape of an instance's alias and scope (#177); the caller checks the notes exist.
+def check_instance(
+    alias: Any = _UNSET, scope: Any = _UNSET, preferences: Any = _UNSET
+) -> dict[str, Any]:
+    """The shape of an instance's alias, scope (#177) and preferences; the caller checks the
+    notes exist.
 
     ``alias``: an optional label of at most 40 characters (``None`` or empty removes it).
     ``scope``: ``None`` (no scope: the whole account, as before #177) or ``{"root", "exclude"}``
     with ``root`` a note id or ``None`` (to be chosen) and ``exclude`` note ids cut from it.
+    ``preferences``: the person's own text on how the instance works with them (31/12/2026),
+    ``None`` to read the template's default again; an empty text means none.
     """
     out: dict[str, Any] = {}
+    if preferences is not _UNSET:
+        if preferences is not None and not isinstance(preferences, str):
+            raise PersonalAgentError("the preferences are text")
+        if preferences is not None:
+            preferences = preferences.strip()
+            if len(preferences) > agent_templates.MAX_PREFERENCES:
+                raise PersonalAgentError("the preferences are too long")
+        out["preferences"] = preferences
     if alias is not _UNSET:
         if alias is not None and not isinstance(alias, str):
             raise PersonalAgentError("the alias is text")
@@ -709,13 +722,15 @@ def set_instance(
     now: str,
     alias: Any = _UNSET,
     scope: Any = _UNSET,
+    preferences: Any = _UNSET,
 ) -> dict[str, Any]:
-    """Store the person's alias and scope for one instance; permissions and consent stay as
-    they are (a scope is focus, never access)."""
+    """Store the person's alias, scope and preferences for one instance; permissions and
+    consent stay as they are (a scope is focus and preferences are a way of working, never
+    access)."""
     agent = get_agent(root, workspace, agent_id)
     if type(expected_revision) is not int or agent["revision"] != expected_revision:
         raise StaleRevisionError("stale agent revision")
-    changes = check_instance(alias, scope)
+    changes = check_instance(alias, scope, preferences)
     if all(agent.get(key) == value for key, value in changes.items()):
         return agent
     for key, value in changes.items():
@@ -897,6 +912,7 @@ def public_agent(agent: Mapping[str, Any]) -> dict[str, Any]:
             "template_id",
             "alias",
             "scope",
+            "preferences",
             "space",
             "permissions",
             "activation",
