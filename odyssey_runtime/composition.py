@@ -304,6 +304,10 @@ _PERSONAL_CHOICE = {
 }
 # A note mention an agent writes in the editorial content, as the notebook editor writes it.
 _AGENT_MENTION = re.compile(r"\[\[@([0-9A-Za-z][0-9A-Za-z_.:-]{0,127})\|([^\[\]|\r\n]{1,200})\]\]")
+# The same mention with single brackets, as a model sometimes writes it (live 31/12/2026).
+_AGENT_MENTION_SINGLE = re.compile(
+    r"(?<!\[)\[@([0-9A-Za-z][0-9A-Za-z_.:-]{0,127})\|([^\[\]|\r\n]{1,200})\](?!\])"
+)
 # Said, without AI, when the planner chose Hefesto but the turn could not be handed over here:
 # the Forge action under it still opens the same work.
 _HEFESTO_OFFER = {
@@ -4059,7 +4063,8 @@ class RuntimeComposition:
 
     def _grounded_mentions(self, text: str, note_id: str) -> str:
         """Keep a mention ``[[@id|name]]`` only when it names another active note; else its name
-        stays as plain text (no false link)."""
+        stays as plain text (no false link). ``[@id|name]`` with single brackets is read as the
+        same mention, so it is never left as raw syntax in the note."""
 
         def ground(match: re.Match[str]) -> str:
             target, label = match.group(1), match.group(2)
@@ -4069,9 +4074,9 @@ class RuntimeComposition:
                 self.notes_service.detail(target)
             except (NotesQueryError, ValueError, KeyError):
                 return label
-            return match.group(0)
+            return f"[[@{target}|{label}]]"
 
-        return _AGENT_MENTION.sub(ground, text)
+        return _AGENT_MENTION.sub(ground, _AGENT_MENTION_SINGLE.sub(ground, text))
 
     def _refresh_after_direct_edit(self, note_id: str) -> None:
         try:
