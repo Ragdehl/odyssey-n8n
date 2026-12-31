@@ -363,6 +363,32 @@ def test_a_visualization_goes_through_iris_in_words_and_is_saved_as_a_block(worl
     assert kinds[-1] == "visual"
 
 
+def test_completing_an_empty_note_with_text_and_a_visual_keeps_both_in_order(world) -> None:
+    """REG-QUIRON-COMPLETE-WITH-VISUAL (DEV 31/12/2026): completing a note with no content yet,
+    an instance that asks Iris for a diagram gets it drawn and saved after its text, both
+    appended in the order given; the instance received its preferences (the default, which
+    asks for Iris diagrams when they add clarity). In that DEV turn the instance emitted one
+    text change only (applied 1, skipped 0): Iris, the executor and the permissions were not
+    involved; whether to draw stays the model's choice."""
+    _activate(world["runtime"], "g-a", "ga", "Cerámica", EDITORIAL)
+    thread = _thread(world, "c-ksv", "ks")
+    world["replies"]["Completa esta nota"] = {"editorial_changes": [
+        {"action": "insert", "block_key": None, "kind": "text",
+         "text": "## Un ejemplo primero\n\nPracticar cada día un poco.", "language": None},
+        {"action": "insert", "block_key": None, "kind": "visual",
+         "text": "Esquema: la persona, el hábito y el objetivo", "language": None},
+    ]}  # fmt: skip
+    output = _converse(world, thread, "Completa esta nota", "e-v")
+    context = world["contexts"][-1]
+    assert context["origin_note"]["blocks"] == []
+    assert "Iris" in context["agent"]["preferences"]
+    assert output["agent_turn"]["editorial_edit"]["applied"] == 2
+    assert world["iris"].requests == ["Esquema: la persona, el hábito y el objetivo"]
+    path = next(world["vault"].rglob("ks.md"))
+    kinds = [block.kind for block in editorial.blocks(path.read_text().split("---", 2)[2])]
+    assert kinds[-1] == "visual" and kinds.count("visual") == 1 and kinds[0] == "text"
+
+
 def test_a_mention_of_a_note_that_does_not_exist_stays_plain_text(world) -> None:
     _activate(world["runtime"], "g-a", "ga", "Cerámica", EDITORIAL)
     thread = _thread(world, "c-k1g", "k1")

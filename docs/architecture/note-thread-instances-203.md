@@ -273,3 +273,30 @@ En las dos, cada turno recibió el texto actual (el mismo digest).
 
 **Pendiente.** Comprobar con una IA real si el contenido sigue de verdad las preferencias: ejemplo primero, conceptos de uno en uno, síntesis final. Necesita live autorizado; hasta entonces es NO_EVALUABLE.
 
+## Feedback en DEV aff36e0b (31/12/2026, 17:36): esquema de Iris y botón «Pedir a Iris»
+
+La persona valida la explicación de Quirón, que ha mejorado mucho. Señala dos cosas: al completar una nota sobre un protocolo, Quirón no creó ningún esquema; y en Contenido > Editar > Crear con Iris, «Pedir a Iris» parecía no hacer nada.
+
+**1. Quirón no pidió ningún visual: no falló Iris ni el ejecutor, y no hubo permiso denegado.** Se leyeron solo los campos estructurales de las trazas DEV de ese turno, sin volcar contenido:
+- el diario del agente registra `notes.editorial`, `applied` 1, `skipped` 0, sin `error_category` ni `skipped_reasons`;
+- el registro de deshacer muestra que la región editorial resultante no tiene ningún bloque cercado, ni visual ni de código;
+- Iris no recibió ninguna petición.
+
+La instancia emitió un único cambio de texto y se aplicó entero. La nota no tenía contenido editorial antes.
+
+En este turno, en el anterior de las 14:50 y en los 4 completados del live sintético, Quirón no pidió ningún esquema por iniciativa propia. El prompt ya lo permite («una visualización de Iris si un esquema lo aclara mejor que el texto») y las preferencias predeterminadas lo piden «cuando aporten claridad». Decidir si dibuja sigue siendo del modelo. No se ha cambiado ningún prompt: hacerlo es una decisión de la persona y necesita live autorizado.
+
+Una regresión offline demuestra que, cuando la instancia pide el visual, el camino funciona: `REG-QUIRON-COMPLETE-WITH-VISUAL` completa una nota vacía con texto y visual; Iris dibuja y los dos bloques se guardan en orden.
+
+**2. El botón bloqueaba en silencio cuando había cambios sin guardar.** Se reprodujo con Chromium real a 390 px, con toque y métricas móviles, cargando la app real (`index.html`, `app.js`, `notes.js`) con un backend sintético:
+- **Nota limpia, o tocada sin cambiar y con mención @:** abre el hilo y envía la petición a Iris con la nota de origen. Funciona.
+- **Nota con cambios sin guardar:** no envía, como está previsto, para no perder el texto. Pero el aviso aparecía en el estado del editor, después de todo el editor: en el borde inferior de la pantalla con una nota corta, fuera de la vista con una larga y bajo el teclado del móvil.
+
+En DEV no se creó ningún hilo ni origen de nota después de las 17:20:28, así que la petición nunca llegó al servidor. Es coherente con este bloqueo en el navegador.
+
+**Arreglo.** El aviso se muestra en la propia petición a Iris, justo debajo de «Pedir a Iris», como estado accesible y desplazado a la vista. No se guarda nada automáticamente y se conservan el texto sin guardar y la petición. El mecanismo de Iris es el mismo (el hilo «@Iris» de la nota); no hay validador ni funcionalidad nueva.
+
+**Regresiones.**
+- `REG-IRIS-REQUEST-NOTICE` (`tests/odyssey_web_notes.test.mjs`): con cambios sin guardar, el aviso aparece junto al botón, el editor y la petición conservan su texto y no se guarda nada; con el editor limpio, la petición se envía.
+- `REG-QUIRON-COMPLETE-WITH-VISUAL` (`tests/runtime/test_note_thread_instances.py`).
+
