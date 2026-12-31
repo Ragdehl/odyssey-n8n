@@ -1,0 +1,11 @@
+# Daily SD maintenance, after the 03:30 backup has had time to finish.
+[Unit]
+Description=Daily Odyssey SD maintenance
+
+[Timer]
+OnCalendar=*-*-* 05:15:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

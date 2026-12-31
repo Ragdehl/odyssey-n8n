@@ -22,6 +22,8 @@ Excluido: `runtime/embedding-cache` (se regenera) y perfiles Chromium de E2E. La
 
 ## Operación
 
+El espacio de la SD (retención de rollbacks de DEV, cachés) lo gestiona [sd-maintenance](sd-maintenance.md), que no escribe en el WD mientras este backup corre.
+
 ```bash
 systemctl list-timers odyssey-backup.timer      # próxima ejecución
 sudo systemctl start odyssey-backup.service     # copia manual
